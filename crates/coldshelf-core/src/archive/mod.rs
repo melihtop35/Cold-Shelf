@@ -124,13 +124,17 @@ fn pack_extras(vol1_dir: &Path, extra_files: &[PathBuf]) -> Result<Vec<ExtraFile
 
 /// Summary returned after packing an archive (loose volumes or split ISOs).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PackResult {
     pub archive_id: String,
     pub output_paths: Vec<PathBuf>,
     pub volume_count: u32,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub original_size_bytes: u64,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub compressed_size_bytes: u64,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub file_count: u64,
     pub stream_blake3: String,
     pub manifest: ArchiveManifest,
@@ -400,7 +404,12 @@ pub fn pack_archive(
     let chunk_writer =
         ChunkedVolumeWriter::new(staging_root.clone(), volume_budget, max_chunk).map_err(cleanup_on_err)?;
     let level = options.compression_level.clamp(1, 19);
-    let zstd_encoder = zstd::Encoder::new(chunk_writer, level).map_err(|e| cleanup_on_err(e.into()))?;
+    let mut zstd_encoder = zstd::Encoder::new(chunk_writer, level).map_err(|e| cleanup_on_err(e.into()))?;
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get() as u32)
+        .unwrap_or(4)
+        .clamp(1, 8);
+    let _ = zstd_encoder.multithread(workers);
     let mut tar_builder = tar::Builder::new(zstd_encoder);
 
     let mut file_checksums: BTreeMap<String, String> = BTreeMap::new();
@@ -417,7 +426,8 @@ pub fn pack_archive(
         }
 
         // Compute file BLAKE3 while streaming into tar
-        let mut f = File::open(abs_path).map_err(|e| cleanup_on_err(e.into()))?;
+        let f = File::open(abs_path).map_err(|e| cleanup_on_err(e.into()))?;
+        let mut reader = io::BufReader::with_capacity(1024 * 1024, f);
         let mut hasher = blake3::Hasher::new();
 
         // Read metadata and prepare tar header
@@ -429,9 +439,10 @@ pub fn pack_archive(
 
         // Stream directly via pipe-like TeeReader so large files never load fully in RAM
         struct HashingReader<'a> {
-            inner: &'a mut File,
+            inner: &'a mut io::BufReader<File>,
             hasher: &'a mut blake3::Hasher,
             bytes_processed: &'a mut u64,
+            last_reported_bytes: u64,
             total_bytes: u64,
             rel: &'a str,
             progress: Option<&'a dyn ProgressReporter>,
@@ -440,6 +451,7 @@ pub fn pack_archive(
 
         impl Read for HashingReader<'_> {
             fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                const PROGRESS_STEP_BYTES: u64 = 4 * 1024 * 1024;
                 if self.cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
                     return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
                 }
@@ -448,23 +460,30 @@ pub fn pack_archive(
                     self.hasher.update(&buf[..n]);
                     *self.bytes_processed += n as u64;
                     if let Some(cb) = self.progress {
-                        cb.on_progress(
-                            "archiving",
-                            *self.bytes_processed,
-                            self.total_bytes,
-                            self.rel,
-                        );
+                        if *self.bytes_processed - self.last_reported_bytes >= PROGRESS_STEP_BYTES
+                            || *self.bytes_processed >= self.total_bytes
+                        {
+                            self.last_reported_bytes = *self.bytes_processed;
+                            cb.on_progress(
+                                "archiving",
+                                *self.bytes_processed,
+                                self.total_bytes,
+                                self.rel,
+                            );
+                        }
                     }
                 }
                 Ok(n)
             }
         }
 
+        let initial_reported = bytes_processed;
         let _ = &mut copy_buf; // keep buffer reuse pattern clean if extended
         let mut hr = HashingReader {
-            inner: &mut f,
+            inner: &mut reader,
             hasher: &mut hasher,
             bytes_processed: &mut bytes_processed,
+            last_reported_bytes: initial_reported,
             total_bytes: original_size_bytes,
             rel,
             progress,

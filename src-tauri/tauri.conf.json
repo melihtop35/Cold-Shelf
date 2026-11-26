@@ -22,7 +22,16 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": null,
+      "assetProtocol": {
+        "enable": true,
+        "scope": [
+          "$APPCONFIG/cache/**",
+          "$CONFIG/coldshelf/cache/**",
+          "**/.coldshelf/artwork/**",
+          "**/.coldshelf/extras/**"
+        ]
+      }
     }
   },
   "bundle": {
@@ -32,6 +41,7 @@
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
+      "icons/icon.icns",
       "icons/icon.ico",
       "icons/icon.png"
     ]

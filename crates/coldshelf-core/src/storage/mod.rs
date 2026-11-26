@@ -21,6 +21,7 @@ pub const MIN_ELIGIBLE_VOLUME_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Physical transport bus reported by the OS storage stack.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum StorageBusType {
     Usb,
@@ -58,6 +59,7 @@ impl StorageBusType {
 
 /// High-level OS drive type reported before/alongside bus query.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum OsDriveType {
     Removable,
@@ -70,6 +72,7 @@ pub enum OsDriveType {
 
 /// Dynamic partition role determined from GPT GUIDs / MBR type bytes / Linux mount attributes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum PartitionClass {
     StandardData,
@@ -81,6 +84,7 @@ pub enum PartitionClass {
 
 /// ColdShelf storage target eligibility decision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum StorageEligibility {
     EligibleRemovable,
@@ -92,6 +96,7 @@ pub enum StorageEligibility {
 
 /// Dynamically inspected storage volume with hardware/partition classification.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ClassifiedStorageVolume {
     pub mount_path: String,
@@ -101,7 +106,9 @@ pub struct ClassifiedStorageVolume {
     pub os_drive_type: OsDriveType,
     pub is_removable_media: bool,
     pub partition_class: PartitionClass,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub free_bytes: u64,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub total_bytes: u64,
     pub eligibility: StorageEligibility,
     pub eligibility_reason: String,

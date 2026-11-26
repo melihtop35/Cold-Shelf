@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 /// Supported 300 DPI archival physical box art & sticker sheet templates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum CaseTemplate {
     Ps4Ps5Bluray,
@@ -28,27 +29,32 @@ impl CaseTemplate {
 
 /// Request payload for generating a print-ready A4 case insert or media sticker sheet PDF.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PrintCaseRequest {
     pub template: CaseTemplate,
     pub title: String,
     pub store: String,
     pub build_version: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub archive_id: Option<String>,
     pub volume_index: u32,
     pub total_volumes: u32,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub cover_image_path: Option<PathBuf>,
     pub output_pdf_path: PathBuf,
 }
 
 /// Summary returned after writing a PDF to disk.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PrintCaseResult {
     pub output_pdf_path: PathBuf,
     pub template: CaseTemplate,
     pub page_width_mm: u32,
     pub page_height_mm: u32,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub bytes_written: u64,
     pub embedded_cover_image: bool,
 }

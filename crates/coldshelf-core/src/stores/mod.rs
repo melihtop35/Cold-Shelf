@@ -25,6 +25,7 @@ use walkdir::WalkDir;
 
 /// Post-restore guidance returned to the UI or CLI after store injection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct RestorePostAction {
     pub message: String,

@@ -6,7 +6,7 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { useGamepad } from "../hooks/useGamepad";
 import {
@@ -14,12 +14,18 @@ import {
   type StoreKind,
   type UnifiedGameEntry,
 } from "../types/ipc";
-import { useCachedImageDataUrl } from "../utils/artworkCache";
+import {
+  extractAmbientPalette,
+  getCachedAmbientPalette,
+  type AmbientPalette,
+} from "../utils/ambientPalette";
+import { resolveCachedImageDataUrl, useCachedImageDataUrl } from "../utils/artworkCache";
 import { playConsoleSelectSound } from "../utils/soundFx";
 
 interface ShelfViewProps {
   games: UnifiedGameEntry[];
   soundEnabled: boolean;
+  dynamicAmbientLighting: boolean;
   onFocusGame: (
     title: string,
     store: StoreKind,
@@ -46,9 +52,106 @@ function inferMediaTypeTag(mediaLabel: string, archivePath: string): string {
   return "USB";
 }
 
+interface ShelfSpineProps {
+  game: UnifiedGameEntry;
+  idx: number;
+  isSelected: boolean;
+  dynamicAmbientLighting: boolean;
+  onSelect: (idx: number, openInspector: boolean) => void;
+}
+
+const ShelfSpine = memo(function ShelfSpine({
+  game,
+  idx,
+  isSelected,
+  dynamicAmbientLighting,
+  onSelect,
+}: ShelfSpineProps) {
+  const rec = game.shelfArchives[0];
+  const mediaTag = inferMediaTypeTag(rec.mediaLabel, rec.archivePath);
+  const stripe = SPINE_STRIPES[idx % SPINE_STRIPES.length];
+  const catNum = `#${String(idx + 1).padStart(3, "0")}`;
+
+  const artPath =
+    game.metadata?.coverPath ?? game.metadata?.heroPath ?? game.metadata?.iconPath ?? null;
+  const [palette, setPalette] = useState<AmbientPalette | null>(() =>
+    getCachedAmbientPalette(artPath),
+  );
+
+  useEffect(() => {
+    setPalette(getCachedAmbientPalette(artPath));
+  }, [artPath]);
+
+  const ensureSpinePalette = useCallback(() => {
+    if (!dynamicAmbientLighting || !artPath || palette) return;
+    const cached = getCachedAmbientPalette(artPath);
+    if (cached) {
+      setPalette(cached);
+      return;
+    }
+    void resolveCachedImageDataUrl(artPath).then((dataUrl) => {
+      if (!dataUrl) return;
+      void extractAmbientPalette(dataUrl, artPath).then((extracted) => {
+        setPalette(extracted);
+      });
+    });
+  }, [dynamicAmbientLighting, artPath, palette]);
+
+  useEffect(() => {
+    if (isSelected) {
+      ensureSpinePalette();
+    }
+  }, [isSelected, ensureSpinePalette]);
+
+  const spineStyle =
+    dynamicAmbientLighting && palette
+      ? ({
+          "--card-primary": palette.primaryRgb,
+          "--card-glow": palette.glowRgb,
+        } as CSSProperties)
+      : undefined;
+
+  return (
+    <button
+      type="button"
+      aria-label={game.title}
+      style={spineStyle}
+      data-selected={isSelected ? "true" : undefined}
+      onMouseEnter={ensureSpinePalette}
+      onClick={() => onSelect(idx, true)}
+      onFocus={() => {
+        ensureSpinePalette();
+        onSelect(idx, false);
+      }}
+      className="shelf-spine-card group relative flex h-64 w-14 shrink-0 flex-col justify-between overflow-hidden rounded-t-sm rounded-b-xs border bg-[#151820] text-left"
+    >
+      <div className={`w-full px-1 py-1.5 text-center ${stripe}`}>
+        <p className="font-mono text-[8px] font-black tracking-widest">CS-VAULT</p>
+        <p className="font-mono text-[8px] font-bold">{catNum}</p>
+      </div>
+
+      <div className="flex flex-1 items-center justify-center overflow-hidden bg-[#111318] px-1">
+        <span className="[writing-mode:vertical-rl] rotate-180 truncate text-xs font-bold tracking-wide text-zinc-100">
+          {game.title}
+        </span>
+      </div>
+
+      <div className="border-t border-white/10 bg-[#090A0D] px-1 py-1.5 text-center font-mono">
+        <p className="truncate text-[9px] font-bold uppercase text-amber-400">
+          {game.store}
+        </p>
+        <p className="truncate text-[8px] text-zinc-400">
+          {rec.vaultLabel ? `V:${mediaTag}` : mediaTag}
+        </p>
+      </div>
+    </button>
+  );
+});
+
 export function ShelfView({
   games,
   soundEnabled,
+  dynamicAmbientLighting,
   onFocusGame,
   onRestoreArchivePath,
   onPrintBoxArt,
@@ -65,6 +168,13 @@ export function ShelfView({
 
   const selectedGame = shelfGames[selectedIndex] ?? null;
   const coverUrl = useCachedImageDataUrl(selectedGame?.metadata?.coverPath);
+  const activeArchive = selectedGame?.shelfArchives[0] ?? null;
+  const vaultSiblings = useMemo(() => {
+    if (!activeArchive?.vaultId) return [];
+    return shelfGames.filter((g) =>
+      g.shelfArchives.some((a) => a.vaultId && a.vaultId === activeArchive.vaultId),
+    );
+  }, [activeArchive, shelfGames]);
 
   useEffect(() => {
     if (selectedIndex >= shelfGames.length && shelfGames.length > 0) {
@@ -72,23 +182,26 @@ export function ShelfView({
     }
   }, [selectedIndex, shelfGames.length]);
 
-  function selectAndFocus(idx: number, openInspector = false) {
-    if (shelfGames.length === 0) return;
-    const bounded = (idx + shelfGames.length) % shelfGames.length;
-    setSelectedIndex(bounded);
-    const g = shelfGames[bounded];
-    playConsoleSelectSound(soundEnabled);
-    onFocusGame(
-      g.title,
-      g.store,
-      g.storeAppId,
-      g.metadata?.coverPath ?? g.metadata?.heroPath ?? null,
-    );
-    if (openInspector) {
-      setFlipped(false);
-      setInspectorOpen(true);
-    }
-  }
+  const selectAndFocus = useCallback(
+    (idx: number, openInspector = false) => {
+      if (shelfGames.length === 0) return;
+      const bounded = (idx + shelfGames.length) % shelfGames.length;
+      setSelectedIndex(bounded);
+      const g = shelfGames[bounded];
+      playConsoleSelectSound(soundEnabled);
+      onFocusGame(
+        g.title,
+        g.store,
+        g.storeAppId,
+        g.metadata?.coverPath ?? g.metadata?.heroPath ?? g.metadata?.iconPath ?? null,
+      );
+      if (openInspector) {
+        setFlipped(false);
+        setInspectorOpen(true);
+      }
+    },
+    [onFocusGame, shelfGames, soundEnabled],
+  );
 
   useGamepad((action) => {
     if (shelfGames.length === 0) return;
@@ -128,7 +241,7 @@ export function ShelfView({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  });
+  }, [shelfGames.length, selectedIndex, inspectorOpen, selectAndFocus]);
 
   if (shelfGames.length === 0) {
     return (
@@ -140,13 +253,6 @@ export function ShelfView({
     );
   }
 
-  const activeArchive = selectedGame?.shelfArchives[0] ?? null;
-  const vaultSiblings = useMemo(() => {
-    if (!activeArchive?.vaultId) return [];
-    return shelfGames.filter((g) =>
-      g.shelfArchives.some((a) => a.vaultId && a.vaultId === activeArchive.vaultId),
-    );
-  }, [activeArchive, shelfGames]);
   const catalogIdText = `#${String(selectedIndex + 1).padStart(3, "0")}`;
   const ratioPct =
     activeArchive && activeArchive.originalSizeBytes > 0
@@ -164,47 +270,18 @@ export function ShelfView({
 
       {/* Physical Shelf Spines Rack */}
       <div className="rounded-md border border-white/[0.08] bg-[#0C0E12] p-6">
-        <div className="flex items-end gap-2.5 overflow-x-auto px-2 pb-4">
+        <div className="flex items-end gap-2.5 overflow-x-auto px-2 pb-4 pt-3">
           {shelfGames.map((game, idx) => {
             const rec = game.shelfArchives[0];
-            const isSelected = idx === selectedIndex;
-            const mediaTag = inferMediaTypeTag(rec.mediaLabel, rec.archivePath);
-            const stripe = SPINE_STRIPES[idx % SPINE_STRIPES.length];
-            const catNum = `#${String(idx + 1).padStart(3, "0")}`;
-
             return (
-              <button
+              <ShelfSpine
                 key={`${game.store}-${game.storeAppId}-${rec.archiveId}`}
-                type="button"
-                aria-label={game.title}
-                onClick={() => selectAndFocus(idx, true)}
-                onFocus={() => selectAndFocus(idx, false)}
-                className={`group relative flex h-64 w-14 shrink-0 flex-col justify-between overflow-hidden rounded-t-sm rounded-b-xs border text-left transition-all duration-300 ${
-                  isSelected
-                    ? "-translate-y-3 scale-105 border-amber-500 shadow-[0_14px_30px_-8px_rgb(var(--ambient-glow)/0.5)]"
-                    : "border-white/15 bg-[#151820] hover:-translate-y-1.5 hover:border-white/40"
-                }`}
-              >
-                <div className={`w-full px-1 py-1.5 text-center ${stripe}`}>
-                  <p className="font-mono text-[8px] font-black tracking-widest">CS-VAULT</p>
-                  <p className="font-mono text-[8px] font-bold">{catNum}</p>
-                </div>
-
-                <div className="flex flex-1 items-center justify-center overflow-hidden bg-[#111318] px-1">
-                  <span className="[writing-mode:vertical-rl] rotate-180 truncate text-xs font-bold tracking-wide text-zinc-100">
-                    {game.title}
-                  </span>
-                </div>
-
-                <div className="border-t border-white/10 bg-[#090A0D] px-1 py-1.5 text-center font-mono">
-                  <p className="truncate text-[9px] font-bold uppercase text-amber-400">
-                    {game.store}
-                  </p>
-                  <p className="truncate text-[8px] text-zinc-400">
-                    {rec.vaultLabel ? `V:${mediaTag}` : mediaTag}
-                  </p>
-                </div>
-              </button>
+                game={game}
+                idx={idx}
+                isSelected={idx === selectedIndex}
+                dynamicAmbientLighting={dynamicAmbientLighting}
+                onSelect={selectAndFocus}
+              />
             );
           })}
         </div>
@@ -216,7 +293,7 @@ export function ShelfView({
       {inspectorOpen && selectedGame && activeArchive && (
         <section
           aria-label={selectedGame.title}
-          className="grid gap-6 rounded-md border border-amber-500/40 bg-[#111318] p-6 lg:grid-cols-[260px_1fr]"
+          className="grid gap-6 rounded-md border border-[rgb(var(--ambient-primary)/0.4)] bg-[#111318] p-6 lg:grid-cols-[260px_1fr]"
         >
           <div className="flex flex-col items-center gap-3">
             <div className="case-perspective h-80 w-60">
@@ -224,11 +301,12 @@ export function ShelfView({
                 className={`case-3d-inner h-full w-full ${flipped ? "case-3d-flipped" : ""}`}
               >
                 {/* Front Face */}
-                <div className="case-face absolute inset-0 flex flex-col justify-between overflow-hidden rounded-md border-2 border-amber-500/50 bg-[#0D0F14] shadow-2xl">
+                <div className="case-face absolute inset-0 flex flex-col justify-between overflow-hidden rounded-md border-2 border-[rgb(var(--ambient-primary)/0.5)] bg-[#0D0F14] shadow-2xl">
                   {coverUrl && (
                     <img
                       src={coverUrl}
                       alt={selectedGame.title}
+                      decoding="async"
                       className="absolute inset-0 h-full w-full object-cover opacity-55"
                     />
                   )}
@@ -240,7 +318,7 @@ export function ShelfView({
                     {!coverUrl && (
                       <Disc3 className="mx-auto h-12 w-12 text-amber-400" aria-hidden="true" />
                     )}
-                    <h3 className="line-clamp-3 rounded-sm bg-black/65 px-2 py-1 text-base font-extrabold text-white backdrop-blur-xs">
+                    <h3 className="line-clamp-3 rounded-sm bg-black/80 px-2 py-1 text-base font-extrabold text-white">
                       {selectedGame.title}
                     </h3>
                   </div>

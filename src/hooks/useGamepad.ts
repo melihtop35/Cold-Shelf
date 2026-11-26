@@ -16,11 +16,21 @@ export type GamepadAction =
   | "rb"
   | "search";
 
+function countConnectedGamepads(): number {
+  if (typeof navigator === "undefined" || typeof navigator.getGamepads !== "function") {
+    return 0;
+  }
+  return navigator
+    .getGamepads()
+    .filter((pad): pad is Gamepad => pad !== null && pad.connected).length;
+}
+
 /**
  * Console-grade Gamepad API + D-pad/shoulder/face-button polling hook.
+ * Only runs a requestAnimationFrame loop while at least one gamepad is connected.
  */
 export function useGamepad(onAction?: (action: GamepadAction) => void): GamepadState {
-  const [connectedCount, setConnectedCount] = useState<number>(0);
+  const [connectedCount, setConnectedCount] = useState<number>(countConnectedGamepads);
   const actionRef = useRef(onAction);
   actionRef.current = onAction;
 
@@ -30,14 +40,28 @@ export function useGamepad(onAction?: (action: GamepadAction) => void): GamepadS
     }
 
     const syncCount = () => {
-      const pads = navigator.getGamepads();
-      const active = pads.filter((pad): pad is Gamepad => pad !== null && pad.connected).length;
-      setConnectedCount(active);
+      setConnectedCount(countConnectedGamepads());
     };
 
     syncCount();
     window.addEventListener("gamepadconnected", syncCount);
     window.addEventListener("gamepaddisconnected", syncCount);
+
+    return () => {
+      window.removeEventListener("gamepadconnected", syncCount);
+      window.removeEventListener("gamepaddisconnected", syncCount);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (
+      connectedCount <= 0 ||
+      typeof navigator === "undefined" ||
+      typeof navigator.getGamepads !== "function" ||
+      typeof window.requestAnimationFrame !== "function"
+    ) {
+      return;
+    }
 
     let rafId = 0;
     let lastTriggerAt = 0;
@@ -79,23 +103,17 @@ export function useGamepad(onAction?: (action: GamepadAction) => void): GamepadS
           }
         }
       }
-      if (typeof window.requestAnimationFrame === "function") {
-        rafId = window.requestAnimationFrame(poll);
-      }
+      rafId = window.requestAnimationFrame(poll);
     };
 
-    if (typeof window.requestAnimationFrame === "function") {
-      rafId = window.requestAnimationFrame(poll);
-    }
+    rafId = window.requestAnimationFrame(poll);
 
     return () => {
-      window.removeEventListener("gamepadconnected", syncCount);
-      window.removeEventListener("gamepaddisconnected", syncCount);
       if (rafId && typeof window.cancelAnimationFrame === "function") {
         window.cancelAnimationFrame(rafId);
       }
     };
-  }, []);
+  }, [connectedCount]);
 
   return {
     connectedCount,

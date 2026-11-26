@@ -7,9 +7,9 @@
     --surface-panel: #111318;
     --surface-plate: #181b22;
     --hairline: rgba(255, 255, 255, 0.08);
-    --ambient-primary: 245 158 11;
-    --ambient-glow: 234 88 12;
-    --ambient-accent: 16 185 129;
+    --ambient-primary: 196 204 220;
+    --ambient-glow: 148 163 184;
+    --ambient-accent: 148 163 184;
   }
 
   body {
@@ -28,19 +28,94 @@
 }
 
 .cold-ambient-shell {
+  position: relative;
   background-color: var(--surface-base);
-  background-image:
-    radial-gradient(
-      960px circle at 50% -10%,
-      rgb(var(--ambient-glow) / 0.13),
-      transparent 58%
-    ),
-    radial-gradient(
-      640px circle at 12% 92%,
-      rgb(var(--ambient-accent) / 0.07),
-      transparent 60%
-    );
-  transition: background-image 600ms ease, border-color 350ms ease;
+}
+
+.cold-ambient-wash {
+  background: radial-gradient(
+    720px 260px at 50% 0%,
+    rgb(var(--ambient-glow) / 0.12),
+    transparent 72%
+  );
+  transition: opacity 240ms ease;
+}
+
+:root[data-ambient="off"] .cold-ambient-wash {
+  opacity: 0;
+}
+
+.game-poster-card {
+  contain: layout style;
+  border-color: rgba(255, 255, 255, 0.08);
+  transition:
+    transform 160ms ease-out,
+    border-color 160ms ease-out,
+    box-shadow 180ms ease-out;
+}
+
+.game-poster-card[data-focused="true"] {
+  border-color: rgb(var(--card-primary, var(--ambient-primary)) / 0.72);
+  box-shadow:
+    0 10px 24px -8px rgb(var(--card-glow, var(--ambient-glow)) / 0.36),
+    0 0 0 1px rgb(var(--card-primary, var(--ambient-primary)) / 0.32);
+}
+
+.game-poster-card:hover {
+  transform: translateY(-2px);
+  border-color: rgb(var(--card-primary, var(--ambient-primary)) / 0.9);
+  box-shadow:
+    0 14px 30px -8px rgb(var(--card-glow, var(--ambient-glow)) / 0.48),
+    0 0 0 1px rgb(var(--card-primary, var(--ambient-primary)) / 0.45);
+}
+
+:root[data-ambient="off"] .game-poster-card[data-focused="true"] {
+  border-color: rgb(var(--ambient-primary) / 0.65);
+  box-shadow:
+    0 10px 24px -8px rgb(var(--ambient-glow) / 0.25),
+    0 0 0 1px rgb(var(--ambient-primary) / 0.25);
+}
+
+:root[data-ambient="off"] .game-poster-card:hover {
+  border-color: rgb(var(--ambient-primary) / 0.8);
+  box-shadow:
+    0 14px 28px -8px rgb(var(--ambient-glow) / 0.34),
+    0 0 0 1px rgb(var(--ambient-primary) / 0.35);
+}
+
+.shelf-spine-card {
+  contain: layout style;
+  border-color: rgba(255, 255, 255, 0.15);
+  transition:
+    transform 180ms ease-out,
+    border-color 180ms ease-out,
+    box-shadow 180ms ease-out;
+}
+
+.shelf-spine-card:hover {
+  transform: translateY(-6px);
+  border-color: rgb(var(--card-primary, var(--ambient-primary)) / 0.85);
+  box-shadow: 0 12px 26px -8px rgb(var(--card-glow, var(--ambient-glow)) / 0.45);
+}
+
+.shelf-spine-card[data-selected="true"] {
+  transform: translateY(-10px);
+  border-color: rgb(var(--card-primary, var(--ambient-primary)) / 0.95);
+  box-shadow:
+    0 14px 30px -8px rgb(var(--card-glow, var(--ambient-glow)) / 0.55),
+    0 0 0 1px rgb(var(--card-primary, var(--ambient-primary)) / 0.4);
+}
+
+:root[data-ambient="off"] .shelf-spine-card:hover {
+  border-color: rgb(var(--ambient-primary) / 0.75);
+  box-shadow: 0 12px 24px -8px rgb(var(--ambient-glow) / 0.3);
+}
+
+:root[data-ambient="off"] .shelf-spine-card[data-selected="true"] {
+  border-color: rgb(var(--ambient-primary) / 0.9);
+  box-shadow:
+    0 14px 28px -8px rgb(var(--ambient-glow) / 0.4),
+    0 0 0 1px rgb(var(--ambient-primary) / 0.35);
 }
 
 .hw-panel {

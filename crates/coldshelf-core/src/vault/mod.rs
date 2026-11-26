@@ -44,6 +44,7 @@ pub struct VaultManifest {
 
 /// IPC-friendly summary of one game archived inside a Multi-Game Vault.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct VaultGameSummary {
     pub archive_id: String,
@@ -53,34 +54,44 @@ pub struct VaultGameSummary {
     pub build_version: String,
     pub rel_dir: String,
     pub full_path: PathBuf,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub original_size_bytes: u64,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub compressed_size_bytes: u64,
     pub archived_at: DateTime<Utc>,
 }
 
 /// Compact summary returned by `inspect_vault`, `MediaWatcher`, and `StorageVolume`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct VaultSummary {
     pub vault_id: String,
     pub vault_label: String,
     pub root_path: PathBuf,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub game_count: usize,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub total_original_bytes: u64,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub total_compressed_bytes: u64,
     pub games: Vec<VaultGameSummary>,
 }
 
 /// Result returned by `pack_games_into_vault`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct VaultPackResult {
     pub vault_id: String,
     pub vault_label: String,
     pub vault_root: PathBuf,
     pub packed_games: Vec<VaultGameSummary>,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub total_original_bytes: u64,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub total_compressed_bytes: u64,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub total_games_in_vault: usize,
 }
 

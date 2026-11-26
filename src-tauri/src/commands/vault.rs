@@ -1,0 +1,145 @@
+use super::{
+    scan_config_from_settings, JobErrorPayload, JobFinishedPayload, JobStartedDto,
+    TauriProgressReporter,
+};
+use crate::state::AppState;
+use coldshelf_core::{
+    assert_eligible_archive_target, inspect_vault, list_classified_storage_volumes,
+    pack_games_into_vault, plan_vault_bundles, scan_all_games, ColdShelfCatalog, GameEntry,
+    ShelfArchiveRecord, VaultBundlePlan, VaultPackOptions, VaultSummary,
+};
+use serde::Deserialize;
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+use std::thread;
+use tauri::{AppHandle, Emitter, State};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct VaultArchiveJobRequest {
+    pub vault_root: PathBuf,
+    pub vault_label: String,
+    pub games: Vec<GameEntry>,
+    pub compression_level: i32,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    pub parity_redundancy_pct: Option<u8>,
+}
+
+#[tauri::command]
+pub fn plan_vault_bundles_cmd(
+    state: State<'_, AppState>,
+    target_mount_path: String,
+    anchor_game_key: Option<String>,
+    compression_level: i32,
+) -> Result<VaultBundlePlan, String> {
+    let settings = state
+        .settings
+        .lock()
+        .map(|s| s.clone())
+        .map_err(|e| e.to_string())?;
+    let installed = scan_all_games(&scan_config_from_settings(&settings));
+    let metadata_map = ColdShelfCatalog::open(&state.catalog_path)
+        .and_then(|c| c.list_all_game_metadata())
+        .unwrap_or_default();
+    let volumes = list_classified_storage_volumes();
+
+    let norm = |s: &str| s.replace('\\', "/").trim_end_matches('/').to_ascii_lowercase();
+    let target_norm = norm(&target_mount_path);
+    let target_volume = volumes
+        .iter()
+        .find(|v| norm(&v.mount_path) == target_norm)
+        .ok_or_else(|| format!("Removable volume '{}' not found.", target_mount_path))?;
+
+    Ok(plan_vault_bundles(
+        target_volume,
+        &installed,
+        &metadata_map,
+        anchor_game_key.as_deref(),
+        compression_level,
+    ))
+}
+
+#[tauri::command]
+pub fn inspect_coldshelf_vault_cmd(path: PathBuf) -> Result<VaultSummary, String> {
+    inspect_vault(&path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn start_vault_archive_job(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: VaultArchiveJobRequest,
+) -> Result<JobStartedDto, String> {
+    let vol = assert_eligible_archive_target(&request.vault_root).map_err(|e| e.to_string())?;
+    let target_media_label = vol.label;
+
+    let job_id = Uuid::new_v4().to_string();
+    let cancel = Arc::new(AtomicBool::new(false));
+    if let Ok(mut map) = state.cancel_tokens.lock() {
+        map.insert(job_id.clone(), Arc::clone(&cancel));
+    }
+
+    let jid = job_id.clone();
+    let catalog_path = state.catalog_path.clone();
+    thread::spawn(move || {
+        let reporter =
+            TauriProgressReporter::new(app.clone(), "coldshelf://archive-progress", jid.clone());
+        match pack_games_into_vault(
+            &VaultPackOptions {
+                vault_root: request.vault_root,
+                vault_label: request.vault_label,
+                games: request.games,
+                compression_level: request.compression_level,
+                parity_redundancy_pct: request.parity_redundancy_pct,
+                enforce_removable_policy: true,
+            },
+            Some(&reporter),
+            Some(&cancel),
+        ) {
+            Ok(result) => {
+                if let Ok(catalog) = ColdShelfCatalog::open(&catalog_path) {
+                    for g in &result.packed_games {
+                        let _ = catalog.upsert_shelf_archive(&ShelfArchiveRecord {
+                            archive_id: g.archive_id.clone(),
+                            store: g.store,
+                            store_app_id: g.store_app_id.clone(),
+                            title: g.title.clone(),
+                            build_version: g.build_version.clone(),
+                            media_label: target_media_label.clone(),
+                            shelf_id: None,
+                            volume_count: 1,
+                            original_size_bytes: g.original_size_bytes,
+                            compressed_size_bytes: g.compressed_size_bytes,
+                            archive_path: g.full_path.to_string_lossy().into_owned(),
+                            archived_at: g.archived_at,
+                            vault_id: Some(result.vault_id.clone()),
+                            vault_label: Some(result.vault_label.clone()),
+                        });
+                    }
+                }
+                let _ = app.emit(
+                    "coldshelf://job-finished",
+                    JobFinishedPayload {
+                        job_id: jid,
+                        result,
+                    },
+                );
+            }
+            Err(err) => {
+                let _ = app.emit(
+                    "coldshelf://job-error",
+                    JobErrorPayload {
+                        job_id: jid,
+                        error: err.to_string(),
+                    },
+                );
+            }
+        }
+    });
+
+    Ok(JobStartedDto { job_id })
+}

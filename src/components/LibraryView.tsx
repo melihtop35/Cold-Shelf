@@ -10,7 +10,7 @@ import {
   Search,
   Sparkles,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import {
   addManualGame,
@@ -20,7 +20,13 @@ import {
   type StoreKind,
   type UnifiedGameEntry,
 } from "../types/ipc";
-import { useCachedImageDataUrl } from "../utils/artworkCache";
+import {
+  extractAmbientPalette,
+  extractPaletteFromImageElement,
+  getCachedAmbientPalette,
+  type AmbientPalette,
+} from "../utils/ambientPalette";
+import { resolveCachedImageDataUrl, useCachedImageDataUrl } from "../utils/artworkCache";
 import { playConsoleSelectSound } from "../utils/soundFx";
 import { StatsHeroStrip } from "./StatsHeroStrip";
 
@@ -31,6 +37,7 @@ interface LibraryViewProps {
   stats: CatalogStats;
   loading: boolean;
   soundEnabled: boolean;
+  dynamicAmbientLighting: boolean;
   metadataSyncing: boolean;
   onRefresh: () => void;
   onSyncMetadata: () => void;
@@ -50,43 +57,170 @@ function gameKey(g: UnifiedGameEntry): string {
   return `${g.store}:${g.storeAppId}:${g.installPath ?? "cloud"}`;
 }
 
-function PosterCard({
-  game,
-  focused,
-  onFocus,
-  onArchive,
-  onRestore,
-}: {
+function scheduleIdleWork(fn: () => void): () => void {
+  if (typeof window !== "undefined" && "requestIdleCallback" in window) {
+    const id = window.requestIdleCallback(fn, { timeout: 250 });
+    return () => window.cancelIdleCallback(id);
+  }
+  const timer = setTimeout(fn, 0);
+  return () => clearTimeout(timer);
+}
+
+interface PosterCardProps {
+  cardKey: string;
   game: UnifiedGameEntry;
   focused: boolean;
-  onFocus: () => void;
-  onArchive: () => void;
-  onRestore: () => void;
-}) {
+  dynamicAmbientLighting: boolean;
+  onHoverKey: (key: string) => void;
+  onSelectKey: (key: string) => void;
+  onArchiveGame: (game: GameEntry) => void;
+  onRestoreArchivePath: (path: string) => void;
+}
+
+const PosterCard = memo(function PosterCard({
+  cardKey,
+  game,
+  focused,
+  dynamicAmbientLighting,
+  onHoverKey,
+  onSelectKey,
+  onArchiveGame,
+  onRestoreArchivePath,
+}: PosterCardProps) {
   const { t } = useTranslation();
-  const coverUrl = useCachedImageDataUrl(game.metadata?.coverPath);
+  const cardRef = useRef<HTMLElement | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const cancelIdleRef = useRef<(() => void) | null>(null);
+
+  const [isNearViewport, setIsNearViewport] = useState(
+    () => typeof IntersectionObserver === "undefined",
+  );
+
+  const coverPath = game.metadata?.coverPath ?? null;
+  const artPath =
+    game.metadata?.coverPath ?? game.metadata?.heroPath ?? game.metadata?.iconPath ?? null;
+
+  const [cardPalette, setCardPalette] = useState<AmbientPalette | null>(() =>
+    getCachedAmbientPalette(artPath),
+  );
+
+  useEffect(() => {
+    setCardPalette(getCachedAmbientPalette(artPath));
+  }, [artPath]);
+
+  useEffect(() => {
+    if (isNearViewport || !cardRef.current || typeof IntersectionObserver === "undefined") {
+      return;
+    }
+    const node = cardRef.current;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setIsNearViewport(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "240px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [isNearViewport]);
+
+  useEffect(() => {
+    return () => {
+      cancelIdleRef.current?.();
+    };
+  }, []);
+
+  const coverUrl = useCachedImageDataUrl(isNearViewport ? coverPath : null);
   const firstShelf = game.shelfArchives[0];
+
+  // Fallback extraction when coverPath is absent but hero/icon artwork exists
+  useEffect(() => {
+    if (!dynamicAmbientLighting || !isNearViewport || coverPath || !artPath || cardPalette) {
+      return;
+    }
+    let cancelled = false;
+    void resolveCachedImageDataUrl(artPath).then((dataUrl) => {
+      if (cancelled || !dataUrl) return;
+      void extractAmbientPalette(dataUrl, artPath).then((palette) => {
+        if (!cancelled) setCardPalette(palette);
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [dynamicAmbientLighting, isNearViewport, coverPath, artPath, cardPalette]);
+
+  const handleImgLoad = () => {
+    if (!dynamicAmbientLighting || !artPath || cardPalette) return;
+    const img = imgRef.current;
+    if (!img) return;
+    cancelIdleRef.current?.();
+    cancelIdleRef.current = scheduleIdleWork(() => {
+      const extracted = extractPaletteFromImageElement(img, artPath);
+      if (extracted) {
+        setCardPalette(extracted);
+      }
+    });
+  };
+
+  const ensurePaletteOnInteract = () => {
+    if (!dynamicAmbientLighting || !artPath || cardPalette) return;
+    const cached = getCachedAmbientPalette(artPath);
+    if (cached) {
+      setCardPalette(cached);
+      return;
+    }
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
+      const extracted = extractPaletteFromImageElement(img, artPath);
+      if (extracted) {
+        setCardPalette(extracted);
+      }
+    }
+  };
+
+  const cardStyle =
+    dynamicAmbientLighting && cardPalette
+      ? ({
+          "--card-primary": cardPalette.primaryRgb,
+          "--card-glow": cardPalette.glowRgb,
+        } as CSSProperties)
+      : undefined;
 
   return (
     <article
-      onMouseEnter={onFocus}
-      onFocus={onFocus}
-      className={`group relative flex flex-col overflow-hidden rounded-md border bg-[#111318] transition-all duration-200 ${
-        focused
-          ? "scale-[1.02] border-[rgb(var(--ambient-primary))] ring-2 ring-[rgb(var(--ambient-primary)/0.65)] shadow-[0_14px_30px_-10px_rgba(0,0,0,0.85)]"
-          : "border-white/[0.08] hover:border-white/25"
-      }`}
+      ref={cardRef}
+      style={cardStyle}
+      data-focused={focused ? "true" : undefined}
+      onMouseEnter={() => {
+        ensurePaletteOnInteract();
+        onHoverKey(cardKey);
+      }}
+      onFocus={() => {
+        ensurePaletteOnInteract();
+        onHoverKey(cardKey);
+      }}
+      className="game-poster-card group relative flex flex-col overflow-hidden rounded-md border bg-[#111318]"
     >
       <button
         type="button"
-        onClick={onFocus}
+        onClick={() => {
+          ensurePaletteOnInteract();
+          onSelectKey(cardKey);
+        }}
         className="relative aspect-[2/3] w-full overflow-hidden bg-[#181B22] text-left focus:outline-none"
       >
         {coverUrl ? (
           <img
+            ref={imgRef}
             src={coverUrl}
             alt={game.title}
-            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+            decoding="async"
+            loading="lazy"
+            onLoad={handleImgLoad}
+            className="h-full w-full object-cover"
           />
         ) : (
           <div className="flex h-full w-full flex-col justify-between bg-gradient-to-b from-[#181B22] to-[#0B0D11] p-3">
@@ -136,7 +270,7 @@ function PosterCard({
         {game.installedGame ? (
           <button
             type="button"
-            onClick={onArchive}
+            onClick={() => onArchiveGame(game.installedGame!)}
             aria-label={`${t("views.library.archiveAction")}: ${game.title}`}
             title={t("views.library.archiveAction")}
             className="shrink-0 rounded-sm border border-amber-500/40 bg-amber-500/15 px-2 py-1 font-mono text-[10px] font-bold uppercase text-amber-300 hover:bg-amber-500 hover:text-zinc-950"
@@ -146,7 +280,7 @@ function PosterCard({
         ) : firstShelf ? (
           <button
             type="button"
-            onClick={onRestore}
+            onClick={() => onRestoreArchivePath(firstShelf.archivePath)}
             aria-label={`${t("views.library.restoreAction")}: ${game.title}`}
             title={t("views.library.restoreAction")}
             className="shrink-0 rounded-sm border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 font-mono text-[10px] font-bold uppercase text-emerald-300 hover:bg-emerald-500 hover:text-zinc-950"
@@ -157,13 +291,14 @@ function PosterCard({
       </div>
     </article>
   );
-}
+});
 
 export function LibraryView({
   games,
   stats,
   loading,
   soundEnabled,
+  dynamicAmbientLighting,
   metadataSyncing,
   onRefresh,
   onSyncMetadata,
@@ -181,6 +316,7 @@ export function LibraryView({
   const [showManualForm, setShowManualForm] = useState(false);
   const [focusedKey, setFocusedKey] = useState<string>("");
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const hoverTimerRef = useRef<number | null>(null);
 
   const [manualTitle, setManualTitle] = useState("");
   const [manualPath, setManualPath] = useState("");
@@ -213,15 +349,46 @@ export function LibraryView({
     [filtered, focusedKey],
   );
 
+  const focusedGameKey = focusedGame ? gameKey(focusedGame) : "";
+
   useEffect(() => {
     if (!focusedGame) return;
     onFocusGame(
       focusedGame.title,
       focusedGame.store,
       focusedGame.storeAppId,
-      focusedGame.metadata?.coverPath ?? focusedGame.metadata?.heroPath ?? null,
+      focusedGame.metadata?.coverPath ??
+        focusedGame.metadata?.heroPath ??
+        focusedGame.metadata?.iconPath ??
+        null,
     );
   }, [focusedGame, onFocusGame]);
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimerRef.current !== null) {
+        window.clearTimeout(hoverTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleHoverKey = useCallback((k: string) => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+    }
+    hoverTimerRef.current = window.setTimeout(() => {
+      setFocusedKey(k);
+      hoverTimerRef.current = null;
+    }, 140);
+  }, []);
+
+  const handleSelectKey = useCallback((k: string) => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    setFocusedKey(k);
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -239,23 +406,23 @@ export function LibraryView({
 
       const idx = Math.max(
         0,
-        filtered.findIndex((g) => gameKey(g) === (focusedGame ? gameKey(focusedGame) : "")),
+        filtered.findIndex((g) => gameKey(g) === focusedGameKey),
       );
       if (e.key === "ArrowRight") {
         e.preventDefault();
         const next = filtered[(idx + 1) % filtered.length];
-        setFocusedKey(gameKey(next));
+        handleSelectKey(gameKey(next));
         playConsoleSelectSound(soundEnabled);
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
         const prev = filtered[(idx - 1 + filtered.length) % filtered.length];
-        setFocusedKey(gameKey(prev));
+        handleSelectKey(gameKey(prev));
         playConsoleSelectSound(soundEnabled);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [filtered, focusedGame, soundEnabled]);
+  }, [filtered, focusedGameKey, handleSelectKey, soundEnabled]);
 
   const heroArtUrl = useCachedImageDataUrl(
     focusedGame?.metadata?.heroPath ?? focusedGame?.metadata?.coverPath,
@@ -299,21 +466,18 @@ export function LibraryView({
               src={heroArtUrl}
               alt=""
               aria-hidden="true"
+              decoding="async"
               className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-35"
             />
           ) : (
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-[radial-gradient(640px_circle_at_80%_20%,rgb(var(--ambient-glow)/0.18),transparent_65%)]"
+              className="pointer-events-none absolute inset-0 bg-[radial-gradient(640px_circle_at_80%_20%,rgb(var(--ambient-glow)/0.16),transparent_65%)]"
             />
           )}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#090A0D] via-[#090A0D]/85 to-transparent"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#090A0D] to-transparent"
+            className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,#090A0D_0%,rgba(9,10,13,0.85)_55%,transparent_100%),linear-gradient(0deg,#090A0D_0%,transparent_42%)]"
           />
 
           <div className="relative z-10 flex flex-col justify-between gap-4 p-6 md:min-h-[220px]">
@@ -342,6 +506,7 @@ export function LibraryView({
                 <img
                   src={logoUrl}
                   alt={focusedGame.title}
+                  decoding="async"
                   className="max-h-16 max-w-xs object-contain"
                 />
               ) : (
@@ -373,7 +538,7 @@ export function LibraryView({
                 <button
                   type="button"
                   onClick={() => onArchiveGame(focusedGame.installedGame!)}
-                  className="inline-flex items-center gap-2 rounded-sm bg-amber-500 px-4 py-2 text-xs font-bold uppercase tracking-wider text-zinc-950 transition hover:bg-amber-400"
+                  className="inline-flex items-center gap-2 rounded-sm bg-amber-500 px-4 py-2 text-xs font-bold uppercase tracking-wider text-zinc-950 transition-colors hover:bg-amber-400"
                 >
                   <Archive className="h-3.5 w-3.5" aria-hidden="true" />
                   {t("views.library.archiveAction")}
@@ -382,7 +547,7 @@ export function LibraryView({
                 <button
                   type="button"
                   onClick={() => onRestoreArchivePath(focusedGame.shelfArchives[0].archivePath)}
-                  className="inline-flex items-center gap-2 rounded-sm bg-emerald-500 px-4 py-2 text-xs font-bold uppercase tracking-wider text-zinc-950 transition hover:bg-emerald-400"
+                  className="inline-flex items-center gap-2 rounded-sm bg-emerald-500 px-4 py-2 text-xs font-bold uppercase tracking-wider text-zinc-950 transition-colors hover:bg-emerald-400"
                 >
                   <HardDriveDownload className="h-3.5 w-3.5" aria-hidden="true" />
                   {t("views.library.restoreAction")}
@@ -595,17 +760,17 @@ export function LibraryView({
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
           {filtered.map((game) => {
             const k = gameKey(game);
-            const active = focusedGame ? gameKey(focusedGame) === k : false;
             return (
               <PosterCard
                 key={k}
+                cardKey={k}
                 game={game}
-                focused={active}
-                onFocus={() => setFocusedKey(k)}
-                onArchive={() => game.installedGame && onArchiveGame(game.installedGame)}
-                onRestore={() =>
-                  game.shelfArchives[0] && onRestoreArchivePath(game.shelfArchives[0].archivePath)
-                }
+                focused={focusedGameKey === k}
+                dynamicAmbientLighting={dynamicAmbientLighting}
+                onHoverKey={handleHoverKey}
+                onSelectKey={handleSelectKey}
+                onArchiveGame={onArchiveGame}
+                onRestoreArchivePath={onRestoreArchivePath}
               />
             );
           })}

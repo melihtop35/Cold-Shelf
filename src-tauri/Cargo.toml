@@ -10,6 +10,10 @@ description = "Tauri v2 desktop and console shell for ColdShelf."
 name = "coldshelf_app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+default = ["ts-bindings"]
+ts-bindings = ["dep:ts-rs", "coldshelf-core/ts-bindings"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -17,7 +21,8 @@ tauri-build = { version = "2", features = [] }
 coldshelf-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["protocol-asset"] }
 dirs.workspace = true
 uuid.workspace = true
 chrono.workspace = true
+ts-rs = { workspace = true, optional = true }

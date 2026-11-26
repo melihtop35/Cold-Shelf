@@ -14,6 +14,7 @@ use walkdir::WalkDir;
 
 /// Summary of differences between a live PC game install and an archived ColdShelf volume.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SyncBackPlan {
     pub archive_id: String,
@@ -23,6 +24,7 @@ pub struct SyncBackPlan {
     pub added_files: Vec<String>,
     pub modified_files: Vec<String>,
     pub deleted_files: Vec<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub unchanged_count: usize,
     pub archive_build_version: String,
     pub live_build_version: String,
@@ -30,13 +32,18 @@ pub struct SyncBackPlan {
 
 /// Summary returned after updating a writable ColdShelf archive volume via Sync-Back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SyncBackResult {
     pub archive_id: String,
     pub archive_vol1_dir: PathBuf,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub added_count: usize,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub modified_count: usize,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub deleted_count: usize,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub new_compressed_size_bytes: u64,
     pub parity_regenerated: bool,
 }

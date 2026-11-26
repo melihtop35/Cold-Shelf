@@ -1,4 +1,5 @@
 import { Disc3, HardDrive, Layers, Library, Printer, RefreshCw, Settings } from "lucide-react";
+import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 
@@ -21,7 +22,7 @@ const ITEMS: Array<{ id: NavSection; labelKey: string; Icon: typeof Library }> =
   { id: "settings", labelKey: "nav.settings", Icon: Settings },
 ];
 
-export function TopConsoleBar({
+export const TopConsoleBar = memo(function TopConsoleBar({
   activeSection,
   onSelect,
   eligibleDriveCount,
@@ -36,7 +37,7 @@ export function TopConsoleBar({
   }
 
   return (
-    <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] bg-[#090A0D]/95 px-4 py-2.5 backdrop-blur-md">
+    <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] bg-[#090A0D]/98 px-4 py-2.5">
       {/* Left Hardware Wordmark */}
       <div className="flex items-center gap-2.5">
         <div className="flex h-8 w-8 items-center justify-center rounded-sm border border-amber-500/40 bg-amber-500/10 text-amber-400">
@@ -74,7 +75,7 @@ export function TopConsoleBar({
               type="button"
               onClick={() => onSelect(id)}
               aria-current={active ? "page" : undefined}
-              className={`inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-semibold transition-all ${
+              className={`inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-semibold transition-colors ${
                 active
                   ? "border-b-2 border-amber-500 bg-[#181B22] text-white"
                   : "border-b-2 border-transparent text-zinc-400 hover:bg-[#181B22]/60 hover:text-zinc-100"
@@ -128,4 +129,4 @@ export function TopConsoleBar({
       </div>
     </header>
   );
-}
+});

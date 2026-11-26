@@ -6,6 +6,10 @@ authors.workspace = true
 publish = false
 description = "Clean-room core preservation, archival, verification, and store integration library for ColdShelf."
 
+[features]
+default = ["ts-bindings"]
+ts-bindings = ["dep:ts-rs"]
+
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
@@ -20,6 +24,8 @@ walkdir.workspace = true
 dirs.workspace = true
 rusqlite.workspace = true
 reqwest.workspace = true
+rayon.workspace = true
+ts-rs = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"

@@ -10,11 +10,14 @@ use std::path::{Path, PathBuf};
 
 /// User-defined local DRM-free game entry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ManualGameSpec {
     pub title: String,
     pub install_path: PathBuf,
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub executable_rel_path: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub version_tag: Option<String>,
 }
 

@@ -1,7 +1,7 @@
 # ColdShelf System Architecture (`ARCHITECTURE.md`)
 
-**Architecture Version:** `1.0`  
-**Status:** Phase 2.7 Baseline  
+**Architecture Version:** `1.1`  
+**Status:** Phase 2.8 Baseline  
 
 ---
 
@@ -39,14 +39,14 @@ flowchart TD
 
 ---
 
-## 2. `coldshelf-core` Module Layout
+## 2. `coldshelf-core`, `coldshelf-cli` & `src-tauri` Module Layout
 
 ```text
 crates/coldshelf-core/src/
 ├── lib.rs            # Public exports & CORE_VERSION
 ├── error.rs          # Typed ColdShelfError enum (thiserror)
-├── model.rs          # StoreKind, Platform, MediaPreset, GameEntry, ArchivePlan, etc.
-├── manifest.rs       # coldshelf.toml v1.0 parser, serializer, validator
+├── model.rs          # StoreKind, Platform, MediaPreset, GameEntry, ArchivePlan, etc. (ts-rs annotated)
+├── manifest.rs       # coldshelf.toml v1.0/v1.1 parser, serializer, validator
 ├── stores/
 │   ├── mod.rs        # StoreAdapter trait & unified GameScanner aggregator
 │   ├── steam.rs      # Clean-room VDF/ACF parser & .acf restore writer
@@ -57,21 +57,43 @@ crates/coldshelf-core/src/
 ├── storage/          # Strict dynamic OS-level removable vs fixed media classifier (Phase 2.1)
 ├── catalog/          # Local SQLite ColdShelf Catalog & unified 3-state game status (Phase 2.1)
 ├── accounts/         # OS-keyring credentials & optional Steam/GOG/Epic/Amazon sync (Phase 2.2)
-├── artwork/          # SteamGridDB / Steam CDN cover art fetcher & archive embedder (Phase 2.3)
-├── metadata/         # 100% API-keyless 3-tier universal metadata & artwork resolver (Phase 2.7)
+├── metadata/
+│   ├── mod.rs        # Unified 3-tier keyless metadata & artwork pipeline + archive embedder
+│   └── providers.rs  # Shared HTTP/cache helpers, Tier 1 local cache, Steam/GOG parsers, pluggable SteamGridDB
+├── artwork/
+│   └── mod.rs        # Thin compatibility facade re-exporting unified metadata/artwork APIs
 ├── print_studio/     # Pure-Rust 300 DPI A4 PDF box art & sticker sheet generator (Phase 2.3)
-├── parity/           # Pure-Rust GF(2^8) Reed-Solomon parity & bit-rot repair engine (Phase 2.4)
+├── parity/
+│   └── mod.rs        # Streaming bounded-memory GF(2^8) Reed-Solomon (64 KiB LUT + rayon 64 KiB sub-blocks)
 ├── syncback/         # Writable media diff & atomic patch sync-back updater (Phase 2.4)
 ├── vault/            # Multi-Game Vault (`coldshelf-vault.toml`) atomic writer & inspector (Phase 2.6)
-├── vault_planner/    # Multi-layered Franchise, 0/1 Knapsack & Indie bundle planner (Phase 2.6)
+├── vault_planner/
+│   ├── mod.rs        # Smart Bundle Planner DTOs, re-exports & tests
+│   ├── affinity.rs   # Title normalization, series/studio/genre affinity & candidate sizing
+│   ├── knapsack.rs   # Quantized 0/1 Knapsack & greedy max-count solvers
+│   └── scenarios.rs  # Scenario builder & deduplicated bundle planner entrypoints
 ├── advisor/
 │   └── mod.rs        # Smart Media Advisor + Best-Fit connected removable recommender
 ├── archive/
-│   └── mod.rs        # Streaming tar -> zstd -> blake3 -> chunked volume writer
+│   └── mod.rs        # Streaming tar -> zstdmt -> blake3 -> chunked volume writer (BufReader + throttled progress)
 ├── iso/
 │   └── mod.rs        # Pure-Rust ISO 9660 (+ Joliet) DiskN.iso builder & reader
 └── restore/
-    └── mod.rs        # Multi-volume verifier, swap state machine, safe tar extractor
+    ├── mod.rs        # Public DTOs & restore/verify exports
+    ├── source.rs     # Directory/ISO VolumeSource, sibling discovery, path sanitization, extras readers
+    ├── verify.rs     # Streaming multi-volume BLAKE3 chunk/stream/file verifier
+    ├── extract.rs    # Streaming zstd -> tar extraction & restore_archive
+    └── store_register.rs # Post-restore store snapshot & adapter registration helper
+
+crates/coldshelf-cli/src/
+├── main.rs           # Clap CLI definition & dispatch
+└── commands/         # Modular command handlers (mod.rs, scan.rs, archive.rs, vault.rs, restore.rs, media.rs)
+
+src-tauri/src/
+├── lib.rs            # Tauri v2 builder, protocol-asset & command registration
+├── state.rs          # Persisted AppSettings & thread-safe AppState
+├── watcher.rs        # Removable media & ISO polling watcher
+└── commands/         # Modular IPC command handlers (mod.rs, library.rs, archive.rs, restore.rs, vault.rs, storage.rs, accounts.rs, media.rs)
 ```
 
 ---
@@ -148,6 +170,11 @@ Each store adapter implements:
 | `coldshelf://media-removed` | `{ mountPath }` | Removable drive or ISO unmounted/ejected. |
 | `coldshelf://metadata-updated` | `{ gameKey, metadata, completed, total }` | Progressive background completion of keyless metadata/artwork enrichment. |
 
+### 4.3 Rust <-> TypeScript IPC Type Contract Synchronization & Asset Protocol (Phase 2.8)
+- Shared IPC DTOs and enums in `coldshelf-core` and `src-tauri` derive `ts_rs::TS` behind the default `ts-bindings` feature (using explicit `number` mappings for `u64`/`usize` fields).
+- `src-tauri/tests/ipc_contract.rs` deterministically renders [src/types/generated/ipc-types.ts](./src/types/generated/ipc-types.ts) (regenerable via `UPDATE_TS_BINDINGS=1 cargo test -p coldshelf-app --test ipc_contract`) and fails CI if the checked-in TypeScript contract drifts from Rust structs or serde JSON `camelCase` / `snake_case` wire schemas. [src/types/ipc.ts](./src/types/ipc.ts) re-exports all generated types alongside `invoke`/`listen` wrappers and browser preview mocks.
+- Production Tauri builds enable `protocol-asset` with an explicit `app.security.assetProtocol.scope` in `src-tauri/tauri.conf.json` covering `$APPCONFIG/cache/**`, `$CONFIG/coldshelf/cache/**`, `**/.coldshelf/artwork/**`, and `**/.coldshelf/extras/**`.
+
 ---
 
 ## 5. Frontend Architecture (`src/`)
@@ -156,10 +183,13 @@ Each store adapter implements:
 - **Localization (`i18n`):**
   - Default language: `en` (`src/i18n/locales/en.json`).
   - First-class secondary language: `tr` (`src/i18n/locales/tr.json`).
-  - **Zero hardcoded UI strings** in React components; enforced across all views.
-- **Console-Inspired Navigation & Visual Polish (`Phase 2.5`):**
-  - Keyboard-first focus rings (`focus-visible`) and logical navigation rail (`Library`, `Cold Storage`, `Archive`, `Restore`, `Print Box Art`, `Settings`).
-  - Interactive `useGamepad` hook polling `navigator.getGamepads()` for D-pad (`ArrowLeft`/`ArrowRight`) and face buttons (`A` Confirm / `B` Cancel) in `ShelfView` and `MediaRitualOverlay`.
+  - **Zero hardcoded UI strings** in React components; enforced across all views via `i18n.parity.test.ts`.
+- **Modular Wizard & Settings Components (`Phase 2.8`):**
+  - `src/components/archive-wizard/`: `ArchiveWizard.tsx`, `DriveAndIsoSelector.tsx`, `VaultPlannerPanel.tsx`, `ExtrasSelector.tsx`, `ArchiveProgressPanel.tsx`, `types.ts`, `index.ts`.
+  - `src/components/settings/`: `SettingsView.tsx`, `GeneralSettings.tsx`, `StorePathsSettings.tsx`, `AccountsSettings.tsx`, `MetadataSettings.tsx`, `index.ts`.
+- **Console-Inspired Navigation & Visual Polish (`Phase 2.5`–`2.7`):**
+  - Keyboard-first focus rings (`focus-visible`) and top console navigation (`Library`, `Cold Storage`, `Physical Shelf`, `Print Box Art`, `Settings`) with slide-over `ArchiveWizard` / `RestoreWizard` hardware drawers.
+  - Interactive `useGamepad` + `useInputMode` hooks polling `navigator.getGamepads()` and rendering the adaptive `ConsoleHudFooter.tsx`.
   - Visual/Audio modules: `src/utils/ambientPalette.ts` (HTML5 Canvas RGB sampler driving `--ambient-*` CSS variables), `src/utils/soundFx.ts` (Web Audio API lock-in chime), `src/components/StatsHeroStrip.tsx`, `src/components/ShelfView.tsx` (CSS 3D `rotateY` case inspector), `src/components/MediaRitualOverlay.tsx`, and `src/components/ExtrasViewer.tsx`.
 
 ---

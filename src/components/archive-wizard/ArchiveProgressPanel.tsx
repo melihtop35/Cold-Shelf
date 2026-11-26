@@ -1,0 +1,93 @@
+import { CheckCircle2 } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import {
+  formatBytes,
+  type JobProgressEvent,
+  type PackResult,
+  type VaultPackResult,
+} from "../../types/ipc";
+
+interface ArchiveProgressPanelProps {
+  activeJobId: string | null;
+  progress: JobProgressEvent | null;
+  error: string | null;
+  singleResult: PackResult | null;
+  vaultResult: VaultPackResult | null;
+}
+
+export function ArchiveProgressPanel({
+  activeJobId,
+  progress,
+  error,
+  singleResult,
+  vaultResult,
+}: ArchiveProgressPanelProps) {
+  const { t } = useTranslation();
+
+  const pct =
+    progress && progress.totalBytes > 0
+      ? Math.min(100, Math.round((progress.bytesProcessed / progress.totalBytes) * 100))
+      : 0;
+
+  return (
+    <>
+      {progress && activeJobId && (
+        <div className="space-y-2 rounded-md border border-white/10 bg-[#111318] p-4 font-mono">
+          <div className="flex justify-between text-xs text-zinc-300">
+            <span>{t("views.archive.progressPhase", { phase: progress.phase })}</span>
+            <span>{pct}%</span>
+          </div>
+          <div className="h-2 w-full overflow-hidden rounded-sm bg-[#181B22]">
+            <div className="h-full bg-amber-500 transition-all" style={{ width: `${pct}%` }} />
+          </div>
+          <p className="truncate text-xs text-zinc-400">
+            {t("views.archive.progressStats", {
+              processed: formatBytes(progress.bytesProcessed),
+              total: formatBytes(progress.totalBytes),
+              speed: formatBytes(progress.bytesPerSec),
+              eta: progress.etaSeconds ?? 0,
+            })}{" "}
+            · {progress.currentFile}
+          </p>
+        </div>
+      )}
+
+      {error && (
+        <div className="rounded-sm border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-300">
+          {t("common.errorPrefix")}: {error}
+        </div>
+      )}
+
+      {singleResult && (
+        <div className="space-y-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs text-emerald-200">
+          <div className="flex items-center gap-2 font-semibold">
+            <CheckCircle2 className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+            <span>{t("views.archive.completedTitle")}</span>
+          </div>
+          <p className="font-mono">
+            {t("views.archive.completedBody", {
+              volumes: singleResult.volumeCount,
+              hash: singleResult.streamBlake3,
+            })}
+          </p>
+        </div>
+      )}
+
+      {vaultResult && (
+        <div className="space-y-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs text-emerald-200">
+          <div className="flex items-center gap-2 font-semibold">
+            <CheckCircle2 className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+            <span>{t("views.archive.vaultCompletedTitle")}</span>
+          </div>
+          <p className="font-mono">
+            {t("views.archive.vaultCompletedBody", {
+              label: vaultResult.vaultLabel,
+              count: vaultResult.totalGamesInVault,
+              compressed: formatBytes(vaultResult.totalCompressedBytes),
+            })}
+          </p>
+        </div>
+      )}
+    </>
+  );
+}

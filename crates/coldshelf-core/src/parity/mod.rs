@@ -1,16 +1,34 @@
 use crate::error::{ColdShelfError, Result};
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::fs::{self, File, OpenOptions};
+use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 use walkdir::WalkDir;
 
 const PARITY_DIR_REL: &str = ".coldshelf/parity";
 const PARITY_META_FILE: &str = "parity_meta.json";
 const DEFAULT_DATA_SHARDS: usize = 16;
+const DEFAULT_STRIPE_BYTES: usize = 4 * 1024 * 1024;
+const SMALL_STRIPE_BYTES: usize = 2 * 1024 * 1024;
+const SUBBLOCK_BYTES: usize = 64 * 1024;
+const IO_BUF_BYTES: usize = 1024 * 1024;
+
+/// Precomputed 64 KiB `GF(2^8)` multiplication lookup table (`0x11D` polynomial).
+static GF_MUL_TABLE: LazyLock<Box<[[u8; 256]; 256]>> = LazyLock::new(|| {
+    let mut table = Box::new([[0u8; 256]; 256]);
+    for (a, row) in table.iter_mut().enumerate() {
+        for (b, cell) in row.iter_mut().enumerate() {
+            *cell = gf_mul(a as u8, b as u8);
+        }
+    }
+    table
+});
 
 /// Overall bit-rot health classification for an archive volume.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum ShelfHealthStatus {
     Healthy,
@@ -45,14 +63,19 @@ pub struct ParityPayloadFile {
 
 /// Diagnostic report returned by `scan_shelf_health`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ShelfHealthReport {
     pub volume_dir: PathBuf,
     pub status: ShelfHealthStatus,
     pub redundancy_pct: u8,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub total_data_shards: usize,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub total_parity_shards: usize,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number[]"))]
     pub damaged_data_shards: Vec<usize>,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number[]"))]
     pub damaged_parity_shards: Vec<usize>,
     pub damaged_files: Vec<String>,
     pub message: String,
@@ -60,11 +83,14 @@ pub struct ShelfHealthReport {
 
 /// Result returned by `repair_shelf_volume`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ShelfRepairReport {
     pub volume_dir: PathBuf,
     pub repaired: bool,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub repaired_data_shards: usize,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub repaired_parity_shards: usize,
     pub final_status: ShelfHealthStatus,
     pub message: String,
@@ -165,23 +191,49 @@ fn invert_gf_matrix(mut a: Vec<Vec<u8>>) -> Result<Vec<Vec<u8>>> {
     Ok(inv)
 }
 
-fn mul_row_by_shards(coeffs: &[u8], shards: &[&[u8]], shard_size: usize) -> Vec<u8> {
-    let mut out = vec![0u8; shard_size];
-    for (&coeff, &shard) in coeffs.iter().zip(shards.iter()) {
-        if coeff == 0 {
-            continue;
-        }
-        if coeff == 1 {
-            for (dst, &src) in out.iter_mut().zip(shard.iter()) {
-                *dst ^= src;
+/// Computes `out[..] = sum_i coeffs[i] * shards[i][..]` in parallel 64 KiB L1/L2-friendly sub-blocks
+/// using the precomputed `GF_MUL_TABLE` lookup table.
+fn mul_row_into_parallel(coeffs: &[u8], shards: &[&[u8]], out: &mut [u8]) {
+    let table = &*GF_MUL_TABLE;
+    out.par_chunks_mut(SUBBLOCK_BYTES)
+        .enumerate()
+        .for_each(|(chunk_idx, out_chunk)| {
+            let start = chunk_idx * SUBBLOCK_BYTES;
+            let len = out_chunk.len();
+            out_chunk.fill(0);
+            for (&coeff, &shard) in coeffs.iter().zip(shards.iter()) {
+                if coeff == 0 {
+                    continue;
+                }
+                let src_slice = &shard[start..start + len];
+                if coeff == 1 {
+                    for (dst, &src) in out_chunk.iter_mut().zip(src_slice.iter()) {
+                        *dst ^= src;
+                    }
+                } else {
+                    let mul_row = &table[coeff as usize];
+                    for (dst, &src) in out_chunk.iter_mut().zip(src_slice.iter()) {
+                        *dst ^= mul_row[src as usize];
+                    }
+                }
             }
-        } else {
-            for (dst, &src) in out.iter_mut().zip(shard.iter()) {
-                *dst ^= gf_mul(coeff, src);
-            }
+        });
+}
+
+/// Streaming BLAKE3 hash of a single file using a reusable I/O buffer (never loads full file into RAM).
+fn stream_hash_file(path: &Path, buf: &mut [u8]) -> Result<(u64, String)> {
+    let mut file = File::open(path)?;
+    let mut hasher = blake3::Hasher::new();
+    let mut total = 0u64;
+    loop {
+        let n = file.read(buf)?;
+        if n == 0 {
+            break;
         }
+        hasher.update(&buf[..n]);
+        total += n as u64;
     }
-    out
+    Ok((total, hasher.finalize().to_hex().to_string()))
 }
 
 fn collect_payload_files_sorted(volume_dir: &Path) -> Result<Vec<ParityPayloadFile>> {
@@ -204,56 +256,175 @@ fn collect_payload_files_sorted(volume_dir: &Path) -> Result<Vec<ParityPayloadFi
     }
     rel_paths.sort();
 
+    let mut io_buf = vec![0u8; IO_BUF_BYTES];
     let mut files = Vec::with_capacity(rel_paths.len());
     for rel in rel_paths {
         let full = volume_dir.join(&rel);
-        let bytes = fs::read(&full)?;
-        let hash = blake3::hash(&bytes).to_hex().to_string();
+        let (size_bytes, hash) = stream_hash_file(&full, &mut io_buf)?;
         files.push(ParityPayloadFile {
             relative_path: rel,
-            size_bytes: bytes.len() as u64,
+            size_bytes,
             blake3: hash,
         });
     }
     Ok(files)
 }
 
-fn read_concatenated_payload(
-    volume_dir: &Path,
-    files: &[ParityPayloadFile],
-    shard_size: usize,
-    k: usize,
-) -> Result<(Vec<Vec<u8>>, Vec<bool>)> {
-    let mut blocks = vec![vec![0u8; shard_size]; k];
-    let mut file_intact = Vec::with_capacity(files.len());
-    let mut stream = Vec::new();
+#[derive(Debug, Clone)]
+struct PayloadSegment {
+    full_path: PathBuf,
+    logical_start: u64,
+    size_bytes: u64,
+}
 
-    for pf in files {
-        let path = volume_dir.join(&pf.relative_path);
-        match fs::read(&path) {
-            Ok(mut bytes) => {
-                let hash_ok =
-                    bytes.len() as u64 == pf.size_bytes && blake3::hash(&bytes).to_hex().as_str() == pf.blake3;
-                file_intact.push(hash_ok);
-                bytes.resize(pf.size_bytes as usize, 0);
-                stream.extend_from_slice(&bytes);
-            }
-            Err(_) => {
-                file_intact.push(false);
-                stream.resize(stream.len() + pf.size_bytes as usize, 0);
-            }
+/// Seekable logical-stream reader over ordered payload files.
+/// Zero-fills past `total_data_bytes` or if a damaged file is missing/truncated on disk.
+struct LogicalPayloadReader {
+    segments: Vec<PayloadSegment>,
+    handles: Vec<Option<File>>,
+    total_data_bytes: u64,
+}
+
+impl LogicalPayloadReader {
+    fn open(volume_dir: &Path, files: &[ParityPayloadFile], total_data_bytes: u64) -> Self {
+        let mut segments = Vec::with_capacity(files.len());
+        let mut handles = Vec::with_capacity(files.len());
+        let keep_open = files.len() <= 64;
+        let mut cursor = 0u64;
+        for pf in files {
+            let full_path = volume_dir.join(&pf.relative_path);
+            let handle = if keep_open {
+                File::open(&full_path).ok()
+            } else {
+                None
+            };
+            segments.push(PayloadSegment {
+                full_path,
+                logical_start: cursor,
+                size_bytes: pf.size_bytes,
+            });
+            handles.push(handle);
+            cursor = cursor.saturating_add(pf.size_bytes);
+        }
+        Self {
+            segments,
+            handles,
+            total_data_bytes,
         }
     }
 
-    for (idx, block) in blocks.iter_mut().enumerate() {
-        let start = idx * shard_size;
-        if start < stream.len() {
-            let end = (start + shard_size).min(stream.len());
-            block[..end - start].copy_from_slice(&stream[start..end]);
+    fn read_range(&mut self, global_start: u64, out: &mut [u8]) -> Result<()> {
+        out.fill(0);
+        if out.is_empty() || global_start >= self.total_data_bytes {
+            return Ok(());
         }
+        let global_end = global_start
+            .saturating_add(out.len() as u64)
+            .min(self.total_data_bytes);
+
+        for (seg, handle_slot) in self.segments.iter().zip(self.handles.iter_mut()) {
+            let seg_end = seg.logical_start.saturating_add(seg.size_bytes);
+            if seg_end <= global_start {
+                continue;
+            }
+            if seg.logical_start >= global_end {
+                break;
+            }
+            let overlap_start = global_start.max(seg.logical_start);
+            let overlap_end = global_end.min(seg_end);
+            let file_off = overlap_start - seg.logical_start;
+            let buf_off = (overlap_start - global_start) as usize;
+            let len = (overlap_end - overlap_start) as usize;
+
+            let mut temp_file = None;
+            let file_ref = if let Some(f) = handle_slot.as_mut() {
+                f
+            } else if let Ok(f) = File::open(&seg.full_path) {
+                temp_file.insert(f)
+            } else {
+                continue;
+            };
+
+            if file_ref.seek(SeekFrom::Start(file_off)).is_err() {
+                continue;
+            }
+            let target = &mut out[buf_off..buf_off + len];
+            let mut filled = 0usize;
+            while filled < len {
+                match file_ref.read(&mut target[filled..]) {
+                    Ok(0) => break,
+                    Ok(n) => filled += n,
+                    Err(_) => break,
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Seekable logical-stream writer over ordered payload files for streaming bit-rot repair.
+struct LogicalPayloadWriter {
+    segments: Vec<PayloadSegment>,
+    total_data_bytes: u64,
+}
+
+impl LogicalPayloadWriter {
+    fn prepare(volume_dir: &Path, files: &[ParityPayloadFile], total_data_bytes: u64) -> Result<Self> {
+        let mut segments = Vec::with_capacity(files.len());
+        let mut cursor = 0u64;
+        for pf in files {
+            let full_path = volume_dir.join(&pf.relative_path);
+            if let Some(parent) = full_path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let f = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(&full_path)?;
+            f.set_len(pf.size_bytes)?;
+            segments.push(PayloadSegment {
+                full_path,
+                logical_start: cursor,
+                size_bytes: pf.size_bytes,
+            });
+            cursor = cursor.saturating_add(pf.size_bytes);
+        }
+        Ok(Self {
+            segments,
+            total_data_bytes,
+        })
     }
 
-    Ok((blocks, file_intact))
+    fn write_range(&self, global_start: u64, data: &[u8]) -> Result<()> {
+        if data.is_empty() || global_start >= self.total_data_bytes {
+            return Ok(());
+        }
+        let global_end = global_start
+            .saturating_add(data.len() as u64)
+            .min(self.total_data_bytes);
+
+        for seg in &self.segments {
+            let seg_end = seg.logical_start.saturating_add(seg.size_bytes);
+            if seg_end <= global_start {
+                continue;
+            }
+            if seg.logical_start >= global_end {
+                break;
+            }
+            let overlap_start = global_start.max(seg.logical_start);
+            let overlap_end = global_end.min(seg_end);
+            let file_off = overlap_start - seg.logical_start;
+            let buf_off = (overlap_start - global_start) as usize;
+            let len = (overlap_end - overlap_start) as usize;
+
+            let mut f = OpenOptions::new().write(true).open(&seg.full_path)?;
+            f.seek(SeekFrom::Start(file_off))?;
+            f.write_all(&data[buf_off..buf_off + len])?;
+        }
+        Ok(())
+    }
 }
 
 fn parity_shard_path(volume_dir: &Path, parity_idx: usize) -> PathBuf {
@@ -262,8 +433,24 @@ fn parity_shard_path(volume_dir: &Path, parity_idx: usize) -> PathBuf {
         .join(format!("shard_p{parity_idx:03}.rs"))
 }
 
+fn choose_stripe_bytes(k: usize, m: usize) -> usize {
+    if k + m <= 32 {
+        DEFAULT_STRIPE_BYTES
+    } else {
+        SMALL_STRIPE_BYTES
+    }
+}
+
 /// Generates systematic Reed-Solomon `GF(2^8)` parity shards inside `<volume_dir>/.coldshelf/parity/`.
 pub fn generate_volume_parity(volume_dir: &Path, redundancy_pct: u8) -> Result<ParityMetadata> {
+    generate_volume_parity_with_stripe(volume_dir, redundancy_pct, None)
+}
+
+fn generate_volume_parity_with_stripe(
+    volume_dir: &Path,
+    redundancy_pct: u8,
+    stripe_override: Option<usize>,
+) -> Result<ParityMetadata> {
     let pct = redundancy_pct.clamp(5, 100);
     let payload_files = collect_payload_files_sorted(volume_dir)?;
     if payload_files.is_empty() {
@@ -284,25 +471,79 @@ pub fn generate_volume_parity(volume_dir: &Path, redundancy_pct: u8) -> Result<P
     let shard_size = (total_data_bytes as usize).div_ceil(k).max(1);
     let m = ((k * pct as usize).div_ceil(100)).clamp(2, 64);
 
-    let (data_blocks, _) = read_concatenated_payload(volume_dir, &payload_files, shard_size, k)?;
-    let data_refs: Vec<&[u8]> = data_blocks.iter().map(Vec::as_slice).collect();
     let matrix = build_systematic_matrix(k, m)?;
-
     let parity_dir = volume_dir.join(PARITY_DIR_REL);
     fs::create_dir_all(&parity_dir)?;
 
-    let data_block_hashes: Vec<String> = data_blocks
-        .iter()
-        .map(|b| blake3::hash(b).to_hex().to_string())
-        .collect();
+    let stripe_bytes = stripe_override
+        .unwrap_or_else(|| choose_stripe_bytes(k, m))
+        .max(1)
+        .min(shard_size);
 
-    let mut parity_block_hashes = Vec::with_capacity(m);
-    for p_idx in 0..m {
-        let shard = mul_row_by_shards(&matrix[k + p_idx], &data_refs, shard_size);
-        let hash = blake3::hash(&shard).to_hex().to_string();
-        fs::write(parity_shard_path(volume_dir, p_idx), &shard)?;
-        parity_block_hashes.push(hash);
+    let mut payload_reader = LogicalPayloadReader::open(volume_dir, &payload_files, total_data_bytes);
+    let mut data_stripes: Vec<Vec<u8>> = (0..k).map(|_| vec![0u8; stripe_bytes]).collect();
+    let mut parity_stripes: Vec<Vec<u8>> = (0..m).map(|_| vec![0u8; stripe_bytes]).collect();
+    let mut data_hashers: Vec<blake3::Hasher> = (0..k).map(|_| blake3::Hasher::new()).collect();
+    let mut parity_hashers: Vec<blake3::Hasher> = (0..m).map(|_| blake3::Hasher::new()).collect();
+
+    let mut parity_writers: Vec<BufWriter<File>> = (0..m)
+        .map(|p_idx| {
+            let f = File::create(parity_shard_path(volume_dir, p_idx))?;
+            Ok(BufWriter::with_capacity(IO_BUF_BYTES, f))
+        })
+        .collect::<Result<Vec<_>>>()?;
+
+    // Ensure lookup table is initialized once before entering parallel stripe loop.
+    let _ = &*GF_MUL_TABLE;
+
+    let mut offset = 0usize;
+    while offset < shard_size {
+        let len = (shard_size - offset).min(stripe_bytes);
+        for (idx, stripe) in data_stripes.iter_mut().enumerate() {
+            let global_off = (idx as u64)
+                .saturating_mul(shard_size as u64)
+                .saturating_add(offset as u64);
+            payload_reader.read_range(global_off, &mut stripe[..len])?;
+        }
+
+        let data_refs: Vec<&[u8]> = data_stripes.iter().map(|b| &b[..len]).collect();
+        data_hashers
+            .par_iter_mut()
+            .zip(data_refs.par_iter())
+            .for_each(|(hasher, slice)| {
+                hasher.update(slice);
+            });
+
+        for (p_idx, parity_buf) in parity_stripes.iter_mut().enumerate() {
+            mul_row_into_parallel(&matrix[k + p_idx], &data_refs, &mut parity_buf[..len]);
+        }
+
+        parity_hashers
+            .par_iter_mut()
+            .zip(parity_stripes.par_iter())
+            .for_each(|(hasher, buf)| {
+                hasher.update(&buf[..len]);
+            });
+
+        for (writer, buf) in parity_writers.iter_mut().zip(parity_stripes.iter()) {
+            writer.write_all(&buf[..len])?;
+        }
+
+        offset += len;
     }
+
+    for writer in &mut parity_writers {
+        writer.flush()?;
+    }
+
+    let data_block_hashes: Vec<String> = data_hashers
+        .into_iter()
+        .map(|h| h.finalize().to_hex().to_string())
+        .collect();
+    let parity_block_hashes: Vec<String> = parity_hashers
+        .into_iter()
+        .map(|h| h.finalize().to_hex().to_string())
+        .collect();
 
     let meta = ParityMetadata {
         version: 1,
@@ -331,7 +572,8 @@ fn load_parity_meta(volume_dir: &Path) -> Result<Option<ParityMetadata>> {
     Ok(Some(parsed))
 }
 
-/// Scans an archive volume directory against its stored parity metadata and BLAKE3 shard hashes.
+/// Scans an archive volume directory against its stored parity metadata and BLAKE3 shard hashes
+/// using bounded streaming I/O.
 pub fn scan_shelf_health(volume_dir: &Path) -> Result<ShelfHealthReport> {
     let Some(meta) = load_parity_meta(volume_dir)? else {
         return Ok(ShelfHealthReport {
@@ -347,27 +589,51 @@ pub fn scan_shelf_health(volume_dir: &Path) -> Result<ShelfHealthReport> {
         });
     };
 
-    let (data_blocks, intact_files) = read_concatenated_payload(
-        volume_dir,
-        &meta.payload_files,
-        meta.shard_size_bytes,
-        meta.data_shards,
-    )?;
-
+    let mut io_buf = vec![0u8; IO_BUF_BYTES];
     let mut damaged_files = Vec::new();
-    for (pf, &ok) in meta.payload_files.iter().zip(intact_files.iter()) {
+    for pf in &meta.payload_files {
+        let path = volume_dir.join(&pf.relative_path);
+        let ok = stream_hash_file(&path, &mut io_buf)
+            .map(|(sz, hash)| sz == pf.size_bytes && hash == pf.blake3)
+            .unwrap_or(false);
         if !ok {
             damaged_files.push(pf.relative_path.clone());
         }
     }
 
+    let k = meta.data_shards;
+    let shard_size = meta.shard_size_bytes;
+    let stripe_bytes = choose_stripe_bytes(k, meta.parity_shards).min(shard_size.max(1));
+    let mut payload_reader =
+        LogicalPayloadReader::open(volume_dir, &meta.payload_files, meta.total_data_bytes);
+    let mut data_stripes: Vec<Vec<u8>> = (0..k).map(|_| vec![0u8; stripe_bytes]).collect();
+    let mut data_hashers: Vec<blake3::Hasher> = (0..k).map(|_| blake3::Hasher::new()).collect();
+
+    let mut offset = 0usize;
+    while offset < shard_size {
+        let len = (shard_size - offset).min(stripe_bytes);
+        for (idx, stripe) in data_stripes.iter_mut().enumerate() {
+            let global_off = (idx as u64)
+                .saturating_mul(shard_size as u64)
+                .saturating_add(offset as u64);
+            payload_reader.read_range(global_off, &mut stripe[..len])?;
+        }
+        data_hashers
+            .par_iter_mut()
+            .zip(data_stripes.par_iter())
+            .for_each(|(hasher, buf)| {
+                hasher.update(&buf[..len]);
+            });
+        offset += len;
+    }
+
     let mut damaged_data_shards = Vec::new();
-    for (idx, (block, expected_hash)) in data_blocks
-        .iter()
+    for (idx, (hasher, expected_hash)) in data_hashers
+        .into_iter()
         .zip(meta.data_block_hashes.iter())
         .enumerate()
     {
-        if blake3::hash(block).to_hex().as_str() != expected_hash {
+        if hasher.finalize().to_hex().as_str() != expected_hash {
             damaged_data_shards.push(idx);
         }
     }
@@ -375,11 +641,8 @@ pub fn scan_shelf_health(volume_dir: &Path) -> Result<ShelfHealthReport> {
     let mut damaged_parity_shards = Vec::new();
     for (idx, expected_hash) in meta.parity_block_hashes.iter().enumerate() {
         let p_path = parity_shard_path(volume_dir, idx);
-        let ok = fs::read(&p_path)
-            .map(|bytes| {
-                bytes.len() == meta.shard_size_bytes
-                    && blake3::hash(&bytes).to_hex().as_str() == expected_hash
-            })
+        let ok = stream_hash_file(&p_path, &mut io_buf)
+            .map(|(sz, hash)| sz == shard_size as u64 && hash == *expected_hash)
             .unwrap_or(false);
         if !ok {
             damaged_parity_shards.push(idx);
@@ -430,7 +693,14 @@ pub fn scan_shelf_health(volume_dir: &Path) -> Result<ShelfHealthReport> {
     })
 }
 
-/// Repairs bit-rot in payload chunks and/or parity shards using surviving `GF(2^8)` shards.
+#[derive(Debug, Clone, Copy)]
+enum SurvivingSource {
+    Data(usize),
+    Parity(usize),
+}
+
+/// Repairs bit-rot in payload chunks and/or parity shards using surviving `GF(2^8)` shards
+/// via bounded streaming stripes.
 pub fn repair_shelf_volume(volume_dir: &Path) -> Result<ShelfRepairReport> {
     let report = scan_shelf_health(volume_dir)?;
     if report.status == ShelfHealthStatus::Healthy {
@@ -452,25 +722,19 @@ pub fn repair_shelf_volume(volume_dir: &Path) -> Result<ShelfRepairReport> {
     })?;
     let k = meta.data_shards;
     let m = meta.parity_shards;
+    let shard_size = meta.shard_size_bytes;
     let matrix = build_systematic_matrix(k, m)?;
 
-    let (current_data, _) = read_concatenated_payload(
-        volume_dir,
-        &meta.payload_files,
-        meta.shard_size_bytes,
-        k,
-    )?;
-
     let mut chosen_rows: Vec<Vec<u8>> = Vec::with_capacity(k);
-    let mut chosen_shards: Vec<Vec<u8>> = Vec::with_capacity(k);
+    let mut chosen_sources: Vec<SurvivingSource> = Vec::with_capacity(k);
 
-    for (idx, block) in current_data.iter().enumerate() {
+    for (idx, row) in matrix.iter().enumerate().take(k) {
         if chosen_rows.len() == k {
             break;
         }
         if !report.damaged_data_shards.contains(&idx) {
-            chosen_rows.push(matrix[idx].clone());
-            chosen_shards.push(block.clone());
+            chosen_rows.push(row.clone());
+            chosen_sources.push(SurvivingSource::Data(idx));
         }
     }
 
@@ -479,9 +743,8 @@ pub fn repair_shelf_volume(volume_dir: &Path) -> Result<ShelfRepairReport> {
             break;
         }
         if !report.damaged_parity_shards.contains(&p_idx) {
-            let bytes = fs::read(parity_shard_path(volume_dir, p_idx))?;
             chosen_rows.push(matrix[k + p_idx].clone());
-            chosen_shards.push(bytes);
+            chosen_sources.push(SurvivingSource::Parity(p_idx));
         }
     }
 
@@ -492,42 +755,106 @@ pub fn repair_shelf_volume(volume_dir: &Path) -> Result<ShelfRepairReport> {
     }
 
     let inv = invert_gf_matrix(chosen_rows)?;
-    let shard_refs: Vec<&[u8]> = chosen_shards.iter().map(Vec::as_slice).collect();
+    let stripe_bytes = choose_stripe_bytes(k, m).min(shard_size.max(1));
 
-    let mut recovered_data = Vec::with_capacity(k);
-    for inv_row in &inv {
-        recovered_data.push(mul_row_by_shards(inv_row, &shard_refs, meta.shard_size_bytes));
-    }
+    let mut payload_reader =
+        LogicalPayloadReader::open(volume_dir, &meta.payload_files, meta.total_data_bytes);
+    let payload_writer =
+        LogicalPayloadWriter::prepare(volume_dir, &meta.payload_files, meta.total_data_bytes)?;
 
-    // Reassemble original concatenated byte stream and restore every payload file cleanly.
-    let mut stream = Vec::with_capacity(meta.total_data_bytes as usize);
-    for block in &recovered_data {
-        let remaining = (meta.total_data_bytes as usize).saturating_sub(stream.len());
-        if remaining == 0 {
-            break;
-        }
-        let take = remaining.min(block.len());
-        stream.extend_from_slice(&block[..take]);
-    }
+    let mut parity_readers: Vec<Option<File>> = (0..m)
+        .map(|p_idx| {
+            if chosen_sources
+                .iter()
+                .any(|s| matches!(s, SurvivingSource::Parity(idx) if *idx == p_idx))
+            {
+                File::open(parity_shard_path(volume_dir, p_idx)).ok()
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    let mut parity_writers: Vec<(usize, BufWriter<File>)> = report
+        .damaged_parity_shards
+        .iter()
+        .map(|&p_idx| {
+            let f = File::create(parity_shard_path(volume_dir, p_idx))?;
+            Ok((p_idx, BufWriter::with_capacity(IO_BUF_BYTES, f)))
+        })
+        .collect::<Result<Vec<_>>>()?;
+
+    let mut surviving_stripes: Vec<Vec<u8>> = (0..k).map(|_| vec![0u8; stripe_bytes]).collect();
+    let mut full_data_stripes: Vec<Vec<u8>> = (0..k).map(|_| vec![0u8; stripe_bytes]).collect();
+    let mut parity_out_buf = vec![0u8; stripe_bytes];
+    let need_all_data_stripes = !report.damaged_parity_shards.is_empty();
+
+    let _ = &*GF_MUL_TABLE;
 
     let mut offset = 0usize;
-    for pf in &meta.payload_files {
-        let len = pf.size_bytes as usize;
-        let full_path = volume_dir.join(&pf.relative_path);
-        if let Some(parent) = full_path.parent() {
-            fs::create_dir_all(parent)?;
+    while offset < shard_size {
+        let len = (shard_size - offset).min(stripe_bytes);
+        for (slot, src) in surviving_stripes.iter_mut().zip(chosen_sources.iter()) {
+            let buf = &mut slot[..len];
+            match *src {
+                SurvivingSource::Data(d_idx) => {
+                    let global_off = (d_idx as u64)
+                        .saturating_mul(shard_size as u64)
+                        .saturating_add(offset as u64);
+                    payload_reader.read_range(global_off, buf)?;
+                }
+                SurvivingSource::Parity(p_idx) => {
+                    let file = parity_readers[p_idx].as_mut().ok_or_else(|| {
+                        ColdShelfError::InvalidPath(format!(
+                            "Surviving parity shard {p_idx} unreadable during repair."
+                        ))
+                    })?;
+                    file.seek(SeekFrom::Start(offset as u64))?;
+                    file.read_exact(buf)?;
+                }
+            }
         }
-        let mut f = File::create(&full_path)?;
-        f.write_all(&stream[offset..offset + len])?;
-        f.flush()?;
+
+        let surviving_refs: Vec<&[u8]> = surviving_stripes.iter().map(|b| &b[..len]).collect();
+
+        if need_all_data_stripes {
+            for (d_idx, data_buf) in full_data_stripes.iter_mut().enumerate() {
+                if let Some(surv_pos) = chosen_sources
+                    .iter()
+                    .position(|s| matches!(s, SurvivingSource::Data(idx) if *idx == d_idx))
+                {
+                    data_buf[..len].copy_from_slice(&surviving_stripes[surv_pos][..len]);
+                } else {
+                    mul_row_into_parallel(&inv[d_idx], &surviving_refs, &mut data_buf[..len]);
+                }
+                if report.damaged_data_shards.contains(&d_idx) {
+                    let global_off = (d_idx as u64)
+                        .saturating_mul(shard_size as u64)
+                        .saturating_add(offset as u64);
+                    payload_writer.write_range(global_off, &data_buf[..len])?;
+                }
+            }
+
+            let data_refs: Vec<&[u8]> = full_data_stripes.iter().map(|b| &b[..len]).collect();
+            for (p_idx, writer) in &mut parity_writers {
+                mul_row_into_parallel(&matrix[k + *p_idx], &data_refs, &mut parity_out_buf[..len]);
+                writer.write_all(&parity_out_buf[..len])?;
+            }
+        } else {
+            for &d_idx in &report.damaged_data_shards {
+                mul_row_into_parallel(&inv[d_idx], &surviving_refs, &mut full_data_stripes[0][..len]);
+                let global_off = (d_idx as u64)
+                    .saturating_mul(shard_size as u64)
+                    .saturating_add(offset as u64);
+                payload_writer.write_range(global_off, &full_data_stripes[0][..len])?;
+            }
+        }
+
         offset += len;
     }
 
-    // Regenerate any damaged parity shards from recovered data blocks.
-    let recovered_refs: Vec<&[u8]> = recovered_data.iter().map(Vec::as_slice).collect();
-    for &p_idx in &report.damaged_parity_shards {
-        let shard = mul_row_by_shards(&matrix[k + p_idx], &recovered_refs, meta.shard_size_bytes);
-        fs::write(parity_shard_path(volume_dir, p_idx), &shard)?;
+    for (_, writer) in &mut parity_writers {
+        writer.flush()?;
     }
 
     let post_scan = scan_shelf_health(volume_dir)?;
@@ -541,25 +868,37 @@ pub fn repair_shelf_volume(volume_dir: &Path) -> Result<ShelfRepairReport> {
     })
 }
 
-/// Utility helper for corrupting a specific byte offset (used in parity self-tests).
-#[allow(dead_code)]
-fn corrupt_bytes_at(path: &Path, offset: u64, xor_mask: u8, count: usize) -> Result<()> {
-    let mut file = fs::OpenOptions::new().read(true).write(true).open(path)?;
-    file.seek(SeekFrom::Start(offset))?;
-    let mut buf = vec![0u8; count];
-    let n = file.read(&mut buf)?;
-    for b in &mut buf[..n] {
-        *b ^= xor_mask;
-    }
-    file.seek(SeekFrom::Start(offset))?;
-    file.write_all(&buf[..n])?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    fn corrupt_bytes_at(path: &Path, offset: u64, xor_mask: u8, count: usize) -> Result<()> {
+        let mut file = OpenOptions::new().read(true).write(true).open(path)?;
+        file.seek(SeekFrom::Start(offset))?;
+        let mut buf = vec![0u8; count];
+        let n = file.read(&mut buf)?;
+        for b in &mut buf[..n] {
+            *b ^= xor_mask;
+        }
+        file.seek(SeekFrom::Start(offset))?;
+        file.write_all(&buf[..n])?;
+        Ok(())
+    }
+
+    /// Reference single-threaded full-buffer GF(2^8) parity calculation for compatibility tests.
+    fn naive_mul_row_by_shards(coeffs: &[u8], shards: &[&[u8]], shard_size: usize) -> Vec<u8> {
+        let mut out = vec![0u8; shard_size];
+        for (&coeff, &shard) in coeffs.iter().zip(shards.iter()) {
+            if coeff == 0 {
+                continue;
+            }
+            for (dst, &src) in out.iter_mut().zip(shard.iter()) {
+                *dst ^= gf_mul(coeff, src);
+            }
+        }
+        out
+    }
 
     #[test]
     fn generates_parity_and_repairs_multi_shard_bit_rot() {
@@ -602,7 +941,6 @@ mod tests {
         fs::write(vol.join("payload/data.tar.zst.001"), vec![0x42u8; 4096]).unwrap();
 
         let meta = generate_volume_parity(&vol, 10).unwrap();
-        // Corrupt every data shard + every parity shard
         fs::write(vol.join("payload/data.tar.zst.001"), vec![0x00u8; 4096]).unwrap();
         for p in 0..meta.parity_shards {
             fs::write(parity_shard_path(&vol, p), vec![0x00u8; meta.shard_size_bytes]).unwrap();
@@ -611,5 +949,81 @@ mod tests {
         let report = scan_shelf_health(&vol).unwrap();
         assert_eq!(report.status, ShelfHealthStatus::DamagedUnrepairable);
         assert!(repair_shelf_volume(&vol).is_err());
+    }
+
+    #[test]
+    fn streaming_encoder_matches_naive_reference_byte_for_byte() {
+        let tmp = tempdir().unwrap();
+        let vol = tmp.path().join("VolRef");
+        fs::create_dir_all(vol.join("payload")).unwrap();
+
+        let data_a: Vec<u8> = (0..25_003).map(|i| ((i * 53 + 7) % 256) as u8).collect();
+        let data_b: Vec<u8> = (0..17_777).map(|i| ((i * 97 + 31) % 256) as u8).collect();
+        fs::write(vol.join("payload/data.tar.zst.001"), &data_a).unwrap();
+        fs::write(vol.join("payload/data.tar.zst.002"), &data_b).unwrap();
+
+        // Force small 512-byte stripes so multiple stripes execute.
+        let meta = generate_volume_parity_with_stripe(&vol, 15, Some(512)).unwrap();
+        let k = meta.data_shards;
+        let m = meta.parity_shards;
+        let shard_size = meta.shard_size_bytes;
+        let matrix = build_systematic_matrix(k, m).unwrap();
+
+        let mut stream = Vec::with_capacity(data_a.len() + data_b.len());
+        stream.extend_from_slice(&data_a);
+        stream.extend_from_slice(&data_b);
+        let mut ref_blocks = vec![vec![0u8; shard_size]; k];
+        for (idx, block) in ref_blocks.iter_mut().enumerate() {
+            let start = idx * shard_size;
+            if start < stream.len() {
+                let end = (start + shard_size).min(stream.len());
+                block[..end - start].copy_from_slice(&stream[start..end]);
+            }
+        }
+        let ref_slices: Vec<&[u8]> = ref_blocks.iter().map(Vec::as_slice).collect();
+
+        for p_idx in 0..m {
+            let expected = naive_mul_row_by_shards(&matrix[k + p_idx], &ref_slices, shard_size);
+            let actual = fs::read(parity_shard_path(&vol, p_idx)).unwrap();
+            assert_eq!(actual, expected, "parity shard {p_idx} differed from reference");
+        }
+    }
+
+    #[test]
+    fn multi_file_multi_stripe_repair_restores_across_stripe_boundaries() {
+        let tmp = tempdir().unwrap();
+        let vol = tmp.path().join("VolMulti");
+        fs::create_dir_all(vol.join("payload")).unwrap();
+
+        let f1: Vec<u8> = (0..13_500).map(|i| ((i * 19 + 5) % 251) as u8).collect();
+        let f2: Vec<u8> = (0..29_100).map(|i| ((i * 41 + 11) % 251) as u8).collect();
+        let f3: Vec<u8> = (0..8_900).map(|i| ((i * 73 + 29) % 251) as u8).collect();
+
+        let p1 = vol.join("payload/data.tar.zst.001");
+        let p2 = vol.join("payload/data.tar.zst.002");
+        let p3 = vol.join("payload/data.tar.zst.003");
+        fs::write(&p1, &f1).unwrap();
+        fs::write(&p2, &f2).unwrap();
+        fs::write(&p3, &f3).unwrap();
+
+        let meta = generate_volume_parity_with_stripe(&vol, 25, Some(700)).unwrap();
+        assert!(meta.shard_size_bytes > 700 * 3);
+        assert!(meta.parity_shards >= 4);
+
+        // Corrupt across stripe boundary in file 2 + corrupt file 1 + corrupt 1 parity shard
+        corrupt_bytes_at(&p1, 500, 0x3C, 128).unwrap();
+        corrupt_bytes_at(&p2, 650, 0xA5, 300).unwrap();
+        corrupt_bytes_at(&parity_shard_path(&vol, 0), 600, 0xFF, 250).unwrap();
+
+        let damaged = scan_shelf_health(&vol).unwrap();
+        assert_eq!(damaged.status, ShelfHealthStatus::DamagedRepairable);
+        assert!(!damaged.damaged_files.is_empty());
+
+        let repair = repair_shelf_volume(&vol).unwrap();
+        assert!(repair.repaired);
+        assert_eq!(repair.final_status, ShelfHealthStatus::Healthy);
+        assert_eq!(fs::read(&p1).unwrap(), f1);
+        assert_eq!(fs::read(&p2).unwrap(), f2);
+        assert_eq!(fs::read(&p3).unwrap(), f3);
     }
 }

@@ -9,6 +9,7 @@ pub const MAX_CHUNK_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
 /// Supported game store sources (Xbox/UWP is explicitly out of scope).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum StoreKind {
     Steam,
@@ -20,6 +21,7 @@ pub enum StoreKind {
 
 /// Target operating system of the archived game installation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum Platform {
     Windows,
@@ -39,9 +41,12 @@ impl Platform {
 
 /// Media capacity presets supported by the Smart Media Advisor, Splitter, and ISO Builder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum MediaPreset {
     SingleDrive,
+    #[serde(rename = "cd_700", alias = "cd700")]
+    #[cfg_attr(feature = "ts-bindings", ts(rename = "cd_700"))]
     Cd700,
     Dvd5,
     Dvd9,
@@ -67,6 +72,7 @@ impl MediaPreset {
 
 /// Format identifier for preserved store manifest metadata.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum StoreManifestFormat {
     SteamAcf,
@@ -78,6 +84,7 @@ pub enum StoreManifestFormat {
 
 /// Installed game entry discovered by a store scanner.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct GameEntry {
     pub title: String,
@@ -86,13 +93,16 @@ pub struct GameEntry {
     pub build_version: String,
     pub install_path: PathBuf,
     pub install_dir_name: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub executable_rel_path: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub size_bytes: u64,
     pub platform: Platform,
 }
 
 /// Compact summary of a detected `coldshelf.toml` on a mounted storage device.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiveManifestSummary {
     pub archive_id: String,
@@ -101,7 +111,9 @@ pub struct ArchiveManifestSummary {
     pub build_version: String,
     pub volume_index: u32,
     pub total_volumes: u32,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub original_size_bytes: u64,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub compressed_size_bytes: u64,
 }
 
@@ -122,6 +134,7 @@ impl From<&ArchiveManifest> for ArchiveManifestSummary {
 
 /// Physical ColdShelf archive record persisted in the local SQLite catalog.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ShelfArchiveRecord {
     pub archive_id: String,
@@ -132,13 +145,17 @@ pub struct ShelfArchiveRecord {
     pub media_label: String,
     pub shelf_id: Option<String>,
     pub volume_count: u32,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub original_size_bytes: u64,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub compressed_size_bytes: u64,
     pub archive_path: String,
     pub archived_at: DateTime<Utc>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub vault_id: Option<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub vault_label: Option<String>,
 }
 
@@ -154,6 +171,7 @@ pub struct OwnedCloudGame {
 
 /// Three independent lifecycle flags tracked per game in the Unified Library view.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct GameLibraryStatus {
     pub installed: bool,
@@ -163,6 +181,7 @@ pub struct GameLibraryStatus {
 
 /// Rich game metadata and local artwork paths resolved by the 3-tier keyless engine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct GameRichMetadata {
     pub game_key: String,
@@ -171,6 +190,7 @@ pub struct GameRichMetadata {
     pub developer: Option<String>,
     pub publisher: Option<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub franchise: Option<String>,
     pub release_year: Option<String>,
     #[serde(default)]
@@ -185,6 +205,7 @@ pub struct GameRichMetadata {
 
 /// Unified game entry merging local installs, physical ColdShelf archives, and linked cloud ownership.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct UnifiedGameEntry {
     pub title: String,
@@ -194,23 +215,27 @@ pub struct UnifiedGameEntry {
     pub install_path: Option<PathBuf>,
     pub install_dir_name: Option<String>,
     pub executable_rel_path: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub size_bytes: u64,
     pub platform: Platform,
     pub status: GameLibraryStatus,
     pub shelf_archives: Vec<ShelfArchiveRecord>,
     pub installed_game: Option<GameEntry>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub metadata: Option<GameRichMetadata>,
 }
 
 /// `[game]` table inside `coldshelf.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 pub struct GameMetadata {
     pub title: String,
     pub store: StoreKind,
     pub store_app_id: String,
     pub build_version: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub executable_rel_path: Option<String>,
     pub original_install_dir: String,
     pub platform: Platform,
@@ -218,9 +243,13 @@ pub struct GameMetadata {
 
 /// `[archive]` table inside `coldshelf.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 pub struct ArchiveSummary {
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub original_size_bytes: u64,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub compressed_size_bytes: u64,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub file_count: u64,
     pub compression_algo: String,
     pub compression_level: i32,
@@ -231,14 +260,17 @@ pub struct ArchiveSummary {
 
 /// Individual payload chunk entry under `[[volume.chunks]]`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 pub struct ChunkEntry {
     pub path: String,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub size_bytes: u64,
     pub blake3: String,
 }
 
 /// `[volume]` table inside `coldshelf.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 pub struct VolumeInfo {
     pub index: u32,
     pub total: u32,
@@ -249,6 +281,7 @@ pub struct VolumeInfo {
 
 /// `[store_manifest]` table inside `coldshelf.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 pub struct StoreManifestRef {
     pub format: StoreManifestFormat,
     #[serde(default)]
@@ -266,10 +299,12 @@ pub trait ProgressReporter: Send + Sync {
 /// Metadata entry for optional user-supplied manual, map, screenshot, or save files
 /// stored inside `.coldshelf/extras/` (`coldshelf.toml` v1.1 `[extensions.extras]`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ExtraFileEntry {
     pub relative_path: String,
     pub file_name: String,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub size_bytes: u64,
     pub mime_type: String,
     pub blake3: String,
@@ -277,12 +312,18 @@ pub struct ExtraFileEntry {
 
 /// Aggregated physical preservation telemetry displayed on the Library/Shelf Hero Strip.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogStats {
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub archived_count: usize,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub total_original_bytes: u64,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub total_compressed_bytes: u64,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub total_saved_bytes: u64,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub verified_or_parity_count: usize,
     pub health_pct: u8,
 }

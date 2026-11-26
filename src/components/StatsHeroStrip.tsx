@@ -1,4 +1,5 @@
 import { Disc3, HardDrive, ShieldCheck } from "lucide-react";
+import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { formatBytes, type CatalogStats } from "../types/ipc";
 
@@ -6,7 +7,7 @@ interface StatsHeroStripProps {
   stats: CatalogStats;
 }
 
-export function StatsHeroStrip({ stats }: StatsHeroStripProps) {
+export const StatsHeroStrip = memo(function StatsHeroStrip({ stats }: StatsHeroStripProps) {
   const { t } = useTranslation();
 
   return (
@@ -60,7 +61,7 @@ export function StatsHeroStrip({ stats }: StatsHeroStripProps) {
           <p className="font-mono text-xl font-bold text-white">{stats.healthPct}%</p>
           <div className="h-1.5 flex-1 overflow-hidden rounded-sm bg-[#181B22]">
             <div
-              className="h-full bg-emerald-500 transition-all duration-500"
+              className="h-full bg-emerald-500 transition-[width] duration-300"
               style={{ width: `${stats.healthPct}%` }}
             />
           </div>
@@ -71,4 +72,4 @@ export function StatsHeroStrip({ stats }: StatsHeroStripProps) {
       </div>
     </section>
   );
-}
+});

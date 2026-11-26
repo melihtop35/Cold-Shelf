@@ -1,4 +1,5 @@
 import { Gamepad2, Keyboard } from "lucide-react";
+import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import type { InputMode } from "../hooks/useInputMode";
 import type { AppInfo } from "../types/ipc";
@@ -9,14 +10,18 @@ interface ConsoleHudFooterProps {
   appInfo: AppInfo | null;
 }
 
-export function ConsoleHudFooter({ inputMode, hasGamepad, appInfo }: ConsoleHudFooterProps) {
+export const ConsoleHudFooter = memo(function ConsoleHudFooter({
+  inputMode,
+  hasGamepad,
+  appInfo,
+}: ConsoleHudFooterProps) {
   const { t } = useTranslation();
   const isPad = inputMode === "gamepad";
 
   return (
     <footer
       aria-label="Console Controls HUD"
-      className="fixed inset-x-0 bottom-0 z-30 flex h-9 items-center justify-between gap-4 border-t border-white/[0.08] bg-[#090A0D]/95 px-4 font-mono text-[11px] text-zinc-400 backdrop-blur-md"
+      className="fixed inset-x-0 bottom-0 z-30 flex h-9 items-center justify-between gap-4 border-t border-white/[0.08] bg-[#090A0D]/98 px-4 font-mono text-[11px] text-zinc-400"
     >
       <div className="flex items-center gap-3 overflow-x-auto whitespace-nowrap">
         <span className="inline-flex items-center gap-1.5 text-amber-400">
@@ -47,4 +52,4 @@ export function ConsoleHudFooter({ inputMode, hasGamepad, appInfo }: ConsoleHudF
       )}
     </footer>
   );
-}
+});

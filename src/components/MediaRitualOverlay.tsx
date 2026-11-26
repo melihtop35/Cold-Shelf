@@ -22,7 +22,6 @@ export function MediaRitualOverlay({
 }: MediaRitualOverlayProps) {
   const { t } = useTranslation();
   const restoreBtnRef = useRef<HTMLButtonElement | null>(null);
-  const [tilt, setTilt] = useState({ rx: 0, ry: 0 });
   const [vaultGameIndex, setVaultGameIndex] = useState(0);
 
   const manifest = device.manifest;
@@ -87,32 +86,17 @@ export function MediaRitualOverlay({
       role="dialog"
       aria-modal="true"
       aria-labelledby="ritual-title"
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#090A0D]/92 p-6 backdrop-blur-lg"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#090A0D]/95 p-6"
     >
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgb(var(--ambient-glow)/0.22),transparent_60%)]"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgb(var(--ambient-glow)/0.18),transparent_60%)]"
       />
 
       <div className="relative z-10 grid w-full max-w-4xl items-center gap-8 rounded-md border border-amber-500/45 bg-[#111318] p-8 shadow-2xl md:grid-cols-[260px_1fr]">
-        {/* 3D Tilt-Reactive Case Card */}
-        <div
-          className="case-perspective mx-auto w-60"
-          onMouseMove={(e) => {
-            const rect = e.currentTarget.getBoundingClientRect();
-            const nx = (e.clientX - rect.left) / rect.width - 0.5;
-            const ny = (e.clientY - rect.top) / rect.height - 0.5;
-            setTilt({ rx: -ny * 14, ry: nx * 18 });
-          }}
-          onMouseLeave={() => setTilt({ rx: 0, ry: 0 })}
-        >
-          <div
-            style={{
-              transform: `rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
-              transition: "transform 160ms ease-out",
-            }}
-            className="flex h-80 flex-col justify-between rounded-md border-2 border-amber-500/60 bg-[#090A0D] p-5 shadow-[0_24px_48px_-12px_rgb(var(--ambient-glow)/0.45)]"
-          >
+        {/* Static Elevated Case Card */}
+        <div className="mx-auto w-60">
+          <div className="flex h-80 flex-col justify-between rounded-md border-2 border-amber-500/60 bg-[#090A0D] p-5 shadow-[0_24px_48px_-12px_rgb(var(--ambient-glow)/0.45)]">
             <div className="flex items-center justify-between font-mono text-[10px] font-bold tracking-widest text-amber-400">
               <span>{t("ritual.catalogBadge")}</span>
               <span>{device.label}</span>
@@ -126,7 +110,7 @@ export function MediaRitualOverlay({
                 />
               ) : (
                 <Disc3
-                  className="mx-auto h-16 w-16 animate-[spin_10s_linear_infinite] text-amber-400"
+                  className="mx-auto h-16 w-16 text-amber-400"
                   aria-hidden="true"
                 />
               )}
@@ -194,7 +178,7 @@ export function MediaRitualOverlay({
                       setVaultGameIndex(idx);
                       playConsoleSelectSound(soundEnabled);
                     }}
-                    className={`flex w-full items-center justify-between rounded-sm border px-3 py-2 text-left text-xs transition ${
+                    className={`flex w-full items-center justify-between rounded-sm border px-3 py-2 text-left text-xs transition-colors ${
                       selected
                         ? "border-amber-500 bg-amber-500/15 text-white"
                         : "border-white/10 bg-[#090A0D] text-zinc-300 hover:border-white/25"
@@ -235,7 +219,7 @@ export function MediaRitualOverlay({
               ref={restoreBtnRef}
               type="button"
               onClick={() => onRestore(restoreTargetPath)}
-              className="inline-flex items-center gap-2 rounded-sm bg-amber-500 px-6 py-3 text-sm font-bold uppercase tracking-wider text-zinc-950 transition hover:bg-amber-400"
+              className="inline-flex items-center gap-2 rounded-sm bg-amber-500 px-6 py-3 text-sm font-bold uppercase tracking-wider text-zinc-950 transition-colors hover:bg-amber-400"
             >
               <HardDriveDownload className="h-4 w-4" aria-hidden="true" />
               {isVault ? t("ritual.restoreSelectedCta") : t("ritual.restoreCta")}

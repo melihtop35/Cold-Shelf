@@ -22,6 +22,7 @@ impl ManifestExtensions {
 
 /// Root structure of a `coldshelf.toml` volume manifest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 pub struct ArchiveManifest {
     pub spec_version: String,
     pub archive_id: String,
@@ -32,6 +33,7 @@ pub struct ArchiveManifest {
     pub volume: VolumeInfo,
     pub store_manifest: StoreManifestRef,
     #[serde(default, skip_serializing_if = "ManifestExtensions::is_empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     pub extensions: ManifestExtensions,
 }
 

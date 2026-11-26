@@ -126,6 +126,18 @@
   - [x] **Unified Input Mode & Persistent Console HUD Footer:** Auto-detect `mouse | keyboard | gamepad` via `useInputMode.ts` and render adaptive 36px `ConsoleHudFooter.tsx`.
   - [x] **Slide-Over Hardware Wizard Drawers & Verification:** Open `ArchiveWizard` and `RestoreWizard` inside `Esc`/`B`-dismissible slide-over drawers; pass Rust unit fixtures, Vitest user flows, strict build, and Clippy gates.
 
+### Phase 2.8 — Production Hardening, Modular Refactoring, CI/CD & Parity Benchmark
+- [x] **2.8.1 Distribution, Reproducibility & Repository Polish:**
+  - [x] Design `assets/brand/coldshelf-logo.svg` ("Tactile Hardware Vault" emblem) and generate production `src-tauri/icons/*` (`32x32.png`, `64x64.png`, `128x128.png`, `128x128@2x.png`, `icon.png`, `icon.ico`, `icon.icns`).
+  - [x] Remove `Cargo.lock` from `.gitignore` and commit deterministic workspace `Cargo.lock`.
+  - [x] Add `.github/workflows/ci.yml` (Frontend + Windows/Ubuntu Rust matrix) and `.github/PULL_REQUEST_TEMPLATE.md` (verification checklist + `LICENSE`/`CONTRIBUTING.md`/clean-room/zero-hardcoding acknowledgments).
+  - [x] Rewrite `README.md` into a production frontpage (value table, stores & media matrices, feature overview, `coldshelf-cli` quickstart, dev build instructions, licensing).
+  - [x] Enable `protocol-asset` & scoped `assetProtocol` in `src-tauri/Cargo.toml` / `tauri.conf.json` and verify production `npm run tauri build` output (`.exe`, `.msi`, `-setup.exe`).
+- [x] **2.8.2 Consolidate `artwork` & `metadata` Pipelines:** Eliminate duplicated HTTP/CDN/caching logic so `coldshelf-core::metadata` is the single unified pipeline with pluggable optional SteamGridDB support and `artwork` as a clean compatibility facade.
+- [x] **2.8.3 Modularize Oversized Files (Pure Refactor):** Decompose `ArchiveWizard.tsx`, `SettingsView.tsx`, `src-tauri/src/commands.rs`, `crates/coldshelf-cli/src/main.rs`, `crates/coldshelf-core/src/vault_planner/mod.rs`, and `crates/coldshelf-core/src/restore/mod.rs` into focused submodules with zero regressions.
+- [x] **2.8.4 Rust <-> TypeScript IPC Type Synchronization:** Export shared IPC types via `ts-rs` into `src/types/generated/ipc-types.ts`, re-export from `src/types/ipc.ts`, and enforce drift + serde `camelCase` JSON contract tests in `cargo test`.
+- [x] **2.8.5 Medium-Game Parity Benchmark & Optimization Gate:** Run `--release` `pack`, `pack --parity 5`, and `health` benchmarks in ephemeral `%TEMP%\coldshelf-bench`, optimize `coldshelf-core::parity` (precomputed `GF(2^8)` LUT, bounded streaming stripes, `rayon` parallel encoding) to meet `>= 150 MiB/s` and `<= 512 MiB` peak RSS, verify cleanup, and log metrics in `PROGRESS.md`.
+
 ---
 
 ## Phase 3 — Hardware Ecosystem & Direct Optical Burning *(DO NOT IMPLEMENT YET)*

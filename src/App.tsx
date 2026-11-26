@@ -1,14 +1,14 @@
 import { X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArchiveWizard } from "./components/ArchiveWizard";
+import { ArchiveWizard } from "./components/archive-wizard";
 import { ConsoleHudFooter } from "./components/ConsoleHudFooter";
 import { LibraryView } from "./components/LibraryView";
 import { MediaRitualOverlay } from "./components/MediaRitualOverlay";
 import { MediaView } from "./components/MediaView";
 import { PrintStudioView } from "./components/PrintStudioView";
 import { RestoreWizard } from "./components/RestoreWizard";
-import { SettingsView } from "./components/SettingsView";
+import { SettingsView } from "./components/settings";
 import { ShelfView } from "./components/ShelfView";
 import { NAV_ORDER, TopConsoleBar, type NavSection } from "./components/TopConsoleBar";
 import { useGamepad } from "./hooks/useGamepad";
@@ -36,6 +36,7 @@ import {
   applyAmbientPalette,
   DEFAULT_AMBIENT_PALETTE,
   extractAmbientPalette,
+  getCachedAmbientPalette,
 } from "./utils/ambientPalette";
 import { resolveCachedImageDataUrl } from "./utils/artworkCache";
 
@@ -64,6 +65,13 @@ const EMPTY_STATS: CatalogStats = {
 
 type DrawerMode = null | "archive" | "restore";
 
+interface FocusGameTarget {
+  title: string;
+  store: StoreKind;
+  appId: string;
+  imagePath?: string | null;
+}
+
 export function App() {
   const { t } = useTranslation();
   const [activeSection, setActiveSection] = useState<NavSection>("library");
@@ -81,14 +89,12 @@ export function App() {
   const [selectedPrintGame, setSelectedPrintGame] = useState<UnifiedGameEntry | null>(null);
   const [initialInspectPath, setInitialInspectPath] = useState("");
   const [ritualDevice, setRitualDevice] = useState<StorageDeviceDto | null>(null);
-  const [focusContext, setFocusContext] = useState<{
-    title: string;
-    store: StoreKind;
-    appId: string;
-    imagePath?: string | null;
-  } | null>(null);
 
   const enrichedOnceRef = useRef(false);
+  const dynamicAmbientRef = useRef(settings.dynamicAmbientLighting);
+  const lastFocusRef = useRef<FocusGameTarget | null>(null);
+  const ambientSeqRef = useRef(0);
+  const artworkLookupCacheRef = useRef(new Map<string, string | null>());
   const inputMode = useInputMode();
 
   const installedGames = useMemo(
@@ -132,11 +138,77 @@ export function App() {
     }
   }, []);
 
+  const applyFocusAmbient = useCallback(async (focus: FocusGameTarget | null) => {
+    const seq = ++ambientSeqRef.current;
+    if (!dynamicAmbientRef.current) {
+      applyAmbientPalette(DEFAULT_AMBIENT_PALETTE, false);
+      return;
+    }
+    if (!focus) {
+      applyAmbientPalette(DEFAULT_AMBIENT_PALETTE, true);
+      return;
+    }
+
+    const initialPath = focus.imagePath ?? null;
+    const cachedPalette = getCachedAmbientPalette(initialPath);
+    if (cachedPalette) {
+      applyAmbientPalette(cachedPalette, true);
+      return;
+    }
+
+    let imgPath = initialPath;
+    if (!imgPath && isTauriRuntime()) {
+      const lookupKey = `${focus.store}:${focus.appId}`;
+      if (artworkLookupCacheRef.current.has(lookupKey)) {
+        imgPath = artworkLookupCacheRef.current.get(lookupKey) ?? null;
+      } else {
+        try {
+          const bundle = await fetchGameArtwork(focus.title, focus.store, focus.appId);
+          imgPath = bundle.coverPath ?? bundle.heroPath ?? null;
+          artworkLookupCacheRef.current.set(lookupKey, imgPath);
+        } catch {
+          imgPath = null;
+        }
+      }
+    }
+
+    if (seq !== ambientSeqRef.current) return;
+    if (!imgPath) {
+      applyAmbientPalette(DEFAULT_AMBIENT_PALETTE, true);
+      return;
+    }
+
+    const cachedAfterLookup = getCachedAmbientPalette(imgPath);
+    if (cachedAfterLookup) {
+      applyAmbientPalette(cachedAfterLookup, true);
+      return;
+    }
+
+    try {
+      const dataUrl = await resolveCachedImageDataUrl(imgPath);
+      if (seq !== ambientSeqRef.current) return;
+      if (!dataUrl) {
+        applyAmbientPalette(DEFAULT_AMBIENT_PALETTE, true);
+        return;
+      }
+      const sampled = await extractAmbientPalette(dataUrl, imgPath);
+      if (seq === ambientSeqRef.current) {
+        applyAmbientPalette(sampled, true);
+      }
+    } catch {
+      if (seq === ambientSeqRef.current) {
+        applyAmbientPalette(DEFAULT_AMBIENT_PALETTE, true);
+      }
+    }
+  }, []);
+
   const handleFocusGame = useCallback(
     (title: string, store: StoreKind, appId: string, imagePath?: string | null) => {
-      setFocusContext({ title, store, appId, imagePath });
+      const nextFocus: FocusGameTarget = { title, store, appId, imagePath };
+      lastFocusRef.current = nextFocus;
+      void applyFocusAmbient(nextFocus);
     },
-    [],
+    [applyFocusAmbient],
   );
 
   const gamepad = useGamepad((action) => {
@@ -193,48 +265,14 @@ export function App() {
   }, [drawerMode, ritualDevice]);
 
   useEffect(() => {
+    dynamicAmbientRef.current = settings.dynamicAmbientLighting;
     if (!settings.dynamicAmbientLighting) {
+      ambientSeqRef.current += 1;
       applyAmbientPalette(DEFAULT_AMBIENT_PALETTE, false);
       return;
     }
-    if (!focusContext) {
-      applyAmbientPalette(DEFAULT_AMBIENT_PALETTE, true);
-      return;
-    }
-
-    let cancelled = false;
-    void (async () => {
-      const seedPalette = await extractAmbientPalette(null, focusContext.title);
-      if (!cancelled) {
-        applyAmbientPalette(seedPalette, true);
-      }
-      if (!isTauriRuntime()) return;
-      try {
-        let imgPath = focusContext.imagePath ?? null;
-        if (!imgPath) {
-          const bundle = await fetchGameArtwork(
-            focusContext.title,
-            focusContext.store,
-            focusContext.appId,
-          );
-          imgPath = bundle.coverPath ?? bundle.heroPath;
-        }
-        if (!imgPath || cancelled) return;
-        const dataUrl = await resolveCachedImageDataUrl(imgPath);
-        if (!dataUrl || cancelled) return;
-        const sampled = await extractAmbientPalette(dataUrl, focusContext.title);
-        if (!cancelled) {
-          applyAmbientPalette(sampled, true);
-        }
-      } catch {
-        // Keep seeded palette when artwork lookup is offline
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [focusContext, settings.dynamicAmbientLighting]);
+    void applyFocusAmbient(lastFocusRef.current);
+  }, [settings.dynamicAmbientLighting, applyFocusAmbient]);
 
   useEffect(() => {
     let mounted = true;
@@ -295,8 +333,44 @@ export function App() {
     };
   }, [refreshDevices, refreshLibrary, triggerMetadataSync]);
 
+  const handleRefreshLibrary = useCallback(() => {
+    void refreshLibrary();
+  }, [refreshLibrary]);
+
+  const handleSyncMetadata = useCallback(() => {
+    void triggerMetadataSync(true);
+  }, [triggerMetadataSync]);
+
+  const handleArchiveGame = useCallback(
+    (game: GameEntry) => {
+      setSelectedGameForArchive(game);
+      handleFocusGame(game.title, game.store, game.storeAppId);
+      setDrawerMode("archive");
+    },
+    [handleFocusGame],
+  );
+
+  const handleOpenArchiveDrawer = useCallback(() => {
+    setDrawerMode("archive");
+  }, []);
+
+  const handleRestoreArchivePath = useCallback((path: string) => {
+    setSelectedSourceForRestore(path);
+    setDrawerMode("restore");
+  }, []);
+
+  const handlePrintBoxArt = useCallback((game: UnifiedGameEntry) => {
+    setSelectedPrintGame(game);
+    setActiveSection("print");
+  }, []);
+
   return (
     <div className="cold-ambient-shell flex min-h-screen flex-col bg-[#090A0D] text-[#E6E8EE]">
+      <div
+        aria-hidden="true"
+        className="cold-ambient-wash pointer-events-none fixed inset-x-0 top-0 z-0 h-72"
+      />
+
       <TopConsoleBar
         activeSection={activeSection}
         onSelect={setActiveSection}
@@ -304,7 +378,7 @@ export function App() {
         metadataSync={metadataSync}
       />
 
-      <main className="mx-auto w-full max-w-7xl flex-1 space-y-5 px-5 pb-16 pt-5">
+      <main className="relative z-10 mx-auto w-full max-w-7xl flex-1 space-y-5 px-5 pb-16 pt-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-white/[0.06] pb-3">
           <h1 className="text-lg font-bold tracking-tight text-white">
             {t(`views.${activeSection}.title`)}
@@ -318,24 +392,15 @@ export function App() {
             stats={catalogStats}
             loading={loadingGames}
             soundEnabled={settings.uiSoundEffects}
+            dynamicAmbientLighting={settings.dynamicAmbientLighting}
             metadataSyncing={metadataSync.syncing}
-            onRefresh={() => void refreshLibrary()}
-            onSyncMetadata={() => void triggerMetadataSync(true)}
-            onArchiveGame={(game) => {
-              setSelectedGameForArchive(game);
-              handleFocusGame(game.title, game.store, game.storeAppId);
-              setDrawerMode("archive");
-            }}
-            onOpenArchiveDrawer={() => setDrawerMode("archive")}
+            onRefresh={handleRefreshLibrary}
+            onSyncMetadata={handleSyncMetadata}
+            onArchiveGame={handleArchiveGame}
+            onOpenArchiveDrawer={handleOpenArchiveDrawer}
             onFocusGame={handleFocusGame}
-            onRestoreArchivePath={(path) => {
-              setSelectedSourceForRestore(path);
-              setDrawerMode("restore");
-            }}
-            onPrintBoxArt={(game) => {
-              setSelectedPrintGame(game);
-              setActiveSection("print");
-            }}
+            onRestoreArchivePath={handleRestoreArchivePath}
+            onPrintBoxArt={handlePrintBoxArt}
           />
         )}
 
@@ -343,15 +408,10 @@ export function App() {
           <ShelfView
             games={unifiedGames}
             soundEnabled={settings.uiSoundEffects}
+            dynamicAmbientLighting={settings.dynamicAmbientLighting}
             onFocusGame={handleFocusGame}
-            onRestoreArchivePath={(path) => {
-              setSelectedSourceForRestore(path);
-              setDrawerMode("restore");
-            }}
-            onPrintBoxArt={(game) => {
-              setSelectedPrintGame(game);
-              setActiveSection("print");
-            }}
+            onRestoreArchivePath={handleRestoreArchivePath}
+            onPrintBoxArt={handlePrintBoxArt}
             onInspectMediaPath={(path) => {
               setInitialInspectPath(path);
               setActiveSection("media");
@@ -366,10 +426,7 @@ export function App() {
             defaultCompressionLevel={settings.defaultCompressionLevel}
             initialInspectPath={initialInspectPath}
             onRefresh={() => void refreshDevices()}
-            onRestorePath={(path) => {
-              setSelectedSourceForRestore(path);
-              setDrawerMode("restore");
-            }}
+            onRestorePath={handleRestoreArchivePath}
             onPreviewRitual={(dev) => setRitualDevice(dev)}
           />
         )}
@@ -403,7 +460,7 @@ export function App() {
           aria-label={
             drawerMode === "archive" ? t("drawer.archiveTitle") : t("drawer.restoreTitle")
           }
-          className="fixed inset-0 z-40 flex justify-end bg-black/75 backdrop-blur-xs"
+          className="fixed inset-0 z-40 flex justify-end bg-black/75"
         >
           <div className="flex h-full w-full max-w-4xl flex-col border-l border-white/15 bg-[#0D0F14] shadow-2xl">
             <div className="flex items-center justify-between gap-4 border-b border-white/[0.08] bg-[#090A0D] px-6 py-4">

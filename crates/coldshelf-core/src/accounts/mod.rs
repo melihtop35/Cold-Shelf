@@ -19,17 +19,20 @@ use std::path::PathBuf;
 
 /// Non-secret account link metadata stored in `settings.json` and sent to UI.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LinkedAccountInfo {
     pub store: StoreKind,
     pub linked: bool,
     pub account_label: Option<String>,
     pub last_synced_at: Option<DateTime<Utc>>,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub owned_count: usize,
 }
 
 /// OAuth authorization URLs presented to users when linking GOG or Epic Games.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct OAuthConfigUrls {
     pub gog_auth_url: String,

@@ -12,6 +12,7 @@ fn default_true() -> bool {
 
 /// Persisted studio preferences managed by `src-tauri` (contains ZERO credentials).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
     pub language: String,

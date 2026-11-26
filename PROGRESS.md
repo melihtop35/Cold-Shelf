@@ -190,3 +190,50 @@ Chronological log of architectural decisions, implementation milestones, verific
   - `cargo build --workspace`: exit 0.
   - `cargo test --workspace -j 1`: **32 unit tests + 5 roundtrip integration tests passed** (`0 failed`), including title normalization, Steam `storesearch`/`appdetails` JSON fixtures, GOG catalog JSON fixture, Tier 1 offline Steam `librarycache` extraction, and SQLite `game_metadata` persistence.
   - `cargo clippy --workspace --all-targets -- -D warnings`: exit 0 (`0 errors, 0 warnings`).
+
+---
+
+## 2026-11-26 — Phase 2.8: Production Hardening, Modular Refactoring, CI/CD, IPC Contract & Parity Optimization
+
+### 1. Distribution, Reproducibility & Repository Polish
+- **Real Brand Identity & Icons:** Authored [assets/brand/coldshelf-logo.svg](./assets/brand/coldshelf-logo.svg) ("Tactile Hardware Vault" obsidian + archival amber/orange cartridge/vault emblem) and generated full desktop raster assets under `src-tauri/icons/` (`32x32.png`, `64x64.png`, `128x128.png`, `128x128@2x.png`, `icon.png`, `icon.ico`, `icon.icns`), replacing all tiny placeholders.
+- **Deterministic Builds (`Cargo.lock`):** Removed `Cargo.lock` from `.gitignore` so workspace builds across developer machines and CI are 100% reproducible.
+- **GitHub Actions CI & PR Governance:** Added [.github/workflows/ci.yml](./.github/workflows/ci.yml) (Frontend typecheck/vitest/build + Windows/Ubuntu Rust `test`/`clippy`/`build` matrix) and [.github/PULL_REQUEST_TEMPLATE.md](./.github/PULL_REQUEST_TEMPLATE.md) (verification checklist + Source-Available `LICENSE`, `CONTRIBUTING.md` Contributor License Grant, Clean-Room, and Zero-Hardcoding acknowledgments).
+- **Production `README.md` & Asset Protocol:** Rewrote [README.md](./README.md) with value-comparison table, store & media matrices, feature overview, `coldshelf-cli` quickstart, and build instructions. Enabled `protocol-asset` and scoped `assetProtocol` paths in `src-tauri/Cargo.toml` / `src-tauri/tauri.conf.json`.
+
+### 2. Architecture Refactoring & Rust <-> TypeScript IPC Synchronization
+- **Unified `metadata` & `artwork` Pipeline:** Consolidated duplicated HTTP download, URL extension detection, cache naming, and Steam CDN logic into `crates/coldshelf-core/src/metadata/{mod.rs, providers.rs}` with pluggable optional SteamGridDB support; slimmed `crates/coldshelf-core/src/artwork/mod.rs` to a clean compatibility facade.
+- **Decomposed Oversized Files (Zero Regressions):**
+  - `src/components/ArchiveWizard.tsx` -> `src/components/archive-wizard/` (`ArchiveWizard.tsx`, `DriveAndIsoSelector.tsx`, `VaultPlannerPanel.tsx`, `ExtrasSelector.tsx`, `ArchiveProgressPanel.tsx`, `types.ts`, `index.ts`)
+  - `src/components/SettingsView.tsx` -> `src/components/settings/` (`SettingsView.tsx`, `GeneralSettings.tsx`, `StorePathsSettings.tsx`, `AccountsSettings.tsx`, `MetadataSettings.tsx`, `index.ts`)
+  - `src-tauri/src/commands.rs` -> `src-tauri/src/commands/` (`mod.rs`, `library.rs`, `archive.rs`, `restore.rs`, `vault.rs`, `storage.rs`, `accounts.rs`, `media.rs`)
+  - `crates/coldshelf-cli/src/main.rs` -> `crates/coldshelf-cli/src/commands/` (`mod.rs`, `scan.rs`, `archive.rs`, `vault.rs`, `restore.rs`, `media.rs`) + slim CLI dispatch
+  - `crates/coldshelf-core/src/vault_planner/mod.rs` -> `affinity.rs`, `knapsack.rs`, `scenarios.rs`, `mod.rs`
+  - `crates/coldshelf-core/src/restore/mod.rs` -> `source.rs`, `verify.rs`, `extract.rs`, `store_register.rs`, `mod.rs`
+- **`ts-rs` IPC Synchronization & Latent Drift Fix:** Derived `ts_rs::TS` across shared IPC structs/enums, generated [src/types/generated/ipc-types.ts](./src/types/generated/ipc-types.ts), and re-exported from [src/types/ipc.ts](./src/types/ipc.ts). The new [src-tauri/tests/ipc_contract.rs](./src-tauri/tests/ipc_contract.rs) contract test caught and resolved a real latent mismatch (`MediaPreset::Cd700` serialized as `"cd700"` instead of `SPEC.md`/`en.json`/`tr.json` `"cd_700"` — fixed with `#[serde(rename = "cd_700", alias = "cd700")]`).
+
+### 3. Medium-Game Compression & Reed-Solomon Parity Benchmark (Ephemeral `%TEMP%\coldshelf-bench`)
+- **Target Selected Dynamically via `coldshelf scan --json`:** `Darksiders Genesis` (`10,795,814,353` bytes / `10.05 GiB` raw -> `10,343,878,674` bytes / `9.63 GiB` = `9,864.69 MiB` Zstd-6 compressed). Zero writes to removable drives or original game files; all temporary artifacts were written strictly to `%TEMP%\coldshelf-bench` and deleted immediately (`Test-Path "$env:TEMP\coldshelf-bench"` = `False`).
+- **Bottleneck Findings & Optimizations:**
+  1. Initial `pack` bottleneck: `HashingReader` invoked `CliProgress` every 8 KiB with unthrottled `eprint! + stderr.flush()` (producing 33.8 MB stderr log and hitting the 600s watchdog at 21.2%) plus single-threaded Zstd. Fixed via `1 MiB` `BufReader`, `4 MiB` / `150ms` progress throttling, and `zstdmt` (1–8 worker threads).
+  2. Parity bottleneck (`crates/coldshelf-core/src/parity/mod.rs`): Unoptimized full-buffer `fs::read` + bit-by-bit `gf_mul` exceeded `10 GiB` RAM on the 9.63 GiB archive. Optimized (100% format-identical) with precomputed 64 KiB `GF_MUL_TABLE`, streaming 1 MiB file BLAKE3 hashing, seekable `LogicalPayloadReader`/`LogicalPayloadWriter`, bounded 4 MiB stripe buffers, and `rayon` parallel 64 KiB sub-block XOR/LUT loops + parallel shard hashing.
+
+| Operation / Metric | Before (`parity/mod.rs` unoptimized) | After (Optimized `parity/mod.rs` + `zstdmt`) | Gate Target |
+| :--- | :--- | :--- | :--- |
+| `pack` (Zstd-6, no parity) | `455.69s` (cold cache, `22.59 MiB/s`, `200.04 MiB` RSS) *(after `CliProgress`/`zstdmt` fix; raw unthrottled hit `600s` at 21.2%)* | **`86.68s`** (`118.77 MiB/s`, `175.67 MiB` peak RSS) | — |
+| `pack --parity 5` total elapsed | **Aborted at `363.01s`** (exceeded 10 GiB RSS watchdog) | **`99.88s`** | — |
+| **Isolated Reed-Solomon Parity** | **Failed (OOM risk > 10 GiB)** | **`13.19s` -> `747.66 MiB/s`** | **`>= 150 MiB/s`** (PASS) |
+| **Peak RSS (`pack --parity 5`)** | **`10,733.73 MiB` (~10.48 GiB)** | **`194.64 MiB`** (**55x reduction**) | **`<= 512 MiB`** (PASS) |
+| `health` verification scan | Skipped (parity generation aborted) | **`6.04s`** (`1,632.96 MiB/s`, `73.38 MiB` peak RSS) | **`<= 512 MiB`** (PASS) |
+
+### 4. Final Verification Gates & Production Tauri Artifacts (PASSED)
+- `npm run typecheck`: exit 0 (0 errors).
+- `npm test` (Vitest): **3 test files, 15 tests passed** (`i18n.parity.test.ts` 1, `ambientPalette.test.ts` 7, `app.userflow.test.tsx` 7).
+- `npm run build`: exit 0 (`dist/` built in `2.45s`).
+- `cargo test --workspace -j 1`: **36 `coldshelf-core` unit tests** (including multi-file multi-stripe boundary repair & naive-reference equivalence) + **5 `roundtrip` integration tests** + **2 `ipc_contract` tests** passed (`0 failed`).
+- `cargo clippy --workspace --all-targets -- -D warnings`: exit 0 (`0 errors, 0 warnings`).
+- `npm run tauri build`: exit 0, producing:
+  - `target/release/coldshelf-app.exe` (`17,219,072` B / `16.42 MiB`)
+  - `target/release/bundle/msi/ColdShelf_0.1.0_x64_en-US.msi` (`6,492,160` B / `6.19 MiB`)
+  - `target/release/bundle/nsis/ColdShelf_0.1.0_x64-setup.exe` (`4,649,236` B / `4.43 MiB`)
+- Guardrail checks: `crates/coldshelf-core/src/accounts/amazon.rs` untouched (`git diff --quiet` exit 0); `%TEMP%\coldshelf-bench` completely deleted (`Test-Path` = `False`).
