@@ -1,0 +1,271 @@
+//! Clean-room Steam library (`libraryfolders.vdf`) and game (`appmanifest_*.acf`) adapter.
+
+use crate::error::{ColdShelfError, Result};
+use crate::manifest::ArchiveManifest;
+use crate::model::{GameEntry, Platform, StoreKind, StoreManifestFormat, StoreManifestRef};
+use crate::stores::vdf::{escape_vdf_str, parse_vdf, VdfValue};
+use crate::stores::{calculate_dir_size, find_candidate_executable, RestorePostAction, StoreAdapter};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Steam store adapter using clean-room VDF/ACF parsing.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct SteamAdapter;
+
+impl SteamAdapter {
+    fn candidate_steam_roots() -> Vec<PathBuf> {
+        let mut roots = Vec::new();
+        if cfg!(target_os = "windows") {
+            roots.push(PathBuf::from(r"C:\Program Files (x86)\Steam"));
+            roots.push(PathBuf::from(r"C:\Program Files\Steam"));
+        }
+        if let Some(home) = dirs::home_dir() {
+            roots.push(home.join(".local/share/Steam"));
+            roots.push(home.join(".steam/steam"));
+            roots.push(home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"));
+        }
+        roots
+    }
+
+    fn expand_library_folders(steam_root: &Path) -> Vec<PathBuf> {
+        let mut libs = Vec::new();
+        if steam_root.join("steamapps").is_dir() {
+            libs.push(steam_root.to_path_buf());
+        } else if steam_root.file_name().is_some_and(|n| n == "steamapps") && steam_root.is_dir() {
+            if let Some(parent) = steam_root.parent() {
+                libs.push(parent.to_path_buf());
+            }
+        }
+
+        let vdf_path = steam_root.join("steamapps").join("libraryfolders.vdf");
+        if let Ok(content) = fs::read_to_string(&vdf_path) {
+            if let Ok(parsed) = parse_vdf(&content) {
+                if let Some(map) = parsed.get_ci("libraryfolders").and_then(VdfValue::as_map) {
+                    for (key, value) in map {
+                        if let Some(path_str) = value
+                            .get_ci("path")
+                            .and_then(VdfValue::as_str)
+                            .or_else(|| value.as_str())
+                        {
+                            if key.chars().all(|c| c.is_ascii_digit()) {
+                                let p = PathBuf::from(path_str);
+                                if p.join("steamapps").is_dir() {
+                                    libs.push(p);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        libs
+    }
+
+    fn parse_acf_file(acf_path: &Path, steamapps_dir: &Path) -> Option<GameEntry> {
+        let content = fs::read_to_string(acf_path).ok()?;
+        let parsed = parse_vdf(&content).ok()?;
+        let app_state = parsed.get_ci("AppState")?;
+
+        let appid = app_state.get_ci("appid")?.as_str()?.trim().to_owned();
+        let name = app_state
+            .get_ci("name")
+            .and_then(VdfValue::as_str)
+            .unwrap_or("Unknown Steam Game")
+            .to_owned();
+        let install_dir_name = app_state
+            .get_ci("installdir")
+            .and_then(VdfValue::as_str)?
+            .to_owned();
+        let build_version = app_state
+            .get_ci("buildid")
+            .and_then(VdfValue::as_str)
+            .unwrap_or("unknown")
+            .to_owned();
+        let size_hint = app_state
+            .get_ci("SizeOnDisk")
+            .and_then(VdfValue::as_str)
+            .and_then(|s| s.parse::<u64>().ok())
+            .filter(|&sz| sz > 0);
+
+        let install_path = steamapps_dir.join("common").join(&install_dir_name);
+        if !install_path.is_dir() {
+            return None;
+        }
+
+        let size_bytes = size_hint.unwrap_or_else(|| calculate_dir_size(&install_path));
+        let executable_rel_path = find_candidate_executable(&install_path);
+
+        Some(GameEntry {
+            title: name,
+            store: StoreKind::Steam,
+            store_app_id: appid,
+            build_version,
+            install_path,
+            install_dir_name,
+            executable_rel_path,
+            size_bytes,
+            platform: Platform::current(),
+        })
+    }
+
+    /// Generates a valid `appmanifest_<appid>.acf` file body from a `ArchiveManifest`.
+    pub fn build_acf_content(manifest: &ArchiveManifest) -> String {
+        let appid = manifest
+            .store_manifest
+            .metadata
+            .get("appid")
+            .map(String::as_str)
+            .unwrap_or(&manifest.game.store_app_id);
+        let installdir = manifest
+            .store_manifest
+            .metadata
+            .get("installdir")
+            .map(String::as_str)
+            .unwrap_or(&manifest.game.original_install_dir);
+        let buildid = manifest
+            .store_manifest
+            .metadata
+            .get("buildid")
+            .map(String::as_str)
+            .unwrap_or(&manifest.game.build_version);
+        let universe = manifest
+            .store_manifest
+            .metadata
+            .get("Universe")
+            .map(String::as_str)
+            .unwrap_or("1");
+
+        format!(
+            "\"AppState\"\n{{\n\t\"appid\"\t\t\"{appid}\"\n\t\"Universe\"\t\t\"{universe}\"\n\t\"name\"\t\t\"{name}\"\n\t\"StateFlags\"\t\t\"4\"\n\t\"installdir\"\t\t\"{installdir}\"\n\t\"SizeOnDisk\"\t\t\"{size}\"\n\t\"buildid\"\t\t\"{buildid}\"\n}}\n",
+            appid = escape_vdf_str(appid),
+            universe = escape_vdf_str(universe),
+            name = escape_vdf_str(&manifest.game.title),
+            installdir = escape_vdf_str(installdir),
+            size = manifest.archive.original_size_bytes,
+            buildid = escape_vdf_str(buildid),
+        )
+    }
+}
+
+impl StoreAdapter for SteamAdapter {
+    fn store_kind(&self) -> StoreKind {
+        StoreKind::Steam
+    }
+
+    fn detect_libraries(&self) -> Vec<PathBuf> {
+        let mut unique = BTreeSet::new();
+        for root in Self::candidate_steam_roots() {
+            for lib in Self::expand_library_folders(&root) {
+                unique.insert(lib);
+            }
+        }
+        unique.into_iter().collect()
+    }
+
+    fn scan_games(&self, custom_paths: &[PathBuf]) -> Result<Vec<GameEntry>> {
+        let mut libraries = BTreeSet::new();
+        for lib in self.detect_libraries() {
+            libraries.insert(lib);
+        }
+        for custom in custom_paths {
+            for lib in Self::expand_library_folders(custom) {
+                libraries.insert(lib);
+            }
+        }
+
+        let mut games = Vec::new();
+        let mut seen_app_ids = BTreeSet::new();
+
+        for lib in libraries {
+            let steamapps = lib.join("steamapps");
+            let Ok(entries) = fs::read_dir(&steamapps) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Some(fname) = path.file_name().and_then(|n| n.to_str()) else {
+                    continue;
+                };
+                if fname.starts_with("appmanifest_") && fname.ends_with(".acf") {
+                    if let Some(game) = Self::parse_acf_file(&path, &steamapps) {
+                        if seen_app_ids.insert(game.store_app_id.clone()) {
+                            games.push(game);
+                        }
+                    }
+                }
+            }
+        }
+
+        games.sort_by(|a, b| a.title.cmp(&b.title));
+        Ok(games)
+    }
+
+    fn prepare_snapshot(&self, game: &GameEntry) -> Result<StoreManifestRef> {
+        let mut metadata = BTreeMap::new();
+        metadata.insert("appid".to_owned(), game.store_app_id.clone());
+        metadata.insert("installdir".to_owned(), game.install_dir_name.clone());
+        metadata.insert("buildid".to_owned(), game.build_version.clone());
+        metadata.insert("Universe".to_owned(), "1".to_owned());
+
+        let mut snapshot_files = Vec::new();
+        if let Some(steamapps) = game.install_path.parent().and_then(|p| p.parent()) {
+            let acf_name = format!("appmanifest_{}.acf", game.store_app_id);
+            let acf_path = steamapps.join(&acf_name);
+            if acf_path.is_file() {
+                snapshot_files.push(acf_name);
+            }
+        }
+
+        Ok(StoreManifestRef {
+            format: StoreManifestFormat::SteamAcf,
+            snapshot_files,
+            metadata,
+        })
+    }
+
+    fn register_restored_game(
+        &self,
+        target_dir: &Path,
+        manifest: &ArchiveManifest,
+        snapshot_dir: Option<&Path>,
+    ) -> Result<RestorePostAction> {
+        let appid = &manifest.game.store_app_id;
+        if appid.is_empty() {
+            return Err(ColdShelfError::StoreError(
+                "missing Steam appid in coldshelf.toml".to_owned(),
+            ));
+        }
+
+        let acf_name = format!("appmanifest_{appid}.acf");
+        let steamapps_dir = target_dir
+            .parent()
+            .filter(|p| p.file_name().is_some_and(|n| n == "common"))
+            .and_then(|common| common.parent())
+            .map(Path::to_path_buf);
+
+        let dest_acf = match steamapps_dir {
+            Some(dir) if dir.is_dir() => dir.join(&acf_name),
+            _ => target_dir
+                .parent()
+                .unwrap_or(target_dir)
+                .join(&acf_name),
+        };
+
+        let snapshot_acf = snapshot_dir.map(|d| d.join(&acf_name)).filter(|p| p.is_file());
+        if let Some(src) = snapshot_acf {
+            fs::copy(src, &dest_acf)?;
+        } else {
+            fs::write(&dest_acf, Self::build_acf_content(manifest))?;
+        }
+
+        Ok(RestorePostAction {
+            message: format!(
+                "Restored Steam manifest at {}. Launch or restart Steam to verify files.",
+                dest_acf.display()
+            ),
+            launch_uri: Some(format!("steam://validate/{appid}")),
+        })
+    }
+}

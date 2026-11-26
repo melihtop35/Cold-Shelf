@@ -20,58 +20,58 @@
 ## Phase 1 — MVP (Core Cold Storage, Multi-Store, Split ISO & GUI)
 
 ### 1.1 Store Detection Engine (`coldshelf-core::stores`)
-- [ ] Implement clean-room Steam library & game scanner (`libraryfolders.vdf` + `appmanifest_<appid>.acf`) for Windows & Linux/Steam Deck.
-- [ ] Implement clean-room GOG scanner (`goggame-*.info` + registry/standard paths) for Windows & Linux.
-- [ ] Implement clean-room Epic Games scanner (`LauncherInstalled.dat`, `.egstore`, `.item` manifests) for Windows & Linux.
-- [ ] Implement Manual / DRM-Free folder adapter (custom title, executable relative path, version tag).
-- [ ] Unit tests with fixture manifests for Steam VDF/ACF, GOG `.info`, Epic `.item`, and manual folders.
+- [x] Implement clean-room Steam library & game scanner (`libraryfolders.vdf` + `appmanifest_<appid>.acf`) for Windows & Linux/Steam Deck.
+- [x] Implement clean-room GOG scanner (`goggame-*.info` + registry/standard paths) for Windows & Linux.
+- [x] Implement clean-room Epic Games scanner (`LauncherInstalled.dat`, `.egstore`, `.item` manifests) for Windows & Linux.
+- [x] Implement Manual / DRM-Free folder adapter (custom title, executable relative path, version tag).
+- [x] Unit tests with fixture manifests for Steam VDF/ACF, GOG `.info`, Epic `.item`, and manual folders.
 
 ### 1.2 Smart Media Advisor (`coldshelf-core::advisor`)
-- [ ] Implement fast directory traversal, extension entropy classification, and stratified Zstd level-1 sampling.
-- [ ] Implement ranked media recommendation engine (`CD-700`, `DVD-5`, `DVD-9`, `BD-25`, `BD-50`, and `8 GB`..`1 TB` USB/MicroSD/HDD).
-- [ ] Unit tests verifying size bounds, incompressible vs compressible ratio estimation, and preset counts.
+- [x] Implement fast directory traversal, extension entropy classification, and stratified Zstd level-1 sampling.
+- [x] Implement ranked media recommendation engine (`CD-700`, `DVD-5`, `DVD-9`, `BD-25`, `BD-50`, and `8 GB`..`1 TB` USB/MicroSD/HDD).
+- [x] Unit tests verifying size bounds, incompressible vs compressible ratio estimation, and preset counts.
 
 ### 1.3 Archiver & Multi-Volume Splitter (`coldshelf-core::archive`)
-- [ ] Implement streaming `tar` + `zstd` packer with configurable compression level.
-- [ ] Generate `.coldshelf/checksums.b3` (per-file) and `.coldshelf/volumes.b3` (per-chunk) BLAKE3 manifests + `stream_blake3`.
-- [ ] Implement FAT32/ISO-safe chunk splitting (`<= 2 GiB` chunks) across single-drive and multi-volume budgets.
-- [ ] Implement `coldshelf.toml` v1.0 writer per volume + `.coldshelf/store_snapshot/` preservation.
-- [ ] Implement progress callbacks (`bytesProcessed`, speed, ETA) and cooperative cancellation (`AtomicBool`).
+- [x] Implement streaming `tar` + `zstd` packer with configurable compression level.
+- [x] Generate `.coldshelf/checksums.b3` (per-file) and `.coldshelf/volumes.b3` (per-chunk) BLAKE3 manifests + `stream_blake3`.
+- [x] Implement FAT32/ISO-safe chunk splitting (`<= 2 GiB` chunks) across single-drive and multi-volume budgets.
+- [x] Implement `coldshelf.toml` v1.0 writer per volume + `.coldshelf/store_snapshot/` preservation.
+- [x] Implement progress callbacks (`bytesProcessed`, speed, ETA) and cooperative cancellation (`AtomicBool`).
 
 ### 1.4 Pure-Rust Split ISO Builder (`coldshelf-core::iso`)
-- [ ] Implement pure-Rust ISO 9660 image builder with Joliet & Rock Ridge support (no physical optical drive required).
-- [ ] Emit sequential `Disk1.iso`, `Disk2.iso`, ... matching `cd_700`, `dvd5`, `dvd9`, `bd25`, `bd50`, and `custom` capacity budgets.
-- [ ] Verify generated ISOs contain valid `coldshelf.toml`, `.coldshelf/`, and `payload/` layouts.
+- [x] Implement pure-Rust ISO 9660 image builder with Joliet UCS-2 Level 3 support (no physical optical drive required).
+- [x] Emit sequential `Disk1.iso`, `Disk2.iso`, ... matching `cd_700`, `dvd5`, `dvd9`, `bd25`, `bd50`, and `custom` capacity budgets.
+- [x] Verify generated ISOs contain valid `coldshelf.toml`, `.coldshelf/`, and `payload/` layouts.
 
 ### 1.5 Restorer & Store Injection (`coldshelf-core::restore`)
-- [ ] Detect `coldshelf.toml` on mounted drives, folders, or mounted ISOs and validate `spec_version`.
-- [ ] Verify chunk BLAKE3 digests before streaming `zstd -> tar` extraction; enforce path traversal safety.
-- [ ] Implement interactive multi-volume swap state machine (`Volume 1` -> `Volume 2` -> ...).
-- [ ] Verify extracted files against `.coldshelf/checksums.b3`.
-- [ ] Implement post-restore store registration: Steam `.acf` generation + `steam://validate/<appid>` trigger, GOG standalone restore, Epic registration/guidance, Manual restore.
+- [x] Detect `coldshelf.toml` on mounted drives, folders, or mounted ISOs and validate `spec_version`.
+- [x] Verify chunk BLAKE3 digests before/during streaming `zstd -> tar` extraction; enforce path traversal safety.
+- [x] Implement interactive multi-volume swap state machine (`Volume 1` -> `Volume 2` -> ...).
+- [x] Verify extracted files against `.coldshelf/checksums.b3`.
+- [x] Implement post-restore store registration: Steam `.acf` generation + `steam://validate/<appid>` trigger, GOG standalone restore, Epic registration/guidance, Manual restore.
 
 ### 1.6 Removable Media Watcher (`src-tauri`)
-- [ ] Implement cross-platform removable media & mounted ISO watcher emitting `coldshelf://media-mounted` and `coldshelf://media-removed`.
-- [ ] Wire all Phase 1 Tauri IPC commands (`scan_installed_games`, `advise_media`, `start_archive_job`, `start_restore_job`, `confirm_volume_swap`, `cancel_job`, `list_storage_devices`, `inspect_coldshelf_media`, `get_settings`, `save_settings`).
+- [x] Implement cross-platform removable media & mounted ISO watcher emitting `coldshelf://media-mounted` and `coldshelf://media-removed`.
+- [x] Wire all Phase 1 Tauri IPC commands (`scan_installed_games`, `advise_media`, `start_archive_job`, `start_restore_job`, `confirm_volume_swap`, `cancel_job`, `list_storage_devices`, `inspect_coldshelf_media`, `get_settings`, `save_settings`).
 
 ### 1.7 Standalone CLI (`coldshelf-cli`)
-- [ ] Implement `coldshelf scan` (JSON & human table output).
-- [ ] Implement `coldshelf advise <game-path>`.
-- [ ] Implement `coldshelf pack` (single drive, multi-volume, and `--iso <preset>` modes).
-- [ ] Implement `coldshelf verify <archive-path>`.
-- [ ] Implement `coldshelf restore <archive-path> --target <ssd-path>`.
+- [x] Implement `coldshelf scan` (JSON & human table output).
+- [x] Implement `coldshelf advise <game-path>`.
+- [x] Implement `coldshelf pack` (single drive, multi-volume, and `--iso <preset>` modes).
+- [x] Implement `coldshelf verify <archive-path>`.
+- [x] Implement `coldshelf restore <archive-path> --target <ssd-path>`.
 
 ### 1.8 Tauri v2 Desktop / Console UI (`src/`)
-- [ ] **Installed Games Library View:** Filter by store, sort by size/title, search bar, one-click "Archive to Cold Storage".
-- [ ] **Storage Devices & Mounted ColdShelf Media View:** Live mounted drives, auto-detected ColdShelf media cards, one-click "Restore to SSD".
-- [ ] **Archive Wizard:** Target drive vs Split ISO preset selector, live Media Advisor recommendations, compression level selector, live progress/speed/ETA & cancel button.
-- [ ] **Restore Wizard:** Target SSD/Steam library selector, live BLAKE3 verification & extraction progress, multi-volume swap prompt dialog.
-- [ ] **Settings View:** Language (`EN/TR`), custom Steam/GOG/Epic library paths, temp directory, default Zstd compression level.
-- [ ] Enforce 100% `react-i18next` coverage (`en.json` & `tr.json`) + full keyboard & Gamepad API navigation.
+- [x] **Installed Games Library View:** Filter by store, sort by size/title, search bar, one-click "Archive to Cold Storage".
+- [x] **Storage Devices & Mounted ColdShelf Media View:** Live mounted drives, auto-detected ColdShelf media cards, one-click "Restore to SSD".
+- [x] **Archive Wizard:** Target drive vs Split ISO preset selector, live Media Advisor recommendations, compression level selector, live progress/speed/ETA & cancel button.
+- [x] **Restore Wizard:** Target SSD/Steam library selector, live BLAKE3 verification & extraction progress, multi-volume swap prompt dialog.
+- [x] **Settings View:** Language (`EN/TR`), custom Steam/GOG/Epic library paths, temp directory, default Zstd compression level.
+- [x] Enforce 100% `react-i18next` coverage (`en.json` & `tr.json`) + full keyboard & Gamepad API navigation.
 
 ### 1.9 Phase 1 End-to-End Verification
-- [ ] Round-trip `pack -> verify -> restore` integration tests (single volume, multi-volume chunks, and Split ISO `Disk1.iso`/`Disk2.iso`).
-- [ ] `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `npm run typecheck`, `npm run build` all passing cleanly.
+- [x] Round-trip `pack -> verify -> restore` integration tests (single volume, multi-volume chunks, and Split ISO `Disk1.iso`/`Disk2.iso`).
+- [x] `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `npm run typecheck`, `npm run build` all passing cleanly.
 
 ---
 

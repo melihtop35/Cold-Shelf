@@ -1,0 +1,249 @@
+use coldshelf_core::{
+    advise_media, inspect_volume, pack_archive, restore_archive, verify_archive, ArchiveJobOptions,
+    ColdShelfError, GameEntry, ManualAdapter, ManualGameSpec, MediaPreset, Platform,
+    RestoreJobOptions, ScanConfig, SiblingOnlyVolumeProvider, StoreKind, VolumeProvider,
+    scan_all_games,
+};
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use tempfile::tempdir;
+
+fn make_pseudo_random_bytes(len: usize, seed_init: u64) -> Vec<u8> {
+    let mut seed = seed_init;
+    let mut out = vec![0u8; len];
+    for b in &mut out {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        *b = (seed >> 56) as u8;
+    }
+    out
+}
+
+fn create_sample_game_tree(dir: &Path) {
+    fs::create_dir_all(dir.join("bin")).unwrap();
+    fs::create_dir_all(dir.join("assets/levels")).unwrap();
+    fs::write(dir.join("game.exe"), b"MZ-COLDSHELF-GAME-EXE").unwrap();
+    fs::write(dir.join("bin/config.json"), br#"{"resolution":"1920x1080"}"#).unwrap();
+    // Large incompressible blobs so compressed stream reliably spans multiple volumes
+    fs::write(
+        dir.join("assets/pack1.bin"),
+        make_pseudo_random_bytes(320 * 1024, 111),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("assets/levels/lvl2.bin"),
+        make_pseudo_random_bytes(320 * 1024, 222),
+    )
+    .unwrap();
+}
+
+struct MapVolumeProvider {
+    volumes: HashMap<u32, PathBuf>,
+}
+
+impl VolumeProvider for MapVolumeProvider {
+    fn request_volume(
+        &self,
+        _archive_id: &str,
+        _game_title: &str,
+        volume_index: u32,
+        _total_volumes: u32,
+    ) -> coldshelf_core::Result<PathBuf> {
+        self.volumes
+            .get(&volume_index)
+            .cloned()
+            .ok_or_else(|| ColdShelfError::VolumeNotFound(format!("vol {volume_index}")))
+    }
+}
+
+#[test]
+fn single_volume_steam_roundtrip_writes_acf_and_matches_bytes() {
+    let tmp = tempdir().unwrap();
+    let steamapps = tmp.path().join("SteamLibrary/steamapps");
+    let game_dir = steamapps.join("common/Space Test");
+    create_sample_game_tree(&game_dir);
+
+    fs::write(
+        steamapps.join("appmanifest_4242.acf"),
+        "\"AppState\"\n{\n\t\"appid\" \"4242\"\n\t\"name\" \"Space Test\"\n\t\"installdir\" \"Space Test\"\n\t\"buildid\" \"998877\"\n}\n",
+    )
+    .unwrap();
+
+    let game = GameEntry {
+        title: "Space Test".to_owned(),
+        store: StoreKind::Steam,
+        store_app_id: "4242".to_owned(),
+        build_version: "998877".to_owned(),
+        install_path: game_dir.clone(),
+        install_dir_name: "Space Test".to_owned(),
+        executable_rel_path: Some("game.exe".to_owned()),
+        size_bytes: 650_000,
+        platform: Platform::current(),
+    };
+
+    let advisor = advise_media(&game_dir, 6).unwrap();
+    assert!(advisor.file_count >= 4);
+
+    let archive_out = tmp.path().join("archives");
+    let packed = pack_archive(
+        &game,
+        &ArchiveJobOptions {
+            source_dir: game_dir.clone(),
+            output_dir: archive_out,
+            media_preset: MediaPreset::SingleDrive,
+            custom_volume_bytes: None,
+            max_chunk_bytes: None,
+            compression_level: 3,
+            emit_iso: false,
+        },
+        None,
+        None,
+    )
+    .unwrap();
+
+    assert_eq!(packed.volume_count, 1);
+    assert!(packed.output_paths[0].join("payload/data.tar.zst").is_file());
+
+    let verify = verify_archive(&packed.output_paths[0], &SiblingOnlyVolumeProvider, None, None).unwrap();
+    assert_eq!(verify.verified_files, 4);
+    assert!(verify.stream_blake3_valid);
+
+    let restore_target = tmp.path().join("RestoredSteam/steamapps/common/Space Test");
+    let restored = restore_archive(
+        &RestoreJobOptions {
+            volume_one_path: packed.output_paths[0].clone(),
+            destination_dir: restore_target.clone(),
+            verify_extracted_files: true,
+            register_with_store: true,
+        },
+        &SiblingOnlyVolumeProvider,
+        None,
+        None,
+    )
+    .unwrap();
+
+    assert_eq!(restored.restored_files, 4);
+    assert_eq!(
+        restored.post_action.as_ref().and_then(|a| a.launch_uri.as_deref()),
+        Some("steam://validate/4242")
+    );
+    assert!(tmp
+        .path()
+        .join("RestoredSteam/steamapps/appmanifest_4242.acf")
+        .is_file());
+    assert_eq!(
+        fs::read(restore_target.join("assets/pack1.bin")).unwrap(),
+        fs::read(game_dir.join("assets/pack1.bin")).unwrap()
+    );
+}
+
+#[test]
+fn multi_volume_and_split_iso_roundtrip_and_corruption_detection() {
+    let tmp = tempdir().unwrap();
+    let game_dir = tmp.path().join("IndieGame");
+    create_sample_game_tree(&game_dir);
+
+    let games = scan_all_games(&ScanConfig {
+        manual_games: vec![ManualGameSpec {
+            title: "Indie Game".to_owned(),
+            install_path: game_dir.clone(),
+            executable_rel_path: Some("game.exe".to_owned()),
+            version_tag: Some("v2.1".to_owned()),
+        }],
+        ..Default::default()
+    });
+    assert_eq!(games.len(), 1);
+    let game = ManualAdapter::from_spec(&ManualGameSpec {
+        title: "Indie Game".to_owned(),
+        install_path: game_dir.clone(),
+        executable_rel_path: Some("game.exe".to_owned()),
+        version_tag: Some("v2.1".to_owned()),
+    })
+    .unwrap();
+
+    // 1. Multi-volume Split ISO mode (force ~220 KiB per disc so 640 KiB splits across 3 ISOs)
+    let iso_out = tmp.path().join("iso_out");
+    let iso_pack = pack_archive(
+        &game,
+        &ArchiveJobOptions {
+            source_dir: game_dir.clone(),
+            output_dir: iso_out,
+            media_preset: MediaPreset::Custom,
+            custom_volume_bytes: Some(220 * 1024),
+            max_chunk_bytes: Some(150 * 1024),
+            compression_level: 1,
+            emit_iso: true,
+        },
+        None,
+        None,
+    )
+    .unwrap();
+
+    assert!(iso_pack.volume_count >= 2);
+    assert!(iso_pack.output_paths[0].ends_with("indie-game/Disk1.iso"));
+    assert!(iso_pack.output_paths[1].ends_with("indie-game/Disk2.iso"));
+
+    let m2 = inspect_volume(&iso_pack.output_paths[1]).unwrap();
+    assert_eq!(m2.volume.index, 2);
+    assert_eq!(m2.archive_id, iso_pack.archive_id);
+
+    // Move Disk2+ to isolated folder so MapVolumeProvider (simulating manual disc swap) is exercised!
+    let swap_dir = tmp.path().join("swapped_discs");
+    fs::create_dir_all(&swap_dir).unwrap();
+    let mut vol_map = HashMap::new();
+    for (idx, p) in iso_pack.output_paths.iter().enumerate().skip(1) {
+        let dest = swap_dir.join(p.file_name().unwrap());
+        fs::rename(p, &dest).unwrap();
+        vol_map.insert((idx + 1) as u32, dest);
+    }
+    let provider = MapVolumeProvider { volumes: vol_map };
+
+    let verify = verify_archive(&iso_pack.output_paths[0], &provider, None, None).unwrap();
+    assert_eq!(verify.verified_files, 4);
+    assert_eq!(verify.volume_count, iso_pack.volume_count);
+
+    let restored_dir = tmp.path().join("restored_from_iso");
+    let restore_res = restore_archive(
+        &RestoreJobOptions {
+            volume_one_path: iso_pack.output_paths[0].clone(),
+            destination_dir: restored_dir.clone(),
+            verify_extracted_files: true,
+            register_with_store: true,
+        },
+        &provider,
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(restore_res.restored_files, 4);
+    assert_eq!(
+        fs::read(restored_dir.join("assets/levels/lvl2.bin")).unwrap(),
+        fs::read(game_dir.join("assets/levels/lvl2.bin")).unwrap()
+    );
+
+    // 2. Loose single-volume corruption detection check
+    let loose_out = tmp.path().join("loose_out");
+    let loose_pack = pack_archive(
+        &game,
+        &ArchiveJobOptions {
+            source_dir: game_dir,
+            output_dir: loose_out,
+            media_preset: MediaPreset::SingleDrive,
+            custom_volume_bytes: None,
+            max_chunk_bytes: None,
+            compression_level: 1,
+            emit_iso: false,
+        },
+        None,
+        None,
+    )
+    .unwrap();
+    let chunk_path = loose_pack.output_paths[0].join("payload/data.tar.zst");
+    let mut corrupted = fs::read(&chunk_path).unwrap();
+    corrupted[0] ^= 0xFF;
+    fs::write(&chunk_path, corrupted).unwrap();
+
+    let err = verify_archive(&loose_pack.output_paths[0], &SiblingOnlyVolumeProvider, None, None)
+        .unwrap_err();
+    assert!(matches!(err, ColdShelfError::ChecksumMismatch { .. }));
+}

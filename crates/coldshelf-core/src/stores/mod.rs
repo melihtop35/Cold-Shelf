@@ -1,21 +1,35 @@
 //! Clean-room store detection and post-restore registration adapters.
 //!
-//! Phase 1 will implement `steam`, `gog`, `epic`, and `manual` sub-modules.
+//! Supports Steam, GOG, Epic Games, and Manual DRM-free folders.
 //! Xbox / Microsoft Store / UWP containers are explicitly out of scope.
+
+pub mod epic;
+pub mod gog;
+pub mod manual;
+pub mod steam;
+pub mod vdf;
 
 use crate::error::Result;
 use crate::manifest::ArchiveManifest;
 use crate::model::{GameEntry, StoreKind, StoreManifestRef};
+use epic::EpicAdapter;
+use gog::GogAdapter;
+use manual::{ManualAdapter, ManualGameSpec};
+use serde::{Deserialize, Serialize};
+use std::fs;
 use std::path::{Path, PathBuf};
+use steam::SteamAdapter;
+use walkdir::WalkDir;
 
 /// Post-restore guidance returned to the UI or CLI after store injection.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RestorePostAction {
     pub message: String,
     pub launch_uri: Option<String>,
 }
 
-/// Clean-room store adapter contract implemented per storefront in Phase 1.
+/// Clean-room store adapter contract implemented per storefront.
 pub trait StoreAdapter: Send + Sync {
     /// Store identifier handled by this adapter.
     fn store_kind(&self) -> StoreKind;
@@ -36,4 +50,165 @@ pub trait StoreAdapter: Send + Sync {
         manifest: &ArchiveManifest,
         snapshot_dir: Option<&Path>,
     ) -> Result<RestorePostAction>;
+}
+
+/// Custom store paths and user-defined manual folders passed to `scan_all_games`.
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanConfig {
+    #[serde(default)]
+    pub steam_paths: Vec<PathBuf>,
+    #[serde(default)]
+    pub gog_paths: Vec<PathBuf>,
+    #[serde(default)]
+    pub epic_paths: Vec<PathBuf>,
+    #[serde(default)]
+    pub manual_games: Vec<ManualGameSpec>,
+}
+
+/// Scans all supported storefronts (Steam, GOG, Epic, Manual) and returns sorted game entries.
+pub fn scan_all_games(config: &ScanConfig) -> Vec<GameEntry> {
+    let mut all = Vec::new();
+    if let Ok(mut steam) = SteamAdapter.scan_games(&config.steam_paths) {
+        all.append(&mut steam);
+    }
+    if let Ok(mut gog) = GogAdapter.scan_games(&config.gog_paths) {
+        all.append(&mut gog);
+    }
+    if let Ok(mut epic) = EpicAdapter.scan_games(&config.epic_paths) {
+        all.append(&mut epic);
+    }
+    for manual_spec in &config.manual_games {
+        if let Ok(entry) = ManualAdapter::from_spec(manual_spec) {
+            all.push(entry);
+        }
+    }
+    all.sort_by_key(|a| a.title.to_lowercase());
+    all
+}
+
+/// Returns the store adapter implementation for a given `StoreKind`.
+pub fn adapter_for(kind: StoreKind) -> Box<dyn StoreAdapter> {
+    match kind {
+        StoreKind::Steam => Box::new(SteamAdapter),
+        StoreKind::Gog => Box::new(GogAdapter),
+        StoreKind::Epic => Box::new(EpicAdapter),
+        StoreKind::Manual => Box::new(ManualAdapter),
+    }
+}
+
+/// Sums regular file sizes under `dir`.
+pub fn calculate_dir_size(dir: &Path) -> u64 {
+    WalkDir::new(dir)
+        .follow_links(false)
+        .into_iter()
+        .flatten()
+        .filter(|e| e.file_type().is_file())
+        .filter_map(|e| e.metadata().ok())
+        .map(|m| m.len())
+        .sum()
+}
+
+/// Attempts to locate a primary top-level executable inside a game folder.
+pub fn find_candidate_executable(dir: &Path) -> Option<String> {
+    let entries = fs::read_dir(dir).ok()?;
+    let mut candidates: Vec<String> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            if !path.is_file() {
+                return None;
+            }
+            let name = path.file_name()?.to_str()?;
+            let lower = name.to_ascii_lowercase();
+            let is_win_exe = lower.ends_with(".exe")
+                && !lower.contains("unins")
+                && !lower.contains("crash")
+                && !lower.contains("redist");
+            let is_linux_sh = lower.ends_with(".sh") || lower.ends_with(".x86_64");
+            if is_win_exe || is_linux_sh {
+                Some(name.to_owned())
+            } else {
+                None
+            }
+        })
+        .collect();
+    candidates.sort();
+    candidates.into_iter().next()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn scans_steam_gog_and_epic_fixtures() {
+        let root = tempdir().expect("tempdir");
+
+        // Steam fixture
+        let steam_root = root.path().join("Steam");
+        let steamapps = steam_root.join("steamapps");
+        let steam_game = steamapps.join("common").join("Portal 2");
+        fs::create_dir_all(&steam_game).unwrap();
+        fs::write(steam_game.join("portal2.exe"), b"MZ-dummy").unwrap();
+        fs::write(
+            steamapps.join("appmanifest_620.acf"),
+            r#"
+            "AppState"
+            {
+                "appid" "620"
+                "name" "Portal 2"
+                "installdir" "Portal 2"
+                "buildid" "14289103"
+            }
+            "#,
+        )
+        .unwrap();
+
+        let steam_games = SteamAdapter.scan_games(&[steam_root]).unwrap();
+        assert_eq!(steam_games.len(), 1);
+        assert_eq!(steam_games[0].title, "Portal 2");
+        assert_eq!(steam_games[0].store_app_id, "620");
+        assert_eq!(
+            steam_games[0].executable_rel_path.as_deref(),
+            Some("portal2.exe")
+        );
+
+        // GOG fixture
+        let gog_root = root.path().join("GOG");
+        let gog_game = gog_root.join("Hollow Knight");
+        fs::create_dir_all(&gog_game).unwrap();
+        fs::write(gog_game.join("hollow_knight.exe"), b"MZ-gog").unwrap();
+        fs::write(
+            gog_game.join("goggame-1308320804.info"),
+            r#"{"gameId":"1308320804","name":"Hollow Knight","version":"1.5.78","playTasks":[{"isPrimary":true,"path":"hollow_knight.exe"}]}"#,
+        )
+        .unwrap();
+
+        let gog_games = GogAdapter.scan_games(&[gog_root]).unwrap();
+        assert_eq!(gog_games.len(), 1);
+        assert_eq!(gog_games[0].title, "Hollow Knight");
+        assert_eq!(gog_games[0].build_version, "1.5.78");
+
+        // Epic fixture
+        let epic_manifests = root.path().join("EpicManifests");
+        let epic_game = root.path().join("EpicGames").join("Celeste");
+        fs::create_dir_all(&epic_manifests).unwrap();
+        fs::create_dir_all(&epic_game).unwrap();
+        fs::write(epic_game.join("Celeste.exe"), b"MZ-epic").unwrap();
+        let item_json = serde_json::json!({
+            "AppName": "Salt",
+            "DisplayName": "Celeste",
+            "InstallLocation": epic_game.to_string_lossy(),
+            "AppVersionString": "1.4.0.0",
+            "LaunchExecutable": "Celeste.exe"
+        });
+        fs::write(epic_manifests.join("Salt.item"), item_json.to_string()).unwrap();
+
+        let epic_games = EpicAdapter.scan_games(&[epic_manifests]).unwrap();
+        assert_eq!(epic_games.len(), 1);
+        assert_eq!(epic_games[0].title, "Celeste");
+        assert_eq!(epic_games[0].store_app_id, "Salt");
+    }
 }

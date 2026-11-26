@@ -10,7 +10,6 @@ members = [
 version = "0.1.0"
 edition = "2021"
 authors = ["ColdShelf Contributors"]
-license = "LicenseRef-ColdShelf-Source-Available"
 
 [workspace.dependencies]
 coldshelf-core = { path = "crates/coldshelf-core" }
@@ -24,3 +23,7 @@ tar = "0.4"
 uuid = { version = "1", features = ["v4"] }
 chrono = { version = "0.4", features = ["clock", "serde"] }
 clap = { version = "4", features = ["derive"] }
+walkdir = "2"
+dirs = "6"
+sysinfo = "0.33"
+tempfile = "3"

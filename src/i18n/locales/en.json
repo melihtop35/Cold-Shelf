@@ -2,7 +2,7 @@
   "app": {
     "name": "ColdShelf",
     "tagline": "Digital-to-Physical Game Preservation & Cold Storage Studio",
-    "phaseBadge": "Phase 0 Foundation",
+    "phaseBadge": "Phase 1 MVP",
     "runtimeTauri": "Tauri Desktop",
     "runtimeBrowser": "Browser Preview",
     "specLabel": "Archive Spec v{{version}}",
@@ -29,53 +29,119 @@
     "connected": "{{count}} controller ready",
     "disconnected": "Keyboard & Mouse Ready"
   },
-  "status": {
-    "foundationTitle": "Phase 0 Architecture Ready",
-    "foundationBody": "Governance, SPEC.md v1.0, ARCHITECTURE.md, Rust core crate boundaries, and i18n scaffolding are in place. Ready for Phase 1 store scanners and Zstd/BLAKE3 engines.",
-    "principlesTitle": "Active Architectural Guarantees",
-    "principleCore": "Decoupled Rust core (coldshelf-core + CLI)",
-    "principleFormats": "Open formats: TOML + tar + zstd + BLAKE3",
-    "principleIso": "2 GiB FAT32 & split DiskN.iso ready",
-    "principleCleanRoom": "100% clean-room store adapters (Steam, GOG, Epic, Manual)"
+  "stores": {
+    "all": "All Stores",
+    "steam": "Steam",
+    "gog": "GOG",
+    "epic": "Epic Games",
+    "manual": "Manual / DRM-Free"
+  },
+  "common": {
+    "refresh": "Refresh",
+    "cancel": "Cancel",
+    "browseHint": "Enter local folder or .iso path",
+    "loading": "Loading...",
+    "errorPrefix": "Error",
+    "unknown": "Unknown"
   },
   "views": {
     "library": {
       "title": "Installed Games Library",
       "subtitle": "Discover installed games across Steam, GOG, Epic Games, and local DRM-free folders.",
-      "emptyTitle": "Store Scanners Queued for Phase 1",
-      "emptyDescription": "Clean-room parsers for Steam VDF/ACF, GOG .info, Epic manifests, and Manual folders will populate this library in Phase 1.",
-      "storesBadge": "Steam · GOG · Epic · Manual"
+      "searchPlaceholder": "Search games by title or AppID...",
+      "sortByTitle": "Sort: Title",
+      "sortBySize": "Sort: Size",
+      "addManualButton": "Add Manual Folder",
+      "manualFormTitle": "Register Local DRM-Free Game Folder",
+      "manualTitleLabel": "Game Title",
+      "manualPathLabel": "Install Directory Path",
+      "manualExeLabel": "Executable Relative Path (optional)",
+      "manualVersionLabel": "Version Tag (optional)",
+      "manualSubmit": "Add to Library",
+      "archiveAction": "Archive to Cold Storage",
+      "emptyTitle": "No Installed Games Found",
+      "emptyDescription": "Configure custom Steam/GOG/Epic library directories in Settings or add a local DRM-free game folder above.",
+      "buildLabel": "Build {{version}}"
     },
     "media": {
       "title": "Cold Storage Media",
       "subtitle": "Auto-detect USB flash drives, MicroSD cards, external HDDs, and mounted DiskN.iso images containing coldshelf.toml.",
-      "emptyTitle": "Removable Media Watcher Queued for Phase 1",
-      "emptyDescription": "Mounted volumes carrying coldshelf.toml will appear here with instant integrity status and one-click restore."
+      "inspectLabel": "Inspect Archive Folder or Disk1.iso Path",
+      "inspectPlaceholder": "/path/to/archive or Disk1.iso",
+      "inspectButton": "Inspect",
+      "verifyButton": "Verify BLAKE3",
+      "restoreAction": "Restore to SSD",
+      "removableBadge": "Removable",
+      "fixedBadge": "Fixed Drive",
+      "volumeBadge": "Vol {{index}} / {{total}}",
+      "freeSpace": "{{free}} free of {{total}}",
+      "verifiedOk": "Verified OK: {{files}} files across {{volumes}} volume(s), stream BLAKE3 valid.",
+      "noDevices": "No storage devices or ColdShelf archives detected yet."
     },
     "archive": {
       "title": "Archive Wizard",
       "subtitle": "Estimate Zstd compression with Smart Media Advisor and write to a drive or split burn-ready Disk1.iso / Disk2.iso images.",
-      "emptyTitle": "Streaming Archiver & Split ISO Builder Queued for Phase 1",
-      "emptyDescription": "Supports CD (700 MB), DVD-5 (4.7 GB), DVD-9 (8.5 GB), BD-25 (25 GB), BD-50 (50 GB), Custom Size, and Single Drive targets."
+      "selectGamePrompt": "Select a game from Installed Library first, or pick one below:",
+      "selectedGame": "Selected Game",
+      "analyzeButton": "Run Smart Media Advisor",
+      "advisorTitle": "Smart Media Advisor",
+      "originalSize": "Original Size",
+      "estimatedSize": "Estimated Archive ({{ratio}}%)",
+      "fileCount": "{{count}} files",
+      "outputMode": "Output Mode",
+      "modeDrive": "Drive / Folder (tar.zst chunks)",
+      "modeIso": "Split Burn-Ready ISOs (Disk1.iso, Disk2.iso...)",
+      "presetLabel": "Media Capacity Preset",
+      "presets": {
+        "single_drive": "Single Drive (Unlimited / 2 GiB FAT32 chunks)",
+        "cd_700": "CD-R (700 MB / 665 MiB usable)",
+        "dvd5": "DVD-R / DVD+R (4.7 GB / 4,400 MiB usable)",
+        "dvd9": "DVD-R DL (8.5 GB / 8,050 MiB usable)",
+        "bd25": "BD-R (25 GB / 23,700 MiB usable)",
+        "bd50": "BD-R DL (50 GB / 47,500 MiB usable)",
+        "custom": "Custom Volume Size (MiB)"
+      },
+      "customMbLabel": "Custom Volume Limit (MiB)",
+      "outputDirLabel": "Destination Drive / Output Folder",
+      "outputDirPlaceholder": "D:\\ColdShelfArchives or /mnt/usb",
+      "compressionLabel": "Zstd Compression Level ({{level}})",
+      "startButton": "Start Cold Storage Archive",
+      "progressPhase": "Phase: {{phase}}",
+      "progressStats": "{{processed}} / {{total}} · {{speed}}/s · ETA {{eta}}s",
+      "completedTitle": "Archive Completed Successfully",
+      "completedBody": "Created {{volumes}} volume(s). Stream BLAKE3: {{hash}}"
     },
     "restore": {
       "title": "Restore Wizard",
       "subtitle": "Verify BLAKE3 checksums, handle multi-volume disc/drive swaps, and restore games natively to your SSD.",
-      "emptyTitle": "Multi-Volume Restorer Queued for Phase 1",
-      "emptyDescription": "Verifies every chunk and extracted file against .coldshelf/checksums.b3 and registers restored Steam/GOG/Epic titles."
+      "sourceLabel": "Archive Volume 1 Folder or Disk1.iso",
+      "sourcePlaceholder": "E:\\ or /path/to/Disk1.iso",
+      "loadManifestButton": "Load Manifest",
+      "targetLabel": "Target SSD Destination Folder",
+      "targetPlaceholder": "C:\\SteamLibrary\\steamapps\\common\\GameName",
+      "verifyFilesOption": "Verify every extracted file against .coldshelf/checksums.b3",
+      "registerStoreOption": "Register restored game with original store (e.g. Steam .acf)",
+      "startButton": "Verify & Restore to SSD",
+      "swapModalTitle": "Next Volume Required",
+      "swapModalBody": "Insert or mount Volume {{expected}} of {{total}} for '{{title}}', then enter its path or Disk{{expected}}.iso below:",
+      "swapConfirmButton": "Continue Restore",
+      "completedTitle": "Restore Completed & Verified",
+      "completedBody": "Restored {{files}} verified files to {{dest}}.",
+      "launchValidate": "Open Steam Verification URI"
     },
     "settings": {
       "title": "Settings",
       "subtitle": "Configure studio language, default store library paths, temporary staging folder, and Zstd compression level.",
       "languageSection": "Display Language",
       "languageHint": "Switch instantly between English and Turkish across the entire studio.",
-      "defaultsSection": "Phase 1 Default Pipeline Configuration (Preview)",
-      "compressionLabel": "Default Zstd Compression Level",
-      "compressionValue": "Level 6 (Balanced)",
-      "chunkLimitLabel": "Max Payload Chunk Size",
-      "chunkLimitValue": "2 GiB (FAT32 & ISO 9660 Safe)",
-      "specLabel": "Manifest Specification",
-      "specValue": "coldshelf.toml v1.0 + BLAKE3"
+      "pathsSection": "Custom Store Library Paths",
+      "steamPathsLabel": "Steam Library Roots (one path per line)",
+      "gogPathsLabel": "GOG Library Roots (one path per line)",
+      "epicPathsLabel": "Epic Manifest / Game Roots (one path per line)",
+      "tempDirLabel": "Temporary Staging Directory",
+      "compressionLabel": "Default Zstd Compression Level ({{level}})",
+      "saveButton": "Save Settings",
+      "savedToast": "Settings saved."
     }
   }
 }

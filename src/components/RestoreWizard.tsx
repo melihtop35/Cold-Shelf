@@ -1,0 +1,308 @@
+import { CheckCircle2, Disc3, HardDriveDownload, XCircle } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  cancelJob,
+  confirmVolumeSwap,
+  formatBytes,
+  inspectColdShelfMedia,
+  startRestoreJob,
+  subscribeEvent,
+  type ArchiveManifest,
+  type JobProgressEvent,
+  type RestoreResult,
+  type VolumeSwapEvent,
+} from "../types/ipc";
+
+interface RestoreWizardProps {
+  initialSourcePath: string;
+}
+
+export function RestoreWizard({ initialSourcePath }: RestoreWizardProps) {
+  const { t } = useTranslation();
+  const [sourcePath, setSourcePath] = useState(initialSourcePath);
+  const [targetDir, setTargetDir] = useState("");
+  const [verifyFiles, setVerifyFiles] = useState(true);
+  const [registerStore, setRegisterStore] = useState(true);
+  const [manifest, setManifest] = useState<ArchiveManifest | null>(null);
+
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [progress, setProgress] = useState<JobProgressEvent | null>(null);
+  const [swapPrompt, setSwapPrompt] = useState<VolumeSwapEvent | null>(null);
+  const [swapPathInput, setSwapPathInput] = useState("");
+  const [result, setResult] = useState<RestoreResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialSourcePath) {
+      setSourcePath(initialSourcePath);
+    }
+  }, [initialSourcePath]);
+
+  useEffect(() => {
+    if (!activeJobId) return;
+    let unProgress: (() => void) | undefined;
+    let unSwap: (() => void) | undefined;
+    let unFinish: (() => void) | undefined;
+    let unError: (() => void) | undefined;
+
+    void (async () => {
+      unProgress = await subscribeEvent<JobProgressEvent>(
+        "coldshelf://restore-progress",
+        (ev) => {
+          if (ev.jobId === activeJobId) setProgress(ev);
+        },
+      );
+      unSwap = await subscribeEvent<VolumeSwapEvent>(
+        "coldshelf://volume-swap-required",
+        (ev) => {
+          if (ev.jobId === activeJobId) {
+            setSwapPrompt(ev);
+            setSwapPathInput("");
+          }
+        },
+      );
+      unFinish = await subscribeEvent<{ jobId: string; result: RestoreResult }>(
+        "coldshelf://job-finished",
+        (ev) => {
+          if (ev.jobId === activeJobId) {
+            setResult(ev.result);
+            setSwapPrompt(null);
+            setActiveJobId(null);
+          }
+        },
+      );
+      unError = await subscribeEvent<{ jobId: string; error: string }>(
+        "coldshelf://job-error",
+        (ev) => {
+          if (ev.jobId === activeJobId) {
+            setError(ev.error);
+            setSwapPrompt(null);
+            setActiveJobId(null);
+          }
+        },
+      );
+    })();
+
+    return () => {
+      unProgress?.();
+      unSwap?.();
+      unFinish?.();
+      unError?.();
+    };
+  }, [activeJobId]);
+
+  async function handleLoadManifest() {
+    setError(null);
+    try {
+      const m = await inspectColdShelfMedia(sourcePath.trim());
+      setManifest(m);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handleStart(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setResult(null);
+    setProgress(null);
+    try {
+      const started = await startRestoreJob({
+        volumeOnePath: sourcePath.trim(),
+        destinationDir: targetDir.trim(),
+        verifyExtractedFiles: verifyFiles,
+        registerWithStore: registerStore,
+      });
+      setActiveJobId(started.jobId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handleConfirmSwap(e: React.FormEvent) {
+    e.preventDefault();
+    if (!swapPrompt) return;
+    await confirmVolumeSwap(swapPrompt.jobId, swapPathInput.trim());
+    setSwapPrompt(null);
+  }
+
+  const pct =
+    progress && progress.totalBytes > 0
+      ? Math.min(100, Math.round((progress.bytesProcessed / progress.totalBytes) * 100))
+      : 0;
+
+  return (
+    <div className="space-y-5">
+      <form
+        onSubmit={handleStart}
+        className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-5"
+      >
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="min-w-64 flex-1 space-y-1 text-xs text-slate-300">
+            <span>{t("views.restore.sourceLabel")}</span>
+            <input
+              required
+              value={sourcePath}
+              onChange={(e) => setSourcePath(e.target.value)}
+              placeholder={t("views.restore.sourcePlaceholder")}
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={handleLoadManifest}
+            className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800"
+          >
+            {t("views.restore.loadManifestButton")}
+          </button>
+        </div>
+
+        {manifest && (
+          <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-slate-200">
+            <span className="font-semibold text-white">{manifest.game.title}</span> ·{" "}
+            {t(`stores.${manifest.game.store}`)} ·{" "}
+            {t("views.media.volumeBadge", {
+              index: manifest.volume.index,
+              total: manifest.volume.total,
+            })}{" "}
+            · {formatBytes(manifest.archive.original_size_bytes)}
+          </div>
+        )}
+
+        <label className="block space-y-1 text-xs text-slate-300">
+          <span>{t("views.restore.targetLabel")}</span>
+          <input
+            required
+            value={targetDir}
+            onChange={(e) => setTargetDir(e.target.value)}
+            placeholder={t("views.restore.targetPlaceholder")}
+            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500"
+          />
+        </label>
+
+        <div className="space-y-2 text-xs text-slate-300">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={verifyFiles}
+              onChange={(e) => setVerifyFiles(e.target.checked)}
+              className="accent-sky-500"
+            />
+            <span>{t("views.restore.verifyFilesOption")}</span>
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={registerStore}
+              onChange={(e) => setRegisterStore(e.target.checked)}
+              className="accent-sky-500"
+            />
+            <span>{t("views.restore.registerStoreOption")}</span>
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="submit"
+            disabled={Boolean(activeJobId)}
+            className="inline-flex items-center gap-2 rounded-xl bg-sky-500 px-5 py-2.5 text-xs font-semibold text-slate-950 disabled:opacity-50"
+          >
+            <HardDriveDownload className="h-4 w-4" aria-hidden="true" />
+            {t("views.restore.startButton")}
+          </button>
+          {activeJobId && (
+            <button
+              type="button"
+              onClick={() => void cancelJob(activeJobId)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs text-rose-200"
+            >
+              <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+              {t("common.cancel")}
+            </button>
+          )}
+        </div>
+      </form>
+
+      {progress && activeJobId && (
+        <div className="space-y-2 rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
+          <div className="flex justify-between text-xs text-slate-300">
+            <span>{t("views.archive.progressPhase", { phase: progress.phase })}</span>
+            <span>{pct}%</span>
+          </div>
+          <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+            <div className="h-full bg-emerald-500 transition-all" style={{ width: `${pct}%` }} />
+          </div>
+          <p className="truncate text-xs text-slate-400">
+            {formatBytes(progress.bytesProcessed)} / {formatBytes(progress.totalBytes)} ·{" "}
+            {progress.currentFile}
+          </p>
+        </div>
+      )}
+
+      {swapPrompt && (
+        <form
+          onSubmit={handleConfirmSwap}
+          className="space-y-3 rounded-2xl border border-amber-500/50 bg-amber-500/10 p-5"
+        >
+          <div className="flex items-center gap-2 text-amber-300">
+            <Disc3 className="h-5 w-5 animate-pulse" aria-hidden="true" />
+            <h3 className="text-sm font-semibold">{t("views.restore.swapModalTitle")}</h3>
+          </div>
+          <p className="text-xs text-amber-100">
+            {t("views.restore.swapModalBody", {
+              expected: swapPrompt.expectedVolumeIndex,
+              total: swapPrompt.totalVolumes,
+              title: swapPrompt.gameTitle,
+            })}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <input
+              required
+              value={swapPathInput}
+              onChange={(e) => setSwapPathInput(e.target.value)}
+              placeholder={t("common.browseHint")}
+              className="min-w-64 flex-1 rounded-xl border border-amber-500/40 bg-slate-950 px-3 py-2 text-sm text-white"
+            />
+            <button
+              type="submit"
+              className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-semibold text-slate-950"
+            >
+              {t("views.restore.swapConfirmButton")}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {error && (
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-300">
+          {t("common.errorPrefix")}: {error}
+        </div>
+      )}
+
+      {result && (
+        <div className="space-y-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs text-emerald-200">
+          <div className="flex items-center gap-2 font-semibold">
+            <CheckCircle2 className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+            <span>{t("views.restore.completedTitle")}</span>
+          </div>
+          <p>
+            {t("views.restore.completedBody", {
+              files: result.restoredFiles,
+              dest: result.destinationDir,
+            })}
+          </p>
+          {result.postAction && <p className="text-emerald-100">{result.postAction.message}</p>}
+          {result.postAction?.launchUri && (
+            <a
+              href={result.postAction.launchUri}
+              className="inline-block rounded-lg bg-emerald-400 px-3 py-1.5 font-semibold text-slate-950"
+            >
+              {t("views.restore.launchValidate")}
+            </a>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

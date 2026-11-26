@@ -15,6 +15,14 @@ pub enum ColdShelfError {
     #[error("manifest serialize error: {0}")]
     ManifestSerialize(#[from] toml::ser::Error),
 
+    /// Failed to parse JSON metadata (e.g. GOG or Epic manifest).
+    #[error("JSON parse error: {0}")]
+    JsonParse(#[from] serde_json::Error),
+
+    /// Directory traversal error.
+    #[error("directory walk error: {0}")]
+    WalkDir(#[from] walkdir::Error),
+
     /// Archive `spec_version` is not supported by this reader.
     #[error("unsupported coldshelf.toml spec_version: {0}")]
     UnsupportedSpecVersion(String),
@@ -23,9 +31,40 @@ pub enum ColdShelfError {
     #[error("invalid or unsafe path: {0}")]
     InvalidPath(String),
 
-    /// Placeholder for Phase 1 pipeline operations not yet implemented in Phase 0.
-    #[error("feature not yet implemented: {0}")]
-    NotImplemented(&'static str),
+    /// Operation was cancelled cooperatively by the caller.
+    #[error("operation cancelled")]
+    Cancelled,
+
+    /// BLAKE3 digest or byte length verification failed.
+    #[error("checksum mismatch for '{path}': expected {expected}, got {actual}")]
+    ChecksumMismatch {
+        path: String,
+        expected: String,
+        actual: String,
+    },
+
+    /// Inserted volume does not match expected archive ID or volume index.
+    #[error(
+        "volume mismatch: expected archive '{expected_archive_id}' vol #{expected_index}, got '{actual_archive_id}' vol #{actual_index}"
+    )]
+    VolumeMismatch {
+        expected_archive_id: String,
+        actual_archive_id: String,
+        expected_index: u32,
+        actual_index: u32,
+    },
+
+    /// Required archive volume could not be located or supplied.
+    #[error("volume not found: {0}")]
+    VolumeNotFound(String),
+
+    /// Malformed or unsupported ISO 9660 / Joliet image.
+    #[error("ISO format error: {0}")]
+    IsoFormat(String),
+
+    /// Store manifest parsing or registration error.
+    #[error("store adapter error: {0}")]
+    StoreError(String),
 }
 
 /// Convenience result alias for `coldshelf-core`.

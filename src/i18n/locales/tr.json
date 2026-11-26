@@ -2,7 +2,7 @@
   "app": {
     "name": "ColdShelf",
     "tagline": "Dijitalden Fiziksele Oyun Koruma ve Soğuk Depolama Stüdyosu",
-    "phaseBadge": "Faz 0 Temel Altyapı",
+    "phaseBadge": "Faz 1 MVP",
     "runtimeTauri": "Tauri Masaüstü",
     "runtimeBrowser": "Tarayıcı Önizleme",
     "specLabel": "Arşiv Şeması v{{version}}",
@@ -29,53 +29,119 @@
     "connected": "{{count}} oyun kumandası hazır",
     "disconnected": "Klavye ve Fare Hazır"
   },
-  "status": {
-    "foundationTitle": "Faz 0 Mimarisi Hazır",
-    "foundationBody": "Yönetişim belgeleri, SPEC.md v1.0, ARCHITECTURE.md, Rust çekirdek katmanı ve çoklu dil altyapısı kuruldu. Faz 1 mağaza tarayıcıları ve Zstd/BLAKE3 motorları için hazır.",
-    "principlesTitle": "Aktif Mimari Garantiler",
-    "principleCore": "Ayrıştırılmış Rust çekirdeği (coldshelf-core + CLI)",
-    "principleFormats": "Açık biçimler: TOML + tar + zstd + BLAKE3",
-    "principleIso": "2 GiB FAT32 ve bölünmüş DiskN.iso uyumu",
-    "principleCleanRoom": "%100 özgün mağaza bağdaştırıcıları (Steam, GOG, Epic, Manuel)"
+  "stores": {
+    "all": "Tüm Mağazalar",
+    "steam": "Steam",
+    "gog": "GOG",
+    "epic": "Epic Games",
+    "manual": "Manuel / DRM-Free"
+  },
+  "common": {
+    "refresh": "Yenile",
+    "cancel": "İptal",
+    "browseHint": "Yerel klasör veya .iso yolu girin",
+    "loading": "Yükleniyor...",
+    "errorPrefix": "Hata",
+    "unknown": "Bilinmiyor"
   },
   "views": {
     "library": {
       "title": "Yüklü Oyun Kütüphanesi",
       "subtitle": "Steam, GOG, Epic Games ve yerel DRM-free klasörlerdeki yüklü oyunları keşfedin.",
-      "emptyTitle": "Mağaza Tarayıcıları Faz 1'de Eklenecek",
-      "emptyDescription": "Steam VDF/ACF, GOG .info, Epic bildirimleri ve Manuel klasörler için özgün tarayıcılar Faz 1'de bu kütüphaneyi dolduracak.",
-      "storesBadge": "Steam · GOG · Epic · Manuel"
+      "searchPlaceholder": "Oyun adı veya AppID ile ara...",
+      "sortByTitle": "Sırala: Ad",
+      "sortBySize": "Sırala: Boyut",
+      "addManualButton": "Manuel Klasör Ekle",
+      "manualFormTitle": "Yerel DRM-Free Oyun Klasörü Kaydet",
+      "manualTitleLabel": "Oyun Başlığı",
+      "manualPathLabel": "Kurulum Klasör Yolu",
+      "manualExeLabel": "Çalıştırılabilir Dosya Yolu (isteğe bağlı)",
+      "manualVersionLabel": "Sürüm Etiketi (isteğe bağlı)",
+      "manualSubmit": "Kütüphaneye Ekle",
+      "archiveAction": "Soğuk Depolamaya Arşivle",
+      "emptyTitle": "Yüklü Oyun Bulunamadı",
+      "emptyDescription": "Ayarlar bölümünden özel Steam/GOG/Epic kütüphane yolları ekleyin veya yukarıdan yerel bir DRM-free oyun klasörü kaydedin.",
+      "buildLabel": "Derleme {{version}}"
     },
     "media": {
       "title": "Soğuk Depolama Medyaları",
       "subtitle": "İçinde coldshelf.toml bulunan USB bellek, MicroSD kart, harici disk ve bağlı DiskN.iso kalıplarını otomatik algılayın.",
-      "emptyTitle": "Çıkarılabilir Medya İzleyici Faz 1'de Eklenecek",
-      "emptyDescription": "coldshelf.toml taşıyan bağlı birimler doğrulama durumu ve tek tıkla geri yükleme seçeneğiyle burada görünecek."
+      "inspectLabel": "Arşiv Klasörü veya Disk1.iso Yolunu İncele",
+      "inspectPlaceholder": "/arşiv/yolu veya Disk1.iso",
+      "inspectButton": "İncele",
+      "verifyButton": "BLAKE3 Doğrula",
+      "restoreAction": "SSD'ye Geri Yükle",
+      "removableBadge": "Çıkarılabilir",
+      "fixedBadge": "Sabit Sürücü",
+      "volumeBadge": "Birim {{index}} / {{total}}",
+      "freeSpace": "{{total}} içinde {{free}} boş",
+      "verifiedOk": "Doğrulama Başarılı: {{volumes}} birimde {{files}} dosya ve akış BLAKE3 geçerli.",
+      "noDevices": "Henüz depolama aygıtı veya ColdShelf arşivi algılanmadı."
     },
     "archive": {
       "title": "Arşivleme Sihirbazı",
       "subtitle": "Akıllı Medya Danışmanı ile Zstd sıkıştırmasını tahmin edin; diske veya bölünmüş Disk1.iso / Disk2.iso kalıplarına yazın.",
-      "emptyTitle": "Akışlı Arşivleyici ve Bölünmüş ISO Üretici Faz 1'de Eklenecek",
-      "emptyDescription": "CD (700 MB), DVD-5 (4.7 GB), DVD-9 (8.5 GB), BD-25 (25 GB), BD-50 (50 GB), Özel Boyut ve Tek Sürücü hedeflerini destekler."
+      "selectGamePrompt": "Önce Yüklü Oyunlar'dan bir oyun seçin veya aşağıdan seçin:",
+      "selectedGame": "Seçili Oyun",
+      "analyzeButton": "Akıllı Medya Danışmanını Çalıştır",
+      "advisorTitle": "Akıllı Medya Danışmanı",
+      "originalSize": "Özgün Boyut",
+      "estimatedSize": "Tahmini Arşiv (%{{ratio}})",
+      "fileCount": "{{count}} dosya",
+      "outputMode": "Çıktı Biçimi",
+      "modeDrive": "Sürücü / Klasör (tar.zst parçaları)",
+      "modeIso": "Bölünmüş Yakılabilir ISO (Disk1.iso, Disk2.iso...)",
+      "presetLabel": "Medya Kapasite Ön Ayarı",
+      "presets": {
+        "single_drive": "Tek Sürücü (Sınırsız / 2 GiB FAT32 parçaları)",
+        "cd_700": "CD-R (700 MB / 665 MiB kullanılabilir)",
+        "dvd5": "DVD-R / DVD+R (4.7 GB / 4.400 MiB kullanılabilir)",
+        "dvd9": "DVD-R DL (8.5 GB / 8.050 MiB kullanılabilir)",
+        "bd25": "BD-R (25 GB / 23.700 MiB kullanılabilir)",
+        "bd50": "BD-R DL (50 GB / 47.500 MiB kullanılabilir)",
+        "custom": "Özel Birim Boyutu (MiB)"
+      },
+      "customMbLabel": "Özel Birim Sınırı (MiB)",
+      "outputDirLabel": "Hedef Sürücü / Çıktı Klasörü",
+      "outputDirPlaceholder": "D:\\ColdShelfArsivleri veya /mnt/usb",
+      "compressionLabel": "Zstd Sıkıştırma Düzeyi ({{level}})",
+      "startButton": "Soğuk Depolama Arşivini Başlat",
+      "progressPhase": "Aşama: {{phase}}",
+      "progressStats": "{{processed}} / {{total}} · {{speed}}/sn · Kalan {{eta}}sn",
+      "completedTitle": "Arşivleme Başarıyla Tamamlandı",
+      "completedBody": "{{volumes}} birim oluşturuldu. Akış BLAKE3: {{hash}}"
     },
     "restore": {
       "title": "Geri Yükleme Sihirbazı",
       "subtitle": "BLAKE3 sağlama toplamlarını doğrulayın, çoklu disk/sürücü değişimlerini yönetin ve oyunları SSD'nize geri yükleyin.",
-      "emptyTitle": "Çoklu Birim Geri Yükleyici Faz 1'de Eklenecek",
-      "emptyDescription": "Tüm parçaları ve çıkarılan dosyaları .coldshelf/checksums.b3 ile doğrular; Steam/GOG/Epic kayıtlarını tamamlar."
+      "sourceLabel": "Arşiv 1. Birim Klasörü veya Disk1.iso",
+      "sourcePlaceholder": "E:\\ veya /yol/Disk1.iso",
+      "loadManifestButton": "Bildirimi Yükle",
+      "targetLabel": "Hedef SSD Klasörü",
+      "targetPlaceholder": "C:\\SteamLibrary\\steamapps\\common\\OyunAdi",
+      "verifyFilesOption": "Çıkarılan her dosyayı .coldshelf/checksums.b3 ile doğrula",
+      "registerStoreOption": "Geri yüklenen oyunu mağazasına kaydet (örn. Steam .acf)",
+      "startButton": "Doğrula ve SSD'ye Geri Yükle",
+      "swapModalTitle": "Sonraki Birim Gerekli",
+      "swapModalBody": "'{{title}}' için {{total}} birimden {{expected}}. birimi takın/bağlayın ve yolunu veya Disk{{expected}}.iso dosyasını aşağıya girin:",
+      "swapConfirmButton": "Geri Yüklemeye Devam Et",
+      "completedTitle": "Geri Yükleme Tamamlandı ve Doğrulandı",
+      "completedBody": "{{files}} doğrulanmış dosya {{dest}} konumuna geri yüklendi.",
+      "launchValidate": "Steam Doğrulama Bağlantısını Aç"
     },
     "settings": {
       "title": "Ayarlar",
       "subtitle": "Uygulama dilini, varsayılan mağaza kütüphane yollarını, geçici çalışma klasörünü ve Zstd sıkıştırma düzeyini yapılandırın.",
       "languageSection": "Görüntüleme Dili",
       "languageHint": "Tüm stüdyo arayüzünde İngilizce ve Türkçe arasında anında geçiş yapın.",
-      "defaultsSection": "Faz 1 Varsayılan İşlem Hattı Yapılandırması (Önizleme)",
-      "compressionLabel": "Varsayılan Zstd Sıkıştırma Düzeyi",
-      "compressionValue": "Düzey 6 (Dengeli)",
-      "chunkLimitLabel": "Azami Parça Boyutu",
-      "chunkLimitValue": "2 GiB (FAT32 ve ISO 9660 Uyumlu)",
-      "specLabel": "Bildirim Şeması",
-      "specValue": "coldshelf.toml v1.0 + BLAKE3"
+      "pathsSection": "Özel Mağaza Kütüphane Yolları",
+      "steamPathsLabel": "Steam Kütüphane Kökleri (satır başına bir yol)",
+      "gogPathsLabel": "GOG Kütüphane Kökleri (satır başına bir yol)",
+      "epicPathsLabel": "Epic Bildirim / Oyun Kökleri (satır başına bir yol)",
+      "tempDirLabel": "Geçici Çalışma Klasörü",
+      "compressionLabel": "Varsayılan Zstd Sıkıştırma Düzeyi ({{level}})",
+      "saveButton": "Ayarları Kaydet",
+      "savedToast": "Ayarlar kaydedildi."
     }
   }
 }

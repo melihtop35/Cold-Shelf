@@ -1,31 +1,93 @@
-import { CheckCircle2, Gamepad2, ShieldCheck } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Gamepad2 } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ArchiveWizard } from "./components/ArchiveWizard";
 import { LanguageSwitcher } from "./components/LanguageSwitcher";
+import { LibraryView } from "./components/LibraryView";
+import { MediaView } from "./components/MediaView";
+import { RestoreWizard } from "./components/RestoreWizard";
+import { SettingsView } from "./components/SettingsView";
 import { Sidebar, type NavSection } from "./components/Sidebar";
 import { useGamepad } from "./hooks/useGamepad";
-import { setAppLanguage, type SupportedLanguage } from "./i18n";
-import { getAppInfo, isTauriRuntime, type AppInfo } from "./types/ipc";
+import {
+  getAppInfo,
+  getSettings,
+  isTauriRuntime,
+  listStorageDevices,
+  scanInstalledGames,
+  subscribeEvent,
+  type AppInfo,
+  type AppSettings,
+  type GameEntry,
+  type StorageDeviceDto,
+} from "./types/ipc";
+
+const DEFAULT_SETTINGS: AppSettings = {
+  language: "en",
+  steamPaths: [],
+  gogPaths: [],
+  epicPaths: [],
+  manualGames: [],
+  tempDir: "",
+  defaultCompressionLevel: 6,
+};
 
 export function App() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [activeSection, setActiveSection] = useState<NavSection>("library");
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [games, setGames] = useState<GameEntry[]>([]);
+  const [loadingGames, setLoadingGames] = useState(false);
+  const [devices, setDevices] = useState<StorageDeviceDto[]>([]);
+
+  const [selectedGameForArchive, setSelectedGameForArchive] = useState<GameEntry | null>(null);
+  const [selectedSourceForRestore, setSelectedSourceForRestore] = useState("");
   const gamepad = useGamepad();
+
+  const refreshGames = useCallback(async () => {
+    setLoadingGames(true);
+    try {
+      const list = await scanInstalledGames();
+      setGames(list);
+    } finally {
+      setLoadingGames(false);
+    }
+  }, []);
+
+  const refreshDevices = useCallback(async () => {
+    const list = await listStorageDevices();
+    setDevices(list);
+  }, []);
 
   useEffect(() => {
     let mounted = true;
-    void getAppInfo().then((info) => {
-      if (mounted) {
-        setAppInfo(info);
-      }
-    });
+    void (async () => {
+      const [info, loadedSettings] = await Promise.all([getAppInfo(), getSettings()]);
+      if (!mounted) return;
+      setAppInfo(info);
+      setSettings(loadedSettings);
+      await Promise.all([refreshGames(), refreshDevices()]);
+    })();
+
+    let unMountedEv: (() => void) | undefined;
+    let unRemovedEv: (() => void) | undefined;
+    void (async () => {
+      unMountedEv = await subscribeEvent("coldshelf://media-mounted", () => {
+        void refreshDevices();
+      });
+      unRemovedEv = await subscribeEvent("coldshelf://media-removed", () => {
+        void refreshDevices();
+      });
+    })();
+
     return () => {
       mounted = false;
+      unMountedEv?.();
+      unRemovedEv?.();
     };
-  }, []);
+  }, [refreshDevices, refreshGames]);
 
-  const currentLang: SupportedLanguage = i18n.language === "tr" ? "tr" : "en";
   const platformLabel =
     appInfo?.platform === "linux" ? t("app.platformLinux") : t("app.platformWindows");
 
@@ -65,122 +127,51 @@ export function App() {
         <main className="flex-1 space-y-6 p-6">
           <p className="text-sm text-slate-300">{t(`views.${activeSection}.subtitle`)}</p>
 
-          {activeSection === "settings" ? (
-            <div className="grid gap-6 lg:grid-cols-2">
-              <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-                <h2 className="text-base font-semibold text-white">
-                  {t("views.settings.languageSection")}
-                </h2>
-                <p className="mt-1 text-sm text-slate-400">
-                  {t("views.settings.languageHint")}
-                </p>
-                <div className="mt-4 flex gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setAppLanguage("en")}
-                    className={`rounded-xl border px-4 py-2 text-sm font-medium transition-colors ${
-                      currentLang === "en"
-                        ? "border-sky-500 bg-sky-500/15 text-sky-200"
-                        : "border-slate-700 bg-slate-800/60 text-slate-300 hover:bg-slate-800"
-                    }`}
-                  >
-                    {t("language.englishFull")}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAppLanguage("tr")}
-                    className={`rounded-xl border px-4 py-2 text-sm font-medium transition-colors ${
-                      currentLang === "tr"
-                        ? "border-sky-500 bg-sky-500/15 text-sky-200"
-                        : "border-slate-700 bg-slate-800/60 text-slate-300 hover:bg-slate-800"
-                    }`}
-                  >
-                    {t("language.turkishFull")}
-                  </button>
-                </div>
-              </section>
-
-              <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-                <h2 className="text-base font-semibold text-white">
-                  {t("views.settings.defaultsSection")}
-                </h2>
-                <dl className="mt-4 space-y-3 text-sm">
-                  <div className="flex items-center justify-between border-b border-slate-800/70 pb-2">
-                    <dt className="text-slate-400">{t("views.settings.compressionLabel")}</dt>
-                    <dd className="font-medium text-slate-200">
-                      {t("views.settings.compressionValue")}
-                    </dd>
-                  </div>
-                  <div className="flex items-center justify-between border-b border-slate-800/70 pb-2">
-                    <dt className="text-slate-400">{t("views.settings.chunkLimitLabel")}</dt>
-                    <dd className="font-medium text-slate-200">
-                      {t("views.settings.chunkLimitValue")}
-                    </dd>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <dt className="text-slate-400">{t("views.settings.specLabel")}</dt>
-                    <dd className="font-medium text-slate-200">
-                      {t("views.settings.specValue")}
-                    </dd>
-                  </div>
-                </dl>
-              </section>
-            </div>
-          ) : (
-            <section className="rounded-2xl border border-dashed border-slate-700 bg-slate-900/40 p-8">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="max-w-2xl space-y-2">
-                  <h2 className="text-base font-semibold text-white">
-                    {t(`views.${activeSection}.emptyTitle`)}
-                  </h2>
-                  <p className="text-sm text-slate-400">
-                    {t(`views.${activeSection}.emptyDescription`)}
-                  </p>
-                </div>
-                {activeSection === "library" && (
-                  <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-3 py-1 text-xs font-medium text-sky-300">
-                    {t("views.library.storesBadge")}
-                  </span>
-                )}
-              </div>
-            </section>
+          {activeSection === "library" && (
+            <LibraryView
+              games={games}
+              loading={loadingGames}
+              onRefresh={() => void refreshGames()}
+              onArchiveGame={(game) => {
+                setSelectedGameForArchive(game);
+                setActiveSection("archive");
+              }}
+            />
           )}
 
-          <section className="grid gap-4 rounded-2xl border border-slate-800/90 bg-slate-900/50 p-5 lg:grid-cols-2">
-            <div className="space-y-2">
-              <div className="flex items-center gap-2 text-sky-400">
-                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                <h2 className="text-sm font-semibold text-white">
-                  {t("status.foundationTitle")}
-                </h2>
-              </div>
-              <p className="text-sm text-slate-400">{t("status.foundationBody")}</p>
-            </div>
+          {activeSection === "media" && (
+            <MediaView
+              devices={devices}
+              onRefresh={() => void refreshDevices()}
+              onRestorePath={(path) => {
+                setSelectedSourceForRestore(path);
+                setActiveSection("restore");
+              }}
+            />
+          )}
 
-            <div className="space-y-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                {t("status.principlesTitle")}
-              </h3>
-              <ul className="grid gap-1.5 text-sm text-slate-300 sm:grid-cols-2">
-                {(
-                  [
-                    "status.principleCore",
-                    "status.principleFormats",
-                    "status.principleIso",
-                    "status.principleCleanRoom",
-                  ] as const
-                ).map((key) => (
-                  <li key={key} className="flex items-center gap-2">
-                    <CheckCircle2
-                      className="h-3.5 w-3.5 shrink-0 text-emerald-400"
-                      aria-hidden="true"
-                    />
-                    <span>{t(key)}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </section>
+          {activeSection === "archive" && (
+            <ArchiveWizard
+              games={games}
+              selectedGame={selectedGameForArchive}
+              defaultCompressionLevel={settings.defaultCompressionLevel}
+              onSelectGame={setSelectedGameForArchive}
+            />
+          )}
+
+          {activeSection === "restore" && (
+            <RestoreWizard initialSourcePath={selectedSourceForRestore} />
+          )}
+
+          {activeSection === "settings" && (
+            <SettingsView
+              settings={settings}
+              onSettingsSaved={(updated) => {
+                setSettings(updated);
+                void refreshGames();
+              }}
+            />
+          )}
         </main>
       </div>
     </div>
