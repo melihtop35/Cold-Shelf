@@ -2,7 +2,7 @@
   "app": {
     "name": "ColdShelf",
     "tagline": "Dijitalden Fiziksele Oyun Koruma ve Soğuk Depolama Stüdyosu",
-    "phaseBadge": "Faz 2.6",
+    "phaseBadge": "Faz 2.7",
     "runtimeTauri": "Tauri Masaüstü",
     "runtimeBrowser": "Tarayıcı Önizleme",
     "specLabel": "Arşiv Şeması v{{version}}",
@@ -13,11 +13,37 @@
   "nav": {
     "ariaLabel": "Ana gezinme menüsü",
     "library": "Birleşik Kütüphane",
+    "shelf": "Fiziksel Raf",
     "media": "Depolama ve Medya",
     "archive": "Arşivleme Sihirbazı",
     "restore": "Geri Yükleme Sihirbazı",
     "print": "Kutu Tasarım Stüdyosu",
     "settings": "Ayarlar ve Hesaplar"
+  },
+  "topBar": {
+    "drivesConnected": "{{count}} çıkarılabilir disk",
+    "noDrives": "Çıkarılabilir disk yok",
+    "metadataSyncing": "Kapak eşitleniyor {{completed}}/{{total}}",
+    "metadataReady": "Kapaklar hazır",
+    "prevTabHint": "Q / LB",
+    "nextTabHint": "E / RB"
+  },
+  "drawer": {
+    "archiveTitle": "Arşivleme Sihirbazı — Donanım Kasası",
+    "restoreTitle": "Geri Yükleme Sihirbazı — Doğrula ve Çıkar",
+    "close": "Kapat [Esc]"
+  },
+  "hud": {
+    "selectDesktop": "Tıkla / Enter: Seç",
+    "backDesktop": "Esc: Kapat / Geri",
+    "switchTabDesktop": "Q / E: Sekme Değiştir",
+    "searchDesktop": "/ : Ara",
+    "navDesktop": "Oklar: Gezin",
+    "selectGamepad": "A: Seç / İşlem",
+    "backGamepad": "B: Geri / Kapat",
+    "switchTabGamepad": "LB / RB: Sekme Değiştir",
+    "searchGamepad": "Y: Ara",
+    "navGamepad": "D-Pad: Gezin"
   },
   "language": {
     "label": "Dil",
@@ -96,14 +122,22 @@
       "manualVersionLabel": "Sürüm Etiketi (isteğe bağlı)",
       "manualSubmit": "Kütüphaneye Ekle",
       "archiveAction": "Soğuk Depolamaya Arşivle",
+      "restoreAction": "Raftan Geri Yükle",
+      "openRestoreWizard": "Geri Yükleme Sihirbazı",
+      "openArchiveWizard": "Arşiv / Kasa Sihirbazı",
       "archiveDisabledHint": "Arşivlemek için oyunu bilgisayara kurun",
       "emptyTitle": "Eşleşen Oyun Bulunamadı",
       "emptyDescription": "Ayarlar ve Hesaplar bölümünden mağaza yolları ekleyin veya hesap bağlayın.",
       "buildLabel": "Derleme {{version}}",
       "modeGrid": "Kart Görünümü",
-      "modeShelf": "3B Fiziksel Raf"
+      "modeShelf": "3B Fiziksel Raf",
+      "syncMetadataButton": "Görsel & Bilgi Eşitle",
+      "noHeroDescription": "Optik diskler veya çıkarılabilir ColdShelf kasaları üzerinde fiziksel korumaya hazır.",
+      "posterCount": "{{count}} oyun"
     },
     "shelf": {
+      "title": "Fiziksel Raf",
+      "subtitle": "Kataloglanmış fiziksel medya sırtlarını inceleyin, 3B kutuları çevirin, A4 kılıf basın veya SSD'ye geri yükleyin.",
       "emptyTitle": "Fiziksel Raf Henüz Boş",
       "emptyBody": "3B kutu sırtını incelemek için kurulu bir oyunu çıkarılabilir diske veya Split ISO'ya arşivleyin.",
       "flipToBack": "Arka Yüze Çevir",
@@ -321,12 +355,13 @@
         "linkEpicButton": "Epic Bağla ve Eşitle",
         "amazonHint": "Sahip olunan oyunları doğrudan yerel Amazon Games SQLite veritabanından okur.",
         "syncAmazonButton": "Yerel Amazon Kataloğunu Eşitle",
-        "steamGridTitle": "SteamGridDB Kapak Görseli Anahtarı",
-        "steamGridHint": "300 DPI Kutu Tasarım Stüdyosu için işletim sistemi kasasında saklanan isteğe bağlı API anahtarı.",
+        "steamGridTitle": "SteamGridDB Kapak Görseli Anahtarı (İsteğe Bağlı)",
+        "steamGridHint": "Anahtarsız Steam ve GOG kapak görseli eşitleme varsayılan olarak otomatik çalışır. İsteğe bağlı olarak gelişmiş kullanıcı geçersiz kılması için API anahtarı ekleyebilirsiniz.",
         "steamGridKeyLabel": "SteamGridDB API Anahtarı",
         "saveSteamGridButton": "Anahtarı Kaydet",
         "steamGridSaved": "İşletim Sistemi Kasasında Kayıtlı",
-        "steamGridMissing": "Yapılandırılmadı"
+        "steamGridMissing": "Yapılandırılmadı",
+        "refreshMetadataButton": "Metadata ve Görsel Önbelleğini Yenile"
       }
     }
   }

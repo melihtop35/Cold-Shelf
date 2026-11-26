@@ -11,6 +11,7 @@ pub mod catalog;
 pub mod error;
 pub mod iso;
 pub mod manifest;
+pub mod metadata;
 pub mod model;
 pub mod parity;
 pub mod print_studio;
@@ -57,9 +58,14 @@ pub use error::{ColdShelfError, Result};
 pub use manifest::{ArchiveManifest, ManifestExtensions, SPEC_VERSION};
 pub use model::{
     ArchiveManifestSummary, ArchiveSummary, CatalogStats, ChunkEntry, ExtraFileEntry, GameEntry,
-    GameLibraryStatus, GameMetadata, MediaPreset, OwnedCloudGame, Platform, ProgressReporter,
-    ShelfArchiveRecord, StoreKind, StoreManifestFormat, StoreManifestRef, UnifiedGameEntry,
-    VolumeInfo, MAX_CHUNK_BYTES,
+    GameLibraryStatus, GameMetadata, GameRichMetadata, MediaPreset, OwnedCloudGame, Platform,
+    ProgressReporter, ShelfArchiveRecord, StoreKind, StoreManifestFormat, StoreManifestRef,
+    UnifiedGameEntry, VolumeInfo, MAX_CHUNK_BYTES,
+};
+pub use metadata::{
+    metadata_game_key, normalize_title_for_search, parse_gog_catalog_json,
+    parse_steam_appdetails_json, parse_steam_storesearch_appid, resolve_game_metadata,
+    GogCatalogMatch, MetadataResolveInput, SteamAppDetails,
 };
 pub use restore::{
     encode_base64, inspect_volume, list_archive_extras, read_archive_extra_bytes, restore_archive,

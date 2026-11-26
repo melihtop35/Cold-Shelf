@@ -1,0 +1,50 @@
+import { Gamepad2, Keyboard } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import type { InputMode } from "../hooks/useInputMode";
+import type { AppInfo } from "../types/ipc";
+
+interface ConsoleHudFooterProps {
+  inputMode: InputMode;
+  hasGamepad: boolean;
+  appInfo: AppInfo | null;
+}
+
+export function ConsoleHudFooter({ inputMode, hasGamepad, appInfo }: ConsoleHudFooterProps) {
+  const { t } = useTranslation();
+  const isPad = inputMode === "gamepad";
+
+  return (
+    <footer
+      aria-label="Console Controls HUD"
+      className="fixed inset-x-0 bottom-0 z-30 flex h-9 items-center justify-between gap-4 border-t border-white/[0.08] bg-[#090A0D]/95 px-4 font-mono text-[11px] text-zinc-400 backdrop-blur-md"
+    >
+      <div className="flex items-center gap-3 overflow-x-auto whitespace-nowrap">
+        <span className="inline-flex items-center gap-1.5 text-amber-400">
+          {isPad || hasGamepad ? (
+            <Gamepad2 className="h-3.5 w-3.5" aria-hidden="true" />
+          ) : (
+            <Keyboard className="h-3.5 w-3.5" aria-hidden="true" />
+          )}
+          <span className="uppercase">{inputMode}</span>
+        </span>
+        <span className="text-white/15">|</span>
+        <span>{t(isPad ? "hud.selectGamepad" : "hud.selectDesktop")}</span>
+        <span className="text-white/15">·</span>
+        <span>{t(isPad ? "hud.backGamepad" : "hud.backDesktop")}</span>
+        <span className="text-white/15">·</span>
+        <span>{t(isPad ? "hud.switchTabGamepad" : "hud.switchTabDesktop")}</span>
+        <span className="hidden text-white/15 sm:inline">·</span>
+        <span className="hidden sm:inline">{t(isPad ? "hud.searchGamepad" : "hud.searchDesktop")}</span>
+        <span className="hidden text-white/15 md:inline">·</span>
+        <span className="hidden md:inline">{t(isPad ? "hud.navGamepad" : "hud.navDesktop")}</span>
+      </div>
+
+      {appInfo && (
+        <span className="hidden shrink-0 text-[10px] uppercase tracking-wider text-zinc-500 lg:inline">
+          {appInfo.platform} · {t("app.specLabel", { version: appInfo.specVersion })} ·{" "}
+          {t("app.coreLabel", { version: appInfo.coreVersion })}
+        </span>
+      )}
+    </footer>
+  );
+}

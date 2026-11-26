@@ -1,0 +1,131 @@
+import { Disc3, HardDrive, Layers, Library, Printer, RefreshCw, Settings } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { LanguageSwitcher } from "./LanguageSwitcher";
+
+export type NavSection = "library" | "shelf" | "media" | "print" | "settings";
+
+export const NAV_ORDER: NavSection[] = ["library", "shelf", "media", "print", "settings"];
+
+interface TopConsoleBarProps {
+  activeSection: NavSection;
+  onSelect: (section: NavSection) => void;
+  eligibleDriveCount: number;
+  metadataSync: { syncing: boolean; completed: number; total: number };
+}
+
+const ITEMS: Array<{ id: NavSection; labelKey: string; Icon: typeof Library }> = [
+  { id: "library", labelKey: "nav.library", Icon: Library },
+  { id: "shelf", labelKey: "nav.shelf", Icon: Layers },
+  { id: "media", labelKey: "nav.media", Icon: HardDrive },
+  { id: "print", labelKey: "nav.print", Icon: Printer },
+  { id: "settings", labelKey: "nav.settings", Icon: Settings },
+];
+
+export function TopConsoleBar({
+  activeSection,
+  onSelect,
+  eligibleDriveCount,
+  metadataSync,
+}: TopConsoleBarProps) {
+  const { t } = useTranslation();
+
+  function stepTab(delta: number) {
+    const idx = NAV_ORDER.indexOf(activeSection);
+    const next = (idx + delta + NAV_ORDER.length) % NAV_ORDER.length;
+    onSelect(NAV_ORDER[next]);
+  }
+
+  return (
+    <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] bg-[#090A0D]/95 px-4 py-2.5 backdrop-blur-md">
+      {/* Left Hardware Wordmark */}
+      <div className="flex items-center gap-2.5">
+        <div className="flex h-8 w-8 items-center justify-center rounded-sm border border-amber-500/40 bg-amber-500/10 text-amber-400">
+          <Disc3 className="h-4 w-4" aria-hidden="true" />
+        </div>
+        <div className="leading-none">
+          <span className="block font-mono text-xs font-bold uppercase tracking-[0.22em] text-white">
+            {t("app.name")}
+          </span>
+          <span className="mt-0.5 block font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+            {t("app.phaseBadge")}
+          </span>
+        </div>
+      </div>
+
+      {/* Center Console Tabs with LB/RB Indicators */}
+      <nav
+        aria-label={t("nav.ariaLabel")}
+        className="flex flex-wrap items-center gap-1 rounded-md border border-white/[0.08] bg-[#111318] p-1"
+      >
+        <button
+          type="button"
+          onClick={() => stepTab(-1)}
+          title={t("topBar.prevTabHint")}
+          className="hidden rounded-sm border border-white/10 bg-[#181B22] px-1.5 py-1 font-mono text-[10px] font-semibold text-zinc-400 hover:text-amber-300 sm:inline-block"
+        >
+          {t("topBar.prevTabHint")}
+        </button>
+
+        {ITEMS.map(({ id, labelKey, Icon }) => {
+          const active = activeSection === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => onSelect(id)}
+              aria-current={active ? "page" : undefined}
+              className={`inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-semibold transition-all ${
+                active
+                  ? "border-b-2 border-amber-500 bg-[#181B22] text-white"
+                  : "border-b-2 border-transparent text-zinc-400 hover:bg-[#181B22]/60 hover:text-zinc-100"
+              }`}
+            >
+              <Icon
+                className={`h-3.5 w-3.5 ${active ? "text-amber-400" : "text-zinc-500"}`}
+                aria-hidden="true"
+              />
+              <span>{t(labelKey)}</span>
+            </button>
+          );
+        })}
+
+        <button
+          type="button"
+          onClick={() => stepTab(1)}
+          title={t("topBar.nextTabHint")}
+          className="hidden rounded-sm border border-white/10 bg-[#181B22] px-1.5 py-1 font-mono text-[10px] font-semibold text-zinc-400 hover:text-amber-300 sm:inline-block"
+        >
+          {t("topBar.nextTabHint")}
+        </button>
+      </nav>
+
+      {/* Right Status Cluster */}
+      <div className="flex items-center gap-2.5">
+        {metadataSync.syncing && metadataSync.total > 0 && (
+          <span className="inline-flex items-center gap-1.5 rounded-sm border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 font-mono text-[11px] text-amber-300">
+            <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
+            {t("topBar.metadataSyncing", {
+              completed: metadataSync.completed,
+              total: metadataSync.total,
+            })}
+          </span>
+        )}
+
+        <span
+          className={`hidden items-center gap-1.5 rounded-sm border px-2.5 py-1 font-mono text-[11px] md:inline-flex ${
+            eligibleDriveCount > 0
+              ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
+              : "border-white/10 bg-[#111318] text-zinc-400"
+          }`}
+        >
+          <HardDrive className="h-3 w-3" aria-hidden="true" />
+          {eligibleDriveCount > 0
+            ? t("topBar.drivesConnected", { count: eligibleDriveCount })
+            : t("topBar.noDrives")}
+        </span>
+
+        <LanguageSwitcher />
+      </div>
+    </header>
+  );
+}

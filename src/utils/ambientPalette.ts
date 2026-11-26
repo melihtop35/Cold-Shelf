@@ -5,17 +5,17 @@ export interface AmbientPalette {
 }
 
 export const DEFAULT_AMBIENT_PALETTE: AmbientPalette = {
-  primaryRgb: "56 189 248",
-  glowRgb: "14 165 233",
+  primaryRgb: "245 158 11",
+  glowRgb: "234 88 12",
   accentRgb: "16 185 129",
 };
 
 const SEED_PALETTES: AmbientPalette[] = [
-  { primaryRgb: "56 189 248", glowRgb: "14 165 233", accentRgb: "16 185 129" },
-  { primaryRgb: "168 85 247", glowRgb: "139 92 246", accentRgb: "56 189 248" },
-  { primaryRgb: "245 158 11", glowRgb: "234 88 12", accentRgb: "56 189 248" },
-  { primaryRgb: "16 185 129", glowRgb: "20 184 166", accentRgb: "99 102 241" },
-  { primaryRgb: "244 63 94", glowRgb: "225 29 72", accentRgb: "245 158 11" },
+  { primaryRgb: "245 158 11", glowRgb: "234 88 12", accentRgb: "16 185 129" },
+  { primaryRgb: "234 88 12", glowRgb: "194 65 12", accentRgb: "245 158 11" },
+  { primaryRgb: "16 185 129", glowRgb: "5 150 105", accentRgb: "245 158 11" },
+  { primaryRgb: "20 184 166", glowRgb: "13 148 136", accentRgb: "245 158 11" },
+  { primaryRgb: "225 29 72", glowRgb: "190 18 60", accentRgb: "245 158 11" },
 ];
 
 export function seedPaletteFromTitle(seedKey?: string): AmbientPalette {

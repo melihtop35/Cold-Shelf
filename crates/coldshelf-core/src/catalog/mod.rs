@@ -2,14 +2,14 @@
 
 use crate::error::Result;
 use crate::model::{
-    CatalogStats, GameEntry, GameLibraryStatus, OwnedCloudGame, Platform, ShelfArchiveRecord,
-    StoreKind, UnifiedGameEntry,
+    CatalogStats, GameEntry, GameLibraryStatus, GameRichMetadata, OwnedCloudGame, Platform,
+    ShelfArchiveRecord, StoreKind, UnifiedGameEntry,
 };
 use chrono::{DateTime, Utc};
-use rusqlite::{params, Connection};
-use std::collections::BTreeMap;
+use rusqlite::{params, Connection, OptionalExtension};
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Persistent SQLite catalog storing physical shelf archive records and cloud ownership caches.
 pub struct ColdShelfCatalog {
@@ -81,6 +81,21 @@ impl ColdShelfCatalog {
                 platform TEXT NOT NULL,
                 synced_at TEXT NOT NULL,
                 PRIMARY KEY (store, store_app_id)
+            );
+            CREATE TABLE IF NOT EXISTS game_metadata (
+                game_key TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                description TEXT,
+                developer TEXT,
+                publisher TEXT,
+                release_year TEXT,
+                genres_json TEXT NOT NULL,
+                cover_path TEXT,
+                hero_path TEXT,
+                logo_path TEXT,
+                icon_path TEXT,
+                source TEXT NOT NULL,
+                updated_at TEXT NOT NULL
             );
             ",
         )?;
@@ -223,11 +238,122 @@ impl ColdShelfCatalog {
         Ok(list)
     }
 
+    /// Inserts or updates cached rich metadata and local artwork paths for a game key.
+    pub fn upsert_game_metadata(&self, meta: &GameRichMetadata) -> Result<()> {
+        let genres_json =
+            serde_json::to_string(&meta.genres).unwrap_or_else(|_| "[]".to_owned());
+        self.conn.execute(
+            "INSERT INTO game_metadata (
+                game_key, title, description, developer, publisher, release_year,
+                genres_json, cover_path, hero_path, logo_path, icon_path, source, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+             ON CONFLICT(game_key) DO UPDATE SET
+                title = excluded.title,
+                description = COALESCE(excluded.description, game_metadata.description),
+                developer = COALESCE(excluded.developer, game_metadata.developer),
+                publisher = COALESCE(excluded.publisher, game_metadata.publisher),
+                release_year = COALESCE(excluded.release_year, game_metadata.release_year),
+                genres_json = CASE
+                    WHEN excluded.genres_json != '[]' THEN excluded.genres_json
+                    ELSE game_metadata.genres_json
+                END,
+                cover_path = COALESCE(excluded.cover_path, game_metadata.cover_path),
+                hero_path = COALESCE(excluded.hero_path, game_metadata.hero_path),
+                logo_path = COALESCE(excluded.logo_path, game_metadata.logo_path),
+                icon_path = COALESCE(excluded.icon_path, game_metadata.icon_path),
+                source = excluded.source,
+                updated_at = excluded.updated_at",
+            params![
+                meta.game_key,
+                meta.title,
+                meta.description,
+                meta.developer,
+                meta.publisher,
+                meta.release_year,
+                genres_json,
+                meta.cover_path
+                    .as_ref()
+                    .map(|p| p.to_string_lossy().into_owned()),
+                meta.hero_path
+                    .as_ref()
+                    .map(|p| p.to_string_lossy().into_owned()),
+                meta.logo_path
+                    .as_ref()
+                    .map(|p| p.to_string_lossy().into_owned()),
+                meta.icon_path
+                    .as_ref()
+                    .map(|p| p.to_string_lossy().into_owned()),
+                meta.source,
+                meta.updated_at.to_rfc3339(),
+            ],
+        )?;
+        Ok(())
+    }
+
+    fn row_to_game_metadata(row: &rusqlite::Row<'_>) -> rusqlite::Result<GameRichMetadata> {
+        let genres_raw: String = row.get(6)?;
+        let genres: Vec<String> = serde_json::from_str(&genres_raw).unwrap_or_default();
+        let cover_s: Option<String> = row.get(7)?;
+        let hero_s: Option<String> = row.get(8)?;
+        let logo_s: Option<String> = row.get(9)?;
+        let icon_s: Option<String> = row.get(10)?;
+        let ts_s: String = row.get(12)?;
+        let updated_at = DateTime::parse_from_rfc3339(&ts_s)
+            .map(|dt| dt.with_timezone(&Utc))
+            .unwrap_or_else(|_| Utc::now());
+
+        Ok(GameRichMetadata {
+            game_key: row.get(0)?,
+            title: row.get(1)?,
+            description: row.get(2)?,
+            developer: row.get(3)?,
+            publisher: row.get(4)?,
+            release_year: row.get(5)?,
+            genres,
+            cover_path: cover_s.map(PathBuf::from),
+            hero_path: hero_s.map(PathBuf::from),
+            logo_path: logo_s.map(PathBuf::from),
+            icon_path: icon_s.map(PathBuf::from),
+            source: row.get(11)?,
+            updated_at,
+        })
+    }
+
+    /// Reads cached rich metadata for a single `{store}:{store_app_id}` key.
+    pub fn get_game_metadata(&self, game_key: &str) -> Result<Option<GameRichMetadata>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT game_key, title, description, developer, publisher, release_year,
+                    genres_json, cover_path, hero_path, logo_path, icon_path, source, updated_at
+             FROM game_metadata WHERE game_key = ?1",
+        )?;
+        let item = stmt
+            .query_row(params![game_key], Self::row_to_game_metadata)
+            .optional()?;
+        Ok(item)
+    }
+
+    /// Loads all cached rich metadata keyed by `{store}:{store_app_id}`.
+    pub fn list_all_game_metadata(&self) -> Result<HashMap<String, GameRichMetadata>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT game_key, title, description, developer, publisher, release_year,
+                    genres_json, cover_path, hero_path, logo_path, icon_path, source, updated_at
+             FROM game_metadata",
+        )?;
+        let rows = stmt.query_map([], Self::row_to_game_metadata)?;
+        let mut map = HashMap::new();
+        for r in rows {
+            let item = r?;
+            map.insert(item.game_key.clone(), item);
+        }
+        Ok(map)
+    }
+
     /// Merges locally installed games, physical shelf archives, and linked cloud ownership
     /// into a single unified 3-state library list.
     pub fn build_unified_library(&self, installed: &[GameEntry]) -> Result<Vec<UnifiedGameEntry>> {
         let archives = self.list_shelf_archives()?;
         let owned = self.list_owned_games()?;
+        let metadata_map = self.list_all_game_metadata()?;
 
         let mut map: BTreeMap<(String, String), UnifiedGameEntry> = BTreeMap::new();
 
@@ -252,6 +378,7 @@ impl ColdShelfCatalog {
                     },
                     shelf_archives: Vec::new(),
                     installed_game: Some(g.clone()),
+                    metadata: None,
                 },
             );
         }
@@ -275,6 +402,7 @@ impl ColdShelfCatalog {
                 },
                 shelf_archives: Vec::new(),
                 installed_game: None,
+                metadata: None,
             });
             entry.status.archived_on_shelf = true;
             entry.shelf_archives.push(arch);
@@ -299,10 +427,18 @@ impl ColdShelfCatalog {
                 },
                 shelf_archives: Vec::new(),
                 installed_game: None,
+                metadata: None,
             });
         }
 
-        let mut list: Vec<UnifiedGameEntry> = map.into_values().collect();
+        let mut list: Vec<UnifiedGameEntry> = map
+            .into_values()
+            .map(|mut entry| {
+                let meta_key = format!("{}:{}", store_to_str(entry.store), entry.store_app_id);
+                entry.metadata = metadata_map.get(&meta_key).cloned();
+                entry
+            })
+            .collect();
         list.sort_by_key(|e| e.title.to_lowercase());
         Ok(list)
     }
@@ -459,5 +595,50 @@ mod tests {
         assert_eq!(stats.total_original_bytes, 7_020_000);
         assert_eq!(stats.total_compressed_bytes, 4_012_000);
         assert_eq!(stats.total_saved_bytes, 3_008_000);
+    }
+
+    #[test]
+    fn persists_rich_metadata_and_attaches_to_unified_library() {
+        let dir = tempdir().unwrap();
+        let catalog = ColdShelfCatalog::open(&dir.path().join("catalog.sqlite")).unwrap();
+
+        let meta = GameRichMetadata {
+            game_key: "steam:620".to_owned(),
+            title: "Portal 2".to_owned(),
+            description: Some("First-person puzzle classic".to_owned()),
+            developer: Some("Valve".to_owned()),
+            publisher: Some("Valve".to_owned()),
+            release_year: Some("2011".to_owned()),
+            genres: vec!["Action".to_owned(), "Puzzle".to_owned()],
+            cover_path: Some(PathBuf::from("cache/cover.jpg")),
+            hero_path: Some(PathBuf::from("cache/hero.jpg")),
+            logo_path: Some(PathBuf::from("cache/logo.png")),
+            icon_path: None,
+            source: "steam_keyless".to_owned(),
+            updated_at: Utc::now(),
+        };
+        catalog.upsert_game_metadata(&meta).unwrap();
+
+        let fetched = catalog.get_game_metadata("steam:620").unwrap().unwrap();
+        assert_eq!(fetched.developer.as_deref(), Some("Valve"));
+        assert_eq!(fetched.genres, vec!["Action", "Puzzle"]);
+
+        let installed = vec![GameEntry {
+            title: "Portal 2".to_owned(),
+            store: StoreKind::Steam,
+            store_app_id: "620".to_owned(),
+            build_version: "142".to_owned(),
+            install_path: PathBuf::from("C:/Steam/Portal 2"),
+            install_dir_name: "Portal 2".to_owned(),
+            executable_rel_path: None,
+            size_bytes: 10_000,
+            platform: Platform::Windows,
+        }];
+        let unified = catalog.build_unified_library(&installed).unwrap();
+        let p2 = unified.first().unwrap();
+        assert_eq!(
+            p2.metadata.as_ref().and_then(|m| m.release_year.as_deref()),
+            Some("2011")
+        );
     }
 }

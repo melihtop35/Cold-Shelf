@@ -5,17 +5,18 @@ use coldshelf_core::accounts;
 use coldshelf_core::{
     advise_media, apply_sync_back, assert_eligible_archive_target, compute_sync_diff,
     encode_base64, fetch_game_artwork, generate_case_pdf, has_steamgriddb_api_key, inspect_vault,
-    inspect_volume, list_archive_extras, list_classified_storage_volumes, pack_archive,
-    pack_games_into_vault, plan_vault_bundles, read_archive_extra_bytes,
-    recommend_best_fit_device, repair_shelf_volume, restore_archive, save_steamgriddb_api_key,
-    scan_all_games, scan_shelf_health, verify_archive, ArchiveJobOptions, ArchiveManifest,
-    ArtworkBundle, BestFitRecommendation, CatalogStats, ClassifiedStorageVolume, ColdShelfCatalog,
-    ColdShelfError, ExtraFileEntry, GameEntry, LinkedAccountInfo, ManualAdapter, ManualGameSpec,
-    MediaAdvisorReport, MediaPreset, OAuthConfigUrls, Platform, PrintCaseRequest, PrintCaseResult,
-    ProgressReporter, RestoreJobOptions, RestoreResult, ScanConfig, ShelfArchiveRecord,
-    ShelfHealthReport, ShelfRepairReport, SiblingOnlyVolumeProvider, StoreKind, SyncBackPlan,
-    SyncBackResult, UnifiedGameEntry, VaultBundlePlan, VaultPackOptions, VaultSummary,
-    VerifyReport, VolumeProvider, CORE_VERSION, SPEC_VERSION,
+    inspect_volume, list_archive_extras, list_classified_storage_volumes, metadata_game_key,
+    pack_archive, pack_games_into_vault, plan_vault_bundles, read_archive_extra_bytes,
+    recommend_best_fit_device, repair_shelf_volume, resolve_game_metadata, restore_archive,
+    save_steamgriddb_api_key, scan_all_games, scan_shelf_health, verify_archive,
+    ArchiveJobOptions, ArchiveManifest, ArtworkBundle, BestFitRecommendation, CatalogStats,
+    ClassifiedStorageVolume, ColdShelfCatalog, ColdShelfError, ExtraFileEntry, GameEntry,
+    GameRichMetadata, LinkedAccountInfo, ManualAdapter, ManualGameSpec, MediaAdvisorReport,
+    MediaPreset, MetadataResolveInput, OAuthConfigUrls, Platform, PrintCaseRequest,
+    PrintCaseResult, ProgressReporter, RestoreJobOptions, RestoreResult, ScanConfig,
+    ShelfArchiveRecord, ShelfHealthReport, ShelfRepairReport, SiblingOnlyVolumeProvider,
+    StoreKind, SyncBackPlan, SyncBackResult, UnifiedGameEntry, VaultBundlePlan, VaultPackOptions,
+    VaultSummary, VerifyReport, VolumeProvider, CORE_VERSION, SPEC_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -619,12 +620,160 @@ pub fn fetch_game_artwork_cmd(
     store: StoreKind,
     app_id: String,
 ) -> Result<ArtworkBundle, String> {
-    let cache_root = state
-        .catalog_path
-        .parent()
-        .unwrap_or_else(|| std::path::Path::new("."))
-        .join("artwork_cache");
+    let key = metadata_game_key(store, &app_id);
+    if let Ok(catalog) = ColdShelfCatalog::open(&state.catalog_path) {
+        if let Ok(Some(meta)) = catalog.get_game_metadata(&key) {
+            if meta.cover_path.as_ref().is_some_and(|p| p.is_file()) {
+                return Ok(ArtworkBundle {
+                    game_title: meta.title,
+                    source: meta.source,
+                    cover_path: meta.cover_path.clone(),
+                    grid_path: meta.cover_path,
+                    hero_path: meta.hero_path,
+                    logo_path: meta.logo_path,
+                    notes: vec!["Resolved from local keyless metadata cache.".to_owned()],
+                });
+            }
+        }
+    }
+    let cache_root = state.cache_dir.join("artwork_cache");
+    let resolved = resolve_game_metadata(
+        &MetadataResolveInput {
+            title: title.clone(),
+            store,
+            store_app_id: app_id.clone(),
+            install_path: None,
+        },
+        &state.cache_dir,
+        None,
+    );
+    if let Ok(meta) = resolved {
+        if let Ok(catalog) = ColdShelfCatalog::open(&state.catalog_path) {
+            let _ = catalog.upsert_game_metadata(&meta);
+        }
+        return Ok(ArtworkBundle {
+            game_title: title,
+            source: meta.source,
+            cover_path: meta.cover_path.clone(),
+            grid_path: meta.cover_path,
+            hero_path: meta.hero_path,
+            logo_path: meta.logo_path,
+            notes: vec!["Resolved via keyless metadata engine.".to_owned()],
+        });
+    }
     fetch_game_artwork(&title, store, &app_id, &cache_root).map_err(|e| e.to_string())
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MetadataUpdatedPayload {
+    game_key: String,
+    metadata: GameRichMetadata,
+    completed: usize,
+    total: usize,
+}
+
+struct AtomicFlagResetGuard(Arc<AtomicBool>);
+
+impl Drop for AtomicFlagResetGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+#[tauri::command]
+pub fn get_game_metadata_cmd(
+    state: State<'_, AppState>,
+    game_key: String,
+) -> Result<Option<GameRichMetadata>, String> {
+    let catalog = ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
+    catalog
+        .get_game_metadata(&game_key)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn start_metadata_enrichment_cmd(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    force_refresh: Option<bool>,
+) -> Result<usize, String> {
+    if state
+        .metadata_enrichment_running
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Ok(0);
+    }
+
+    let reset_guard = AtomicFlagResetGuard(Arc::clone(&state.metadata_enrichment_running));
+    let settings = state
+        .settings
+        .lock()
+        .map(|s| s.clone())
+        .map_err(|e| e.to_string())?;
+    let installed = scan_all_games(&scan_config_from_settings(&settings));
+    let catalog = ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
+    let unified = catalog
+        .build_unified_library(&installed)
+        .map_err(|e| e.to_string())?;
+
+    let force = force_refresh.unwrap_or(false);
+    let mut targets: Vec<(MetadataResolveInput, Option<GameRichMetadata>)> = Vec::new();
+    for entry in unified {
+        let missing_art = entry
+            .metadata
+            .as_ref()
+            .and_then(|m| m.cover_path.as_ref())
+            .is_none_or(|p| !p.is_file());
+        let missing_info = entry
+            .metadata
+            .as_ref()
+            .is_none_or(|m| m.description.is_none() || m.developer.is_none());
+        if force || entry.metadata.is_none() || missing_art || missing_info {
+            targets.push((
+                MetadataResolveInput {
+                    title: entry.title,
+                    store: entry.store,
+                    store_app_id: entry.store_app_id,
+                    install_path: entry.install_path,
+                },
+                if force { None } else { entry.metadata },
+            ));
+        }
+    }
+
+    let total = targets.len();
+    if total == 0 {
+        drop(reset_guard);
+        return Ok(0);
+    }
+
+    let catalog_path = state.catalog_path.clone();
+    let cache_dir = state.cache_dir.clone();
+    thread::spawn(move || {
+        let _guard = reset_guard;
+        let catalog = ColdShelfCatalog::open(&catalog_path).ok();
+        for (idx, (input, existing)) in targets.into_iter().enumerate() {
+            if let Ok(meta) = resolve_game_metadata(&input, &cache_dir, existing.as_ref()) {
+                if let Some(cat) = catalog.as_ref() {
+                    let _ = cat.upsert_game_metadata(&meta);
+                }
+                let _ = app.emit(
+                    "coldshelf://metadata-updated",
+                    MetadataUpdatedPayload {
+                        game_key: meta.game_key.clone(),
+                        metadata: meta,
+                        completed: idx + 1,
+                        total,
+                    },
+                );
+            }
+            thread::sleep(std::time::Duration::from_millis(200));
+        }
+    });
+
+    Ok(total)
 }
 
 #[tauri::command]

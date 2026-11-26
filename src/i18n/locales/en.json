@@ -2,7 +2,7 @@
   "app": {
     "name": "ColdShelf",
     "tagline": "Digital-to-Physical Game Preservation & Cold Storage Studio",
-    "phaseBadge": "Phase 2.6",
+    "phaseBadge": "Phase 2.7",
     "runtimeTauri": "Tauri Desktop",
     "runtimeBrowser": "Browser Preview",
     "specLabel": "Archive Spec v{{version}}",
@@ -13,11 +13,37 @@
   "nav": {
     "ariaLabel": "Primary navigation",
     "library": "Unified Library",
+    "shelf": "Physical Shelf",
     "media": "Storage & Cold Media",
     "archive": "Archive Wizard",
     "restore": "Restore Wizard",
     "print": "Print Box Art",
     "settings": "Settings & Accounts"
+  },
+  "topBar": {
+    "drivesConnected": "{{count}} removable drive(s)",
+    "noDrives": "No removable drives",
+    "metadataSyncing": "Syncing art {{completed}}/{{total}}",
+    "metadataReady": "Art cached",
+    "prevTabHint": "Q / LB",
+    "nextTabHint": "E / RB"
+  },
+  "drawer": {
+    "archiveTitle": "Archive Wizard — Hardware Vault",
+    "restoreTitle": "Restore Wizard — Verify & Extract",
+    "close": "Close [Esc]"
+  },
+  "hud": {
+    "selectDesktop": "Click / Enter: Select",
+    "backDesktop": "Esc: Close / Back",
+    "switchTabDesktop": "Q / E: Switch Tab",
+    "searchDesktop": "/ : Search",
+    "navDesktop": "Arrows: Browse",
+    "selectGamepad": "A: Select / Action",
+    "backGamepad": "B: Back / Close",
+    "switchTabGamepad": "LB / RB: Switch Tab",
+    "searchGamepad": "Y: Search",
+    "navGamepad": "D-Pad: Browse"
   },
   "language": {
     "label": "Language",
@@ -96,14 +122,22 @@
       "manualVersionLabel": "Version Tag (optional)",
       "manualSubmit": "Add to Library",
       "archiveAction": "Archive to Cold Storage",
+      "restoreAction": "Restore from Shelf",
+      "openRestoreWizard": "Open Restore Wizard",
+      "openArchiveWizard": "Archive / Vault Wizard",
       "archiveDisabledHint": "Install game locally to archive",
       "emptyTitle": "No Matching Games Found",
       "emptyDescription": "Configure custom store directories or link store accounts in Settings & Accounts.",
       "buildLabel": "Build {{version}}",
       "modeGrid": "Grid View",
-      "modeShelf": "3D Physical Shelf"
+      "modeShelf": "3D Physical Shelf",
+      "syncMetadataButton": "Sync Art & Info",
+      "noHeroDescription": "Ready for local archival & physical preservation on optical discs or removable ColdShelf vaults.",
+      "posterCount": "{{count}} titles"
     },
     "shelf": {
+      "title": "Physical Shelf",
+      "subtitle": "Browse cataloged physical media spines, inspect 3D cases, print A4 inlays, or restore archives back to SSD.",
       "emptyTitle": "Physical Shelf is Empty",
       "emptyBody": "Archive an installed game onto a removable drive or Split ISO to inspect its 3D case spine here.",
       "flipToBack": "Flip to Back Specs",
@@ -321,12 +355,13 @@
         "linkEpicButton": "Link & Sync Epic",
         "amazonHint": "Reads owned titles directly from local Amazon Games SQLite databases.",
         "syncAmazonButton": "Sync Local Amazon Catalog",
-        "steamGridTitle": "SteamGridDB Cover Art Key",
-        "steamGridHint": "Optional API key stored in OS Keyring for 300 DPI Box Art fetching.",
+        "steamGridTitle": "SteamGridDB Cover Art Key (Optional Override)",
+        "steamGridHint": "Keyless Steam & GOG artwork resolution runs automatically by default. Optionally add a SteamGridDB API key in OS Keyring as a power-user override.",
         "steamGridKeyLabel": "SteamGridDB API Key",
         "saveSteamGridButton": "Save API Key",
         "steamGridSaved": "Configured in OS Keyring",
-        "steamGridMissing": "Not Configured"
+        "steamGridMissing": "Not Configured",
+        "refreshMetadataButton": "Refresh Metadata & Artwork Cache"
       }
     }
   }

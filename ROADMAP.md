@@ -113,6 +113,19 @@
 - [x] **2.6.4 Localized Vault UI, Ritual & Shelf Grouping:** Archive Wizard Single Game vs Multi-Game Vault modes + Companion Smart Bundle Suggestions, Multi-Game Vault Media Ritual picker, Media View Vault inspection, and Shelf View sibling badges (`en.json` & `tr.json` 100% coverage).
 - [x] **Phase 2.6 Verification & Read-Only Host Dry-Run:** Franchise/knapsack/vault unit & roundtrip integration tests (`tempfile::tempdir()` only), UI user-flow tests, strict clippy/build checks, and read-only `coldshelf plan-vault` audit logged in `PROGRESS.md`.
 
+### Phase 2.7 — Keyless Universal Metadata Engine & Unified Console UI Overhaul
+- [x] **2.7.A Keyless Universal Metadata & Artwork Engine (`coldshelf-core::metadata` & `catalog`):**
+  - [x] **Tier 1 Offline Local Store Cache:** Scan Steam `appcache/librarycache/` (reusing `SteamAdapter::candidate_steam_roots()`) plus GOG/Epic/Manual install folders for cached 2:3 covers, hero banners, logos, and icons into local `artwork_cache/`.
+  - [x] **Tier 2 Keyless Steam Store Search & Public CDN (All Stores):** Normalize titles and query Steam `storesearch` + `shared.fastly.steamstatic.com` + `appdetails` with polite throttling for covers, hero banners, logos, descriptions, developers, publishers, release years, and genres across Steam, GOG, Epic, Amazon, and Manual titles.
+  - [x] **Tier 3 Keyless GOG Catalog Fallback & Optional SteamGridDB Override:** Query `catalog.gog.com/v1/catalog` when Steam yields no match; retain SteamGridDB strictly as an optional user override.
+  - [x] **SQLite Metadata Persistence & Background Tauri Enrichment:** Store `game_metadata` in `ColdShelfCatalog`, attach onto `UnifiedGameEntry`, and emit progressive `coldshelf://metadata-updated` events from `start_metadata_enrichment_cmd`.
+- [x] **2.7.B Tactile Hardware Vault Unified Console UI Overhaul (`src/`):**
+  - [x] **Tactile Hardware Palette & Surface System:** Matte obsidian (`#090A0D` / `#111318` / `#181B22`), `1px` architectural hairlines, archival amber accent (`#F59E0B`), monospace telemetry, zero SaaS purple/indigo gradients.
+  - [x] **Top Console Bar & Standalone Physical Shelf Tab:** Replace left sidebar with `TopConsoleBar.tsx` featuring `LB/RB` (`Q/E`) tab switching, live drive count, live metadata sync pulse, `EN/TR` toggle, and dedicated `Physical Shelf` top-level tab.
+  - [x] **Artwork-First Library Hero Stage & 2:3 Vertical Posters:** Full-bleed Hero Banner with vignette, transparent logo/display title, metadata telemetry, and primary CTA; crisp 2:3 poster grid with minimal status pills and arrow-key focus.
+  - [x] **Unified Input Mode & Persistent Console HUD Footer:** Auto-detect `mouse | keyboard | gamepad` via `useInputMode.ts` and render adaptive 36px `ConsoleHudFooter.tsx`.
+  - [x] **Slide-Over Hardware Wizard Drawers & Verification:** Open `ArchiveWizard` and `RestoreWizard` inside `Esc`/`B`-dismissible slide-over drawers; pass Rust unit fixtures, Vitest user flows, strict build, and Clippy gates.
+
 ---
 
 ## Phase 3 — Hardware Ecosystem & Direct Optical Burning *(DO NOT IMPLEMENT YET)*

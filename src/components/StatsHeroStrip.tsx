@@ -14,57 +14,59 @@ export function StatsHeroStrip({ stats }: StatsHeroStripProps) {
       aria-label={t("stats.gamesOnShelf")}
       className="grid gap-3 md:grid-cols-3"
     >
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4 backdrop-blur transition-colors hover:border-[rgb(var(--ambient-primary)/0.45)]">
-        <div className="flex items-center justify-between text-xs text-slate-400">
+      <div className="rounded-md border border-white/[0.08] bg-[#111318] px-4 py-3 transition-colors hover:border-amber-500/40">
+        <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-wider text-zinc-400">
           <span>{t("stats.gamesOnShelf")}</span>
-          <Disc3 className="h-4 w-4 text-[rgb(var(--ambient-primary))]" aria-hidden="true" />
+          <Disc3 className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
         </div>
-        <p className="mt-2 text-2xl font-bold tracking-tight text-white">
-          {stats.archivedCount}
-        </p>
-        <p className="mt-0.5 text-[11px] text-slate-400">
-          {stats.archivedCount > 0
-            ? t("stats.healthDetail", {
-                verified: stats.verifiedOrParityCount,
-                total: stats.archivedCount,
-              })
-            : t("stats.noArchivesYet")}
-        </p>
+        <div className="mt-1.5 flex items-baseline justify-between gap-2">
+          <p className="font-mono text-xl font-bold text-white">{stats.archivedCount}</p>
+          <p className="truncate font-mono text-[11px] text-zinc-400">
+            {stats.archivedCount > 0
+              ? t("stats.healthDetail", {
+                  verified: stats.verifiedOrParityCount,
+                  total: stats.archivedCount,
+                })
+              : t("stats.noArchivesYet")}
+          </p>
+        </div>
       </div>
 
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4 backdrop-blur transition-colors hover:border-[rgb(var(--ambient-accent)/0.45)]">
-        <div className="flex items-center justify-between text-xs text-slate-400">
+      <div className="rounded-md border border-white/[0.08] bg-[#111318] px-4 py-3 transition-colors hover:border-emerald-500/40">
+        <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-wider text-zinc-400">
           <span>{t("stats.compressionSavings")}</span>
-          <HardDrive className="h-4 w-4 text-[rgb(var(--ambient-accent))]" aria-hidden="true" />
+          <HardDrive className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
         </div>
-        <p className="mt-2 text-lg font-bold tracking-tight text-emerald-300">
-          {stats.archivedCount > 0 ? formatBytes(stats.totalSavedBytes) : "0 B"}
-        </p>
-        <p className="mt-0.5 truncate text-[11px] text-slate-300">
-          {t("stats.savingsDetail", {
-            raw: formatBytes(stats.totalOriginalBytes),
-            compressed: formatBytes(stats.totalCompressedBytes),
-            saved: formatBytes(stats.totalSavedBytes),
-          })}
-        </p>
+        <div className="mt-1.5 flex items-baseline justify-between gap-2">
+          <p className="font-mono text-xl font-bold text-emerald-400">
+            {stats.archivedCount > 0 ? formatBytes(stats.totalSavedBytes) : "0 B"}
+          </p>
+          <p className="truncate font-mono text-[11px] text-zinc-400">
+            {t("stats.savingsDetail", {
+              raw: formatBytes(stats.totalOriginalBytes),
+              compressed: formatBytes(stats.totalCompressedBytes),
+              saved: formatBytes(stats.totalSavedBytes),
+            })}
+          </p>
+        </div>
       </div>
 
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4 backdrop-blur transition-colors hover:border-emerald-500/45">
-        <div className="flex items-center justify-between text-xs text-slate-400">
+      <div className="rounded-md border border-white/[0.08] bg-[#111318] px-4 py-3 transition-colors hover:border-emerald-500/40">
+        <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-wider text-zinc-400">
           <span>{t("stats.shelfHealth")}</span>
-          <ShieldCheck className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+          <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
         </div>
-        <div className="mt-2 flex items-baseline gap-2">
-          <p className="text-2xl font-bold tracking-tight text-white">{stats.healthPct}%</p>
-          <span className="text-[11px] text-emerald-300">
+        <div className="mt-1.5 flex items-center gap-3">
+          <p className="font-mono text-xl font-bold text-white">{stats.healthPct}%</p>
+          <div className="h-1.5 flex-1 overflow-hidden rounded-sm bg-[#181B22]">
+            <div
+              className="h-full bg-emerald-500 transition-all duration-500"
+              style={{ width: `${stats.healthPct}%` }}
+            />
+          </div>
+          <span className="font-mono text-[11px] text-emerald-400">
             {stats.verifiedOrParityCount}/{stats.archivedCount}
           </span>
-        </div>
-        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
-          <div
-            className="h-full rounded-full bg-emerald-400 transition-all duration-500"
-            style={{ width: `${stats.healthPct}%` }}
-          />
         </div>
       </div>
     </section>

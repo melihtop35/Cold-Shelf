@@ -149,32 +149,32 @@ export function RestoreWizard({ initialSourcePath }: RestoreWizardProps) {
     <div className="space-y-5">
       <form
         onSubmit={handleStart}
-        className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-5"
+        className="space-y-4 rounded-md border border-white/[0.08] bg-[#111318] p-5"
       >
         <div className="flex flex-wrap items-end gap-3">
-          <label className="min-w-64 flex-1 space-y-1 text-xs text-slate-300">
+          <label className="min-w-64 flex-1 space-y-1 text-xs text-zinc-300">
             <span>{t("views.restore.sourceLabel")}</span>
             <input
               required
               value={sourcePath}
               onChange={(e) => setSourcePath(e.target.value)}
               placeholder={t("views.restore.sourcePlaceholder")}
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500"
+              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 font-mono text-sm text-white placeholder:text-zinc-500"
             />
           </label>
           <button
             type="button"
             onClick={handleLoadManifest}
-            className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800"
+            className="rounded-sm border border-white/15 bg-[#181B22] px-4 py-2 text-xs font-medium text-zinc-200 hover:border-amber-400"
           >
             {t("views.restore.loadManifestButton")}
           </button>
         </div>
 
         {manifest && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-slate-200">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-amber-500/35 bg-amber-500/10 p-3 font-mono text-xs text-zinc-200">
             <div>
-              <span className="font-semibold text-white">{manifest.game.title}</span> ·{" "}
+              <span className="font-bold text-white">{manifest.game.title}</span> ·{" "}
               {t(`stores.${manifest.game.store}`)} ·{" "}
               {t("views.media.volumeBadge", {
                 index: manifest.volume.index,
@@ -186,7 +186,7 @@ export function RestoreWizard({ initialSourcePath }: RestoreWizardProps) {
               <button
                 type="button"
                 onClick={() => setShowExtras((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-sky-400/40 bg-slate-950/70 px-3 py-1 text-xs font-semibold text-sky-200 hover:bg-sky-500/20"
+                className="inline-flex items-center gap-1.5 rounded-sm border border-amber-500/40 bg-[#090A0D] px-3 py-1 text-xs font-semibold text-amber-300 hover:bg-amber-500/20"
               >
                 <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
                 {t("views.restore.browseExtrasToggle", { count: extras.length })}
@@ -195,24 +195,24 @@ export function RestoreWizard({ initialSourcePath }: RestoreWizardProps) {
           </div>
         )}
 
-        <label className="block space-y-1 text-xs text-slate-300">
+        <label className="block space-y-1 text-xs text-zinc-300">
           <span>{t("views.restore.targetLabel")}</span>
           <input
             required
             value={targetDir}
             onChange={(e) => setTargetDir(e.target.value)}
             placeholder={t("views.restore.targetPlaceholder")}
-            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500"
+            className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 font-mono text-sm text-white placeholder:text-zinc-500"
           />
         </label>
 
-        <div className="space-y-2 text-xs text-slate-300">
+        <div className="space-y-2 text-xs text-zinc-300">
           <label className="flex items-center gap-2">
             <input
               type="checkbox"
               checked={verifyFiles}
               onChange={(e) => setVerifyFiles(e.target.checked)}
-              className="accent-sky-500"
+              className="accent-amber-500"
             />
             <span>{t("views.restore.verifyFilesOption")}</span>
           </label>
@@ -221,7 +221,7 @@ export function RestoreWizard({ initialSourcePath }: RestoreWizardProps) {
               type="checkbox"
               checked={registerStore}
               onChange={(e) => setRegisterStore(e.target.checked)}
-              className="accent-sky-500"
+              className="accent-amber-500"
             />
             <span>{t("views.restore.registerStoreOption")}</span>
           </label>
@@ -231,7 +231,7 @@ export function RestoreWizard({ initialSourcePath }: RestoreWizardProps) {
           <button
             type="submit"
             disabled={Boolean(activeJobId)}
-            className="inline-flex items-center gap-2 rounded-xl bg-sky-500 px-5 py-2.5 text-xs font-semibold text-slate-950 disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-sm bg-amber-500 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
           >
             <HardDriveDownload className="h-4 w-4" aria-hidden="true" />
             {t("views.restore.startButton")}
@@ -240,7 +240,7 @@ export function RestoreWizard({ initialSourcePath }: RestoreWizardProps) {
             <button
               type="button"
               onClick={() => void cancelJob(activeJobId)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs text-rose-200"
+              className="inline-flex items-center gap-1.5 rounded-sm border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs text-rose-200"
             >
               <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
               {t("common.cancel")}
@@ -250,15 +250,15 @@ export function RestoreWizard({ initialSourcePath }: RestoreWizardProps) {
       </form>
 
       {progress && activeJobId && (
-        <div className="space-y-2 rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
-          <div className="flex justify-between text-xs text-slate-300">
+        <div className="space-y-2 rounded-md border border-white/10 bg-[#111318] p-4 font-mono">
+          <div className="flex justify-between text-xs text-zinc-300">
             <span>{t("views.archive.progressPhase", { phase: progress.phase })}</span>
             <span>{pct}%</span>
           </div>
-          <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+          <div className="h-2 w-full overflow-hidden rounded-sm bg-[#181B22]">
             <div className="h-full bg-emerald-500 transition-all" style={{ width: `${pct}%` }} />
           </div>
-          <p className="truncate text-xs text-slate-400">
+          <p className="truncate text-xs text-zinc-400">
             {formatBytes(progress.bytesProcessed)} / {formatBytes(progress.totalBytes)} ·{" "}
             {progress.currentFile}
           </p>
@@ -272,7 +272,7 @@ export function RestoreWizard({ initialSourcePath }: RestoreWizardProps) {
       {swapPrompt && (
         <form
           onSubmit={handleConfirmSwap}
-          className="space-y-3 rounded-2xl border border-amber-500/50 bg-amber-500/10 p-5"
+          className="space-y-3 rounded-md border border-amber-500/50 bg-amber-500/10 p-5"
         >
           <div className="flex items-center gap-2 text-amber-300">
             <Disc3 className="h-5 w-5 animate-pulse" aria-hidden="true" />
@@ -291,11 +291,11 @@ export function RestoreWizard({ initialSourcePath }: RestoreWizardProps) {
               value={swapPathInput}
               onChange={(e) => setSwapPathInput(e.target.value)}
               placeholder={t("common.browseHint")}
-              className="min-w-64 flex-1 rounded-xl border border-amber-500/40 bg-slate-950 px-3 py-2 text-sm text-white"
+              className="min-w-64 flex-1 rounded-sm border border-amber-500/40 bg-[#090A0D] px-3 py-2 font-mono text-sm text-white"
             />
             <button
               type="submit"
-              className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-semibold text-slate-950"
+              className="rounded-sm bg-amber-500 px-4 py-2 text-xs font-bold text-zinc-950"
             >
               {t("views.restore.swapConfirmButton")}
             </button>
@@ -304,18 +304,18 @@ export function RestoreWizard({ initialSourcePath }: RestoreWizardProps) {
       )}
 
       {error && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-300">
+        <div className="rounded-sm border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-300">
           {t("common.errorPrefix")}: {error}
         </div>
       )}
 
       {result && (
-        <div className="space-y-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs text-emerald-200">
+        <div className="space-y-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs text-emerald-200">
           <div className="flex items-center gap-2 font-semibold">
             <CheckCircle2 className="h-4 w-4 text-emerald-400" aria-hidden="true" />
             <span>{t("views.restore.completedTitle")}</span>
           </div>
-          <p>
+          <p className="font-mono">
             {t("views.restore.completedBody", {
               files: result.restoredFiles,
               dest: result.destinationDir,
@@ -325,7 +325,7 @@ export function RestoreWizard({ initialSourcePath }: RestoreWizardProps) {
           {result.postAction?.launchUri && (
             <a
               href={result.postAction.launchUri}
-              className="inline-block rounded-lg bg-emerald-400 px-3 py-1.5 font-semibold text-slate-950"
+              className="inline-block rounded-sm bg-emerald-500 px-3 py-1.5 font-semibold text-zinc-950"
             >
               {t("views.restore.launchValidate")}
             </a>

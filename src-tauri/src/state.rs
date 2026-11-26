@@ -54,7 +54,9 @@ pub struct AppState {
     pub settings: Mutex<AppSettings>,
     pub settings_path: PathBuf,
     pub catalog_path: PathBuf,
+    pub cache_dir: PathBuf,
     pub cancel_tokens: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    pub metadata_enrichment_running: Arc<AtomicBool>,
 }
 
 impl AppState {
@@ -64,6 +66,7 @@ impl AppState {
             .join("coldshelf");
         let settings_path = base_dir.join("settings.json");
         let catalog_path = base_dir.join("catalog.sqlite");
+        let cache_dir = base_dir.join("cache");
 
         let settings = fs::read_to_string(&settings_path)
             .ok()
@@ -74,7 +77,9 @@ impl AppState {
             settings: Mutex::new(settings),
             settings_path,
             catalog_path,
+            cache_dir,
             cancel_tokens: Mutex::new(HashMap::new()),
+            metadata_enrichment_running: Arc::new(AtomicBool::new(false)),
         }
     }
 

@@ -161,6 +161,26 @@ pub struct GameLibraryStatus {
     pub owned_cloud_only: bool,
 }
 
+/// Rich game metadata and local artwork paths resolved by the 3-tier keyless engine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameRichMetadata {
+    pub game_key: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub developer: Option<String>,
+    pub publisher: Option<String>,
+    pub release_year: Option<String>,
+    #[serde(default)]
+    pub genres: Vec<String>,
+    pub cover_path: Option<PathBuf>,
+    pub hero_path: Option<PathBuf>,
+    pub logo_path: Option<PathBuf>,
+    pub icon_path: Option<PathBuf>,
+    pub source: String,
+    pub updated_at: DateTime<Utc>,
+}
+
 /// Unified game entry merging local installs, physical ColdShelf archives, and linked cloud ownership.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -177,6 +197,8 @@ pub struct UnifiedGameEntry {
     pub status: GameLibraryStatus,
     pub shelf_archives: Vec<ShelfArchiveRecord>,
     pub installed_game: Option<GameEntry>,
+    #[serde(default)]
+    pub metadata: Option<GameRichMetadata>,
 }
 
 /// `[game]` table inside `coldshelf.toml`.
@@ -291,5 +313,28 @@ mod tests {
 
         let round_trip: GameEntry = serde_json::from_value(json).unwrap();
         assert_eq!(round_trip, entry);
+
+        let meta = GameRichMetadata {
+            game_key: "steam:620".to_owned(),
+            title: "Portal 2".to_owned(),
+            description: Some("Co-op puzzle platformer".to_owned()),
+            developer: Some("Valve".to_owned()),
+            publisher: Some("Valve".to_owned()),
+            release_year: Some("2011".to_owned()),
+            genres: vec!["Action".to_owned(), "Adventure".to_owned()],
+            cover_path: Some(PathBuf::from("cache/cover.jpg")),
+            hero_path: Some(PathBuf::from("cache/hero.jpg")),
+            logo_path: Some(PathBuf::from("cache/logo.png")),
+            icon_path: None,
+            source: "local_steam_cache".to_owned(),
+            updated_at: Utc::now(),
+        };
+        let meta_json = serde_json::to_value(&meta).unwrap();
+        assert_eq!(meta_json["gameKey"], "steam:620");
+        assert_eq!(meta_json["releaseYear"], "2011");
+        assert_eq!(meta_json["coverPath"], "cache/cover.jpg");
+        assert_eq!(meta_json["heroPath"], "cache/hero.jpg");
+        assert_eq!(meta_json["logoPath"], "cache/logo.png");
+        assert!(meta_json.get("game_key").is_none());
     }
 }

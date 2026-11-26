@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
@@ -51,6 +51,7 @@ const SAMPLE_UNIFIED_GAMES = [
       sizeBytes: 12_000_000_000,
       platform: "windows",
     },
+    metadata: null,
   },
   {
     title: "10 Second Ninja X",
@@ -90,6 +91,7 @@ const SAMPLE_UNIFIED_GAMES = [
       sizeBytes: 250_000_000,
       platform: "windows",
     },
+    metadata: null,
   },
 ];
 
@@ -108,7 +110,7 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
             name: "ColdShelf",
             version: "0.1.0",
             coreVersion: "0.1.0",
-            specVersion: "1.0",
+            specVersion: "1.2",
             platform: "windows",
           };
         case "get_settings":
@@ -129,6 +131,22 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
           return args.settings;
         case "get_unified_library":
           return SAMPLE_UNIFIED_GAMES;
+        case "start_metadata_enrichment_cmd":
+          return 2;
+        case "get_game_metadata_cmd":
+          return null;
+        case "read_local_image_data_url_cmd":
+          return null;
+        case "fetch_game_artwork_cmd":
+          return {
+            gameTitle: String(args.title ?? ""),
+            source: "none",
+            coverPath: null,
+            gridPath: null,
+            heroPath: null,
+            logoPath: null,
+            notes: [],
+          };
         case "get_catalog_stats_cmd":
           return {
             archivedCount: 1,
@@ -303,17 +321,15 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
     delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
   });
 
-  it("Flow 1: ArchiveWizard passes non-empty gamePath to recommend_best_fit_cmd, supports Change Game, Back to Library, and Extras", async () => {
+  it("Flow 1: Slide-Over Archive Drawer passes gamePath to recommend_best_fit_cmd, supports Change Game, Back to Library, and Extras", async () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await screen.findByText("Portal 2");
-    const portalCard = screen.getByText("Portal 2").closest("article");
-    expect(portalCard).not.toBeNull();
     await user.click(
-      within(portalCard!).getByRole("button", { name: /Archive to Cold Storage/i }),
+      await screen.findByRole("button", { name: /Archive to Cold Storage: Portal 2/i }),
     );
 
+    const drawer = await screen.findByRole("dialog", { name: /Archive Wizard/i });
     await waitFor(() => {
       expect(mockInvoke).toHaveBeenCalledWith("recommend_best_fit_cmd", {
         gamePath: "C:\\Steam\\steamapps\\common\\Portal 2",
@@ -321,32 +337,36 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
       });
     });
 
-    // Verify Extras picker works inside ArchiveWizard
-    const extrasInput = await screen.findByPlaceholderText(
+    const extrasInput = await within(drawer).findByPlaceholderText(
       /Enter path to PDF manual, map image, or save zip/i,
     );
     await user.type(extrasInput, "C:\\Docs\\manual.pdf");
-    await user.click(screen.getByRole("button", { name: /Add Extra File/i }));
-    expect(screen.getByText("C:\\Docs\\manual.pdf")).toBeInTheDocument();
+    await user.click(within(drawer).getByRole("button", { name: /Add Extra File/i }));
+    expect(within(drawer).getByText("C:\\Docs\\manual.pdf")).toBeInTheDocument();
 
-    // Verify user is NEVER trapped: Change Game reveals picker, then Back to Library returns
-    await user.click(screen.getByRole("button", { name: /Change Game/i }));
+    await user.click(within(drawer).getByRole("button", { name: /Change Game/i }));
     expect(
-      screen.getByText(/Select an installed game from Unified Library first/i),
+      within(drawer).getByText(/Select an installed game from Unified Library first/i),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /Back to Library/i }));
+    await user.click(within(drawer).getByRole("button", { name: /Back to Library/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: /Archive Wizard/i })).not.toBeInTheDocument();
+    });
     await screen.findByRole("heading", { name: "Unified Games Library" });
   });
 
-  it("Flow 2: Displays Collector Stats Hero Strip, 3D Physical Shelf spines, case flip, and opens Print Studio", async () => {
+  it("Flow 2: Displays Collector Stats telemetry, switches to Physical Shelf tab, flips 3D case, and opens Print Studio", async () => {
     const user = userEvent.setup();
     render(<App />);
 
     await screen.findByText("Games on Physical Shelf");
     expect(screen.getByText("100%")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /3D Physical Shelf/i }));
+    const nav = screen.getByRole("navigation", { name: /Primary navigation/i });
+    await user.click(within(nav).getByRole("button", { name: /Physical Shelf/i }));
+
+    await screen.findByRole("heading", { name: "Physical Shelf" });
     const spine = await screen.findByRole("button", { name: "10 Second Ninja X" });
     await user.click(spine);
 
@@ -359,7 +379,7 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
     await screen.findByRole("heading", { name: "A4 Print & Box Art Studio" });
   });
 
-  it("Flow 3 & 4: Triggers Cinematic Media Ritual overlay on mount event, transitions to Restore Wizard, and previews In-Box Extras", async () => {
+  it("Flow 3 & 4: Triggers Cinematic Media Ritual overlay on mount event, opens Slide-Over Restore Drawer, and previews In-Box Extras", async () => {
     const user = userEvent.setup();
     render(<App />);
 
@@ -401,17 +421,19 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
     expect(dialog).toHaveTextContent("10 Second Ninja X");
 
     await user.click(within(dialog).getByRole("button", { name: /Restore to SSD/i }));
-    await screen.findByRole("heading", { name: "Restore Wizard" });
+    const restoreDrawer = await screen.findByRole("dialog", { name: /Restore Wizard/i });
 
-    await user.click(screen.getByRole("button", { name: /Load Manifest/i }));
-    await screen.findByText("Secret Level Code: UP-DOWN");
+    await user.click(within(restoreDrawer).getByRole("button", { name: /Load Manifest/i }));
+    await within(restoreDrawer).findByText("Secret Level Code: UP-DOWN");
   });
 
   it("Flow 5: Persists Dynamic Ambient Lighting and UI Sound Effects toggles and switches EN/TR", async () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(screen.getByRole("button", { name: /Settings & Accounts/i }));
+    const nav = screen.getByRole("navigation", { name: /Primary navigation/i });
+    await user.click(within(nav).getByRole("button", { name: /Settings & Accounts/i }));
+
     const ambientCheckbox = await screen.findByRole("checkbox", {
       name: /Dynamic Ambient Lighting/i,
     });
@@ -432,26 +454,27 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
     });
 
     await user.click(screen.getByRole("button", { name: "Türkçe" }));
-    await screen.findByText("Ayarlar ve Bağlı Hesaplar");
+    await screen.findByRole("heading", { name: "Ayarlar ve Bağlı Hesaplar" });
   });
 
-  it("Flow 6: Companion Smart Bundle suggestion applies into Multi-Game Vault mode and starts batch archive job", async () => {
+  it("Flow 6: Companion Smart Bundle suggestion applies into Multi-Game Vault mode inside Slide-Over Drawer and starts batch archive job", async () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await screen.findByText("Portal 2");
-    const portalCard = screen.getByText("Portal 2").closest("article");
     await user.click(
-      within(portalCard!).getByRole("button", { name: /Archive to Cold Storage/i }),
+      await screen.findByRole("button", { name: /Archive to Cold Storage: Portal 2/i }),
     );
 
-    await screen.findByText("Smart Bundle Suggestions");
-    expect(screen.getByText("Portal + Ninja Collection")).toBeInTheDocument();
+    const drawer = await screen.findByRole("dialog", { name: /Archive Wizard/i });
+    await within(drawer).findByText("Smart Bundle Suggestions");
+    expect(within(drawer).getByText("Portal + Ninja Collection")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /Apply Bundle/i }));
-    await screen.findByRole("button", { name: /Pack Multi-Game Vault \(2 games\)/i });
+    await user.click(within(drawer).getByRole("button", { name: /Apply Bundle/i }));
+    await within(drawer).findByRole("button", { name: /Pack Multi-Game Vault \(2 games\)/i });
 
-    await user.click(screen.getByRole("button", { name: /Pack Multi-Game Vault \(2 games\)/i }));
+    await user.click(
+      within(drawer).getByRole("button", { name: /Pack Multi-Game Vault \(2 games\)/i }),
+    );
     await waitFor(() => {
       expect(mockInvoke).toHaveBeenCalledWith(
         "start_vault_archive_job",
@@ -464,7 +487,7 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
     });
   });
 
-  it("Flow 7: Multi-Game Vault mount event displays Vault games in Ritual overlay and restores chosen game", async () => {
+  it("Flow 7: Multi-Game Vault mount event displays Vault games in Ritual overlay and opens Restore Drawer for chosen game", async () => {
     const user = userEvent.setup();
     render(<App />);
 
@@ -533,8 +556,56 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
     await user.click(within(dialog).getByRole("button", { name: /10 Second Ninja X/i }));
     await user.click(within(dialog).getByRole("button", { name: /Restore Selected Game/i }));
 
-    await screen.findByRole("heading", { name: "Restore Wizard" });
-    const srcInput = screen.getByPlaceholderText(/E:\\ or \/path\/to\/Disk1\.iso/i);
+    const restoreDrawer = await screen.findByRole("dialog", { name: /Restore Wizard/i });
+    const srcInput = within(restoreDrawer).getByPlaceholderText(
+      /E:\\ or \/path\/to\/Disk1\.iso/i,
+    );
     expect(srcInput).toHaveValue("E:\\ColdShelfVault\\games\\10-second-ninja-x");
+  });
+
+  it("Flow 8: Progressive keyless metadata update enriches Library Hero live and E/Q switches console tabs with HUD footer", async () => {
+    render(<App />);
+
+    await waitFor(() => {
+      expect(eventHandlers.has("coldshelf://metadata-updated")).toBe(true);
+    });
+
+    // Bottom HUD footer should be present
+    expect(screen.getByRole("contentinfo", { name: /Console Controls HUD/i })).toBeInTheDocument();
+
+    // Emit live background keyless metadata enrichment for Ninja
+    act(() => {
+      eventHandlers.get("coldshelf://metadata-updated")?.({
+        payload: {
+          gameKey: "amazon:ninja-10s",
+          completed: 1,
+          total: 2,
+          metadata: {
+            gameKey: "amazon:ninja-10s",
+            title: "10 Second Ninja X",
+            description: "High-speed action platformer with 10-second blitz stages.",
+            developer: "Four Circle Interactive",
+            publisher: "Curve Games",
+            releaseYear: "2016",
+            genres: ["Action", "Indie"],
+            coverPath: null,
+            heroPath: null,
+            logoPath: null,
+            iconPath: null,
+            source: "steam_keyless",
+            updatedAt: "2026-11-26T14:00:00Z",
+          },
+        },
+      });
+    });
+
+    await screen.findByText(/High-speed action platformer with 10-second blitz stages\./i);
+    expect(screen.getByText(/Four Circle Interactive/)).toBeInTheDocument();
+
+    // Press E key to jump from Library -> Physical Shelf
+    act(() => {
+      fireEvent.keyDown(window, { key: "e" });
+    });
+    await screen.findByRole("heading", { name: "Physical Shelf" });
   });
 });

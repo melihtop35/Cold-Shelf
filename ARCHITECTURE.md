@@ -47,6 +47,7 @@ crates/coldshelf-core/src/
 ├── catalog/          # Local SQLite ColdShelf Catalog & unified 3-state game status (Phase 2.1)
 ├── accounts/         # OS-keyring credentials & optional Steam/GOG/Epic/Amazon sync (Phase 2.2)
 ├── artwork/          # SteamGridDB / Steam CDN cover art fetcher & archive embedder (Phase 2.3)
+├── metadata/         # 100% API-keyless 3-tier universal metadata & artwork resolver (Phase 2.7)
 ├── print_studio/     # Pure-Rust 300 DPI A4 PDF box art & sticker sheet generator (Phase 2.3)
 ├── parity/           # Pure-Rust GF(2^8) Reed-Solomon parity & bit-rot repair engine (Phase 2.4)
 ├── syncback/         # Writable media diff & atomic patch sync-back updater (Phase 2.4)
@@ -122,6 +123,8 @@ Each store adapter implements:
 | **2.6** | `plan_vault_bundles_cmd` | `{ targetMountPath, anchorGameKey?, compressionLevel }` | `VaultBundlePlan` | Computes Auto Best-Fit or Anchor Companion bundle scenarios for an eligible removable drive. |
 | **2.6** | `start_vault_archive_job` | `VaultArchiveJobRequest` | `{ jobId: string }` | Enforces strict removable policy and sequentially packs selected games into a Multi-Game Vault. |
 | **2.6** | `inspect_coldshelf_vault_cmd` | `{ path }` | `VaultSummary` | Parses `coldshelf-vault.toml` and returns contained game entries. |
+| **2.7** | `start_metadata_enrichment_cmd` | `{ forceRefresh? }` | `number` | Starts background 3-tier keyless metadata & artwork resolution, emitting `coldshelf://metadata-updated` progressively. |
+| **2.7** | `get_game_metadata_cmd` | `{ gameKey }` | `GameRichMetadata \| null` | Reads cached rich metadata and local artwork paths for a game key from SQLite. |
 
 ### 4.2 Event Streams (`listen`)
 
@@ -132,6 +135,7 @@ Each store adapter implements:
 | `coldshelf://volume-swap-required` | `{ jobId, archiveId, gameTitle, expectedVolumeIndex, totalVolumes }` | When multi-volume restore needs next disc/drive. |
 | `coldshelf://media-mounted` | `{ mountPath, label, freeBytes, totalBytes, manifest?: ArchiveManifestSummary, vault?: VaultSummary }` | Removable drive, single-game ISO, or Multi-Game Vault mounted (watcher). |
 | `coldshelf://media-removed` | `{ mountPath }` | Removable drive or ISO unmounted/ejected. |
+| `coldshelf://metadata-updated` | `{ gameKey, metadata, completed, total }` | Progressive background completion of keyless metadata/artwork enrichment. |
 
 ---
 

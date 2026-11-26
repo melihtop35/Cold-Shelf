@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 pub struct SteamAdapter;
 
 impl SteamAdapter {
-    fn candidate_steam_roots() -> Vec<PathBuf> {
+    pub(crate) fn candidate_steam_roots() -> Vec<PathBuf> {
         let mut roots = Vec::new();
         #[cfg(target_os = "windows")]
         {

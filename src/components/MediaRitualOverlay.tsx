@@ -87,14 +87,14 @@ export function MediaRitualOverlay({
       role="dialog"
       aria-modal="true"
       aria-labelledby="ritual-title"
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/90 p-6 backdrop-blur-xl"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#090A0D]/92 p-6 backdrop-blur-lg"
     >
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgb(var(--ambient-glow)/0.28),transparent_65%)]"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgb(var(--ambient-glow)/0.22),transparent_60%)]"
       />
 
-      <div className="relative z-10 grid w-full max-w-4xl items-center gap-8 rounded-3xl border border-[rgb(var(--ambient-primary)/0.45)] bg-slate-900/90 p-8 shadow-2xl md:grid-cols-[260px_1fr]">
+      <div className="relative z-10 grid w-full max-w-4xl items-center gap-8 rounded-md border border-amber-500/45 bg-[#111318] p-8 shadow-2xl md:grid-cols-[260px_1fr]">
         {/* 3D Tilt-Reactive Case Card */}
         <div
           className="case-perspective mx-auto w-60"
@@ -111,9 +111,9 @@ export function MediaRitualOverlay({
               transform: `rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
               transition: "transform 160ms ease-out",
             }}
-            className="flex h-80 flex-col justify-between rounded-2xl border-2 border-[rgb(var(--ambient-primary)/0.6)] bg-gradient-to-br from-slate-900 via-slate-950 to-sky-950 p-5 shadow-[0_24px_48px_-12px_rgb(var(--ambient-glow)/0.55)]"
+            className="flex h-80 flex-col justify-between rounded-md border-2 border-amber-500/60 bg-[#090A0D] p-5 shadow-[0_24px_48px_-12px_rgb(var(--ambient-glow)/0.45)]"
           >
-            <div className="flex items-center justify-between text-[10px] font-bold tracking-widest text-sky-300">
+            <div className="flex items-center justify-between font-mono text-[10px] font-bold tracking-widest text-amber-400">
               <span>{t("ritual.catalogBadge")}</span>
               <span>{device.label}</span>
             </div>
@@ -121,26 +121,26 @@ export function MediaRitualOverlay({
             <div className="my-auto space-y-3 text-center">
               {isVault ? (
                 <Layers
-                  className="mx-auto h-16 w-16 text-[rgb(var(--ambient-primary))]"
+                  className="mx-auto h-16 w-16 text-amber-400"
                   aria-hidden="true"
                 />
               ) : (
                 <Disc3
-                  className="mx-auto h-16 w-16 animate-[spin_10s_linear_infinite] text-[rgb(var(--ambient-primary))]"
+                  className="mx-auto h-16 w-16 animate-[spin_10s_linear_infinite] text-amber-400"
                   aria-hidden="true"
                 />
               )}
               <p className="text-base font-extrabold text-white">
                 {isVault ? vault!.vaultLabel : manifest!.gameTitle}
               </p>
-              <span className="inline-block rounded-full border border-sky-400/40 bg-sky-500/15 px-3 py-0.5 text-[11px] font-semibold uppercase text-sky-200">
+              <span className="inline-block rounded-sm border border-amber-500/40 bg-amber-500/15 px-3 py-0.5 font-mono text-[11px] font-semibold uppercase text-amber-200">
                 {isVault
                   ? t("ritual.vaultGameCount", { count: vault!.gameCount })
                   : manifest!.store}
               </span>
             </div>
 
-            <div className="flex items-center justify-between border-t border-white/10 pt-2 text-[11px] text-slate-300">
+            <div className="flex items-center justify-between border-t border-white/10 pt-2 font-mono text-[11px] text-zinc-300">
               <span>
                 {isVault
                   ? selectedVaultGame?.title ?? vault!.vaultLabel
@@ -162,13 +162,13 @@ export function MediaRitualOverlay({
         <div className="space-y-5">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <p className="text-xs font-bold uppercase tracking-widest text-[rgb(var(--ambient-primary))]">
+              <p className="font-mono text-xs font-bold uppercase tracking-widest text-amber-400">
                 {isVault ? t("ritual.vaultDetected") : t("ritual.mediaDetected")}
               </p>
               <h2 id="ritual-title" className="mt-1 text-3xl font-black text-white">
                 {isVault ? vault!.vaultLabel : manifest!.gameTitle}
               </h2>
-              <p className="mt-1 text-xs text-slate-400">
+              <p className="mt-1 font-mono text-xs text-zinc-400">
                 {device.mountPath} · {device.label} · {device.busType.toUpperCase()}
               </p>
             </div>
@@ -176,7 +176,7 @@ export function MediaRitualOverlay({
               type="button"
               onClick={onDismiss}
               aria-label={t("ritual.dismissCta")}
-              className="rounded-xl border border-slate-700 bg-slate-950 p-2 text-slate-400 hover:text-white"
+              className="rounded-sm border border-white/15 bg-[#090A0D] p-2 text-zinc-400 hover:text-white"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -194,14 +194,14 @@ export function MediaRitualOverlay({
                       setVaultGameIndex(idx);
                       playConsoleSelectSound(soundEnabled);
                     }}
-                    className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left text-xs transition ${
+                    className={`flex w-full items-center justify-between rounded-sm border px-3 py-2 text-left text-xs transition ${
                       selected
-                        ? "border-[rgb(var(--ambient-primary))] bg-sky-500/15 text-white"
-                        : "border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-600"
+                        ? "border-amber-500 bg-amber-500/15 text-white"
+                        : "border-white/10 bg-[#090A0D] text-zinc-300 hover:border-white/25"
                     }`}
                   >
                     <span className="truncate font-semibold">{g.title}</span>
-                    <span className="shrink-0 text-[11px] text-slate-400">
+                    <span className="shrink-0 font-mono text-[11px] text-zinc-400">
                       {t(`stores.${g.store}`)} · {formatBytes(g.compressedSizeBytes)}
                     </span>
                   </button>
@@ -210,17 +210,17 @@ export function MediaRitualOverlay({
             </div>
           ) : (
             manifest && (
-              <div className="flex flex-wrap gap-2 text-xs">
-                <span className="rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 py-1 font-semibold text-sky-200">
+              <div className="flex flex-wrap gap-2 font-mono text-xs">
+                <span className="rounded-sm border border-amber-500/40 bg-amber-500/10 px-3 py-1 font-semibold text-amber-200">
                   {t("ritual.volumeLabel", {
                     index: manifest.volumeIndex,
                     total: manifest.totalVolumes,
                   })}
                 </span>
-                <span className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 font-semibold text-emerald-200">
+                <span className="rounded-sm border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 font-semibold text-emerald-300">
                   {t("ritual.parityProtected")}
                 </span>
-                <span className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1 text-slate-300">
+                <span className="rounded-sm border border-white/15 bg-[#090A0D] px-3 py-1 text-zinc-300">
                   {t("ritual.sizeSummary", {
                     raw: formatBytes(manifest.originalSizeBytes),
                     compressed: formatBytes(manifest.compressedSizeBytes),
@@ -235,7 +235,7 @@ export function MediaRitualOverlay({
               ref={restoreBtnRef}
               type="button"
               onClick={() => onRestore(restoreTargetPath)}
-              className="inline-flex items-center gap-2 rounded-2xl bg-[rgb(var(--ambient-primary))] px-6 py-3 text-sm font-bold text-slate-950 shadow-lg transition hover:brightness-110"
+              className="inline-flex items-center gap-2 rounded-sm bg-amber-500 px-6 py-3 text-sm font-bold uppercase tracking-wider text-zinc-950 transition hover:bg-amber-400"
             >
               <HardDriveDownload className="h-4 w-4" aria-hidden="true" />
               {isVault ? t("ritual.restoreSelectedCta") : t("ritual.restoreCta")}
@@ -243,7 +243,7 @@ export function MediaRitualOverlay({
             <button
               type="button"
               onClick={() => onVerifyHealth(selectedVaultGame?.fullPath ?? device.mountPath)}
-              className="inline-flex items-center gap-2 rounded-2xl border border-slate-700 bg-slate-950 px-4 py-3 text-xs font-semibold text-slate-200 hover:border-emerald-400"
+              className="inline-flex items-center gap-2 rounded-sm border border-white/15 bg-[#090A0D] px-4 py-3 text-xs font-semibold text-zinc-200 hover:border-emerald-400"
             >
               <ShieldCheck className="h-4 w-4 text-emerald-400" aria-hidden="true" />
               {isVault ? t("ritual.verifyVaultCta") : t("ritual.verifyHealthCta")}
@@ -251,13 +251,13 @@ export function MediaRitualOverlay({
             <button
               type="button"
               onClick={onDismiss}
-              className="rounded-2xl border border-slate-800 bg-slate-900 px-4 py-3 text-xs font-medium text-slate-300 hover:bg-slate-800"
+              className="rounded-sm border border-white/10 bg-[#181B22] px-4 py-3 text-xs font-medium text-zinc-300 hover:text-white"
             >
               {t("ritual.dismissCta")}
             </button>
           </div>
 
-          <p className="text-[11px] text-slate-500">{t("ritual.keyboardHint")}</p>
+          <p className="font-mono text-[11px] text-zinc-500">{t("ritual.keyboardHint")}</p>
         </div>
       </div>
     </div>

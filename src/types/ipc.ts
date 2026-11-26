@@ -139,6 +139,29 @@ export interface GameLibraryStatus {
   ownedCloudOnly: boolean;
 }
 
+export interface GameRichMetadata {
+  gameKey: string;
+  title: string;
+  description: string | null;
+  developer: string | null;
+  publisher: string | null;
+  releaseYear: string | null;
+  genres: string[];
+  coverPath: string | null;
+  heroPath: string | null;
+  logoPath: string | null;
+  iconPath: string | null;
+  source: string;
+  updatedAt: string;
+}
+
+export interface MetadataUpdatedPayload {
+  gameKey: string;
+  metadata: GameRichMetadata;
+  completed: number;
+  total: number;
+}
+
 export interface UnifiedGameEntry {
   title: string;
   store: StoreKind;
@@ -152,6 +175,7 @@ export interface UnifiedGameEntry {
   status: GameLibraryStatus;
   shelfArchives: ShelfArchiveRecord[];
   installedGame: GameEntry | null;
+  metadata?: GameRichMetadata | null;
 }
 
 export interface MediaRecommendation {
@@ -545,6 +569,22 @@ const MOCK_UNIFIED_GAMES: UnifiedGameEntry[] = [
       executableRelPath: "portal2.exe",
       sizeBytes: 12_345_678_901,
       platform: "windows",
+    },
+    metadata: {
+      gameKey: "steam:620",
+      title: "Portal 2 (Preview)",
+      description:
+        "Return to Aperture Laboratories in the single-player & co-op puzzle preservation benchmark.",
+      developer: "Valve",
+      publisher: "Valve",
+      releaseYear: "2011",
+      genres: ["Action", "Puzzle"],
+      coverPath: null,
+      heroPath: null,
+      logoPath: null,
+      iconPath: null,
+      source: "preview",
+      updatedAt: "2026-11-26T12:00:00Z",
     },
   },
   {
@@ -1074,6 +1114,20 @@ export async function inspectColdShelfVault(path: string): Promise<VaultSummary>
     totalCompressedBytes: 0,
     games: [],
   };
+}
+
+export async function getGameMetadata(gameKey: string): Promise<GameRichMetadata | null> {
+  if (isTauriRuntime()) {
+    return invoke<GameRichMetadata | null>("get_game_metadata_cmd", { gameKey });
+  }
+  return null;
+}
+
+export async function startMetadataEnrichment(forceRefresh = false): Promise<number> {
+  if (isTauriRuntime()) {
+    return invoke<number>("start_metadata_enrichment_cmd", { forceRefresh });
+  }
+  return 0;
 }
 
 export async function subscribeEvent<T>(

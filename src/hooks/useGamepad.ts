@@ -5,10 +5,19 @@ export interface GamepadState {
   hasGamepad: boolean;
 }
 
-export type GamepadAction = "left" | "right" | "confirm" | "cancel";
+export type GamepadAction =
+  | "left"
+  | "right"
+  | "up"
+  | "down"
+  | "confirm"
+  | "cancel"
+  | "lb"
+  | "rb"
+  | "search";
 
 /**
- * Console-grade Gamepad API + D-pad/face-button polling hook.
+ * Console-grade Gamepad API + D-pad/shoulder/face-button polling hook.
  */
 export function useGamepad(onAction?: (action: GamepadAction) => void): GamepadState {
   const [connectedCount, setConnectedCount] = useState<number>(0);
@@ -34,17 +43,33 @@ export function useGamepad(onAction?: (action: GamepadAction) => void): GamepadS
     let lastTriggerAt = 0;
 
     const poll = (ts: number) => {
-      if (actionRef.current && ts - lastTriggerAt > 210) {
+      if (actionRef.current && ts - lastTriggerAt > 200) {
         const pads = navigator.getGamepads();
         const pad = pads.find((p): p is Gamepad => p !== null && p.connected);
         if (pad) {
           const axisX = pad.axes[0] ?? 0;
-          if (pad.buttons[14]?.pressed || axisX < -0.6) {
+          const axisY = pad.axes[1] ?? 0;
+          if (pad.buttons[4]?.pressed) {
+            lastTriggerAt = ts;
+            actionRef.current("lb");
+          } else if (pad.buttons[5]?.pressed) {
+            lastTriggerAt = ts;
+            actionRef.current("rb");
+          } else if (pad.buttons[3]?.pressed) {
+            lastTriggerAt = ts;
+            actionRef.current("search");
+          } else if (pad.buttons[14]?.pressed || axisX < -0.6) {
             lastTriggerAt = ts;
             actionRef.current("left");
           } else if (pad.buttons[15]?.pressed || axisX > 0.6) {
             lastTriggerAt = ts;
             actionRef.current("right");
+          } else if (pad.buttons[12]?.pressed || axisY < -0.6) {
+            lastTriggerAt = ts;
+            actionRef.current("up");
+          } else if (pad.buttons[13]?.pressed || axisY > 0.6) {
+            lastTriggerAt = ts;
+            actionRef.current("down");
           } else if (pad.buttons[0]?.pressed) {
             lastTriggerAt = ts;
             actionRef.current("confirm");

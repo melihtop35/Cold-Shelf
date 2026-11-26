@@ -173,28 +173,28 @@ export function MediaView({
     <div className="space-y-5">
       <form
         onSubmit={handleInspect}
-        className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-4"
+        className="flex flex-wrap items-end gap-3 rounded-md border border-white/[0.08] bg-[#111318] p-4"
       >
-        <label className="min-w-64 flex-1 space-y-1 text-xs text-slate-300">
+        <label className="min-w-64 flex-1 space-y-1 text-xs text-zinc-300">
           <span>{t("views.media.inspectLabel")}</span>
           <input
             required
             value={inspectPath}
             onChange={(e) => setInspectPath(e.target.value)}
             placeholder={t("views.media.inspectPlaceholder")}
-            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500"
+            className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 font-mono text-sm text-white placeholder:text-zinc-500"
           />
         </label>
         <button
           type="submit"
-          className="rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950"
+          className="rounded-sm bg-amber-500 px-4 py-2 text-xs font-bold uppercase tracking-wider text-zinc-950 hover:bg-amber-400"
         >
           {t("views.media.inspectButton")}
         </button>
         <button
           type="button"
           onClick={onRefresh}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800"
+          className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-amber-400"
         >
           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
           {t("common.refresh")}
@@ -202,13 +202,13 @@ export function MediaView({
       </form>
 
       {error && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-300">
+        <div className="rounded-sm border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-300">
           {t("common.errorPrefix")}: {error}
         </div>
       )}
 
       {verifyReport && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-200">
+        <div className="flex items-center gap-2 rounded-sm border border-emerald-500/40 bg-emerald-500/10 p-3 font-mono text-xs text-emerald-200">
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
           <span>
             {t("views.media.verifiedOk", {
@@ -220,11 +220,11 @@ export function MediaView({
       )}
 
       {inspected && (
-        <article className="space-y-4 rounded-2xl border border-sky-500/40 bg-sky-500/10 p-4">
+        <article className="space-y-4 rounded-md border border-amber-500/40 bg-[#111318] p-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="space-y-1">
               <h3 className="text-sm font-semibold text-white">{inspected.manifest.game.title}</h3>
-              <p className="text-xs text-slate-300">
+              <p className="font-mono text-xs text-zinc-300">
                 {t(`stores.${inspected.manifest.game.store}`)} ·{" "}
                 {t("views.media.volumeBadge", {
                   index: inspected.manifest.volume.index,
@@ -237,7 +237,7 @@ export function MediaView({
               <button
                 type="button"
                 onClick={() => handleVerify(inspected.path)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200"
+                className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3 py-2 text-xs font-medium text-zinc-200"
               >
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
                 {t("views.media.verifyButton")}
@@ -247,16 +247,16 @@ export function MediaView({
                   type="button"
                   disabled={busyAction}
                   onClick={() => void handleScanHealth(inspected.path)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3 py-2 text-xs font-medium text-zinc-200 disabled:opacity-50"
                 >
-                  <ShieldAlert className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+                  <ShieldAlert className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
                   {t("views.media.scanHealthButton")}
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => onRestorePath(inspected.path)}
-                className="rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-semibold text-slate-950"
+                className="rounded-sm bg-amber-500 px-3.5 py-2 text-xs font-bold text-zinc-950"
               >
                 {t("views.media.restoreAction")}
               </button>
@@ -264,39 +264,39 @@ export function MediaView({
           </div>
 
           {healthReport && (
-            <div className="space-y-2 rounded-xl border border-slate-700/80 bg-slate-950/80 p-3 text-xs">
+            <div className="space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-3 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-white">{t("views.media.healthTitle")}</span>
-                <span className="rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-sky-300">
+                <span className="rounded-sm border border-white/15 bg-[#181B22] px-2 py-0.5 font-mono text-[11px] text-amber-300">
                   {t(`views.media.healthStatus.${healthReport.status}`)}
                 </span>
               </div>
-              <p className="text-slate-300">{healthReport.message}</p>
+              <p className="text-zinc-300">{healthReport.message}</p>
               {healthReport.status === "damaged_repairable" && (
                 <button
                   type="button"
                   disabled={busyAction}
                   onClick={() => void handleRepairBitRot(inspected.path)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-sm bg-amber-500 px-3 py-1.5 text-xs font-bold text-zinc-950 disabled:opacity-50"
                 >
                   <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
                   {t("views.media.repairBitRotButton")}
                 </button>
               )}
-              {repairReport && <p className="text-emerald-300">{repairReport.message}</p>}
+              {repairReport && <p className="text-emerald-400">{repairReport.message}</p>}
             </div>
           )}
 
           {!inspected.path.toLowerCase().endsWith(".iso") && installedGames.length > 0 && (
-            <div className="space-y-2 rounded-xl border border-slate-700/80 bg-slate-950/70 p-3 text-xs">
+            <div className="space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-3 text-xs">
               <p className="font-semibold text-white">{t("views.media.syncBackTitle")}</p>
               <div className="flex flex-wrap items-end gap-2">
-                <label className="min-w-52 flex-1 space-y-1 text-slate-300">
+                <label className="min-w-52 flex-1 space-y-1 text-zinc-300">
                   <span>{t("views.media.syncGameSelect")}</span>
                   <select
                     value={syncGameKey}
                     onChange={(e) => setSyncGameKey(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                    className="w-full rounded-sm border border-white/15 bg-[#111318] px-2.5 py-1.5 text-xs text-white"
                   >
                     <option value="">--</option>
                     {installedGames.map((g) => {
@@ -313,7 +313,7 @@ export function MediaView({
                   type="button"
                   disabled={busyAction || !selectedSyncGame}
                   onClick={() => void handlePreviewSync(inspected.path)}
-                  className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-200 disabled:opacity-50"
+                  className="rounded-sm border border-white/15 bg-[#181B22] px-3 py-1.5 text-xs text-zinc-200 disabled:opacity-50"
                 >
                   {t("views.media.previewSyncButton")}
                 </button>
@@ -321,13 +321,13 @@ export function MediaView({
                   type="button"
                   disabled={busyAction || !selectedSyncGame}
                   onClick={() => void handleApplySync(inspected.path)}
-                  className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 disabled:opacity-50"
+                  className="rounded-sm bg-emerald-500 px-3 py-1.5 text-xs font-bold text-zinc-950 disabled:opacity-50"
                 >
                   {t("views.media.applySyncButton")}
                 </button>
               </div>
               {syncPlan && (
-                <p className="text-sky-300">
+                <p className="font-mono text-amber-300">
                   {t("views.media.syncSummary", {
                     oldVer: syncPlan.archiveBuildVersion,
                     newVer: syncPlan.liveBuildVersion,
@@ -339,7 +339,7 @@ export function MediaView({
                 </p>
               )}
               {syncResult && (
-                <p className="text-emerald-300">
+                <p className="font-mono text-emerald-300">
                   {t("views.media.syncCompleted", {
                     added: syncResult.addedCount,
                     modified: syncResult.modifiedCount,
@@ -354,11 +354,11 @@ export function MediaView({
       )}
 
       {inspectedVault && (
-        <article className="space-y-3 rounded-2xl border border-violet-500/40 bg-violet-500/10 p-4">
+        <article className="space-y-3 rounded-md border border-amber-500/40 bg-[#111318] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-white">{inspectedVault.vaultLabel}</h3>
-              <p className="text-xs text-violet-200">
+              <p className="font-mono text-xs text-amber-300">
                 {t("views.media.vaultBadge", { count: inspectedVault.gameCount })} ·{" "}
                 {formatBytes(inspectedVault.totalCompressedBytes)}
               </p>
@@ -368,11 +368,11 @@ export function MediaView({
             {inspectedVault.games.map((g) => (
               <div
                 key={g.archiveId}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 text-xs"
               >
                 <div>
                   <p className="font-semibold text-white">{g.title}</p>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="font-mono text-[11px] text-zinc-400">
                     {t(`stores.${g.store}`)} · {formatBytes(g.compressedSizeBytes)}
                   </p>
                 </div>
@@ -380,14 +380,14 @@ export function MediaView({
                   <button
                     type="button"
                     onClick={() => handleVerify(g.fullPath)}
-                    className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-slate-200"
+                    className="rounded-sm border border-white/15 bg-[#181B22] px-2.5 py-1 text-zinc-200"
                   >
                     {t("views.media.verifyButton")}
                   </button>
                   <button
                     type="button"
                     onClick={() => onRestorePath(g.fullPath)}
-                    className="rounded-lg bg-sky-500 px-2.5 py-1 font-semibold text-slate-950"
+                    className="rounded-sm bg-amber-500 px-2.5 py-1 font-bold text-zinc-950"
                   >
                     {t("views.media.restoreAction")}
                   </button>
@@ -399,7 +399,7 @@ export function MediaView({
       )}
 
       {devices.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 p-8 text-center text-xs text-slate-400">
+        <div className="rounded-md border border-dashed border-white/15 bg-[#111318] p-8 text-center text-xs text-zinc-400">
           {t("views.media.noDevices")}
         </div>
       ) : (
@@ -413,35 +413,35 @@ export function MediaView({
             return (
               <article
                 key={dev.mountPath}
-                className={`flex flex-col justify-between rounded-2xl border p-4 ${
+                className={`flex flex-col justify-between rounded-md border p-4 ${
                   eligible
-                    ? "border-emerald-500/30 bg-slate-900/70"
-                    : "border-slate-800 bg-slate-900/40 opacity-85"
+                    ? "border-emerald-500/35 bg-[#111318]"
+                    : "border-white/[0.06] bg-[#0D0F14] opacity-80"
                 }`}
               >
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2.5">
                       {dev.manifest ? (
-                        <Disc3 className="h-5 w-5 text-sky-400" aria-hidden="true" />
+                        <Disc3 className="h-5 w-5 text-amber-400" aria-hidden="true" />
                       ) : eligible ? (
                         <HardDrive className="h-5 w-5 text-emerald-400" aria-hidden="true" />
                       ) : (
-                        <Lock className="h-5 w-5 text-slate-500" aria-hidden="true" />
+                        <Lock className="h-5 w-5 text-zinc-500" aria-hidden="true" />
                       )}
                       <div>
                         <h3 className="text-sm font-semibold text-white">{dev.label}</h3>
-                        <p className="text-xs text-slate-400">
+                        <p className="font-mono text-xs text-zinc-400">
                           {dev.mountPath} · {dev.fileSystem || t("common.unknown")} ·{" "}
                           {t("views.media.busLabel", { bus: dev.busType.toUpperCase() })}
                         </p>
                       </div>
                     </div>
                     <span
-                      className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                      className={`rounded-sm border px-2 py-0.5 font-mono text-[11px] font-medium ${
                         eligible
                           ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                          : "border-slate-700 bg-slate-800 text-slate-400"
+                          : "border-white/10 bg-[#181B22] text-zinc-400"
                       }`}
                     >
                       {t(`views.media.eligibility.${dev.eligibility}`)}
@@ -449,28 +449,28 @@ export function MediaView({
                   </div>
 
                   <div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                    <div className="h-2 w-full overflow-hidden rounded-sm bg-[#181B22]">
                       <div
-                        className={`h-full rounded-full ${eligible ? "bg-emerald-500" : "bg-slate-600"}`}
+                        className={`h-full ${eligible ? "bg-emerald-500" : "bg-zinc-600"}`}
                         style={{ width: `${usedPct}%` }}
                       />
                     </div>
-                    <p className="mt-1 text-xs text-slate-400">
+                    <p className="mt-1 font-mono text-xs text-zinc-400">
                       {t("views.media.freeSpace", {
                         free: formatBytes(dev.freeBytes),
                         total: formatBytes(dev.totalBytes),
                       })}
                     </p>
-                    <p className="mt-0.5 text-[11px] text-slate-500">{dev.eligibilityReason}</p>
+                    <p className="mt-0.5 text-[11px] text-zinc-500">{dev.eligibilityReason}</p>
                   </div>
 
                   {dev.manifest && (
-                    <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3">
+                    <div className="rounded-sm border border-amber-500/35 bg-amber-500/10 p-3">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-sm font-semibold text-sky-200">
+                        <p className="text-sm font-semibold text-amber-200">
                           {dev.manifest.gameTitle}
                         </p>
-                        <span className="text-xs text-sky-300">
+                        <span className="font-mono text-xs text-amber-300">
                           {t("views.media.volumeBadge", {
                             index: dev.manifest.volumeIndex,
                             total: dev.manifest.totalVolumes,
@@ -481,14 +481,14 @@ export function MediaView({
                         <button
                           type="button"
                           onClick={() => handleVerify(dev.mountPath)}
-                          className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-200"
+                          className="rounded-sm border border-white/15 bg-[#090A0D] px-3 py-1.5 text-xs text-zinc-200"
                         >
                           {t("views.media.verifyButton")}
                         </button>
                         <button
                           type="button"
                           onClick={() => onRestorePath(dev.mountPath)}
-                          className="rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950"
+                          className="rounded-sm bg-amber-500 px-3 py-1.5 text-xs font-bold text-zinc-950"
                         >
                           {t("views.media.restoreAction")}
                         </button>
@@ -496,7 +496,7 @@ export function MediaView({
                           <button
                             type="button"
                             onClick={() => onPreviewRitual(dev)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-medium text-sky-200"
+                            className="inline-flex items-center gap-1 rounded-sm border border-amber-500/40 bg-[#090A0D] px-3 py-1.5 text-xs font-medium text-amber-200"
                           >
                             <Sparkles className="h-3 w-3" aria-hidden="true" />
                             {t("ritual.previewButton")}
@@ -507,32 +507,32 @@ export function MediaView({
                   )}
 
                   {dev.vault && (
-                    <div className="space-y-2 rounded-xl border border-violet-500/35 bg-violet-500/10 p-3">
+                    <div className="space-y-2 rounded-sm border border-amber-500/35 bg-amber-500/10 p-3">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5">
-                          <Layers className="h-4 w-4 text-violet-300" aria-hidden="true" />
-                          <p className="text-sm font-semibold text-violet-100">
+                          <Layers className="h-4 w-4 text-amber-400" aria-hidden="true" />
+                          <p className="text-sm font-semibold text-amber-100">
                             {dev.vault.vaultLabel}
                           </p>
                         </div>
-                        <span className="text-xs text-violet-200">
+                        <span className="font-mono text-xs text-amber-200">
                           {t("views.media.vaultBadge", { count: dev.vault.gameCount })}
                         </span>
                       </div>
-                      <p className="text-[11px] font-medium text-slate-300">
+                      <p className="text-[11px] font-medium text-zinc-300">
                         {t("views.media.vaultGamesList")}:
                       </p>
                       <div className="space-y-1">
                         {dev.vault.games.map((g) => (
                           <div
                             key={g.archiveId}
-                            className="flex items-center justify-between gap-2 rounded-lg bg-slate-950/60 px-2.5 py-1 text-xs"
+                            className="flex items-center justify-between gap-2 rounded-sm bg-[#090A0D] px-2.5 py-1 text-xs"
                           >
-                            <span className="truncate text-slate-100">{g.title}</span>
+                            <span className="truncate text-zinc-100">{g.title}</span>
                             <button
                               type="button"
                               onClick={() => onRestorePath(g.fullPath)}
-                              className="shrink-0 rounded bg-sky-500 px-2 py-0.5 text-[11px] font-semibold text-slate-950"
+                              className="shrink-0 rounded-sm bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-zinc-950"
                             >
                               {t("views.media.restoreAction")}
                             </button>
@@ -543,7 +543,7 @@ export function MediaView({
                         <button
                           type="button"
                           onClick={() => onPreviewRitual(dev)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-violet-400/40 bg-violet-500/15 px-3 py-1.5 text-xs font-medium text-violet-100"
+                          className="inline-flex items-center gap-1 rounded-sm border border-amber-500/40 bg-[#090A0D] px-3 py-1.5 text-xs font-medium text-amber-200"
                         >
                           <Sparkles className="h-3 w-3" aria-hidden="true" />
                           {t("ritual.previewButton")}

@@ -175,3 +175,18 @@ Chronological log of architectural decisions, implementation milestones, verific
     - `[MAX_COUNT] Max Game Count (9 Titles)` — 9 games -> `103.50 GiB / 113.84 GiB` (**90.9% used**, `10.34 GiB` left).
   - `coldshelf.exe plan-vault --drive G:\ --anchor "The Coma: Recut"` (`7_8GB`, `7.25 GiB` free, Anchor `gog:1163487128`):
     - `[BEST_FIT] Space Maximizer Companion Pack` — 6 games (`The Coma: Recut [ANCHOR]` + `10 Second Ninja X` + `Astro Duel 2` + `Dead Cells` + `TBH: Task Bar Hero` + `Wallpaper Engine`) -> `3.08 GiB / 7.25 GiB` (**42.5% used**, `4.17 GiB` left).
+
+---
+
+## 2026-11-26 — Phase 2.7 Kickoff: Keyless Universal Metadata Engine & Unified Console UI Overhaul ("Tactile Hardware Vault")
+
+- Updated [ROADMAP.md](./ROADMAP.md) and [ARCHITECTURE.md](./ARCHITECTURE.md) with Phase 2.7 architecture (`coldshelf-core::metadata` 3-tier keyless resolver, SQLite `game_metadata` cache, progressive `coldshelf://metadata-updated` stream, Top Console Bar, Artwork-First Hero + 2:3 posters, `useInputMode` + HUD footer, and Slide-Over Hardware Drawers).
+- Host safety policy unchanged: zero writes to physical drives during tests.
+
+### Phase 2.7 Verification Gates (PASSED — 2026-11-26)
+- **Automated Verification Gates (strictly inside `tempfile::tempdir()`, mock JSON fixtures, zero writes to physical drives):**
+  - `npm run test` (Vitest + Testing Library): **2 test files, 8 tests passed** (`i18n.parity.test.ts` + Flows 1–8 in `app.userflow.test.tsx`, covering Slide-Over Archive/Restore drawers, standalone `Physical Shelf` tab, live progressive `coldshelf://metadata-updated` Hero enrichment, `Q`/`E` tab switching, and adaptive HUD footer).
+  - `npm run typecheck && npm run build`: exit 0 (`dist/` built cleanly in `2.33s`).
+  - `cargo build --workspace`: exit 0.
+  - `cargo test --workspace -j 1`: **32 unit tests + 5 roundtrip integration tests passed** (`0 failed`), including title normalization, Steam `storesearch`/`appdetails` JSON fixtures, GOG catalog JSON fixture, Tier 1 offline Steam `librarycache` extraction, and SQLite `game_metadata` persistence.
+  - `cargo clippy --workspace --all-targets -- -D warnings`: exit 0 (`0 errors, 0 warnings`).

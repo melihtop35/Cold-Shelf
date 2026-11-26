@@ -52,6 +52,8 @@ pub fn run() {
             commands::plan_vault_bundles_cmd,
             commands::start_vault_archive_job,
             commands::inspect_coldshelf_vault_cmd,
+            commands::start_metadata_enrichment_cmd,
+            commands::get_game_metadata_cmd,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ColdShelf Tauri application");

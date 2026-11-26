@@ -386,14 +386,14 @@ export function ArchiveWizard({
     <div className="space-y-5">
       {/* Mode Switch: Single Game vs Multi-Game Vault */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex rounded-xl border border-slate-800 bg-slate-950 p-1">
+        <div className="flex rounded-sm border border-white/10 bg-[#090A0D] p-1">
           <button
             type="button"
             onClick={() => setWizardMode("single")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+            className={`inline-flex items-center gap-1.5 rounded-sm px-3.5 py-1.5 text-xs font-bold transition-colors ${
               wizardMode === "single"
-                ? "bg-sky-500 text-slate-950"
-                : "text-slate-300 hover:text-white"
+                ? "bg-amber-500 text-zinc-950"
+                : "text-zinc-400 hover:text-white"
             }`}
           >
             <Archive className="h-3.5 w-3.5" aria-hidden="true" />
@@ -402,10 +402,10 @@ export function ArchiveWizard({
           <button
             type="button"
             onClick={() => setWizardMode("vault")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+            className={`inline-flex items-center gap-1.5 rounded-sm px-3.5 py-1.5 text-xs font-bold transition-colors ${
               wizardMode === "vault"
-                ? "bg-sky-500 text-slate-950"
-                : "text-slate-300 hover:text-white"
+                ? "bg-amber-500 text-zinc-950"
+                : "text-zinc-400 hover:text-white"
             }`}
           >
             <Layers className="h-3.5 w-3.5" aria-hidden="true" />
@@ -416,7 +416,7 @@ export function ArchiveWizard({
         <button
           type="button"
           onClick={onBackToLibrary}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-sky-500"
+          className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-amber-400"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
           {t("views.archive.backToLibraryButton")}
@@ -427,10 +427,10 @@ export function ArchiveWizard({
         <div className="space-y-5">
           <form
             onSubmit={handleStartVault}
-            className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-5"
+            className="space-y-4 rounded-md border border-white/[0.08] bg-[#111318] p-5"
           >
             <div className="grid gap-4 md:grid-cols-2">
-              <label className="space-y-1 text-xs text-slate-300">
+              <label className="space-y-1 text-xs text-zinc-300">
                 <span>{t("views.archive.vaultDriveLabel")}</span>
                 <select
                   value={vaultDriveMount}
@@ -438,7 +438,7 @@ export function ArchiveWizard({
                     setVaultDriveMount(e.target.value);
                     setSelectedVaultKeys([]);
                   }}
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                  className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 text-sm text-white"
                 >
                   {eligibleDevices.map((d) => (
                     <option key={d.mountPath} value={d.mountPath}>
@@ -448,20 +448,20 @@ export function ArchiveWizard({
                 </select>
               </label>
 
-              <label className="space-y-1 text-xs text-slate-300">
+              <label className="space-y-1 text-xs text-zinc-300">
                 <span>{t("views.archive.vaultNameLabel")}</span>
                 <input
                   required
                   value={vaultLabel}
                   onChange={(e) => setVaultLabel(e.target.value)}
                   placeholder={t("views.archive.vaultNamePlaceholder")}
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500"
+                  className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 text-sm text-white placeholder:text-zinc-500"
                 />
               </label>
             </div>
 
             {planningBundles && (
-              <p className="text-xs text-sky-300">{t("views.archive.planningBusy")}</p>
+              <p className="font-mono text-xs text-amber-300">{t("views.archive.planningBusy")}</p>
             )}
 
             {vaultPlan && vaultPlan.scenarios.length > 0 ? (
@@ -469,17 +469,17 @@ export function ArchiveWizard({
                 {vaultPlan.scenarios.map((scenario) => (
                   <div
                     key={scenario.id}
-                    className="flex flex-col justify-between space-y-2 rounded-xl border border-slate-700/80 bg-slate-950/75 p-3.5 text-xs"
+                    className="flex flex-col justify-between space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-3.5 text-xs"
                   >
                     <div className="space-y-1">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-white">{scenario.title}</span>
-                        <span className="rounded-md border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-200">
+                        <span className="rounded-sm border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-300">
                           {t(`views.archive.scenarioBadges.${scenario.kind}`)}
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-400">{scenario.description}</p>
-                      <p className="text-[11px] text-emerald-300">
+                      <p className="text-[11px] text-zinc-400">{scenario.description}</p>
+                      <p className="font-mono text-[11px] text-emerald-400">
                         {t("views.archive.utilizationLabel", {
                           pct: scenario.utilizationPct.toFixed(1),
                           used: formatBytes(scenario.totalEstimatedBytes),
@@ -490,7 +490,7 @@ export function ArchiveWizard({
                     <button
                       type="button"
                       onClick={() => handleApplyScenario(scenario, vaultPlan.targetMountPath)}
-                      className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500 hover:text-slate-950"
+                      className="rounded-sm border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500 hover:text-zinc-950"
                     >
                       {t("views.archive.applyBundleButton")} ({scenario.games.length})
                     </button>
@@ -499,18 +499,18 @@ export function ArchiveWizard({
               </div>
             ) : (
               !planningBundles && (
-                <p className="text-xs text-slate-400">{t("views.archive.noScenariosAvailable")}</p>
+                <p className="text-xs text-zinc-400">{t("views.archive.noScenariosAvailable")}</p>
               )
             )}
 
             {/* Custom Checkboxes + Utilization Bar */}
-            <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+            <div className="space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-semibold text-white">
                   {t("views.archive.customizeSelectionTitle")}
                 </span>
                 {activeVaultDrive && (
-                  <span className="text-emerald-300">
+                  <span className="font-mono text-emerald-400">
                     {t("views.archive.utilizationLabel", {
                       pct: vaultUtilPct,
                       used: formatBytes(selectedVaultEstBytes),
@@ -533,10 +533,10 @@ export function ArchiveWizard({
                   return (
                     <label
                       key={k}
-                      className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${
+                      className={`flex items-center justify-between gap-2 rounded-sm border px-2.5 py-1.5 text-xs ${
                         checked
-                          ? "border-sky-500/50 bg-sky-500/10 text-white"
-                          : "border-slate-800 bg-slate-900/60 text-slate-300"
+                          ? "border-amber-500/50 bg-amber-500/10 text-white"
+                          : "border-white/10 bg-[#111318] text-zinc-300"
                       }`}
                     >
                       <span className="flex items-center gap-2 truncate">
@@ -544,11 +544,11 @@ export function ArchiveWizard({
                           type="checkbox"
                           checked={checked}
                           onChange={() => toggleVaultKey(k)}
-                          className="accent-sky-500"
+                          className="accent-amber-500"
                         />
                         <span className="truncate">{g.title}</span>
                       </span>
-                      <span className="shrink-0 text-[11px] text-slate-400">
+                      <span className="shrink-0 font-mono text-[11px] text-zinc-400">
                         ~{formatBytes(estBytes)}
                       </span>
                     </label>
@@ -563,7 +563,7 @@ export function ArchiveWizard({
                 disabled={
                   Boolean(activeJobId) || selectedVaultGames.length === 0 || !vaultDriveMount
                 }
-                className="inline-flex items-center gap-2 rounded-xl bg-sky-500 px-5 py-2.5 text-xs font-semibold text-slate-950 disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-sm bg-amber-500 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
               >
                 <Layers className="h-4 w-4" aria-hidden="true" />
                 {t("views.archive.vaultStartButton", { count: selectedVaultGames.length })}
@@ -572,7 +572,7 @@ export function ArchiveWizard({
                 <button
                   type="button"
                   onClick={() => void cancelJob(activeJobId)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs text-rose-200"
+                  className="inline-flex items-center gap-1.5 rounded-sm border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs text-rose-200"
                 >
                   <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                   {t("common.cancel")}
@@ -584,15 +584,15 @@ export function ArchiveWizard({
       ) : (
         <>
           {!selectedGame ? (
-            <section className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-              <p className="text-sm text-slate-300">{t("views.archive.selectGamePrompt")}</p>
+            <section className="space-y-3 rounded-md border border-white/[0.08] bg-[#111318] p-5">
+              <p className="text-sm text-zinc-300">{t("views.archive.selectGamePrompt")}</p>
               <div className="flex flex-wrap gap-2">
                 {games.map((g) => (
                   <button
                     key={`${g.store}-${g.storeAppId}`}
                     type="button"
                     onClick={() => onSelectGame(g)}
-                    className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-medium text-slate-200 hover:border-sky-500"
+                    className="rounded-sm border border-white/15 bg-[#090A0D] px-3 py-2 text-xs font-medium text-zinc-200 hover:border-amber-500"
                   >
                     {g.title} ({formatBytes(g.sizeBytes)})
                   </button>
@@ -600,14 +600,14 @@ export function ArchiveWizard({
               </div>
             </section>
           ) : (
-            <section className="space-y-3 rounded-2xl border border-sky-500/30 bg-sky-500/10 p-4">
+            <section className="space-y-3 rounded-md border border-amber-500/35 bg-amber-500/10 p-4">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-sky-300">
+                  <p className="font-mono text-xs font-bold uppercase tracking-wider text-amber-400">
                     {t("views.archive.selectedGame")}
                   </p>
                   <h2 className="text-base font-bold text-white">{selectedGame.title}</h2>
-                  <p className="truncate text-xs text-slate-300">
+                  <p className="truncate font-mono text-xs text-zinc-300">
                     {t(`stores.${selectedGame.store}`)} · {formatBytes(selectedGame.sizeBytes)} ·{" "}
                     {selectedGame.installPath}
                   </p>
@@ -616,7 +616,7 @@ export function ArchiveWizard({
                   <button
                     type="button"
                     onClick={() => onSelectGame(null)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-medium text-slate-200 hover:border-sky-400"
+                    className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#090A0D] px-3 py-2 text-xs font-medium text-zinc-200 hover:border-amber-400"
                   >
                     <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                     {t("views.archive.changeGameButton")}
@@ -625,7 +625,7 @@ export function ArchiveWizard({
                     type="button"
                     disabled={advising}
                     onClick={handleRunAdvisor}
-                    className="inline-flex items-center gap-2 rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 disabled:opacity-60"
+                    className="inline-flex items-center gap-2 rounded-sm bg-amber-500 px-4 py-2 text-xs font-bold text-zinc-950 disabled:opacity-60"
                   >
                     <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                     {t("views.archive.analyzeButton")}
@@ -634,7 +634,7 @@ export function ArchiveWizard({
               </div>
 
               {games.length > 1 && (
-                <label className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
+                <label className="flex flex-wrap items-center gap-2 text-xs text-zinc-300">
                   <span>{t("views.archive.switchGameLabel")}:</span>
                   <select
                     value={`${selectedGame.store}:${selectedGame.storeAppId}`}
@@ -644,7 +644,7 @@ export function ArchiveWizard({
                       );
                       if (found) onSelectGame(found);
                     }}
-                    className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-white"
+                    className="rounded-sm border border-white/15 bg-[#090A0D] px-2.5 py-1 text-xs text-white"
                   >
                     {games.map((g) => (
                       <option
@@ -661,12 +661,12 @@ export function ArchiveWizard({
           )}
 
           {bestFit && (
-            <section className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
+            <section className="space-y-4 rounded-md border border-white/[0.08] bg-[#111318] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-white">
                   {t("views.archive.advisorTitle")}
                 </h3>
-                <span className="text-xs text-slate-400">
+                <span className="font-mono text-xs text-zinc-400">
                   {t("views.archive.fileCount", { count: bestFit.advisor.fileCount })} ·{" "}
                   {t("views.archive.requiredMargin", {
                     bytes: formatBytes(bestFit.requiredBytesWithMargin),
@@ -674,27 +674,27 @@ export function ArchiveWizard({
                 </span>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
-                  <p className="text-xs text-slate-400">{t("views.archive.originalSize")}</p>
+              <div className="grid gap-3 font-mono sm:grid-cols-2">
+                <div className="rounded-sm border border-white/10 bg-[#090A0D] p-3">
+                  <p className="text-xs text-zinc-400">{t("views.archive.originalSize")}</p>
                   <p className="text-base font-bold text-white">
                     {formatBytes(bestFit.advisor.originalBytes)}
                   </p>
                 </div>
-                <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
-                  <p className="text-xs text-slate-400">
+                <div className="rounded-sm border border-white/10 bg-[#090A0D] p-3">
+                  <p className="text-xs text-zinc-400">
                     {t("views.archive.estimatedSize", {
                       ratio: (bestFit.advisor.estimatedRatio * 100).toFixed(1),
                     })}
                   </p>
-                  <p className="text-base font-bold text-emerald-300">
+                  <p className="text-base font-bold text-emerald-400">
                     {formatBytes(bestFit.advisor.estimatedCompressedBytes)}
                   </p>
                 </div>
               </div>
 
               {bestFit.recommendedMountPath && bestFit.recommendedLabel ? (
-                <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs font-medium text-emerald-200">
+                <div className="flex items-center gap-2 rounded-sm border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs font-medium text-emerald-200">
                   <Sparkles className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
                   <span>
                     {t("views.archive.recommendedBanner", {
@@ -705,7 +705,7 @@ export function ArchiveWizard({
                 </div>
               ) : (
                 bestFit.fallbackReason && (
-                  <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+                  <div className="rounded-sm border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
                     {bestFit.fallbackReason}
                   </div>
                 )
@@ -713,12 +713,12 @@ export function ArchiveWizard({
 
               {/* Companion Smart Bundle Suggestions when leftover removable drive space exists */}
               {!emitIso && companionScenarios.length > 0 && companionPlan && (
-                <div className="space-y-3 rounded-xl border border-violet-500/35 bg-violet-500/10 p-4">
+                <div className="space-y-3 rounded-sm border border-amber-500/35 bg-amber-500/10 p-4">
                   <div>
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-violet-200">
+                    <h4 className="font-mono text-xs font-bold uppercase tracking-wider text-amber-300">
                       {t("views.archive.bundleSuggestionsTitle")}
                     </h4>
-                    <p className="mt-0.5 text-[11px] text-slate-300">
+                    <p className="mt-0.5 text-[11px] text-zinc-300">
                       {t("views.archive.bundleSuggestionsSubtitle")}
                     </p>
                   </div>
@@ -726,19 +726,19 @@ export function ArchiveWizard({
                     {companionScenarios.map((sc) => (
                       <div
                         key={sc.id}
-                        className="flex flex-col justify-between space-y-2 rounded-xl border border-slate-700/80 bg-slate-950/75 p-3 text-xs"
+                        className="flex flex-col justify-between space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-3 text-xs"
                       >
                         <div className="space-y-1">
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-semibold text-white">{sc.title}</span>
-                            <span className="rounded border border-violet-400/40 bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-violet-200">
+                            <span className="rounded-sm border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
                               {t(`views.archive.scenarioBadges.${sc.kind}`)}
                             </span>
                           </div>
-                          <p className="text-[11px] text-slate-400">
+                          <p className="text-[11px] text-zinc-400">
                             {sc.games.map((g) => g.game.title).join(" + ")}
                           </p>
-                          <p className="text-[11px] text-emerald-300">
+                          <p className="font-mono text-[11px] text-emerald-400">
                             {t("views.archive.utilizationLabel", {
                               pct: sc.utilizationPct.toFixed(1),
                               used: formatBytes(sc.totalEstimatedBytes),
@@ -749,7 +749,7 @@ export function ArchiveWizard({
                         <button
                           type="button"
                           onClick={() => handleApplyScenario(sc, companionPlan.targetMountPath)}
-                          className="rounded-lg bg-violet-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-400"
+                          className="rounded-sm bg-amber-500 px-3 py-1.5 text-xs font-bold text-zinc-950 hover:bg-amber-400"
                         >
                           {t("views.archive.applyBundleButton")} ({sc.games.length})
                         </button>
@@ -760,7 +760,7 @@ export function ArchiveWizard({
               )}
 
               <div className="space-y-2">
-                <p className="text-xs font-medium text-slate-300">
+                <p className="text-xs font-medium text-zinc-300">
                   {t("views.archive.connectedDrivesTitle")}
                 </p>
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -769,12 +769,12 @@ export function ArchiveWizard({
                     return (
                       <div
                         key={cand.volume.mountPath}
-                        className={`flex items-center justify-between gap-2 rounded-xl border p-3 text-xs ${
+                        className={`flex items-center justify-between gap-2 rounded-sm border p-3 text-xs ${
                           cand.isRecommendedBestFit
                             ? "border-emerald-500 bg-emerald-500/10"
                             : eligible
-                              ? "border-slate-700 bg-slate-950/70"
-                              : "border-slate-800/80 bg-slate-950/40 opacity-65"
+                              ? "border-white/15 bg-[#090A0D]"
+                              : "border-white/[0.06] bg-[#090A0D]/50 opacity-65"
                         }`}
                       >
                         <div className="min-w-0 space-y-0.5">
@@ -785,18 +785,18 @@ export function ArchiveWizard({
                                 aria-hidden="true"
                               />
                             ) : (
-                              <Lock className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+                              <Lock className="h-3.5 w-3.5 text-zinc-500" aria-hidden="true" />
                             )}
                             <span className="truncate font-semibold text-white">
                               {cand.volume.mountPath} ({cand.volume.label})
                             </span>
                             {cand.isRecommendedBestFit && (
-                              <span className="rounded bg-emerald-500 px-1.5 py-0.5 text-[10px] font-bold text-slate-950">
+                              <span className="rounded-sm bg-emerald-500 px-1.5 py-0.5 font-mono text-[10px] font-bold text-zinc-950">
                                 {t("views.archive.recommendedBadge")}
                               </span>
                             )}
                           </div>
-                          <p className="truncate text-[11px] text-slate-400">
+                          <p className="truncate font-mono text-[11px] text-zinc-400">
                             {eligible
                               ? cand.fitsSingleMedium && cand.remainingAfterArchiveBytes !== null
                                 ? t("views.archive.fitsDrive", {
@@ -818,7 +818,7 @@ export function ArchiveWizard({
                                 joinArchiveSubdir(cand.volume.mountPath, selectedGame.title),
                               );
                             }}
-                            className="shrink-0 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-300 hover:bg-sky-500 hover:text-slate-950"
+                            className="shrink-0 rounded-sm border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-300 hover:bg-amber-500 hover:text-zinc-950"
                           >
                             {t("views.archive.selectDriveButton")}
                           </button>
@@ -838,10 +838,10 @@ export function ArchiveWizard({
                       setPreset(rec.preset);
                       setEmitIso(rec.isOptical);
                     }}
-                    className={`rounded-xl border px-3 py-1.5 text-xs ${
+                    className={`rounded-sm border px-3 py-1.5 font-mono text-xs ${
                       rec.fitsComfortably
                         ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
-                        : "border-slate-700 bg-slate-950 text-slate-300"
+                        : "border-white/15 bg-[#090A0D] text-zinc-300"
                     }`}
                   >
                     {rec.unitsRequired}x {rec.label}
@@ -854,21 +854,21 @@ export function ArchiveWizard({
           {selectedGame && (
             <form
               onSubmit={handleStartSingle}
-              className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-5"
+              className="space-y-4 rounded-md border border-white/[0.08] bg-[#111318] p-5"
             >
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
-                  <span className="text-xs font-medium text-slate-300">
+                  <span className="text-xs font-medium text-zinc-300">
                     {t("views.archive.outputMode")}
                   </span>
                   <div className="grid gap-2">
                     <button
                       type="button"
                       onClick={() => setEmitIso(false)}
-                      className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs ${
+                      className={`flex items-center gap-2 rounded-sm border px-3 py-2 text-left text-xs ${
                         !emitIso
-                          ? "border-sky-500 bg-sky-500/15 text-sky-200"
-                          : "border-slate-800 bg-slate-950 text-slate-300"
+                          ? "border-amber-500 bg-amber-500/15 text-amber-200"
+                          : "border-white/10 bg-[#090A0D] text-zinc-300"
                       }`}
                     >
                       <Archive className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -880,10 +880,10 @@ export function ArchiveWizard({
                         setEmitIso(true);
                         if (preset === "single_drive") setPreset("dvd5");
                       }}
-                      className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs ${
+                      className={`flex items-center gap-2 rounded-sm border px-3 py-2 text-left text-xs ${
                         emitIso
-                          ? "border-sky-500 bg-sky-500/15 text-sky-200"
-                          : "border-slate-800 bg-slate-950 text-slate-300"
+                          ? "border-amber-500 bg-amber-500/15 text-amber-200"
+                          : "border-white/10 bg-[#090A0D] text-zinc-300"
                       }`}
                     >
                       <Disc className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -893,12 +893,12 @@ export function ArchiveWizard({
                 </div>
 
                 <div className="space-y-3">
-                  <label className="block space-y-1 text-xs text-slate-300">
+                  <label className="block space-y-1 text-xs text-zinc-300">
                     <span>{t("views.archive.presetLabel")}</span>
                     <select
                       value={preset}
                       onChange={(e) => setPreset(e.target.value as MediaPreset)}
-                      className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                      className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 text-sm text-white"
                     >
                       {PRESET_ORDER.map((p) => (
                         <option key={p} value={p}>
@@ -909,14 +909,14 @@ export function ArchiveWizard({
                   </label>
 
                   {preset === "custom" && (
-                    <label className="block space-y-1 text-xs text-slate-300">
+                    <label className="block space-y-1 text-xs text-zinc-300">
                       <span>{t("views.archive.customMbLabel")}</span>
                       <input
                         type="number"
                         min={1}
                         value={customMb}
                         onChange={(e) => setCustomMb(Number(e.target.value) || 1)}
-                        className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                        className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 font-mono text-sm text-white"
                       />
                     </label>
                   )}
@@ -924,18 +924,18 @@ export function ArchiveWizard({
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">
-                <label className="space-y-1 text-xs text-slate-300">
+                <label className="space-y-1 text-xs text-zinc-300">
                   <span>{t("views.archive.outputDirLabel")}</span>
                   <input
                     required
                     value={outputDir}
                     onChange={(e) => setOutputDir(e.target.value)}
                     placeholder={t("views.archive.outputDirPlaceholder")}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500"
+                    className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 font-mono text-sm text-white placeholder:text-zinc-500"
                   />
                 </label>
 
-                <label className="space-y-1 text-xs text-slate-300">
+                <label className="space-y-1 text-xs text-zinc-300">
                   <span>{t("views.archive.compressionLabel", { level: compressionLevel })}</span>
                   <input
                     type="range"
@@ -943,23 +943,23 @@ export function ArchiveWizard({
                     max={19}
                     value={compressionLevel}
                     onChange={(e) => setCompressionLevel(Number(e.target.value))}
-                    className="mt-2 w-full accent-sky-500"
+                    className="mt-2 w-full accent-amber-500"
                   />
                 </label>
               </div>
 
-              <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
-                <label className="flex items-center gap-2 text-xs text-slate-200">
+              <div className="space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-3">
+                <label className="flex items-center gap-2 text-xs text-zinc-200">
                   <input
                     type="checkbox"
                     checked={enableParity}
                     onChange={(e) => setEnableParity(e.target.checked)}
-                    className="rounded border-slate-600 bg-slate-950 text-sky-500"
+                    className="accent-amber-500"
                   />
                   <span>{t("views.archive.parityEnable")}</span>
                 </label>
                 {enableParity && (
-                  <label className="block space-y-1 text-xs text-slate-300">
+                  <label className="block space-y-1 text-xs text-zinc-300">
                     <span>{t("views.archive.parityPct", { pct: parityPct })}</span>
                     <input
                       type="range"
@@ -968,14 +968,14 @@ export function ArchiveWizard({
                       step={5}
                       value={parityPct}
                       onChange={(e) => setParityPct(Number(e.target.value))}
-                      className="w-full accent-sky-500"
+                      className="w-full accent-amber-500"
                     />
                   </label>
                 )}
               </div>
 
-              <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
-                <p className="text-xs font-medium text-slate-200">
+              <div className="space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-3">
+                <p className="text-xs font-medium text-zinc-200">
                   {t("views.archive.extrasSectionTitle")}
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -983,32 +983,32 @@ export function ArchiveWizard({
                     value={extraInput}
                     onChange={(e) => setExtraInput(e.target.value)}
                     placeholder={t("views.archive.extrasPlaceholder")}
-                    className="min-w-56 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white placeholder:text-slate-500"
+                    className="min-w-56 flex-1 rounded-sm border border-white/10 bg-[#111318] px-3 py-1.5 font-mono text-xs text-white placeholder:text-zinc-500"
                   />
                   <button
                     type="button"
                     onClick={handleAddExtra}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-sky-500"
+                    className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-amber-400"
                   >
-                    <FilePlus2 className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+                    <FilePlus2 className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
                     {t("views.archive.extrasAddButton")}
                   </button>
                 </div>
                 {extraFiles.length === 0 ? (
-                  <p className="text-[11px] text-slate-500">{t("views.archive.extrasEmpty")}</p>
+                  <p className="text-[11px] text-zinc-500">{t("views.archive.extrasEmpty")}</p>
                 ) : (
                   <div className="flex flex-wrap gap-1.5">
                     {extraFiles.map((file) => (
                       <span
                         key={file}
-                        className="inline-flex items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[11px] text-sky-200"
+                        className="inline-flex items-center gap-1 rounded-sm border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 font-mono text-[11px] text-amber-200"
                       >
                         <span className="max-w-56 truncate">{file}</span>
                         <button
                           type="button"
                           onClick={() => setExtraFiles((prev) => prev.filter((f) => f !== file))}
                           aria-label={file}
-                          className="text-sky-300 hover:text-white"
+                          className="text-amber-300 hover:text-white"
                         >
                           <X className="h-3 w-3" aria-hidden="true" />
                         </button>
@@ -1022,7 +1022,7 @@ export function ArchiveWizard({
                 <button
                   type="submit"
                   disabled={Boolean(activeJobId)}
-                  className="rounded-xl bg-sky-500 px-5 py-2.5 text-xs font-semibold text-slate-950 disabled:opacity-50"
+                  className="rounded-sm bg-amber-500 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
                 >
                   {t("views.archive.startButton")}
                 </button>
@@ -1030,7 +1030,7 @@ export function ArchiveWizard({
                   <button
                     type="button"
                     onClick={() => void cancelJob(activeJobId)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs text-rose-200"
+                    className="inline-flex items-center gap-1.5 rounded-sm border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs text-rose-200"
                   >
                     <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                     {t("common.cancel")}
@@ -1043,15 +1043,15 @@ export function ArchiveWizard({
       )}
 
       {progress && activeJobId && (
-        <div className="space-y-2 rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
-          <div className="flex justify-between text-xs text-slate-300">
+        <div className="space-y-2 rounded-md border border-white/10 bg-[#111318] p-4 font-mono">
+          <div className="flex justify-between text-xs text-zinc-300">
             <span>{t("views.archive.progressPhase", { phase: progress.phase })}</span>
             <span>{pct}%</span>
           </div>
-          <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
-            <div className="h-full bg-sky-500 transition-all" style={{ width: `${pct}%` }} />
+          <div className="h-2 w-full overflow-hidden rounded-sm bg-[#181B22]">
+            <div className="h-full bg-amber-500 transition-all" style={{ width: `${pct}%` }} />
           </div>
-          <p className="truncate text-xs text-slate-400">
+          <p className="truncate text-xs text-zinc-400">
             {t("views.archive.progressStats", {
               processed: formatBytes(progress.bytesProcessed),
               total: formatBytes(progress.totalBytes),
@@ -1064,18 +1064,18 @@ export function ArchiveWizard({
       )}
 
       {error && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-300">
+        <div className="rounded-sm border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-300">
           {t("common.errorPrefix")}: {error}
         </div>
       )}
 
       {singleResult && (
-        <div className="space-y-1 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs text-emerald-200">
+        <div className="space-y-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs text-emerald-200">
           <div className="flex items-center gap-2 font-semibold">
             <CheckCircle2 className="h-4 w-4 text-emerald-400" aria-hidden="true" />
             <span>{t("views.archive.completedTitle")}</span>
           </div>
-          <p>
+          <p className="font-mono">
             {t("views.archive.completedBody", {
               volumes: singleResult.volumeCount,
               hash: singleResult.streamBlake3,
@@ -1085,12 +1085,12 @@ export function ArchiveWizard({
       )}
 
       {vaultResult && (
-        <div className="space-y-1 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs text-emerald-200">
+        <div className="space-y-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs text-emerald-200">
           <div className="flex items-center gap-2 font-semibold">
             <CheckCircle2 className="h-4 w-4 text-emerald-400" aria-hidden="true" />
             <span>{t("views.archive.vaultCompletedTitle")}</span>
           </div>
-          <p>
+          <p className="font-mono">
             {t("views.archive.vaultCompletedBody", {
               label: vaultResult.vaultLabel,
               count: vaultResult.totalGamesInVault,

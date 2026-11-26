@@ -13,11 +13,11 @@ export function LanguageSwitcher() {
 
   return (
     <div
-      className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-900/80 p-1"
+      className="inline-flex items-center gap-0.5 rounded-sm border border-white/10 bg-[#111318] p-0.5 font-mono"
       role="group"
       aria-label={t("language.label")}
     >
-      <Languages className="ml-1.5 h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+      <Languages className="ml-1.5 mr-1 h-3 w-3 text-zinc-500" aria-hidden="true" />
       {options.map((opt) => {
         const active = current === opt.code;
         return (
@@ -26,10 +26,10 @@ export function LanguageSwitcher() {
             type="button"
             onClick={() => setAppLanguage(opt.code)}
             aria-pressed={active}
-            className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+            className={`rounded-sm px-2 py-1 text-[11px] font-bold tracking-wider transition-colors ${
               active
-                ? "bg-sky-500 text-slate-950"
-                : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                ? "bg-amber-500 text-zinc-950"
+                : "text-zinc-400 hover:bg-[#181B22] hover:text-white"
             }`}
           >
             {t(opt.labelKey)}
