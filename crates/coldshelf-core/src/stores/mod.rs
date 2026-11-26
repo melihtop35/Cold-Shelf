@@ -87,6 +87,20 @@ pub fn scan_all_games(config: &ScanConfig) -> Vec<GameEntry> {
     all
 }
 
+/// Scans only the paths and manual specs explicitly supplied in `config` (skipping host auto-discovery).
+pub fn scan_games_isolated(config: &ScanConfig) -> Vec<GameEntry> {
+    let mut all = SteamAdapter.scan_paths_only(&config.steam_paths);
+    all.extend(GogAdapter.scan_paths_only(&config.gog_paths));
+    all.extend(EpicAdapter.scan_paths_only(&config.epic_paths));
+    for manual_spec in &config.manual_games {
+        if let Ok(entry) = ManualAdapter::from_spec(manual_spec) {
+            all.push(entry);
+        }
+    }
+    all.sort_by_key(|a| a.title.to_lowercase());
+    all
+}
+
 /// Returns the store adapter implementation for a given `StoreKind`.
 pub fn adapter_for(kind: StoreKind) -> Box<dyn StoreAdapter> {
     match kind {
@@ -124,7 +138,8 @@ pub fn find_candidate_executable(dir: &Path) -> Option<String> {
             let is_win_exe = lower.ends_with(".exe")
                 && !lower.contains("unins")
                 && !lower.contains("crash")
-                && !lower.contains("redist");
+                && !lower.contains("redist")
+                && lower != "installer.exe";
             let is_linux_sh = lower.ends_with(".sh") || lower.ends_with(".x86_64");
             if is_win_exe || is_linux_sh {
                 Some(name.to_owned())
@@ -166,7 +181,7 @@ mod tests {
         )
         .unwrap();
 
-        let steam_games = SteamAdapter.scan_games(&[steam_root]).unwrap();
+        let steam_games = SteamAdapter.scan_paths_only(&[steam_root]);
         assert_eq!(steam_games.len(), 1);
         assert_eq!(steam_games[0].title, "Portal 2");
         assert_eq!(steam_games[0].store_app_id, "620");
@@ -175,21 +190,21 @@ mod tests {
             Some("portal2.exe")
         );
 
-        // GOG fixture
+        // GOG fixture (including integer `version: 1` + `buildId` as real GOG Galaxy emits)
         let gog_root = root.path().join("GOG");
         let gog_game = gog_root.join("Hollow Knight");
         fs::create_dir_all(&gog_game).unwrap();
         fs::write(gog_game.join("hollow_knight.exe"), b"MZ-gog").unwrap();
         fs::write(
             gog_game.join("goggame-1308320804.info"),
-            r#"{"gameId":"1308320804","name":"Hollow Knight","version":"1.5.78","playTasks":[{"isPrimary":true,"path":"hollow_knight.exe"}]}"#,
+            r#"{"gameId":"1308320804","name":"Hollow Knight","buildId":"53611653","version":1,"playTasks":[{"isPrimary":true,"path":"hollow_knight.exe"}]}"#,
         )
         .unwrap();
 
-        let gog_games = GogAdapter.scan_games(&[gog_root]).unwrap();
+        let gog_games = GogAdapter.scan_paths_only(&[gog_root]);
         assert_eq!(gog_games.len(), 1);
         assert_eq!(gog_games[0].title, "Hollow Knight");
-        assert_eq!(gog_games[0].build_version, "1.5.78");
+        assert_eq!(gog_games[0].build_version, "53611653");
 
         // Epic fixture
         let epic_manifests = root.path().join("EpicManifests");
@@ -206,7 +221,7 @@ mod tests {
         });
         fs::write(epic_manifests.join("Salt.item"), item_json.to_string()).unwrap();
 
-        let epic_games = EpicAdapter.scan_games(&[epic_manifests]).unwrap();
+        let epic_games = EpicAdapter.scan_paths_only(&[epic_manifests]);
         assert_eq!(epic_games.len(), 1);
         assert_eq!(epic_games[0].title, "Celeste");
         assert_eq!(epic_games[0].store_app_id, "Salt");

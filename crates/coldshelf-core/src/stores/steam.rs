@@ -16,7 +16,18 @@ pub struct SteamAdapter;
 impl SteamAdapter {
     fn candidate_steam_roots() -> Vec<PathBuf> {
         let mut roots = Vec::new();
-        if cfg!(target_os = "windows") {
+        #[cfg(target_os = "windows")]
+        {
+            use winreg::enums::HKEY_CURRENT_USER;
+            use winreg::RegKey;
+            if let Ok(hkcu) = RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Software\Valve\Steam")
+            {
+                if let Ok(steam_path) = hkcu.get_value::<String, _>("SteamPath") {
+                    if !steam_path.is_empty() {
+                        roots.push(PathBuf::from(steam_path));
+                    }
+                }
+            }
             roots.push(PathBuf::from(r"C:\Program Files (x86)\Steam"));
             roots.push(PathBuf::from(r"C:\Program Files\Steam"));
         }
@@ -69,6 +80,10 @@ impl SteamAdapter {
         let app_state = parsed.get_ci("AppState")?;
 
         let appid = app_state.get_ci("appid")?.as_str()?.trim().to_owned();
+        // Exclude Steamworks Common Redistributables shared runtime
+        if appid == "228980" {
+            return None;
+        }
         let name = app_state
             .get_ci("name")
             .and_then(VdfValue::as_str)
@@ -108,6 +123,42 @@ impl SteamAdapter {
             size_bytes,
             platform: Platform::current(),
         })
+    }
+
+    /// Scans only the provided Steam root/library paths (without host auto-discovery).
+    pub fn scan_paths_only(&self, roots: &[PathBuf]) -> Vec<GameEntry> {
+        let mut libraries = BTreeSet::new();
+        for root in roots {
+            for lib in Self::expand_library_folders(root) {
+                libraries.insert(lib);
+            }
+        }
+
+        let mut games = Vec::new();
+        let mut seen_app_ids = BTreeSet::new();
+
+        for lib in libraries {
+            let steamapps = lib.join("steamapps");
+            let Ok(entries) = fs::read_dir(&steamapps) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Some(fname) = path.file_name().and_then(|n| n.to_str()) else {
+                    continue;
+                };
+                if fname.starts_with("appmanifest_") && fname.ends_with(".acf") {
+                    if let Some(game) = Self::parse_acf_file(&path, &steamapps) {
+                        if seen_app_ids.insert(game.store_app_id.clone()) {
+                            games.push(game);
+                        }
+                    }
+                }
+            }
+        }
+
+        games.sort_by(|a, b| a.title.cmp(&b.title));
+        games
     }
 
     /// Generates a valid `appmanifest_<appid>.acf` file body from a `ArchiveManifest`.
@@ -165,41 +216,9 @@ impl StoreAdapter for SteamAdapter {
     }
 
     fn scan_games(&self, custom_paths: &[PathBuf]) -> Result<Vec<GameEntry>> {
-        let mut libraries = BTreeSet::new();
-        for lib in self.detect_libraries() {
-            libraries.insert(lib);
-        }
-        for custom in custom_paths {
-            for lib in Self::expand_library_folders(custom) {
-                libraries.insert(lib);
-            }
-        }
-
-        let mut games = Vec::new();
-        let mut seen_app_ids = BTreeSet::new();
-
-        for lib in libraries {
-            let steamapps = lib.join("steamapps");
-            let Ok(entries) = fs::read_dir(&steamapps) else {
-                continue;
-            };
-            for entry in entries.flatten() {
-                let path = entry.path();
-                let Some(fname) = path.file_name().and_then(|n| n.to_str()) else {
-                    continue;
-                };
-                if fname.starts_with("appmanifest_") && fname.ends_with(".acf") {
-                    if let Some(game) = Self::parse_acf_file(&path, &steamapps) {
-                        if seen_app_ids.insert(game.store_app_id.clone()) {
-                            games.push(game);
-                        }
-                    }
-                }
-            }
-        }
-
-        games.sort_by(|a, b| a.title.cmp(&b.title));
-        Ok(games)
+        let mut roots = self.detect_libraries();
+        roots.extend(custom_paths.iter().cloned());
+        Ok(self.scan_paths_only(&roots))
     }
 
     fn prepare_snapshot(&self, game: &GameEntry) -> Result<StoreManifestRef> {

@@ -61,3 +61,25 @@ Chronological log of architectural decisions, implementation milestones, verific
   - `coldshelf-core` integration tests (`tests/roundtrip.rs`): 2 passed, 0 failed (single-volume Steam roundtrip + `.acf`, multi-volume split ISO roundtrip with `VolumeProvider` swaps, and corrupted chunk `ChecksumMismatch` check).
 - `cargo clippy --workspace --all-targets -- -D warnings`: passed with 0 errors and 0 warnings.
 - `coldshelf-cli` E2E ISO smoke test (`advise -> pack --preset custom --custom-mb 1 --iso -> verify -> restore -> diff -r`): `VERIFIED OK`, `RESTORED OK`, byte-identical directory diff (`CLI_SMOKE_OK`).
+
+---
+
+## 2026-11-26 — Phase 1 Real-Host Windows Verification & Live Store Audit
+
+### Toolchain & Native Build Verification (Windows `x86_64-pc-windows-msvc`, PASSED)
+- Installed native toolchain verified: `rustc 1.100.0`, `cargo 1.100.0`, Visual Studio 2022 Build Tools (`Desktop development with C++`).
+- `cargo build --workspace`: compiled cleanly on Windows.
+- `cargo test --workspace`: all 7 unit tests and 2 integration round-trip tests passed (`0 failed`).
+- `cargo clippy --workspace --all-targets -- -D warnings`: passed with 0 errors and 0 warnings.
+
+### Windows Store Discovery Fixes & Audit
+- **GOG `.info` Integer Schema Version Fix:** Real GOG Galaxy `goggame-1163487128.info` uses `"version": 1` (integer) alongside `"buildId"`. Updated `GogInfoFile.version` in `crates/coldshelf-core/src/stores/gog.rs` to `Option<serde_json::Value>` and added `HKLM\SOFTWARE\WOW6432Node\GOG.com\Games` + `HKLM\SOFTWARE\GOG.com\Games` Windows Registry discovery via `winreg`.
+- **Steam Registry & Runtime Filtering:** Added `HKCU\Software\Valve\Steam\SteamPath` registry lookup and excluded `Steamworks Common Redistributables` (`appid == "228980"`).
+- **Test Isolation:** Added `scan_paths_only` and `scan_games_isolated` so unit/integration tests remain isolated from host-installed games.
+- **`coldshelf scan --json` Result:** Detected all **11** real installed games on the Windows host (8 Steam, 1 GOG `The Coma: Recut`, 2 Epic `Astro Duel 2` & `TWD The Telltale Definitive Series`).
+
+### Non-Destructive Real-Game Round-Trip Test (`Astro Duel 2`, 571 files / 108,094,888 B)
+- `coldshelf advise`: estimated `41.78 MiB` (`40.5%` of `103.09 MiB`); actual Zstd-6 archive compressed to `63,713,804 B`.
+- **Mode A (Standard Archive):** `pack -> verify -> restore` restored all **571** files with `0` SHA-256 differences against the original installation.
+- **Mode B (Split ISO, `--preset custom --custom-mb 25 --iso`):** Generated 3 sequential ISOs (`Disk1.iso`, `Disk2.iso`, `Disk3.iso`), ran `verify` and `restore` directly from `Disk1.iso` across all 3 ISOs, restoring all **571** files with `0` SHA-256 differences.
+- Cleaned up temporary test directory (`%TEMP%\coldshelf-live-test`); original game directory untouched.

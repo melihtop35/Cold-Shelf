@@ -10,13 +10,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Clean-room subset of GOG's `goggame-*.info` JSON metadata.
+/// Note: GOG uses `version` either as a string (older/manual) or integer schema version (`1`),
+/// so we deserialize `version` flexibly as `serde_json::Value`.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct GogInfoFile {
     game_id: Option<String>,
     name: Option<String>,
     build_id: Option<String>,
-    version: Option<String>,
+    version: Option<serde_json::Value>,
     #[serde(default)]
     play_tasks: Vec<GogPlayTask>,
 }
@@ -35,7 +37,24 @@ pub struct GogAdapter;
 impl GogAdapter {
     fn candidate_roots() -> Vec<PathBuf> {
         let mut roots = Vec::new();
-        if cfg!(target_os = "windows") {
+        #[cfg(target_os = "windows")]
+        {
+            use winreg::enums::HKEY_LOCAL_MACHINE;
+            use winreg::RegKey;
+            let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+            for key_path in [r"SOFTWARE\WOW6432Node\GOG.com\Games", r"SOFTWARE\GOG.com\Games"] {
+                if let Ok(games_key) = hklm.open_subkey(key_path) {
+                    for sub_name in games_key.enum_keys().flatten() {
+                        if let Ok(game_key) = games_key.open_subkey(&sub_name) {
+                            if let Ok(install_path) = game_key.get_value::<String, _>("path") {
+                                if !install_path.is_empty() {
+                                    roots.push(PathBuf::from(install_path));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             roots.push(PathBuf::from(r"C:\GOG Games"));
             roots.push(PathBuf::from(r"C:\Program Files (x86)\GOG Galaxy\Games"));
             roots.push(PathBuf::from(r"C:\Program Files\GOG Galaxy\Games"));
@@ -68,9 +87,15 @@ impl GogAdapter {
             .to_owned();
         let game_id = info.game_id.unwrap_or_else(|| dir_name.clone());
         let title = info.name.unwrap_or_else(|| dir_name.clone());
+        let version_str = info.version.and_then(|v| match v {
+            serde_json::Value::String(s) if !s.is_empty() => Some(s),
+            serde_json::Value::Number(n) => Some(n.to_string()),
+            _ => None,
+        });
         let build_version = info
             .build_id
-            .or(info.version)
+            .filter(|s| !s.is_empty())
+            .or(version_str)
             .unwrap_or_else(|| "unknown".to_owned());
 
         let executable_rel_path = info
@@ -94,26 +119,11 @@ impl GogAdapter {
             platform: Platform::current(),
         })
     }
-}
 
-impl StoreAdapter for GogAdapter {
-    fn store_kind(&self) -> StoreKind {
-        StoreKind::Gog
-    }
-
-    fn detect_libraries(&self) -> Vec<PathBuf> {
-        Self::candidate_roots()
-            .into_iter()
-            .filter(|p| p.is_dir())
-            .collect()
-    }
-
-    fn scan_games(&self, custom_paths: &[PathBuf]) -> Result<Vec<GameEntry>> {
+    /// Scans only the provided GOG root or game directories (without host auto-discovery).
+    pub fn scan_paths_only(&self, roots: &[PathBuf]) -> Vec<GameEntry> {
         let mut search_roots = BTreeSet::new();
-        for p in self.detect_libraries() {
-            search_roots.insert(p);
-        }
-        for p in custom_paths {
+        for p in roots {
             if p.is_dir() {
                 search_roots.insert(p.clone());
             }
@@ -145,7 +155,26 @@ impl StoreAdapter for GogAdapter {
         }
 
         games.sort_by(|a, b| a.title.cmp(&b.title));
-        Ok(games)
+        games
+    }
+}
+
+impl StoreAdapter for GogAdapter {
+    fn store_kind(&self) -> StoreKind {
+        StoreKind::Gog
+    }
+
+    fn detect_libraries(&self) -> Vec<PathBuf> {
+        Self::candidate_roots()
+            .into_iter()
+            .filter(|p| p.is_dir())
+            .collect()
+    }
+
+    fn scan_games(&self, custom_paths: &[PathBuf]) -> Result<Vec<GameEntry>> {
+        let mut roots = self.detect_libraries();
+        roots.extend(custom_paths.iter().cloned());
+        Ok(self.scan_paths_only(&roots))
     }
 
     fn prepare_snapshot(&self, game: &GameEntry) -> Result<StoreManifestRef> {

@@ -1,8 +1,8 @@
 use coldshelf_core::{
-    advise_media, inspect_volume, pack_archive, restore_archive, verify_archive, ArchiveJobOptions,
-    ColdShelfError, GameEntry, ManualAdapter, ManualGameSpec, MediaPreset, Platform,
-    RestoreJobOptions, ScanConfig, SiblingOnlyVolumeProvider, StoreKind, VolumeProvider,
-    scan_all_games,
+    advise_media, inspect_volume, pack_archive, restore_archive, scan_games_isolated,
+    verify_archive, ArchiveJobOptions, ColdShelfError, GameEntry, ManualAdapter, ManualGameSpec,
+    MediaPreset, Platform, RestoreJobOptions, ScanConfig, SiblingOnlyVolumeProvider, StoreKind,
+    VolumeProvider,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -143,7 +143,7 @@ fn multi_volume_and_split_iso_roundtrip_and_corruption_detection() {
     let game_dir = tmp.path().join("IndieGame");
     create_sample_game_tree(&game_dir);
 
-    let games = scan_all_games(&ScanConfig {
+    let games = scan_games_isolated(&ScanConfig {
         manual_games: vec![ManualGameSpec {
             title: "Indie Game".to_owned(),
             install_path: game_dir.clone(),

@@ -176,26 +176,10 @@ impl EpicAdapter {
         }
         None
     }
-}
-
-impl StoreAdapter for EpicAdapter {
-    fn store_kind(&self) -> StoreKind {
-        StoreKind::Epic
-    }
-
-    fn detect_libraries(&self) -> Vec<PathBuf> {
-        Self::default_manifest_dirs()
-            .into_iter()
-            .filter(|p| p.exists())
-            .collect()
-    }
-
-    fn scan_games(&self, custom_paths: &[PathBuf]) -> Result<Vec<GameEntry>> {
+    /// Scans only the provided Epic manifest/game paths (without host auto-discovery).
+    pub fn scan_paths_only(&self, paths: &[PathBuf]) -> Vec<GameEntry> {
         let mut sources = BTreeSet::new();
-        for p in self.detect_libraries() {
-            sources.insert(p);
-        }
-        for p in custom_paths {
+        for p in paths {
             if p.exists() {
                 sources.insert(p.clone());
             }
@@ -251,7 +235,26 @@ impl StoreAdapter for EpicAdapter {
         }
 
         games.sort_by(|a, b| a.title.cmp(&b.title));
-        Ok(games)
+        games
+    }
+}
+
+impl StoreAdapter for EpicAdapter {
+    fn store_kind(&self) -> StoreKind {
+        StoreKind::Epic
+    }
+
+    fn detect_libraries(&self) -> Vec<PathBuf> {
+        Self::default_manifest_dirs()
+            .into_iter()
+            .filter(|p| p.exists())
+            .collect()
+    }
+
+    fn scan_games(&self, custom_paths: &[PathBuf]) -> Result<Vec<GameEntry>> {
+        let mut sources = self.detect_libraries();
+        sources.extend(custom_paths.iter().cloned());
+        Ok(self.scan_paths_only(&sources))
     }
 
     fn prepare_snapshot(&self, game: &GameEntry) -> Result<StoreManifestRef> {

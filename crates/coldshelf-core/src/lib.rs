@@ -29,5 +29,5 @@ pub use restore::{
 };
 pub use stores::{
     manual::{ManualAdapter, ManualGameSpec},
-    scan_all_games, RestorePostAction, ScanConfig,
+    scan_all_games, scan_games_isolated, RestorePostAction, ScanConfig,
 };

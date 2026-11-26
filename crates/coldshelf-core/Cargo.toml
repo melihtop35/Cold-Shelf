@@ -19,5 +19,8 @@ chrono.workspace = true
 walkdir.workspace = true
 dirs.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+
 [dev-dependencies]
 tempfile.workspace = true
