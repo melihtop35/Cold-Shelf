@@ -25,6 +25,8 @@
     "noDrives": "No removable drives",
     "metadataSyncing": "Syncing art {{completed}}/{{total}}",
     "metadataReady": "Art cached",
+    "accountSyncing": "Syncing {{store}}... {{count}} games{{pageText}}",
+    "accountSyncingPage": " (Page {{page}})",
     "prevTabHint": "Q / LB",
     "nextTabHint": "E / RB"
   },
@@ -88,6 +90,16 @@
     "searchButton": "Search",
     "applyButton": "Apply & Lock Match",
     "noCandidates": "No metadata candidates found for this query."
+  },
+  "gameDetail": {
+    "storeLabel": "Store",
+    "appIdLabel": "App ID",
+    "statusLabel": "Status",
+    "sizeLabel": "Install Size",
+    "buildLabel": "Build Version",
+    "shelfVaultLabel": "Physical Shelf / Vault",
+    "installPathLabel": "Install Path",
+    "openFolderButton": "Open Install Folder"
   },
   "stats": {
     "gamesOnShelf": "Games on Physical Shelf",
@@ -236,6 +248,8 @@
       "advisorTitle": "Smart Media Advisor & Connected Media Best-Fit",
       "originalSize": "Original Size",
       "estimatedSize": "Estimated Archive ({{ratio}}%)",
+      "incompressibleHint": "Assets appear already compressed/encrypted (~96%+). Fast Zstd-1 is recommended instead of higher CPU levels.",
+      "switchZstdFastButton": "Use Fast Zstd-1",
       "requiredMargin": "Required w/ Overhead: {{bytes}}",
       "fileCount": "{{count}} files",
       "recommendedBanner": "Recommended Best-Fit Medium: {{label}} ({{mount}})",
@@ -467,6 +481,8 @@
         "unlinkButton": "Sign Out",
         "signInWithStore": "Sign in with {{store}}",
         "signingIn": "Waiting for Store Sign-In...",
+        "syncingProgress": "Syncing... {{count}} games",
+        "syncingPageBadge": "Page {{page}}",
         "syncNow": "Sync Now",
         "signOut": "Sign Out",
         "accountNameLabel": "Account: {{name}}",

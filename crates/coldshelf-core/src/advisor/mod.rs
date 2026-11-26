@@ -43,6 +43,8 @@ pub struct MediaAdvisorReport {
     #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub estimated_compressed_bytes: u64,
     pub estimated_ratio: f64,
+    #[serde(default)]
+    pub is_mostly_incompressible: bool,
     pub recommendations: Vec<MediaRecommendation>,
 }
 
@@ -128,11 +130,12 @@ fn sample_file_ratio(path: &Path, len: u64, scratch: &mut Vec<u8>) -> Option<(us
         return None;
     }
     let compressed = zstd::encode_all(scratch.as_slice(), 1).ok()?;
-    let ratio = ((compressed.len() as f64) / (scratch.len() as f64)).clamp(0.05, 1.02);
+    let ratio = ((compressed.len() as f64) / (scratch.len() as f64)).clamp(0.05, 1.005);
     Some((scratch.len(), ratio))
 }
 
-/// Analyzes `game_dir` using size-weighted multi-offset Zstd sampling (+12% safety margin)
+/// Analyzes `game_dir` using size-weighted multi-offset Zstd sampling (+12% safety margin
+/// for compressible data, capped at a realistic tar+Zstd frame ceiling for incompressible data)
 /// and recommends optimal optical and removable flash/HDD targets.
 pub fn advise_media(game_dir: &Path, compression_level: i32) -> Result<MediaAdvisorReport> {
     if !game_dir.is_dir() {
@@ -164,6 +167,7 @@ pub fn advise_media(game_dir: &Path, compression_level: i32) -> Result<MediaAdvi
             file_count: total_file_count,
             estimated_compressed_bytes: 0,
             estimated_ratio: 1.0,
+            is_mostly_incompressible: false,
             recommendations: build_recommendations(0),
         });
     }
@@ -211,7 +215,7 @@ pub fn advise_media(game_dir: &Path, compression_level: i32) -> Result<MediaAdvi
     }
 
     let sampled_ratio = if weighted_sampled_orig > 0.0 {
-        (weighted_sampled_comp / weighted_sampled_orig).clamp(0.05, 1.02)
+        (weighted_sampled_comp / weighted_sampled_orig).clamp(0.05, 1.005)
     } else {
         0.80
     };
@@ -233,24 +237,39 @@ pub fn advise_media(game_dir: &Path, compression_level: i32) -> Result<MediaAdvi
     };
 
     let raw_weighted_comp = weighted_sampled_comp + unsampled_est_comp;
+    let base_ratio = (raw_weighted_comp / (original_bytes as f64)).clamp(0.05, 1.002);
     let tar_header_overhead = total_file_count.saturating_mul(512) as f64;
-    let adjusted_comp =
-        (raw_weighted_comp + tar_header_overhead) * level_adjustment_factor(compression_level);
+    let effective_level_factor = if base_ratio < 0.95 {
+        level_adjustment_factor(compression_level)
+    } else {
+        1.0
+    };
+    let adjusted_comp = (raw_weighted_comp * effective_level_factor) + tar_header_overhead;
 
-    // Apply +12% conservative safety margin, capped at 103% of original bytes
-    let max_incompressible_cap = ((original_bytes as f64) * 1.03 + tar_header_overhead).ceil();
-    let estimated_compressed_bytes = (adjusted_comp * SAFETY_MARGIN_FACTOR)
-        .min(max_incompressible_cap)
-        .ceil()
-        .max(1.0) as u64;
+    // Realistic tar + Zstd raw-block frame ceiling (~0.2% Zstd framing + tar headers + end-of-archive blocks).
+    let max_possible_archive_bytes = original_bytes
+        .saturating_add(original_bytes / 500)
+        .saturating_add(total_file_count.saturating_mul(1024))
+        .saturating_add(65_536);
+
+    // Apply +12% conservative safety margin ONLY to compressible ratios, clamped strictly to max_possible_archive_bytes.
+    let with_safety = if base_ratio < 0.96 {
+        adjusted_comp * SAFETY_MARGIN_FACTOR
+    } else {
+        adjusted_comp
+    };
+    let estimated_compressed_bytes =
+        (with_safety.ceil().max(1.0) as u64).min(max_possible_archive_bytes);
     let estimated_ratio =
-        ((estimated_compressed_bytes as f64) / (original_bytes as f64)).clamp(0.01, 1.05);
+        ((estimated_compressed_bytes as f64) / (original_bytes as f64)).clamp(0.01, 1.005);
+    let is_mostly_incompressible = estimated_ratio >= 0.96;
 
     Ok(MediaAdvisorReport {
         original_bytes,
         file_count: total_file_count,
         estimated_compressed_bytes,
         estimated_ratio,
+        is_mostly_incompressible,
         recommendations: build_recommendations(estimated_compressed_bytes),
     })
 }
@@ -508,6 +527,7 @@ mod tests {
             file_count: 100,
             estimated_compressed_bytes: 1_000_000_000,
             estimated_ratio: 0.67,
+            is_mostly_incompressible: false,
             recommendations: vec![],
         };
         let rec_small = recommend_best_fit_device(small_report, &volumes);
@@ -519,6 +539,7 @@ mod tests {
             file_count: 500,
             estimated_compressed_bytes: 40_000_000_000,
             estimated_ratio: 0.72,
+            is_mostly_incompressible: false,
             recommendations: vec![],
         };
         let rec_med = recommend_best_fit_device(med_report, &volumes);
@@ -529,10 +550,53 @@ mod tests {
             file_count: 1000,
             estimated_compressed_bytes: 150_000_000_000,
             estimated_ratio: 0.83,
+            is_mostly_incompressible: false,
             recommendations: vec![],
         };
         let rec_big = recommend_best_fit_device(big_report, &volumes);
         assert!(rec_big.recommended_mount_path.is_none());
         assert!(rec_big.fallback_reason.is_some());
+    }
+
+    #[test]
+    fn incompressible_random_fixture_never_exceeds_realistic_ceiling() {
+        let dir = tempdir().unwrap();
+        let game_dir = dir.path().join("packed_game");
+        fs::create_dir_all(&game_dir).unwrap();
+
+        let mut seed: u64 = 0x5A17_C01D_58E1_F001;
+        for idx in 0..2 {
+            let mut blob = vec![0u8; 1024 * 1024];
+            for b in &mut blob {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                *b = (seed >> 56) as u8;
+            }
+            fs::write(game_dir.join(format!("chunk_{idx}.pak")), &blob).unwrap();
+        }
+
+        let report = advise_media(&game_dir, 6).unwrap();
+        assert!(
+            report.estimated_ratio <= 1.005,
+            "Incompressible ratio exceeded 100.5%: {}",
+            report.estimated_ratio
+        );
+        assert!(
+            report.estimated_compressed_bytes
+                <= report.original_bytes + (report.original_bytes / 200),
+            "Estimated bytes {} exceeded 100.5% of original {}",
+            report.estimated_compressed_bytes,
+            report.original_bytes
+        );
+        assert!(report.is_mostly_incompressible);
+
+        let comp_dir = dir.path().join("compressible_game");
+        fs::create_dir_all(&comp_dir).unwrap();
+        fs::write(
+            comp_dir.join("dialogue.json"),
+            "{\"line\":\"ColdShelf compressible text payload\"}\n".repeat(4_000),
+        )
+        .unwrap();
+        let comp_report = advise_media(&comp_dir, 6).unwrap();
+        assert!(!comp_report.is_mostly_incompressible);
     }
 }

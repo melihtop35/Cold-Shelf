@@ -62,7 +62,36 @@ impl StoreKind {
 }
 
 /// Current metadata schema version; incrementing invalidates stale unlocked SQLite metadata rows.
-pub const CURRENT_METADATA_SCHEMA_VERSION: u32 = 2;
+pub const CURRENT_METADATA_SCHEMA_VERSION: u32 = 3;
+
+/// Visual aspect-ratio classification for cached game cover artwork.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum CoverAspect {
+    Portrait,
+    Landscape,
+    Square,
+}
+
+impl CoverAspect {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Portrait => "portrait",
+            Self::Landscape => "landscape",
+            Self::Square => "square",
+        }
+    }
+
+    pub fn from_str_opt(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "portrait" => Some(Self::Portrait),
+            "landscape" => Some(Self::Landscape),
+            "square" => Some(Self::Square),
+            _ => None,
+        }
+    }
+}
 
 /// Target operating system of the archived game installation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -263,6 +292,15 @@ pub struct GameRichMetadata {
     #[serde(default)]
     pub genres: Vec<String>,
     pub cover_path: Option<PathBuf>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub cover_aspect: Option<CoverAspect>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub cover_width: Option<u32>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub cover_height: Option<u32>,
     pub hero_path: Option<PathBuf>,
     pub logo_path: Option<PathBuf>,
     pub icon_path: Option<PathBuf>,
@@ -292,6 +330,9 @@ pub struct MetadataSearchCandidate {
     #[serde(default)]
     pub genres: Vec<String>,
     pub cover_url: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub preview_url: Option<String>,
     pub hero_url: Option<String>,
     pub logo_url: Option<String>,
     pub confidence: f64,
@@ -465,6 +506,9 @@ mod tests {
             release_year: Some("2011".to_owned()),
             genres: vec!["Action".to_owned(), "Adventure".to_owned()],
             cover_path: Some(PathBuf::from("cache/cover.jpg")),
+            cover_aspect: Some(CoverAspect::Portrait),
+            cover_width: Some(600),
+            cover_height: Some(900),
             hero_path: Some(PathBuf::from("cache/hero.jpg")),
             logo_path: Some(PathBuf::from("cache/logo.png")),
             icon_path: None,

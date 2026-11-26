@@ -4,9 +4,10 @@
 use crate::accounts::keyring_store::{delete_secret, load_secret, store_secret};
 use crate::error::Result;
 use crate::metadata::matcher::{score_candidate, MIN_MATCH_CONFIDENCE};
-use crate::model::{MetadataSearchCandidate, StoreKind};
+use crate::model::{CoverAspect, MetadataSearchCandidate, StoreKind};
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
 const STEAMGRIDDB_API_KEY_SECRET: &str = "coldshelf:steamgriddb_api_key";
@@ -209,6 +210,17 @@ pub fn parse_steam_storesearch_candidates(
         let cover_url = Some(format!(
             "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id_str}/library_600x900.jpg"
         ));
+        let tiny_image = item
+            .get("tiny_image")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| s.starts_with("http://") || s.starts_with("https://"))
+            .map(ToOwned::to_owned);
+        let preview_url = tiny_image.or_else(|| {
+            Some(format!(
+                "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id_str}/header.jpg"
+            ))
+        });
         let hero_url = Some(format!(
             "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id_str}/library_hero.jpg"
         ));
@@ -225,6 +237,7 @@ pub fn parse_steam_storesearch_candidates(
             description: None,
             genres: Vec::new(),
             cover_url,
+            preview_url,
             hero_url,
             logo_url,
             confidence,
@@ -377,12 +390,17 @@ fn parse_gog_product_obj(product: &serde_json::Value) -> Option<GogCatalogMatch>
         .unwrap_or_else(|| title.clone());
 
     let cover_vertical = product
-        .get("coverVertical")
+        .get("boxArtImage")
+        .or_else(|| product.get("coverVertical"))
         .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
         .map(ToOwned::to_owned);
     let cover_horizontal = product
         .get("coverHorizontal")
         .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
         .map(ToOwned::to_owned);
     let developer = product
         .get("developers")
@@ -443,19 +461,23 @@ pub fn parse_gog_catalog_candidates(
     let mut out: Vec<MetadataSearchCandidate> = products
         .iter()
         .filter_map(parse_gog_product_obj)
-        .map(|m| MetadataSearchCandidate {
-            provider: "gog".to_owned(),
-            provider_id: m.id,
-            confidence: score_candidate(query_title, &m.title),
-            title: m.title,
-            release_year: m.release_year,
-            developer: m.developer,
-            publisher: m.publisher,
-            description: None,
-            genres: m.genres,
-            cover_url: m.cover_vertical,
-            hero_url: m.cover_horizontal,
-            logo_url: None,
+        .map(|m| {
+            let preview_url = m.cover_vertical.clone().or_else(|| m.cover_horizontal.clone());
+            MetadataSearchCandidate {
+                provider: "gog".to_owned(),
+                provider_id: m.id,
+                confidence: score_candidate(query_title, &m.title),
+                title: m.title,
+                release_year: m.release_year,
+                developer: m.developer,
+                publisher: m.publisher,
+                description: None,
+                genres: m.genres,
+                cover_url: m.cover_vertical,
+                preview_url,
+                hero_url: m.cover_horizontal,
+                logo_url: None,
+            }
         })
         .collect();
     out.sort_by(|a, b| b.confidence.total_cmp(&a.confidence));
@@ -592,7 +614,6 @@ pub fn resolve_local_store_cache_with_roots(
                 let flat = [
                     lib_cache.join(format!("{appid}_library_600x900.jpg")),
                     lib_cache.join(format!("{appid}_library_capsule.jpg")),
-                    lib_cache.join(format!("{appid}_header.jpg")),
                 ];
                 cover = flat
                     .iter()
@@ -600,18 +621,21 @@ pub fn resolve_local_store_cache_with_roots(
                     .or_else(|| {
                         find_in_steam_appid_dir(
                             &appid_dir,
-                            &["library_600x900.jpg", "library_capsule.jpg", "header.jpg"],
+                            &["library_600x900.jpg", "library_capsule.jpg"],
                         )
                         .and_then(|p| copy_cached_asset(&p, dest_dir, "cover"))
                     });
             }
             if hero.is_none() {
-                let flat = [lib_cache.join(format!("{appid}_library_hero.jpg"))];
+                let flat = [
+                    lib_cache.join(format!("{appid}_library_hero.jpg")),
+                    lib_cache.join(format!("{appid}_header.jpg")),
+                ];
                 hero = flat
                     .iter()
                     .find_map(|p| copy_cached_asset(p, dest_dir, "hero"))
                     .or_else(|| {
-                        find_in_steam_appid_dir(&appid_dir, &["library_hero.jpg"])
+                        find_in_steam_appid_dir(&appid_dir, &["library_hero.jpg", "header.jpg"])
                             .and_then(|p| copy_cached_asset(&p, dest_dir, "hero"))
                     });
             }
@@ -691,13 +715,78 @@ fn extension_from_url(url: &str, default_ext: &str) -> &'static str {
     }
 }
 
-pub(crate) fn download_image_if_valid(
+/// Lightweight header-only image dimension decoding from memory bytes.
+pub fn inspect_image_dimensions_bytes(bytes: &[u8]) -> Option<(u32, u32)> {
+    let reader = image::ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    let (w, h) = reader.into_dimensions().ok()?;
+    if w > 0 && h > 0 {
+        Some((w, h))
+    } else {
+        None
+    }
+}
+
+/// Lightweight header-only image dimension decoding from a cached file path.
+pub fn inspect_image_dimensions_path(path: &Path) -> Option<(u32, u32)> {
+    let reader = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?;
+    let (w, h) = reader.into_dimensions().ok()?;
+    if w > 0 && h > 0 {
+        Some((w, h))
+    } else {
+        None
+    }
+}
+
+/// Classifies an image's dimensions into `Portrait`, `Square`, or `Landscape`.
+pub fn classify_cover_aspect(width: u32, height: u32) -> CoverAspect {
+    if width == 0 || height == 0 {
+        return CoverAspect::Portrait;
+    }
+    let ratio = (width as f64) / (height as f64);
+    if height > width && ratio <= 0.88 {
+        CoverAspect::Portrait
+    } else if ratio <= 1.15 {
+        if height > width {
+            CoverAspect::Portrait
+        } else {
+            CoverAspect::Square
+        }
+    } else {
+        CoverAspect::Landscape
+    }
+}
+
+/// Returns `true` when dimensions represent a genuine vertical box-art poster (`height > width`, `0.50..=0.88`).
+pub fn is_preferred_portrait(width: u32, height: u32) -> bool {
+    if width == 0 || height == 0 || height <= width {
+        return false;
+    }
+    let ratio = (width as f64) / (height as f64);
+    (0.50..=0.88).contains(&ratio)
+}
+
+pub(crate) struct DownloadedCoverCandidate {
+    pub bytes: Vec<u8>,
+    pub ext: &'static str,
+    pub dims: Option<(u32, u32)>,
+    pub aspect: Option<CoverAspect>,
+}
+
+impl DownloadedCoverCandidate {
+    pub fn write_to(&self, dest_dir: &Path, base_name: &str) -> Option<PathBuf> {
+        let dest = dest_dir.join(format!("{base_name}.{}", self.ext));
+        fs::write(&dest, &self.bytes).ok()?;
+        Some(dest)
+    }
+}
+
+pub(crate) fn fetch_cover_candidate(
     client: &reqwest::blocking::Client,
     url: &str,
-    dest_dir: &Path,
-    base_name: &str,
     default_ext: &str,
-) -> Option<PathBuf> {
+) -> Option<DownloadedCoverCandidate> {
     let resp = client.get(url).send().ok()?;
     if !resp.status().is_success() {
         return None;
@@ -706,10 +795,26 @@ pub(crate) fn download_image_if_valid(
     if bytes.len() < 512 {
         return None;
     }
+    let dims = inspect_image_dimensions_bytes(&bytes);
+    let aspect = dims.map(|(w, h)| classify_cover_aspect(w, h));
     let ext = extension_from_url(url, default_ext);
-    let dest = dest_dir.join(format!("{base_name}.{ext}"));
-    fs::write(&dest, &bytes).ok()?;
-    Some(dest)
+    Some(DownloadedCoverCandidate {
+        bytes: bytes.to_vec(),
+        ext,
+        dims,
+        aspect,
+    })
+}
+
+pub(crate) fn download_image_if_valid(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    dest_dir: &Path,
+    base_name: &str,
+    default_ext: &str,
+) -> Option<PathBuf> {
+    let cand = fetch_cover_candidate(client, url, default_ext)?;
+    cand.write_to(dest_dir, base_name)
 }
 
 pub(crate) struct PluggableSteamGridAssets {
@@ -756,7 +861,10 @@ pub(crate) fn fetch_steamgriddb_assets(
     };
 
     let fetch_first = |endpoint: &str, stem: &str, default_ext: &str| -> Option<PathBuf> {
-        let url = format!("https://www.steamgriddb.com/api/v2/{endpoint}/game/{game_id}");
+        let mut url = format!("https://www.steamgriddb.com/api/v2/{endpoint}/game/{game_id}");
+        if endpoint == "grids" {
+            url.push_str("?dimensions=600x900,342x482,660x930");
+        }
         let res = client.get(&url).bearer_auth(api_key).send().ok()?;
         if !res.status().is_success() {
             return None;

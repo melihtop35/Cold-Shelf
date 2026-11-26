@@ -56,6 +56,7 @@ export function PrintStudioView({
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
   const [heroUrl, setHeroUrl] = useState<string | null>(null);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [isLandscapeCover, setIsLandscapeCover] = useState(false);
   const [qrMatrix, setQrMatrix] = useState<QrMatrixDto | null>(null);
 
   const [hydrating, setHydrating] = useState(false);
@@ -161,6 +162,32 @@ export function PrintStudioView({
       cancelled = true;
     };
   }, [design.coverImagePath, design.heroImagePath, design.logoImagePath]);
+
+  useEffect(() => {
+    if (selectedGame?.metadata?.coverAspect === "landscape") {
+      setIsLandscapeCover(true);
+      return;
+    }
+    if (selectedGame?.metadata?.coverAspect === "portrait") {
+      setIsLandscapeCover(false);
+      return;
+    }
+    if (!coverUrl || typeof Image === "undefined") {
+      setIsLandscapeCover(false);
+      return;
+    }
+    let cancelled = false;
+    const img = new Image();
+    img.onload = () => {
+      if (!cancelled) {
+        setIsLandscapeCover(img.naturalWidth > img.naturalHeight * 1.12);
+      }
+    };
+    img.src = coverUrl;
+    return () => {
+      cancelled = true;
+    };
+  }, [coverUrl, selectedGame?.metadata?.coverAspect]);
 
   useEffect(() => {
     let cancelled = false;
@@ -323,6 +350,7 @@ export function PrintStudioView({
           coverUrl={coverUrl}
           heroUrl={heroUrl}
           logoUrl={logoUrl}
+          isLandscapeCover={isLandscapeCover}
           qrMatrix={qrMatrix}
           onChangeDesign={patchDesign}
         />

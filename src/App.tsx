@@ -26,6 +26,7 @@ import {
   listStorageDevices,
   startMetadataEnrichment,
   subscribeEvent,
+  type AccountSyncProgress,
   type AppInfo,
   type AppSettings,
   type CatalogStats,
@@ -90,6 +91,12 @@ export function App() {
   const [loadingGames, setLoadingGames] = useState(false);
   const [devices, setDevices] = useState<StorageDeviceDto[]>([]);
   const [metadataSync, setMetadataSync] = useState({ syncing: false, completed: 0, total: 0 });
+  const [accountSyncProgress, setAccountSyncProgress] = useState<
+    Partial<Record<StoreKind, AccountSyncProgress>>
+  >({});
+  const [libraryOverlayOpen, setLibraryOverlayOpen] = useState(false);
+  const [gamepadTriggerSeq, setGamepadTriggerSeq] = useState(0);
+  const [gamepadBackSeq, setGamepadBackSeq] = useState(0);
 
   const [selectedGameForArchive, setSelectedGameForArchive] = useState<GameEntry | null>(null);
   const [selectedSourceForRestore, setSelectedSourceForRestore] = useState("");
@@ -245,11 +252,21 @@ export function App() {
 
   const gamepad = useGamepad((action) => {
     if (ritualDevice) return;
-    if (action === "cancel" && drawerMode) {
-      setDrawerMode(null);
+    if (action === "cancel") {
+      if (drawerMode) {
+        setDrawerMode(null);
+        return;
+      }
+      if (activeSection === "library" && libraryOverlayOpen) {
+        setGamepadBackSeq((s) => s + 1);
+        return;
+      }
+    }
+    if (action === "confirm" && !drawerMode && activeSection === "library" && !libraryOverlayOpen) {
+      setGamepadTriggerSeq((s) => s + 1);
       return;
     }
-    if (!drawerMode) {
+    if (!drawerMode && !libraryOverlayOpen) {
       if (action === "lb") {
         setActiveSection((cur) => {
           const idx = NAV_ORDER.indexOf(cur);
@@ -364,6 +381,16 @@ export function App() {
     void register("coldshelf://media-removed", () => {
       void refreshDevices();
     });
+    void register<AccountSyncProgress>("coldshelf://account-sync-progress", (ev) => {
+      setAccountSyncProgress((prev) => {
+        if (ev.stage === "done" || ev.stage === "error") {
+          const next = { ...prev };
+          delete next[ev.store];
+          return next;
+        }
+        return { ...prev, [ev.store]: ev };
+      });
+    });
     void register<MetadataUpdatedPayload>("coldshelf://metadata-updated", (ev) => {
       pendingMetaRef.current.set(ev.gameKey, ev.metadata);
       pendingSyncRef.current = {
@@ -436,6 +463,13 @@ export function App() {
     setActiveSection("print");
   }, []);
 
+  const activeAccountSync = useMemo(() => {
+    const vals = Object.values(accountSyncProgress).filter(
+      (v): v is AccountSyncProgress => Boolean(v && v.stage !== "done" && v.stage !== "error"),
+    );
+    return vals[0] ?? null;
+  }, [accountSyncProgress]);
+
   return (
     <div className="cold-ambient-shell flex min-h-screen flex-col bg-[#090A0D] text-[#E6E8EE]">
       <div
@@ -448,6 +482,7 @@ export function App() {
         onSelect={setActiveSection}
         eligibleDriveCount={eligibleDriveCount}
         metadataSync={metadataSync}
+        accountSync={activeAccountSync}
       />
 
       <main className="relative z-10 mx-auto w-full max-w-7xl flex-1 space-y-5 px-5 pb-16 pt-5">
@@ -480,6 +515,9 @@ export function App() {
               onRestoreArchivePath={handleRestoreArchivePath}
               onPrintBoxArt={handlePrintBoxArt}
               onMetadataMatched={handleMetadataUpdated}
+              gamepadTriggerSeq={gamepadTriggerSeq}
+              gamepadBackSeq={gamepadBackSeq}
+              onDetailOpenChange={setLibraryOverlayOpen}
             />
           </ErrorBoundary>
         )}
@@ -531,6 +569,7 @@ export function App() {
             <SettingsView
               settings={settings}
               initialTab={settingsTab}
+              accountSyncProgress={accountSyncProgress}
               onSettingsSaved={(updated) => {
                 setSettings(updated);
                 void refreshLibrary();

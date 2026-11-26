@@ -14,6 +14,7 @@ interface BoxArtSvgCanvasProps {
   coverUrl: string | null;
   heroUrl: string | null;
   logoUrl: string | null;
+  isLandscapeCover?: boolean;
   qrMatrix: QrMatrixDto | null;
   onChangeDesign: (patch: Partial<BoxArtDesign>) => void;
 }
@@ -90,6 +91,7 @@ export function BoxArtSvgCanvas({
   coverUrl,
   heroUrl,
   logoUrl,
+  isLandscapeCover = false,
   qrMatrix,
   onChangeDesign,
 }: BoxArtSvgCanvasProps) {
@@ -170,14 +172,36 @@ export function BoxArtSvgCanvas({
         <rect x={x} y={artY} width={w} height={artH} fill={pal.surface} />
         {coverUrl ? (
           <g clipPath={`url(#${clipId})`}>
-            <image
-              href={coverUrl}
-              x={imgX}
-              y={imgY}
-              width={scaledW}
-              height={scaledH}
-              preserveAspectRatio="xMidYMid slice"
-            />
+            {isLandscapeCover && design.coverZoom === 1 ? (
+              <>
+                <image
+                  href={coverUrl}
+                  x={x}
+                  y={artY}
+                  width={w}
+                  height={artH}
+                  opacity={0.28}
+                  preserveAspectRatio="xMidYMid slice"
+                />
+                <image
+                  href={coverUrl}
+                  x={imgX + 4}
+                  y={imgY + 4}
+                  width={Math.max(10, scaledW - 8)}
+                  height={Math.max(10, scaledH - 26)}
+                  preserveAspectRatio="xMidYMid meet"
+                />
+              </>
+            ) : (
+              <image
+                href={coverUrl}
+                x={imgX}
+                y={imgY}
+                width={scaledW}
+                height={scaledH}
+                preserveAspectRatio="xMidYMid slice"
+              />
+            )}
             <rect x={x} y={y + h - 22} width={w} height={22} fill="#090A0D" fillOpacity={0.72} />
           </g>
         ) : (
@@ -724,14 +748,30 @@ export function BoxArtSvgCanvas({
               {/* 3D Front Cover */}
               <div className="relative h-[340px] w-[248px] overflow-hidden" style={{ backgroundColor: pal.surface }}>
                 {coverUrl ? (
-                  <img
-                    src={coverUrl}
-                    alt={design.title}
-                    className="h-full w-full object-cover"
-                    style={{
-                      transform: `scale(${design.coverZoom}) translate(${design.coverOffsetX}px, ${design.coverOffsetY}px)`,
-                    }}
-                  />
+                  isLandscapeCover && design.coverZoom === 1 ? (
+                    <>
+                      <img
+                        src={coverUrl}
+                        alt=""
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-45 blur-md"
+                      />
+                      <img
+                        src={coverUrl}
+                        alt={design.title}
+                        className="relative z-10 h-full w-full object-contain p-2 drop-shadow-xl"
+                      />
+                    </>
+                  ) : (
+                    <img
+                      src={coverUrl}
+                      alt={design.title}
+                      className="h-full w-full object-cover"
+                      style={{
+                        transform: `scale(${design.coverZoom}) translate(${design.coverOffsetX}px, ${design.coverOffsetY}px)`,
+                      }}
+                    />
+                  )
                 ) : (
                   <div className="flex h-full flex-col justify-between p-5">
                     <span className="font-mono text-[10px] font-bold" style={{ color: pal.accent }}>

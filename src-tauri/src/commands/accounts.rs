@@ -3,8 +3,10 @@ use crate::auth_webview;
 use crate::commands::library::trigger_background_metadata_enrichment;
 use crate::state::AppState;
 use coldshelf_core::accounts;
-use coldshelf_core::{ColdShelfCatalog, LinkedAccountInfo, OAuthConfigUrls, StoreKind};
-use tauri::{AppHandle, State};
+use coldshelf_core::{
+    AccountSyncProgress, ColdShelfCatalog, LinkedAccountInfo, OAuthConfigUrls, StoreKind,
+};
+use tauri::{AppHandle, Emitter, State};
 
 #[tauri::command]
 pub fn get_linked_accounts(state: State<'_, AppState>) -> Result<Vec<LinkedAccountInfo>, String> {
@@ -57,9 +59,14 @@ pub async fn link_gog_account(
     auth_code: String,
 ) -> Result<LinkedAccountInfo, String> {
     let catalog_path = state.catalog_path.clone();
+    let app_prog = app.clone();
     let (info, _) = tauri::async_runtime::spawn_blocking(move || {
         let mut catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
-        accounts::link_gog_account(&mut catalog, &auth_code).map_err(|e| e.to_string())
+        let cb = move |p: AccountSyncProgress| {
+            let _ = app_prog.emit("coldshelf://account-sync-progress", p);
+        };
+        accounts::link_gog_account_with_progress(&mut catalog, &auth_code, Some(&cb))
+            .map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -76,9 +83,14 @@ pub async fn link_epic_account(
     auth_code: String,
 ) -> Result<LinkedAccountInfo, String> {
     let catalog_path = state.catalog_path.clone();
+    let app_prog = app.clone();
     let (info, _) = tauri::async_runtime::spawn_blocking(move || {
         let mut catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
-        accounts::link_epic_account(&mut catalog, &auth_code).map_err(|e| e.to_string())
+        let cb = move |p: AccountSyncProgress| {
+            let _ = app_prog.emit("coldshelf://account-sync-progress", p);
+        };
+        accounts::link_epic_account_with_progress(&mut catalog, &auth_code, Some(&cb))
+            .map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -107,10 +119,15 @@ pub async fn sync_single_account_cmd(
         .ok_or_else(|| format!("Account for {:?} is not currently linked", store))?;
     let scan_config = scan_config_from_settings(&settings);
     let catalog_path = state.catalog_path.clone();
+    let app_prog = app.clone();
 
     let refreshed = tauri::async_runtime::spawn_blocking(move || {
         let mut catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
-        accounts::refresh_account(&mut catalog, &existing, &scan_config).map_err(|e| e.to_string())
+        let cb = move |p: AccountSyncProgress| {
+            let _ = app_prog.emit("coldshelf://account-sync-progress", p);
+        };
+        accounts::refresh_account_with_progress(&mut catalog, &existing, &scan_config, Some(&cb))
+            .map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -133,13 +150,18 @@ pub async fn sync_all_accounts(
     let scan_config = scan_config_from_settings(&settings);
     let catalog_path = state.catalog_path.clone();
     let linked = settings.linked_accounts.clone();
+    let app_prog = app.clone();
 
     let updated = tauri::async_runtime::spawn_blocking(move || {
         let mut catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        let cb = move |p: AccountSyncProgress| {
+            let _ = app_prog.emit("coldshelf://account-sync-progress", p);
+        };
         let mut out = Vec::new();
         for acc in &linked {
-            let res = accounts::refresh_account(&mut catalog, acc, &scan_config)
-                .map_err(|e| e.to_string())?;
+            let res =
+                accounts::refresh_account_with_progress(&mut catalog, acc, &scan_config, Some(&cb))
+                    .map_err(|e| e.to_string())?;
             out.push(res);
         }
         Ok::<Vec<LinkedAccountInfo>, String>(out)

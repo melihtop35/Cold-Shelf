@@ -1,6 +1,7 @@
 import { Disc3, HardDrive, Layers, Library, Printer, RefreshCw, Settings } from "lucide-react";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
+import type { AccountSyncProgress } from "../types/ipc";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 
 export type NavSection = "library" | "shelf" | "media" | "print" | "settings";
@@ -12,6 +13,7 @@ interface TopConsoleBarProps {
   onSelect: (section: NavSection) => void;
   eligibleDriveCount: number;
   metadataSync: { syncing: boolean; completed: number; total: number };
+  accountSync?: AccountSyncProgress | null;
 }
 
 const ITEMS: Array<{ id: NavSection; labelKey: string; Icon: typeof Library }> = [
@@ -27,6 +29,7 @@ export const TopConsoleBar = memo(function TopConsoleBar({
   onSelect,
   eligibleDriveCount,
   metadataSync,
+  accountSync,
 }: TopConsoleBarProps) {
   const { t } = useTranslation();
 
@@ -102,6 +105,22 @@ export const TopConsoleBar = memo(function TopConsoleBar({
 
       {/* Right Status Cluster */}
       <div className="flex items-center gap-2.5">
+        {accountSync && (
+          <span
+            role="status"
+            className="inline-flex items-center gap-1.5 rounded-sm border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 font-mono text-[11px] text-sky-200"
+          >
+            <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
+            {t("topBar.accountSyncing", {
+              store: t(`stores.${accountSync.store}`),
+              count: accountSync.fetchedCount,
+              pageText: accountSync.currentPage
+                ? t("topBar.accountSyncingPage", { page: accountSync.currentPage })
+                : "",
+            })}
+          </span>
+        )}
+
         {metadataSync.syncing && metadataSync.total > 0 && (
           <span className="inline-flex items-center gap-1.5 rounded-sm border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 font-mono text-[11px] text-amber-300">
             <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />

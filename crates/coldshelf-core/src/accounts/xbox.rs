@@ -1,11 +1,12 @@
-//! Clean-room Xbox Live MSA OAuth2 -> XBL -> XSTS -> TitleHub client & session parser.
+//! Clean-room Xbox Live MSA OAuth2 -> XBL -> XSTS -> TitleHub + Microsoft Store Collections client.
 
+use crate::accounts::{emit_progress, SyncProgressFn};
 use crate::error::{ColdShelfError, Result};
 use crate::model::{OwnedCloudGame, Platform, StoreKind};
 use crate::stores::xbox::XboxAdapter;
 use crate::stores::StoreAdapter;
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::time::Duration;
 
 const XBOX_CLIENT_ID: &str = "00000000402b5328";
@@ -217,15 +218,15 @@ pub fn parse_xsts_response_json(raw_json: &str) -> Result<XstsSession> {
     })
 }
 
-/// Authorizes an XBL user token with `xsts.auth.xboxlive.com` for TitleHub API access.
-pub fn authorize_xsts(xbl_token: &str) -> Result<XstsSession> {
+/// Authorizes an XBL user token with `xsts.auth.xboxlive.com` for the requested RelyingParty.
+pub fn authorize_xsts_for_relying_party(xbl_token: &str, relying_party: &str) -> Result<XstsSession> {
     let client = build_http_client()?;
     let body = serde_json::json!({
         "Properties": {
             "SandboxId": "RETAIL",
             "UserTokens": [xbl_token]
         },
-        "RelyingParty": "http://xboxlive.com",
+        "RelyingParty": relying_party,
         "TokenType": "JWT"
     });
     let resp = client
@@ -236,7 +237,7 @@ pub fn authorize_xsts(xbl_token: &str) -> Result<XstsSession> {
         .map_err(|e| ColdShelfError::Http(e.to_string()))?;
     if !resp.status().is_success() {
         return Err(ColdShelfError::AccountError(format!(
-            "Xbox XSTS authorization failed: HTTP {}",
+            "Xbox XSTS authorization ({relying_party}) failed: HTTP {}",
             resp.status()
         )));
     }
@@ -244,40 +245,220 @@ pub fn authorize_xsts(xbl_token: &str) -> Result<XstsSession> {
     parse_xsts_response_json(&text)
 }
 
-/// Fetches played/owned Xbox PC titles from TitleHub using an authorized XSTS session.
+/// Authorizes an XBL user token with `xsts.auth.xboxlive.com` for TitleHub API access.
+pub fn authorize_xsts(xbl_token: &str) -> Result<XstsSession> {
+    authorize_xsts_for_relying_party(xbl_token, "http://xboxlive.com")
+}
+
+/// Fetches played/owned Xbox titles from TitleHub using `maxItems=1000` and continuation tokens.
 pub fn fetch_titlehub_games(session: &XstsSession) -> Result<Vec<OwnedCloudGame>> {
+    fetch_titlehub_games_with_progress(session, None)
+}
+
+/// Fetches TitleHub titles with `maxItems=1000`, continuation pagination, and live progress callbacks.
+pub fn fetch_titlehub_games_with_progress(
+    session: &XstsSession,
+    progress: Option<SyncProgressFn<'_>>,
+) -> Result<Vec<OwnedCloudGame>> {
     let client = build_http_client()?;
-    let url = format!(
-        "https://titlehub.xboxlive.com/users/xuid({})/titles/titlehistory/decoration/detail,image,scid",
-        session.xuid
-    );
-    let resp = client
-        .get(&url)
-        .header(
-            "Authorization",
-            format!("XBL3.0 x={};{}", session.uhs, session.xsts_token),
-        )
-        .header("x-xbl-contract-version", "2")
-        .header("Accept-Language", "en-US")
-        .send()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
-    if !resp.status().is_success() {
-        return Err(ColdShelfError::AccountError(format!(
-            "Xbox TitleHub request failed: HTTP {}",
-            resp.status()
-        )));
+    let mut all = Vec::new();
+    let mut continuation: Option<String> = None;
+    let mut seen_tokens: HashSet<String> = HashSet::new();
+
+    for page_idx in 1..=25u32 {
+        let mut url = format!(
+            "https://titlehub.xboxlive.com/users/xuid({})/titles/titlehistory/decoration/detail,image,scid?maxItems=1000",
+            session.xuid
+        );
+        if let Some(ref tok) = continuation {
+            url.push_str("&continuationToken=");
+            url.push_str(&crate::metadata::providers::percent_encode(tok));
+        }
+        let resp = client
+            .get(&url)
+            .header(
+                "Authorization",
+                format!("XBL3.0 x={};{}", session.uhs, session.xsts_token),
+            )
+            .header("x-xbl-contract-version", "2")
+            .header("Accept-Language", "en-US")
+            .send()
+            .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        if !resp.status().is_success() {
+            return Err(ColdShelfError::AccountError(format!(
+                "Xbox TitleHub request failed: HTTP {}",
+                resp.status()
+            )));
+        }
+        let header_cont = resp
+            .headers()
+            .get("x-continuation-token")
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned);
+        let body = resp.text().map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        let next_from_body = serde_json::from_str::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|v| {
+                v.get("continuationToken")
+                    .and_then(|t| t.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned)
+            });
+
+        let parsed = parse_xbox_games_json(&body)?;
+        all.extend(parsed);
+        emit_progress(
+            progress,
+            StoreKind::Xbox,
+            "fetching_pages",
+            all.len(),
+            None,
+            Some(page_idx),
+            Some(format!("TitleHub page {page_idx}: {} titles", all.len())),
+        );
+
+        match next_from_body.or(header_cont) {
+            Some(tok) if seen_tokens.insert(tok.clone()) => continuation = Some(tok),
+            _ => break,
+        }
     }
-    let body = resp.text().map_err(|e| ColdShelfError::Http(e.to_string()))?;
-    parse_xbox_games_json(&body)
+
+    Ok(all)
+}
+
+/// Parses Microsoft Store Collections API (`collections.mp.microsoft.com/v7.0/beneficiaries/me/products`) JSON.
+pub fn parse_microsoft_collections_json(raw_json: &str) -> Result<(Vec<OwnedCloudGame>, Option<String>)> {
+    let val: serde_json::Value = serde_json::from_str(raw_json)?;
+    let continuation = val
+        .get("continuationToken")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+
+    let items = val
+        .get("items")
+        .or_else(|| val.get("Items"))
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+
+    let mut out = Vec::new();
+    for item in items {
+        let product_kind = item
+            .get("productKind")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        if !product_kind.is_empty()
+            && !product_kind.eq_ignore_ascii_case("Game")
+            && !product_kind.eq_ignore_ascii_case("Games")
+        {
+            continue;
+        }
+        let product_id = item
+            .get("productId")
+            .or_else(|| item.get("ProductId"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned);
+        let Some(store_app_id) = product_id else {
+            continue;
+        };
+        let title = item
+            .get("productTitle")
+            .or_else(|| item.get("title"))
+            .or_else(|| item.get("ProductTitle"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&store_app_id)
+            .to_owned();
+        out.push(OwnedCloudGame {
+            store: StoreKind::Xbox,
+            store_app_id,
+            title,
+            platform: Platform::Windows,
+        });
+    }
+
+    Ok((out, continuation))
+}
+
+/// Best-effort fetch of owned Microsoft Store PC game entitlements (`collections.mp.microsoft.com`).
+pub fn fetch_microsoft_collections_games(
+    xbl_token: &str,
+    msa_access_token: &str,
+    progress: Option<SyncProgressFn<'_>>,
+) -> Vec<OwnedCloudGame> {
+    let Ok(client) = build_http_client() else {
+        return Vec::new();
+    };
+    let auth_header = authorize_xsts_for_relying_party(xbl_token, "https://collections.mp.microsoft.com")
+        .or_else(|_| authorize_xsts_for_relying_party(xbl_token, "http://licensing.xboxlive.com"))
+        .map(|s| format!("XBL3.0 x={};{}", s.uhs, s.xsts_token))
+        .unwrap_or_else(|_| format!("Bearer {msa_access_token}"));
+
+    let mut out = Vec::new();
+    let mut continuation: Option<String> = None;
+    let mut seen_tokens: HashSet<String> = HashSet::new();
+
+    for page_idx in 1..=25u32 {
+        let mut url = "https://collections.mp.microsoft.com/v7.0/beneficiaries/me/products?maxPageSize=200&productKind=Game".to_owned();
+        if let Some(ref tok) = continuation {
+            url.push_str("&continuationToken=");
+            url.push_str(&crate::metadata::providers::percent_encode(tok));
+        }
+        let Ok(resp) = client
+            .get(&url)
+            .header("Authorization", &auth_header)
+            .header("Accept-Language", "en-US")
+            .send()
+        else {
+            break;
+        };
+        if !resp.status().is_success() {
+            break;
+        }
+        let Ok(body) = resp.text() else {
+            break;
+        };
+        let Ok((games, next)) = parse_microsoft_collections_json(&body) else {
+            break;
+        };
+        out.extend(games);
+        emit_progress(
+            progress,
+            StoreKind::Xbox,
+            "fetching_pages",
+            out.len(),
+            None,
+            Some(page_idx),
+            Some(format!("Microsoft Store entitlements: {}", out.len())),
+        );
+        match next {
+            Some(tok) if seen_tokens.insert(tok.clone()) => continuation = Some(tok),
+            _ => break,
+        }
+    }
+
+    out
 }
 
 fn map_xbox_rows(rows: Vec<XboxTitleRow>) -> Vec<OwnedCloudGame> {
     let mut out: Vec<OwnedCloudGame> = rows
         .into_iter()
         .filter(|r| {
-            r.title_type
-                .as_deref()
-                .is_none_or(|t| t.eq_ignore_ascii_case("Game"))
+            // Keep all games (Xbox PC, Play Anywhere, Game Pass, etc.) and only exclude explicit non-game apps.
+            r.title_type.as_deref().is_none_or(|t| {
+                !matches!(
+                    t.trim().to_ascii_lowercase().as_str(),
+                    "application" | "app" | "system" | "dlc"
+                )
+            })
         })
         .filter_map(|r| {
             let product_id = r
@@ -354,24 +535,66 @@ pub fn parse_xbox_session_payload(
     })
 }
 
-/// Reconciles cloud-discovered Xbox titles with read-only local `XboxAdapter` entries.
-pub fn reconcile_with_local(cloud_games: Vec<OwnedCloudGame>) -> Vec<OwnedCloudGame> {
-    let local = XboxAdapter.scan_games(&[]).unwrap_or_default();
+/// Deduplicates and merges local Xbox installs, TitleHub history, and Microsoft Store collections
+/// across `StoreId` / `TitleId` / `PFN` and normalized title.
+pub fn merge_and_deduplicate_xbox_games(
+    local: Vec<OwnedCloudGame>,
+    titlehub: Vec<OwnedCloudGame>,
+    collections: Vec<OwnedCloudGame>,
+) -> Vec<OwnedCloudGame> {
     let mut by_id: BTreeMap<String, OwnedCloudGame> = BTreeMap::new();
-    for g in local.into_iter().map(|e| OwnedCloudGame {
-        store: StoreKind::Xbox,
-        store_app_id: e.store_app_id,
-        title: e.title,
-        platform: e.platform,
-    }) {
-        by_id.insert(g.store_app_id.clone(), g);
+    let mut seen_titles: HashSet<String> = HashSet::new();
+
+    for g in local.into_iter().chain(collections).chain(titlehub) {
+        let id_key = g.store_app_id.trim().to_ascii_uppercase();
+        if id_key.is_empty() {
+            continue;
+        }
+        let norm_title = crate::metadata::matcher::normalize_for_matching(&g.title);
+        if by_id.contains_key(&id_key) {
+            continue;
+        }
+        if !norm_title.is_empty() && !seen_titles.insert(norm_title) {
+            // Keep canonical StoreId (12-char alphanumeric) if an earlier entry used numeric TitleId
+            if id_key.len() == 12 && id_key.chars().all(|c| c.is_ascii_alphanumeric()) {
+                if let Some(old_key) = by_id
+                    .iter()
+                    .find(|(_, existing)| {
+                        crate::metadata::matcher::normalize_for_matching(&existing.title)
+                            == crate::metadata::matcher::normalize_for_matching(&g.title)
+                    })
+                    .map(|(k, _)| k.clone())
+                {
+                    if old_key.len() != 12 {
+                        by_id.remove(&old_key);
+                        by_id.insert(id_key, g);
+                    }
+                }
+            }
+            continue;
+        }
+        by_id.insert(id_key, g);
     }
-    for g in cloud_games {
-        by_id.entry(g.store_app_id.clone()).or_insert(g);
-    }
+
     let mut merged: Vec<OwnedCloudGame> = by_id.into_values().collect();
     merged.sort_by_key(|g| g.title.to_lowercase());
     merged
+}
+
+/// Reconciles cloud-discovered Xbox titles with read-only local `XboxAdapter` entries.
+pub fn reconcile_with_local(cloud_games: Vec<OwnedCloudGame>) -> Vec<OwnedCloudGame> {
+    let local: Vec<OwnedCloudGame> = XboxAdapter
+        .scan_games(&[])
+        .unwrap_or_default()
+        .into_iter()
+        .map(|e| OwnedCloudGame {
+            store: StoreKind::Xbox,
+            store_app_id: e.store_app_id,
+            title: e.title,
+            platform: e.platform,
+        })
+        .collect();
+    merge_and_deduplicate_xbox_games(local, cloud_games, Vec::new())
 }
 
 #[cfg(test)]
@@ -413,5 +636,36 @@ mod tests {
         assert_eq!(xsts.uhs, "userhash1");
         assert_eq!(xsts.xuid, "2533274790000001");
         assert_eq!(xsts.gamertag.as_deref(), Some("Archivist"));
+    }
+
+    #[test]
+    fn merges_and_deduplicates_titlehub_collections_and_local_xbox_titles() {
+        let th_json = r#"{"titles":[
+            {"titleId":"1111","name":"Game One","type":"Game","detail":{"availabilities":[{"productId":"9AAAA1111BBB"}]}},
+            {"titleId":"2222","name":"PC Game Two","type":"PCGame"},
+            {"titleId":"3333","name":"Xbox Accessories","type":"Application"}
+        ]}"#;
+        let th_games = parse_xbox_games_json(th_json).unwrap();
+        assert_eq!(th_games.len(), 2);
+
+        let coll_json = r#"{"items":[
+            {"productId":"9AAAA1111BBB","productTitle":"Game One","productKind":"Game"},
+            {"productId":"9CCCC3333DDD","productTitle":"Game Three","productKind":"Game"}
+        ],"continuationToken":null}"#;
+        let (coll_games, next) = parse_microsoft_collections_json(coll_json).unwrap();
+        assert!(next.is_none());
+        assert_eq!(coll_games.len(), 2);
+
+        let local = vec![OwnedCloudGame {
+            store: StoreKind::Xbox,
+            store_app_id: "9AAAA1111BBB".to_owned(),
+            title: "Game One".to_owned(),
+            platform: Platform::Windows,
+        }];
+        let merged = merge_and_deduplicate_xbox_games(local, th_games, coll_games);
+        assert_eq!(merged.len(), 3);
+        assert!(merged.iter().any(|g| g.title == "Game One"));
+        assert!(merged.iter().any(|g| g.title == "PC Game Two"));
+        assert!(merged.iter().any(|g| g.title == "Game Three"));
     }
 }

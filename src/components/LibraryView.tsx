@@ -32,6 +32,7 @@ import {
 import { resolveCachedImageDataUrl, useCachedImageDataUrl } from "../utils/artworkCache";
 import { playConsoleSelectSound } from "../utils/soundFx";
 import { FixMetadataModal } from "./FixMetadataModal";
+import { GameDetailModal } from "./GameDetailModal";
 import { StatsHeroStrip } from "./StatsHeroStrip";
 
 type StatusFilter = "all" | "installed" | "shelf" | "cloud";
@@ -58,6 +59,9 @@ interface LibraryViewProps {
   onRestoreArchivePath: (path: string) => void;
   onPrintBoxArt: (game: UnifiedGameEntry) => void;
   onMetadataMatched?: (metadata: GameRichMetadata) => void;
+  gamepadTriggerSeq?: number;
+  gamepadBackSeq?: number;
+  onDetailOpenChange?: (open: boolean) => void;
 }
 
 function gameKey(g: UnifiedGameEntry): string {
@@ -80,6 +84,7 @@ interface PosterCardProps {
   dynamicAmbientLighting: boolean;
   onHoverKey: (key: string) => void;
   onSelectKey: (key: string) => void;
+  onOpenDetail: (game: UnifiedGameEntry) => void;
   onArchiveGame: (game: GameEntry) => void;
   onRestoreArchivePath: (path: string) => void;
 }
@@ -91,6 +96,7 @@ const PosterCard = memo(function PosterCard({
   dynamicAmbientLighting,
   onHoverKey,
   onSelectKey,
+  onOpenDetail,
   onArchiveGame,
   onRestoreArchivePath,
 }: PosterCardProps) {
@@ -141,10 +147,15 @@ const PosterCard = memo(function PosterCard({
 
   const coverUrl = useCachedImageDataUrl(isNearViewport ? coverPath : null);
   const [imgFailed, setImgFailed] = useState(false);
+  const [detectedLandscape, setDetectedLandscape] = useState(false);
   useEffect(() => {
     setImgFailed(false);
+    setDetectedLandscape(false);
   }, [coverUrl]);
   const firstShelf = game.shelfArchives[0];
+  const isLandscapeCover =
+    game.metadata?.coverAspect === "landscape" ||
+    (game.metadata?.coverAspect !== "portrait" && detectedLandscape);
 
   // Fallback extraction when coverPath is absent but hero/icon artwork exists
   useEffect(() => {
@@ -164,8 +175,11 @@ const PosterCard = memo(function PosterCard({
   }, [dynamicAmbientLighting, isNearViewport, coverPath, artPath, cardPalette]);
 
   const handleImgLoad = () => {
-    if (!dynamicAmbientLighting || !artPath || cardPalette) return;
     const img = imgRef.current;
+    if (img && img.naturalWidth > img.naturalHeight * 1.12) {
+      setDetectedLandscape(true);
+    }
+    if (!dynamicAmbientLighting || !artPath || cardPalette) return;
     if (!img) return;
     cancelIdleRef.current?.();
     cancelIdleRef.current = scheduleIdleWork(() => {
@@ -220,20 +234,44 @@ const PosterCard = memo(function PosterCard({
         onClick={() => {
           ensurePaletteOnInteract();
           onSelectKey(cardKey);
+          onOpenDetail(game);
         }}
         className="relative aspect-[2/3] w-full overflow-hidden bg-[#181B22] text-left focus:outline-none"
       >
         {coverUrl && !imgFailed ? (
-          <img
-            ref={imgRef}
-            src={coverUrl}
-            alt={game.title}
-            decoding="async"
-            loading="lazy"
-            onLoad={handleImgLoad}
-            onError={() => setImgFailed(true)}
-            className="h-full w-full object-cover"
-          />
+          isLandscapeCover ? (
+            <>
+              <img
+                src={coverUrl}
+                alt=""
+                aria-hidden="true"
+                decoding="async"
+                loading="lazy"
+                className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-45 blur-md"
+              />
+              <img
+                ref={imgRef}
+                src={coverUrl}
+                alt={game.title}
+                decoding="async"
+                loading="lazy"
+                onLoad={handleImgLoad}
+                onError={() => setImgFailed(true)}
+                className="relative z-10 h-full w-full object-contain p-1.5 drop-shadow-[0_6px_16px_rgba(0,0,0,0.85)]"
+              />
+            </>
+          ) : (
+            <img
+              ref={imgRef}
+              src={coverUrl}
+              alt={game.title}
+              decoding="async"
+              loading="lazy"
+              onLoad={handleImgLoad}
+              onError={() => setImgFailed(true)}
+              className="h-full w-full object-cover"
+            />
+          )
         ) : (
           <div className="flex h-full w-full flex-col justify-between bg-gradient-to-b from-[#181B22] to-[#0B0D11] p-3">
             <span className="font-mono text-[10px] uppercase tracking-widest text-amber-400/90">
@@ -282,7 +320,10 @@ const PosterCard = memo(function PosterCard({
         {game.installedGame && isGameArchivable(game) ? (
           <button
             type="button"
-            onClick={() => onArchiveGame(game.installedGame!)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onArchiveGame(game.installedGame!);
+            }}
             aria-label={`${t("views.library.archiveAction")}: ${game.title}`}
             title={t("views.library.archiveAction")}
             className="shrink-0 rounded-sm border border-amber-500/40 bg-amber-500/15 px-2 py-1 font-mono text-[10px] font-bold uppercase text-amber-300 hover:bg-amber-500 hover:text-zinc-950"
@@ -292,7 +333,10 @@ const PosterCard = memo(function PosterCard({
         ) : firstShelf ? (
           <button
             type="button"
-            onClick={() => onRestoreArchivePath(firstShelf.archivePath)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onRestoreArchivePath(firstShelf.archivePath);
+            }}
             aria-label={`${t("views.library.restoreAction")}: ${game.title}`}
             title={t("views.library.restoreAction")}
             className="shrink-0 rounded-sm border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 font-mono text-[10px] font-bold uppercase text-emerald-300 hover:bg-emerald-500 hover:text-zinc-950"
@@ -322,6 +366,9 @@ export function LibraryView({
   onRestoreArchivePath,
   onPrintBoxArt,
   onMetadataMatched,
+  gamepadTriggerSeq,
+  gamepadBackSeq,
+  onDetailOpenChange,
 }: LibraryViewProps) {
   const { t } = useTranslation();
   const [storeFilter, setStoreFilter] = useState<"all" | StoreKind>("all");
@@ -330,6 +377,7 @@ export function LibraryView({
   const [sortBy, setSortBy] = useState<"title" | "size">("title");
   const [showManualForm, setShowManualForm] = useState(false);
   const [focusedKey, setFocusedKey] = useState<string>("");
+  const [detailGame, setDetailGame] = useState<UnifiedGameEntry | null>(null);
   const [fixMatchGame, setFixMatchGame] = useState<UnifiedGameEntry | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const hoverTimerRef = useRef<number | null>(null);
@@ -407,6 +455,25 @@ export function LibraryView({
   }, []);
 
   useEffect(() => {
+    onDetailOpenChange?.(Boolean(detailGame || fixMatchGame));
+  }, [detailGame, fixMatchGame, onDetailOpenChange]);
+
+  useEffect(() => {
+    if (gamepadTriggerSeq && gamepadTriggerSeq > 0 && focusedGame && !detailGame && !fixMatchGame) {
+      setDetailGame(focusedGame);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gamepadTriggerSeq]);
+
+  useEffect(() => {
+    if (gamepadBackSeq && gamepadBackSeq > 0) {
+      if (fixMatchGame) setFixMatchGame(null);
+      else if (detailGame) setDetailGame(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gamepadBackSeq]);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const isTyping =
@@ -418,7 +485,7 @@ export function LibraryView({
         searchInputRef.current?.focus();
         return;
       }
-      if (isTyping || filtered.length === 0) return;
+      if (isTyping || filtered.length === 0 || detailGame || fixMatchGame) return;
 
       const idx = Math.max(
         0,
@@ -434,11 +501,15 @@ export function LibraryView({
         const prev = filtered[(idx - 1 + filtered.length) % filtered.length];
         handleSelectKey(gameKey(prev));
         playConsoleSelectSound(soundEnabled);
+      } else if (e.key === "Enter" && focusedGame && target === document.body) {
+        e.preventDefault();
+        setDetailGame(focusedGame);
+        playConsoleSelectSound(soundEnabled);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [filtered, focusedGameKey, handleSelectKey, soundEnabled]);
+  }, [filtered, focusedGame, focusedGameKey, detailGame, fixMatchGame, handleSelectKey, soundEnabled]);
 
   const heroArtUrl = useCachedImageDataUrl(
     focusedGame?.metadata?.heroPath ?? focusedGame?.metadata?.coverPath,
@@ -854,12 +925,24 @@ export function LibraryView({
                 dynamicAmbientLighting={dynamicAmbientLighting}
                 onHoverKey={handleHoverKey}
                 onSelectKey={handleSelectKey}
+                onOpenDetail={setDetailGame}
                 onArchiveGame={onArchiveGame}
                 onRestoreArchivePath={onRestoreArchivePath}
               />
             );
           })}
         </div>
+      )}
+
+      {detailGame && (
+        <GameDetailModal
+          game={detailGame}
+          onClose={() => setDetailGame(null)}
+          onArchiveGame={onArchiveGame}
+          onRestoreArchivePath={onRestoreArchivePath}
+          onPrintBoxArt={onPrintBoxArt}
+          onFixMatch={(g) => setFixMatchGame(g)}
+        />
       )}
 
       {fixMatchGame && (

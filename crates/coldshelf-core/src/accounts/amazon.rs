@@ -1,22 +1,28 @@
-//! Clean-room Amazon Games OAuth/PKCE Webview flow + local `ProductDetails.sqlite` &
-//! `GameInstallInfo.sqlite` catalog reconciliation.
+//! Clean-room Amazon Games Device Registration + PKCE S256 OAuth flow +
+//! paginated `gaming.amazon.com/api/distribution/entitlements` client + local SQLite fallback.
 
-use crate::model::OwnedCloudGame;
+use crate::accounts::{emit_progress, SyncProgressFn};
+use crate::error::{ColdShelfError, Result};
+use crate::model::{OwnedCloudGame, Platform, StoreKind};
 use crate::stores::amazon::AmazonAdapter;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
+use std::time::Duration;
 use uuid::Uuid;
 
-const AMAZON_OA_CLIENT_ID: &str = "amzn1.application-oa-client.8f94d1e2b4b14b3aa6e1b2d56e9c4012";
-const AMAZON_REDIRECT_URI: &str = "https://www.amazon.com/ap/maplanding";
+pub const AMAZON_DEVICE_TYPE: &str = "A2UMVHOX7UP4V7";
+pub const AMAZON_APP_NAME: &str = "AGSLauncher for Windows";
+pub const AMAZON_APP_VERSION: &str = "1.0.0";
+const AMAZON_RETURN_TO: &str = "https://www.amazon.com/";
 
-/// PKCE parameters for opening the official Amazon login page inside ColdShelf's auth webview.
+/// PKCE + Device Registration parameters for opening the official Amazon login page.
 #[derive(Debug, Clone)]
 pub struct AmazonPkceChallenge {
     pub verifier: String,
     pub challenge: String,
-    pub state: String,
+    pub device_serial: String,
+    pub client_id_hex: String,
     pub auth_url: String,
 }
 
@@ -25,6 +31,20 @@ pub enum AmazonRedirectOutcome {
     Code(String),
     Error(String),
     NotFinal,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AmazonDeviceTokens {
+    pub access_token: String,
+    pub refresh_token: Option<String>,
+    pub customer_name: Option<String>,
+    pub device_serial: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct AmazonEntitlementsPage {
+    pub games: Vec<OwnedCloudGame>,
+    pub next_token: Option<String>,
 }
 
 fn base64url_nopad(bytes: &[u8]) -> String {
@@ -46,33 +66,53 @@ fn base64url_nopad(bytes: &[u8]) -> String {
     out
 }
 
-/// Generates PKCE S256 verifier/challenge pair and official Amazon OAuth login URL.
+fn hex_encode_lower(bytes: &[u8]) -> String {
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        s.push_str(&format!("{b:02x}"));
+    }
+    s
+}
+
+/// Generates PKCE S256 verifier/challenge + Device Registration client_id and official Amazon signin URL.
 pub fn build_pkce_challenge() -> AmazonPkceChallenge {
     let verifier_raw = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     let mut hasher = Sha256::new();
     hasher.update(verifier_raw.as_bytes());
     let challenge = base64url_nopad(&hasher.finalize());
-    let state = Uuid::new_v4().simple().to_string();
+
+    let device_serial = Uuid::new_v4().simple().to_string();
+    let client_id_src = format!("{device_serial}#{AMAZON_DEVICE_TYPE}");
+    let client_id_hex = hex_encode_lower(client_id_src.as_bytes());
+    let oa2_client_id = format!("device:{client_id_hex}");
 
     let auth_url = reqwest::Url::parse_with_params(
-        "https://www.amazon.com/ap/oa",
+        "https://www.amazon.com/ap/signin",
         &[
-            ("client_id", AMAZON_OA_CLIENT_ID),
-            ("scope", "profile"),
-            ("response_type", "code"),
-            ("redirect_uri", AMAZON_REDIRECT_URI),
-            ("code_challenge", challenge.as_str()),
-            ("code_challenge_method", "S256"),
-            ("state", state.as_str()),
+            ("openid.ns", "http://specs.openid.net/auth/2.0"),
+            ("openid.claimed_id", "http://specs.openid.net/auth/2.0/identifier_select"),
+            ("openid.identity", "http://specs.openid.net/auth/2.0/identifier_select"),
+            ("openid.mode", "checkid_setup"),
+            ("openid.assoc_handle", "amzn_sonic_games_launcher"),
+            ("openid.return_to", AMAZON_RETURN_TO),
+            ("pageId", "amzn_sonic_games_launcher"),
+            ("openid.pape.max_auth_age", "0"),
+            ("openid.oa2.response_type", "code"),
+            ("openid.oa2.scope", "device_auth_access"),
+            ("openid.oa2.client_id", oa2_client_id.as_str()),
+            ("openid.oa2.code_challenge", challenge.as_str()),
+            ("openid.oa2.code_challenge_method", "S256"),
+            ("language", "en_US"),
         ],
     )
     .map(|u| u.to_string())
-    .unwrap_or_else(|_| "https://www.amazon.com/ap/oa".to_owned());
+    .unwrap_or_else(|_| "https://www.amazon.com/ap/signin".to_owned());
 
     AmazonPkceChallenge {
         verifier: verifier_raw,
         challenge,
-        state,
+        device_serial,
+        client_id_hex,
         auth_url,
     }
 }
@@ -112,6 +152,245 @@ pub fn extract_amazon_auth_result(url: &str) -> AmazonRedirectOutcome {
     AmazonRedirectOutcome::NotFinal
 }
 
+/// Parses `https://api.amazon.com/auth/register` JSON response into bearer tokens + customer name.
+pub fn parse_device_register_json(body: &str, device_serial: &str) -> Result<AmazonDeviceTokens> {
+    let val: serde_json::Value = serde_json::from_str(body)?;
+    let success = val
+        .get("response")
+        .and_then(|r| r.get("success"))
+        .ok_or_else(|| ColdShelfError::AccountError("Missing Amazon auth register success object".to_owned()))?;
+    let bearer = success
+        .get("tokens")
+        .and_then(|t| t.get("bearer"))
+        .ok_or_else(|| ColdShelfError::AccountError("Missing Amazon bearer tokens".to_owned()))?;
+    let access_token = bearer
+        .get("access_token")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| ColdShelfError::AccountError("Missing Amazon access_token".to_owned()))?
+        .to_owned();
+    let refresh_token = bearer
+        .get("refresh_token")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+    let customer_name = success
+        .get("extensions")
+        .and_then(|e| e.get("customer_info"))
+        .and_then(|c| c.get("name"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+
+    Ok(AmazonDeviceTokens {
+        access_token,
+        refresh_token,
+        customer_name,
+        device_serial: device_serial.to_owned(),
+    })
+}
+
+/// Exchanges an `openid.oa2.authorization_code` + PKCE verifier at `https://api.amazon.com/auth/register`.
+pub fn register_device(auth_code: &str, pkce: &AmazonPkceChallenge) -> Result<AmazonDeviceTokens> {
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+
+    let payload = serde_json::json!({
+        "auth_data": {
+            "authorization_code": auth_code.trim(),
+            "client_domain": "DeviceLegacy",
+            "client_id": pkce.client_id_hex,
+            "code_algorithm": "SHA-256",
+            "code_verifier": pkce.verifier,
+            "use_global_authentication": false,
+        },
+        "registration_data": {
+            "app_name": AMAZON_APP_NAME,
+            "app_version": AMAZON_APP_VERSION,
+            "device_model": "Windows",
+            "device_name": "ColdShelf",
+            "device_serial": pkce.device_serial,
+            "device_type": AMAZON_DEVICE_TYPE,
+            "domain": "Device",
+            "os_version": "10.0"
+        },
+        "requested_extensions": ["customer_info", "device_info"],
+        "requested_token_type": ["bearer", "mac_dms"]
+    });
+
+    let resp = client
+        .post("https://api.amazon.com/auth/register")
+        .json(&payload)
+        .send()
+        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+    if !resp.status().is_success() {
+        return Err(ColdShelfError::AccountError(format!(
+            "Amazon auth register returned HTTP {}",
+            resp.status()
+        )));
+    }
+    let body = resp.text().map_err(|e| ColdShelfError::Http(e.to_string()))?;
+    parse_device_register_json(&body, &pkce.device_serial)
+}
+
+/// Refreshes an Amazon bearer access token using a stored refresh token.
+pub fn refresh_access_token(refresh_token: &str) -> Result<String> {
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+    let payload = serde_json::json!({
+        "app_name": AMAZON_APP_NAME,
+        "app_version": AMAZON_APP_VERSION,
+        "source_token_type": "refresh_token",
+        "source_token": refresh_token.trim(),
+        "requested_token_type": "access_token",
+    });
+    let resp = client
+        .post("https://api.amazon.com/auth/token")
+        .json(&payload)
+        .send()
+        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+    if !resp.status().is_success() {
+        return Err(ColdShelfError::AccountError(format!(
+            "Amazon token refresh returned HTTP {}",
+            resp.status()
+        )));
+    }
+    let val: serde_json::Value = resp
+        .json()
+        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+    val.get("access_token")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .ok_or_else(|| ColdShelfError::AccountError("Missing access_token in Amazon refresh".to_owned()))
+}
+
+/// Parses one page of `https://gaming.amazon.com/api/distribution/entitlements` JSON.
+pub fn parse_entitlements_page_json(body: &str) -> Result<AmazonEntitlementsPage> {
+    let val: serde_json::Value = serde_json::from_str(body)?;
+    let next_token = val
+        .get("nextToken")
+        .or_else(|| val.get("NextToken"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+
+    let arr = val
+        .get("entitlements")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+
+    let mut games = Vec::new();
+    for item in arr {
+        let product = item.get("product").unwrap_or(&item);
+        let id = product
+            .get("id")
+            .or_else(|| item.get("id"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned);
+        let Some(store_app_id) = id else {
+            continue;
+        };
+        let title = product
+            .get("title")
+            .or_else(|| item.get("title"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&store_app_id)
+            .to_owned();
+        games.push(OwnedCloudGame {
+            store: StoreKind::Amazon,
+            store_app_id,
+            title,
+            platform: Platform::Windows,
+        });
+    }
+
+    Ok(AmazonEntitlementsPage { games, next_token })
+}
+
+/// Fetches ALL owned Amazon Games entitlements via `NextToken` pagination.
+pub fn fetch_entitlements_with_progress(
+    access_token: &str,
+    device_serial: &str,
+    progress: Option<SyncProgressFn<'_>>,
+) -> Result<Vec<OwnedCloudGame>> {
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+
+    let mut by_id: BTreeMap<String, OwnedCloudGame> = BTreeMap::new();
+    let mut next_token: Option<String> = None;
+    let mut seen_tokens: HashSet<String> = HashSet::new();
+
+    for page_idx in 1..=100u32 {
+        let mut body = serde_json::json!({
+            "Operation": "GetEntitlements",
+            "clientId": "Sonic",
+            "syncPoint": serde_json::Value::Null,
+            "hardwareHash": device_serial,
+            "maxResults": 500,
+        });
+        if let Some(ref tok) = next_token {
+            body["nextToken"] = serde_json::Value::String(tok.clone());
+        }
+
+        let resp = client
+            .post("https://gaming.amazon.com/api/distribution/entitlements")
+            .header("x-amz-target", "com.amazon.animusdistributionservice.entitlement.AnimusEntitlementsService.GetEntitlements")
+            .header("Content-Encoding", "amz-1.0")
+            .header("x-amzn-token", access_token)
+            .bearer_auth(access_token)
+            .json(&body)
+            .send()
+            .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+
+        if !resp.status().is_success() {
+            return Err(ColdShelfError::AccountError(format!(
+                "Amazon entitlements request returned HTTP {}",
+                resp.status()
+            )));
+        }
+        let text = resp.text().map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        let page = parse_entitlements_page_json(&text)?;
+        for g in page.games {
+            by_id.entry(g.store_app_id.clone()).or_insert(g);
+        }
+        emit_progress(
+            progress,
+            StoreKind::Amazon,
+            "fetching_pages",
+            by_id.len(),
+            None,
+            Some(page_idx),
+            Some(format!("Page {page_idx}: {} games", by_id.len())),
+        );
+
+        match page.next_token {
+            Some(tok) if seen_tokens.insert(tok.clone()) => next_token = Some(tok),
+            _ => break,
+        }
+    }
+
+    let mut out: Vec<OwnedCloudGame> = by_id.into_values().collect();
+    out.sort_by_key(|g| g.title.to_lowercase());
+    Ok(out)
+}
+
 /// Deduplicates and merges cloud-discovered Amazon titles with locally cached SQLite entries.
 pub fn reconcile_amazon_owned_games(
     cloud_games: Vec<OwnedCloudGame>,
@@ -146,12 +425,15 @@ mod tests {
     #[test]
     fn builds_valid_pkce_s256_challenge_and_parses_redirect_outcomes() {
         let pkce = build_pkce_challenge();
-        assert!(pkce.auth_url.contains("code_challenge_method=S256"));
+        assert!(pkce.auth_url.contains("openid.oa2.code_challenge_method=S256"));
+        assert!(pkce.auth_url.contains("openid.oa2.client_id=device%3A"));
         assert!(!pkce.verifier.is_empty());
         assert!(!pkce.challenge.contains('='));
 
         assert_eq!(
-            extract_amazon_auth_result("https://www.amazon.com/ap/maplanding?code=amzn_code_42"),
+            extract_amazon_auth_result(
+                "https://www.amazon.com/?openid.oa2.authorization_code=amzn_code_42"
+            ),
             AmazonRedirectOutcome::Code("amzn_code_42".to_owned())
         );
         assert_eq!(
@@ -164,6 +446,40 @@ mod tests {
             extract_amazon_auth_result("https://www.amazon.com/ap/signin"),
             AmazonRedirectOutcome::NotFinal
         );
+    }
+
+    #[test]
+    fn parses_device_register_and_paginated_entitlements_json() {
+        let reg_json = r#"{
+            "response": {
+                "success": {
+                    "tokens": {
+                        "bearer": {
+                            "access_token": "Atna|amazon_tok",
+                            "refresh_token": "Atnr|amazon_ref"
+                        }
+                    },
+                    "extensions": {
+                        "customer_info": { "name": "Prime Collector" }
+                    }
+                }
+            }
+        }"#;
+        let tokens = parse_device_register_json(reg_json, "serial-001").unwrap();
+        assert_eq!(tokens.access_token, "Atna|amazon_tok");
+        assert_eq!(tokens.refresh_token.as_deref(), Some("Atnr|amazon_ref"));
+        assert_eq!(tokens.customer_name.as_deref(), Some("Prime Collector"));
+
+        let page1 = r#"{
+            "entitlements": [
+                {"id":"ent-1","product":{"id":"amzn-100","title":"10 Second Ninja X"}}
+            ],
+            "nextToken": "page_2_tok"
+        }"#;
+        let parsed = parse_entitlements_page_json(page1).unwrap();
+        assert_eq!(parsed.games.len(), 1);
+        assert_eq!(parsed.games[0].title, "10 Second Ninja X");
+        assert_eq!(parsed.next_token.as_deref(), Some("page_2_tok"));
     }
 
     #[test]

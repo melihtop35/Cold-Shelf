@@ -189,6 +189,21 @@ export function DriveAndIsoSelector({
             </div>
           </div>
 
+          {bestFit.advisor.isMostlyIncompressible && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+              <span>{t("views.archive.incompressibleHint")}</span>
+              {compressionLevel > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setCompressionLevel(1)}
+                  className="shrink-0 rounded-sm border border-amber-400/60 bg-amber-500 px-2.5 py-1 font-mono text-[11px] font-bold text-zinc-950 hover:bg-amber-400"
+                >
+                  {t("views.archive.switchZstdFastButton")}
+                </button>
+              )}
+            </div>
+          )}
+
           {bestFit.recommendedMountPath && bestFit.recommendedLabel ? (
             <div className="flex items-center gap-2 rounded-sm border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs font-medium text-emerald-200">
               <Sparkles className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />

@@ -311,3 +311,47 @@ Chronological log of architectural decisions, implementation milestones, verific
 - `npm test` (Vitest): **4 test files, 21 tests passed** (`ambientPalette.test.ts` 7, `i18n.parity.test.ts` 1, `stability.and.fixmatch.test.tsx` 3, `app.userflow.test.tsx` 10).
 - `npm run build`: exit 0 (`dist/` built cleanly in `2.81s`).
 - Host safety verified: zero writes outside workspace / `tempfile::tempdir()`.
+
+---
+
+## Phase 2.11 — Playnite-Grade Store Auth/Sync Overhaul, Live Sync Progress, Aspect-Aware Artwork, Game Detail Drawer & Advisor Ceiling Fix
+
+### 1. Part A — Smart Media Advisor Incompressible Ceiling Fix (`crates/coldshelf-core/src/advisor/mod.rs`, `DriveAndIsoSelector.tsx`)
+- **Root Cause:** Applying a flat `1.12x` safety multiplier capped at `1.03x` caused already-compressed/encrypted games (~0.99 sampled ratio) to display `103.0%` (`> original_bytes`), even though Zstd emits uncompressed raw blocks (~0.1–0.2% framing + tar headers) for incompressible data.
+- **Fix:**
+  - Computed realistic tar + Zstd frame ceiling: `max_possible_archive_bytes = original_bytes + (original_bytes / 500) + (file_count * 1024) + 65_536`, applying `+12%` sampling safety margin ONLY when `base_ratio < 0.96` and clamping strictly to `<= max_possible_archive_bytes` (max `1.005` ratio).
+  - Added `is_mostly_incompressible: bool` (`estimated_ratio >= 0.96`) to `MediaAdvisorReport`, surfacing an amber tip banner in `DriveAndIsoSelector.tsx` with a one-click `Use Fast Zstd-1` button when `compressionLevel > 1`.
+
+### 2. Part B — Aspect-Ratio-Aware Artwork Pipeline, Multi-Source Search & Game Detail Modal
+- **Header-Only Dimension Inspection & Portrait Preference (`coldshelf-core::metadata`):**
+  - Added `inspect_image_dimensions_bytes`, `inspect_image_dimensions_path`, `classify_cover_aspect`, and `is_preferred_portrait` (`height > width`, `0.50..=0.88`) using `image::ImageReader`.
+  - Expanded vertical poster sources with Lutris Public Keyless API (`lutris.net/api/games`), PCGamingWiki Cargo cross-store Steam/GOG ID hints, GOG v2/catalog `boxArtImage`/`coverVertical` preference, and Microsoft Store `Poster`/`BoxArt` `Height > Width` filtering, keeping landscape banners strictly as fallback if no vertical poster exists.
+  - Added `CoverAspect` (`portrait | landscape | square`), `cover_aspect`, `cover_width`, `cover_height` to `GameRichMetadata` and SQLite `game_metadata`, bumping `CURRENT_METADATA_SCHEMA_VERSION = 3` so previously cached wide/mis-cropped covers re-fetch cleanly.
+- **Anti-Cropping Landscape Rendering & Fix Match Fixes:**
+  - Updated `LibraryView.tsx` (`PosterCard`) and `PrintStudioView.tsx` / `BoxArtSvgCanvas.tsx` (2D SVG & 3D preview) to render landscape covers with a blurred ambient background copy behind an uncropped centered `object-contain` / `xMidYMid meet` foreground.
+  - Fixed `FixMetadataModal.tsx` Steam candidate thumbnails via `previewUrl` / `heroUrl` / Steam `header.jpg` fallback cycling on `onError` + `referrerPolicy="no-referrer"`, and filtered out `< 25%` low-confidence noise when higher-scoring candidates exist.
+- **Interactive Game Detail Modal (`src/components/GameDetailModal.tsx`):**
+  - Clicking any game card (or pressing `Enter` / Gamepad `A` while focused) opens `GameDetailModal` with full-bleed Hero Banner, Logo, Poster, Developer/Publisher/Year/Genres/Description, hardware & store telemetry (`Store`, `AppID`, `Status`, `Install Size`, `Install Path`, `Physical Shelf / Vault`), and direct actions (`Archive to Cold Storage`, `Restore from Shelf`, `Design Box Art`, `Fix Metadata Match`, `Open Install Folder`), closing on `Esc`, Gamepad `B`, or backdrop click.
+
+### 3. Part C — Live Sync Progress & Playnite-Grade Store Auth/Sync Overhaul
+- **Live Progress Stream & UI Fixes (`src-tauri`, `TopConsoleBar.tsx`, `AccountsSettings.tsx`):**
+  - Added `AccountSyncProgress` (`coldshelf://account-sync-progress`) emitted across `auth_webview.rs` and `commands/accounts.rs`, displaying real-time game counts and page progress in both `TopConsoleBar` and the syncing store card in `AccountsSettings`.
+  - Fixed `AccountsSettings` `authBanner` (`latestRef` subscription stability + `tone: "success" | "warning" | "error"`): cancelled logins and local fallback warnings render in amber warning styling with `<AlertTriangle />`, never green success.
+- **OAuth Popups & User-Agent (`src-tauri/src/auth_webview.rs`):**
+  - Added `on_new_window` (`NewWindowResponse::Create`) sharing the store's isolated `data_directory` and `MODERN_DESKTOP_UA` so Google/Apple/Microsoft SSO popups (e.g., GOG "Sign in with Google") open and complete cleanly.
+- **Store Sync Overhauls (`crates/coldshelf-core/src/accounts/*`):**
+  - **Steam:** Extracts `webapi_token` from `store.steampowered.com/pointssummary/ajaxgetasyncconfig`, queries `GetOwnedGames/v1` with `skip_unvetted_apps=0`, and falls back automatically to `rgGames` / authenticated `steamcommunity.com/profiles/{id}/games/?tab=all` HTML parsing on 401/403.
+  - **Epic Games:** Full `nextCursor` pagination on `library-service.live.use1a.on.epicgames.com/library/api/public/items?includeMetadata=true`, filters out Unreal Engine (`namespace == "ue"`) and DLC/addon entries, merges launcher assets, and displays real `displayName` instead of raw UUIDs.
+  - **Xbox:** Requests `maxItems=1000` + continuation tokens from TitleHub without over-filtering PC/Game Pass titles, queries `collections.mp.microsoft.com/v7.0/beneficiaries/me/products`, and deduplicates across local/TitleHub/Collections by `StoreId`/`TitleId`/normalized title.
+  - **EA App:** Uses `ORIGIN_JS_SDK` -> `nucleus:rest` OAuth token extraction and queries `service-aggregation-layer.juno.ea.com/graphql` (with `gateway.ea.com` + `consolidatedentitlements` fallback).
+  - **Ubisoft Connect:** Uses `connect.ubisoft.com/login` with `Ubi-AppId` (`314d4fef-e568-454a-ae06-43e3bece12a6`) and `Ubi-RequestedPlatformType: uplay`, querying `public-ubiservices.ubi.com` owned applications with actionable error diagnostics.
+  - **Amazon Games:** Implements Device Registration (`A2UMVHOX7UP4V7`) + PKCE S256 (`/ap/signin` -> `api.amazon.com/auth/register`) and `NextToken`-paginated `gaming.amazon.com/api/distribution/entitlements` while preserving local `ProductDetails.sqlite` fallback.
+
+### 4. Verification Gates (PASSED — 2026-11-26)
+- `npm run typecheck` (`tsc --noEmit`): exit 0 (0 errors).
+- `npm test` (Vitest): **4 test files, 23 tests passed** (`ambientPalette.test.ts` 7, `i18n.parity.test.ts` 1, `stability.and.fixmatch.test.tsx` 5, `app.userflow.test.tsx` 10).
+- `npm run build` (`vite build`): exit 0 (`dist/` built cleanly in `2.43s`).
+- `cargo test --workspace -j 1`: **81 Rust tests passed, 0 failed** (`74` `coldshelf-core` unit tests + `5` `roundtrip` integration tests + `2` `ipc_contract` tests verifying `src/types/generated/ipc-types.ts` parity), all strictly inside `tempfile::tempdir()`.
+- `cargo clippy --workspace --all-targets -- -D warnings`: exit 0 (`0 errors, 0 warnings`).
+- Non-test `.unwrap()` / `.expect()` audit across `crates/coldshelf-core/src` and `src-tauri/src`: **0 occurrences**.
+- Host safety verified: zero writes outside workspace / `tempfile::tempdir()`.

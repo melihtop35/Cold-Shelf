@@ -2,22 +2,32 @@ use crate::commands::library::trigger_background_metadata_enrichment;
 use crate::diagnostics::append_log;
 use crate::state::AppState;
 use coldshelf_core::accounts::{
-    amazon, ea, epic, gog, link_amazon_with_fallback, link_ea_session, link_epic_account,
-    link_gog_account, link_playstation_session, link_steam_session, link_ubisoft_session,
-    link_xbox_oauth_code, link_xbox_session, playstation, ubisoft, xbox,
+    amazon, ea, epic, gog, link_amazon_oauth_with_progress, link_amazon_with_fallback,
+    link_ea_session_with_progress, link_epic_account_with_progress, link_gog_account_with_progress,
+    link_playstation_session, link_steam_session_with_progress, link_ubisoft_session_with_progress,
+    link_xbox_oauth_code_with_progress, link_xbox_session, playstation, ubisoft, xbox,
 };
-use coldshelf_core::{ColdShelfCatalog, LinkedAccountInfo, StoreKind};
+use coldshelf_core::{AccountSyncProgress, ColdShelfCatalog, LinkedAccountInfo, StoreKind};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
+use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Emitter, Manager, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 const AUTH_CALLBACK_HOST: &str = "coldshelf.internal";
+const MODERN_DESKTOP_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+static AMAZON_PKCE_PENDING: std::sync::OnceLock<Mutex<Option<amazon::AmazonPkceChallenge>>> =
+    std::sync::OnceLock::new();
+
+fn amazon_pkce_slot() -> &'static Mutex<Option<amazon::AmazonPkceChallenge>> {
+    AMAZON_PKCE_PENDING.get_or_init(|| Mutex::new(None))
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -85,6 +95,18 @@ pub fn wipe_auth_session_dir(app: &AppHandle, base_dir: &Path, store: StoreKind)
 fn steam_init_script() -> &'static str {
     r#"(function () {
   var sent = false;
+  var fetchedCfg = false;
+  function emitSteam(steamId, persona, token, gamesJson) {
+    if (sent) return;
+    sent = true;
+    var q = new URLSearchParams();
+    q.set('store', 'steam');
+    q.set('steamid', String(steamId));
+    if (persona) q.set('persona', String(persona));
+    if (token) q.set('token', String(token));
+    if (gamesJson) q.set('games', String(gamesJson));
+    window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
+  }
   function tryExtractSteam() {
     if (sent) return;
     var host = (window.location.hostname || '').toLowerCase();
@@ -128,22 +150,38 @@ fn steam_init_script() -> &'static str {
           var gl = JSON.parse(glRaw);
           if (Array.isArray(gl && gl.rgGames)) {
             gamesJson = JSON.stringify(
-              gl.rgGames.slice(0, 1500).map(function (g) { return { appid: g.appid, name: g.name }; })
+              gl.rgGames.slice(0, 2500).map(function (g) { return { appid: g.appid, name: g.name }; })
             );
           }
         }
       } catch (_) {}
     }
 
-    if (steamId && (token || gamesJson)) {
-      sent = true;
-      var q = new URLSearchParams();
-      q.set('store', 'steam');
-      q.set('steamid', steamId);
-      if (persona) q.set('persona', persona);
-      if (token) q.set('token', token);
-      if (!token && gamesJson) q.set('games', gamesJson);
-      window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
+    if (steamId && token) {
+      emitSteam(steamId, persona, token, gamesJson);
+      return;
+    }
+
+    if (host.endsWith('steampowered.com') && !fetchedCfg && window.fetch) {
+      fetchedCfg = true;
+      window.fetch('https://store.steampowered.com/pointssummary/ajaxgetasyncconfig', { credentials: 'include' })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          var tok = d && d.data && d.data.webapi_token;
+          if (tok && steamId) {
+            emitSteam(steamId, persona, tok, gamesJson);
+          } else if (steamId && gamesJson) {
+            emitSteam(steamId, persona, '', gamesJson);
+          } else if (steamId) {
+            window.location.href = 'https://steamcommunity.com/profiles/' + steamId + '/games/?tab=all';
+          }
+        })
+        .catch(function () {});
+      return;
+    }
+
+    if (steamId && gamesJson) {
+      emitSteam(steamId, persona, '', gamesJson);
       return;
     }
 
@@ -151,15 +189,9 @@ fn steam_init_script() -> &'static str {
       window.fetch('https://steamcommunity.com/chat/clientjstoken', { credentials: 'include' })
         .then(function (r) { return r.json(); })
         .then(function (d) {
-          if (d && d.logged_in && d.steamid && d.token && !sent) {
-            sent = true;
-            var q = new URLSearchParams();
-            q.set('store', 'steam');
-            q.set('steamid', String(d.steamid));
-            if (d.account_name) q.set('persona', String(d.account_name));
-            q.set('token', String(d.token));
-            window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
-          } else if (d && d.logged_in && path.indexOf('/games') === -1 && !sent) {
+          if (d && d.logged_in && d.steamid && d.token) {
+            emitSteam(d.steamid, d.account_name || '', d.token, gamesJson);
+          } else if (d && d.logged_in && path.indexOf('/games') === -1) {
             window.location.href = 'https://steamcommunity.com/my/games/?tab=all';
           }
         })
@@ -204,22 +236,51 @@ fn ea_init_script() -> &'static str {
     if (sent) return;
     var host = (window.location.hostname || '').toLowerCase();
     var path = window.location.pathname || '';
-    if ((host === 'www.ea.com' || host.endsWith('.ea.com')) && host !== 'signin.ea.com' && host !== 'accounts.ea.com' && path.indexOf('/login') === -1) {
+    var hash = window.location.hash || '';
+    if (hash.indexOf('access_token=') !== -1) {
+      var hp = new URLSearchParams(hash.slice(1));
+      var hTok = hp.get('access_token');
+      if (hTok) {
+        sent = true;
+        var q = new URLSearchParams();
+        q.set('store', 'ea');
+        q.set('token', hTok);
+        window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
+        return;
+      }
+    }
+    if (host === 'accounts.ea.com' && path.indexOf('/connect/auth') === 0) {
+      var text = (document.body && (document.body.innerText || document.body.textContent)) || '';
+      if (text.indexOf('access_token') !== -1) {
+        try {
+          var parsed = JSON.parse(text);
+          if (parsed && parsed.access_token) {
+            sent = true;
+            var q2 = new URLSearchParams();
+            q2.set('store', 'ea');
+            q2.set('token', String(parsed.access_token));
+            window.location.href = 'https://coldshelf.internal/auth-callback?' + q2.toString();
+            return;
+          }
+        } catch (_) {}
+      }
+    }
+    if ((host === 'www.ea.com' || host === 'myaccount.ea.com' || host.endsWith('.ea.com')) && host !== 'signin.ea.com' && host !== 'accounts.ea.com' && path.indexOf('/login') === -1) {
       var label = '';
       var el = document.querySelector('[data-ea-id], [data-testid="profile-username"], .ea-username');
       if (el) label = (el.textContent || el.getAttribute('data-ea-id') || '').trim();
       var hasSessionCookie = document.cookie.indexOf('remid=') !== -1 || document.cookie.indexOf('sid=') !== -1 || Boolean(label);
       if (hasSessionCookie) {
         sent = true;
-        var q = new URLSearchParams();
-        q.set('store', 'ea');
-        if (label) q.set('label', label);
-        window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
+        var q3 = new URLSearchParams();
+        q3.set('store', 'ea');
+        if (label) q3.set('label', label);
+        window.location.href = 'https://coldshelf.internal/auth-callback?' + q3.toString();
       }
     }
   }
   window.addEventListener('DOMContentLoaded', tryExtractEa);
-  setInterval(tryExtractEa, 1200);
+  setInterval(tryExtractEa, 900);
 })();"#
 }
 
@@ -231,21 +292,41 @@ fn ubisoft_init_script() -> &'static str {
     var host = (window.location.hostname || '').toLowerCase();
     var path = window.location.pathname || '';
     if (host.endsWith('ubisoft.com') && path.indexOf('/login') === -1) {
+      var ticket = '';
+      var sessionId = '';
+      var userId = '';
       var label = '';
+      try {
+        for (var i = 0; i < window.localStorage.length; i++) {
+          var k = window.localStorage.key(i) || '';
+          var v = window.localStorage.getItem(k) || '';
+          if (v && v.charAt(0) === '{') {
+            try {
+              var obj = JSON.parse(v);
+              if (obj.ticket) ticket = String(obj.ticket);
+              if (obj.sessionId) sessionId = String(obj.sessionId);
+              if (obj.userId) userId = String(obj.userId);
+              if (obj.nameOnPlatform || obj.username) label = String(obj.nameOnPlatform || obj.username);
+            } catch (_) {}
+          }
+        }
+      } catch (_) {}
       var el = document.querySelector('[data-testid="username"], .username, .ubi-username');
-      if (el) label = (el.textContent || '').trim();
-      var hasSession = Boolean(label) || (window.localStorage && (window.localStorage.getItem('ubi-session') || window.localStorage.getItem('token')));
-      if (hasSession) {
+      if (!label && el) label = (el.textContent || '').trim();
+      if (ticket || label) {
         sent = true;
         var q = new URLSearchParams();
         q.set('store', 'ubisoft');
         if (label) q.set('label', label);
+        if (ticket) q.set('token', ticket);
+        if (sessionId) q.set('session_id', sessionId);
+        if (userId) q.set('user_id', userId);
         window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
       }
     }
   }
   window.addEventListener('DOMContentLoaded', tryExtractUbisoft);
-  setInterval(tryExtractUbisoft, 1200);
+  setInterval(tryExtractUbisoft, 1000);
 })();"#
 }
 
@@ -312,6 +393,10 @@ fn emit_auth_result(app: &AppHandle, payload: AccountAuthEventPayload) {
     let _ = app.emit("coldshelf://account-auth-result", payload);
 }
 
+fn emit_sync_progress(app: &AppHandle, payload: AccountSyncProgress) {
+    let _ = app.emit("coldshelf://account-sync-progress", payload);
+}
+
 fn finalize_auth_in_background(
     app: AppHandle,
     store: StoreKind,
@@ -326,23 +411,37 @@ fn finalize_auth_in_background(
             .map(|s| (s.amazon_paths.clone(), s.ea_paths.clone(), s.ubisoft_paths.clone()))
             .unwrap_or_default();
 
+        let app_prog = app.clone();
+        let progress_cb = move |p: AccountSyncProgress| {
+            emit_sync_progress(&app_prog, p);
+        };
+
         let result: Result<(LinkedAccountInfo, bool), String> = (|| match store {
             StoreKind::Steam => {
                 let steam_id = params.get("steamid").map(String::as_str).unwrap_or("");
                 let persona = params.get("persona").map(String::as_str);
                 let token = params.get("token").map(String::as_str);
+                let cookie = params.get("cookie").map(String::as_str);
                 let games = params.get("games").map(String::as_str);
                 let mut catalog = ColdShelfCatalog::open(&state.catalog_path)
                     .map_err(|e| e.to_string())?;
-                link_steam_session(&mut catalog, steam_id, persona, token, games)
-                    .map(|(info, _)| (info, false))
-                    .map_err(|e| e.to_string())
+                link_steam_session_with_progress(
+                    &mut catalog,
+                    steam_id,
+                    persona,
+                    token,
+                    cookie,
+                    games,
+                    Some(&progress_cb),
+                )
+                .map(|(info, _)| (info, false))
+                .map_err(|e| e.to_string())
             }
             StoreKind::Gog => {
                 let code = params.get("code").map(String::as_str).unwrap_or("");
                 let mut catalog = ColdShelfCatalog::open(&state.catalog_path)
                     .map_err(|e| e.to_string())?;
-                link_gog_account(&mut catalog, code)
+                link_gog_account_with_progress(&mut catalog, code, Some(&progress_cb))
                     .map(|(info, _)| (info, false))
                     .map_err(|e| e.to_string())
             }
@@ -350,17 +449,51 @@ fn finalize_auth_in_background(
                 let code = params.get("code").map(String::as_str).unwrap_or("");
                 let mut catalog = ColdShelfCatalog::open(&state.catalog_path)
                     .map_err(|e| e.to_string())?;
-                link_epic_account(&mut catalog, code)
+                link_epic_account_with_progress(&mut catalog, code, Some(&progress_cb))
                     .map(|(info, _)| (info, false))
                     .map_err(|e| e.to_string())
             }
             StoreKind::Amazon => {
                 let mut catalog = ColdShelfCatalog::open(&state.catalog_path)
                     .map_err(|e| e.to_string())?;
-                let is_fallback = amazon_error_note.is_some();
-                link_amazon_with_fallback(&mut catalog, &amazon_paths, Vec::new(), amazon_error_note)
+                let pending_pkce = amazon_pkce_slot()
+                    .lock()
+                    .ok()
+                    .and_then(|mut guard| guard.take());
+                if let (Some(code), Some(pkce)) = (
+                    params.get("code").map(String::as_str).filter(|s| !s.is_empty()),
+                    pending_pkce,
+                ) {
+                    match link_amazon_oauth_with_progress(
+                        &mut catalog,
+                        code,
+                        &pkce,
+                        &amazon_paths,
+                        Some(&progress_cb),
+                    ) {
+                        Ok((info, _)) => Ok((info, false)),
+                        Err(err) => link_amazon_with_fallback(
+                            &mut catalog,
+                            &amazon_paths,
+                            Vec::new(),
+                            Some(format!(
+                                "Amazon API sync fallback ({err}); synced local Amazon Games catalog."
+                            )),
+                        )
+                        .map(|(info, _)| (info, true))
+                        .map_err(|e| e.to_string()),
+                    }
+                } else {
+                    let is_fallback = amazon_error_note.is_some();
+                    link_amazon_with_fallback(
+                        &mut catalog,
+                        &amazon_paths,
+                        Vec::new(),
+                        amazon_error_note,
+                    )
                     .map(|(info, _)| (info, is_fallback))
                     .map_err(|e| e.to_string())
+                }
             }
             StoreKind::Ea => {
                 let label = params.get("label").map(String::as_str);
@@ -368,25 +501,43 @@ fn finalize_auth_in_background(
                 let games = params.get("games").map(String::as_str);
                 let mut catalog = ColdShelfCatalog::open(&state.catalog_path)
                     .map_err(|e| e.to_string())?;
-                link_ea_session(&mut catalog, label, token, games, &ea_paths)
-                    .map(|(info, _)| (info, false))
-                    .map_err(|e| e.to_string())
+                link_ea_session_with_progress(
+                    &mut catalog,
+                    label,
+                    token,
+                    games,
+                    &ea_paths,
+                    Some(&progress_cb),
+                )
+                .map(|(info, _)| (info, false))
+                .map_err(|e| e.to_string())
             }
             StoreKind::Ubisoft => {
                 let label = params.get("label").map(String::as_str);
                 let token = params.get("token").map(String::as_str);
+                let session_id = params.get("session_id").map(String::as_str);
+                let user_id = params.get("user_id").map(String::as_str);
                 let games = params.get("games").map(String::as_str);
                 let mut catalog = ColdShelfCatalog::open(&state.catalog_path)
                     .map_err(|e| e.to_string())?;
-                link_ubisoft_session(&mut catalog, label, token, games, &ubisoft_paths)
-                    .map(|(info, _)| (info, false))
-                    .map_err(|e| e.to_string())
+                link_ubisoft_session_with_progress(
+                    &mut catalog,
+                    label,
+                    token,
+                    session_id,
+                    user_id,
+                    games,
+                    &ubisoft_paths,
+                    Some(&progress_cb),
+                )
+                .map(|(info, _)| (info, false))
+                .map_err(|e| e.to_string())
             }
             StoreKind::Xbox => {
                 let mut catalog = ColdShelfCatalog::open(&state.catalog_path)
                     .map_err(|e| e.to_string())?;
                 if let Some(code) = params.get("code").map(String::as_str).filter(|s| !s.is_empty()) {
-                    link_xbox_oauth_code(&mut catalog, code)
+                    link_xbox_oauth_code_with_progress(&mut catalog, code, Some(&progress_cb))
                         .map(|(info, _)| (info, false))
                         .map_err(|e| e.to_string())
                 } else {
@@ -417,6 +568,17 @@ fn finalize_auth_in_background(
             Ok((info, is_fallback)) => {
                 if let Err(e) = state.upsert_linked_account(info.clone()) {
                     append_log("ERROR", "auth_webview", &e);
+                    emit_sync_progress(
+                        &app,
+                        AccountSyncProgress {
+                            store,
+                            stage: "error".to_owned(),
+                            fetched_count: 0,
+                            total_estimated: None,
+                            current_page: None,
+                            message: Some(e.clone()),
+                        },
+                    );
                     emit_auth_result(
                         &app,
                         AccountAuthEventPayload {
@@ -445,6 +607,17 @@ fn finalize_auth_in_background(
             }
             Err(err) => {
                 append_log("WARN", "auth_webview", &format!("{}: {err}", store.as_str()));
+                emit_sync_progress(
+                    &app,
+                    AccountSyncProgress {
+                        store,
+                        stage: "error".to_owned(),
+                        fetched_count: 0,
+                        total_estimated: None,
+                        current_page: None,
+                        message: Some(err.clone()),
+                    },
+                );
                 emit_auth_result(
                     &app,
                     AccountAuthEventPayload {
@@ -495,7 +668,7 @@ pub async fn open_store_login_webview(
     let (title, start_url_str, init_script) = match store {
         StoreKind::Steam => (
             "ColdShelf — Sign in with Steam",
-            "https://steamcommunity.com/login/home/?goto=%2Fmy%2Fgames%2F%3Ftab%3Dall".to_owned(),
+            "https://store.steampowered.com/login/?redir=account%2F".to_owned(),
             Some(steam_init_script()),
         ),
         StoreKind::Gog => (
@@ -508,11 +681,14 @@ pub async fn open_store_login_webview(
             epic::authorization_url().to_owned(),
             Some(epic_init_script()),
         ),
-        StoreKind::Amazon => (
-            "ColdShelf — Sign in with Amazon Games",
-            amazon::build_pkce_challenge().auth_url,
-            None,
-        ),
+        StoreKind::Amazon => {
+            let pkce = amazon::build_pkce_challenge();
+            let url = pkce.auth_url.clone();
+            if let Ok(mut guard) = amazon_pkce_slot().lock() {
+                *guard = Some(pkce);
+            }
+            ("ColdShelf — Sign in with Amazon Games", url, None)
+        }
         StoreKind::Ea => (
             "ColdShelf — Sign in with EA Games",
             ea::login_url().to_owned(),
@@ -541,8 +717,13 @@ pub async fn open_store_login_webview(
     let handled_nav = Arc::clone(&handled);
     let handled_close = Arc::clone(&handled);
     let app_nav = app.clone();
+    let app_popup = app.clone();
     let app_close = app.clone();
     let label_nav = label.clone();
+    let label_popup_prefix = label.clone();
+    let label_close_popups = label.clone();
+    let session_dir_popup = session_dir.clone();
+    let popup_seq = Arc::new(AtomicU32::new(1));
 
     let (tx, rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
     let app_for_build = app.clone();
@@ -552,7 +733,31 @@ pub async fn open_store_login_webview(
                 .title(title)
                 .inner_size(980.0, 760.0)
                 .center()
+                .user_agent(MODERN_DESKTOP_UA)
                 .data_directory(session_dir)
+                .on_new_window(move |url, features| {
+                    let seq = popup_seq.fetch_add(1, Ordering::Relaxed);
+                    let popup_label = format!("{label_popup_prefix}-popup-{seq}");
+                    let Ok(blank_url) = Url::parse("about:blank") else {
+                        return NewWindowResponse::Deny;
+                    };
+                    let popup_builder = WebviewWindowBuilder::new(
+                        &app_popup,
+                        &popup_label,
+                        WebviewUrl::External(blank_url),
+                    )
+                    .window_features(features)
+                    .title(url.as_str())
+                    .user_agent(MODERN_DESKTOP_UA)
+                    .data_directory(session_dir_popup.clone());
+                    match popup_builder.build() {
+                        Ok(window) => NewWindowResponse::Create { window },
+                        Err(err) => {
+                            append_log("WARN", "auth_webview_popup", &err.to_string());
+                            NewWindowResponse::Deny
+                        }
+                    }
+                })
                 .on_navigation(move |url| {
                     let url_str = url.as_str();
                     if url.host_str() == Some(AUTH_CALLBACK_HOST) {
@@ -566,6 +771,24 @@ pub async fn open_store_login_webview(
                         finalize_auth_in_background(app_nav.clone(), store, params, None);
                         defer_close_webview(app_nav.clone(), label_nav.clone());
                         return false;
+                    }
+
+                    if store == StoreKind::Ea {
+                        if let Some(tok) = ea::extract_access_token_from_url_or_json(url_str) {
+                            if handled_nav.swap(true, Ordering::SeqCst) {
+                                return false;
+                            }
+                            let mut params = HashMap::new();
+                            params.insert("token".to_owned(), tok);
+                            finalize_auth_in_background(
+                                app_nav.clone(),
+                                StoreKind::Ea,
+                                params,
+                                None,
+                            );
+                            defer_close_webview(app_nav.clone(), label_nav.clone());
+                            return false;
+                        }
                     }
 
                     if store == StoreKind::Gog {
@@ -653,17 +876,23 @@ pub async fn open_store_login_webview(
                     if matches!(
                         event,
                         WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed
-                    ) && !handled_close.swap(true, Ordering::SeqCst)
-                    {
-                        emit_auth_result(
-                            &app_close,
-                            AccountAuthEventPayload {
-                                store,
-                                status: "cancelled".to_owned(),
-                                account: None,
-                                message: None,
-                            },
-                        );
+                    ) {
+                        for (win_label, win) in app_close.webview_windows() {
+                            if win_label.starts_with(&format!("{label_close_popups}-popup-")) {
+                                let _ = win.close();
+                            }
+                        }
+                        if !handled_close.swap(true, Ordering::SeqCst) {
+                            emit_auth_result(
+                                &app_close,
+                                AccountAuthEventPayload {
+                                    store,
+                                    status: "cancelled".to_owned(),
+                                    account: None,
+                                    message: None,
+                                },
+                            );
+                        }
                     }
                 });
                 let _ = tx.send(Ok(()));

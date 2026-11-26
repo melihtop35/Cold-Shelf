@@ -22,17 +22,18 @@ export function FixMetadataModal({ game, onClose, onApplied }: FixMetadataModalP
   const [applyingId, setApplyingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<MetadataSearchCandidate[]>([]);
-  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+  const [thumbStep, setThumbStep] = useState<Record<string, number>>({});
 
   async function runSearch(searchTerm: string) {
     const trimmed = searchTerm.trim();
     if (!trimmed) return;
     setLoading(true);
     setError(null);
-    setBrokenImages({});
+    setThumbStep({});
     try {
       const list = await searchMetadataCandidates(trimmed, game.store);
-      setCandidates(list);
+      const hasConfident = list.some((c) => c.confidence >= 0.25);
+      setCandidates(hasConfident ? list.filter((c) => c.confidence >= 0.25) : list);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -144,7 +145,19 @@ export function FixMetadataModal({ game, onClose, onApplied }: FixMetadataModalP
           {candidates.map((cand) => {
             const key = `${cand.provider}:${cand.providerId}`;
             const busy = applyingId === key;
-            const thumbOk = Boolean(cand.coverUrl) && !brokenImages[key];
+            const steamFallbackHeader =
+              cand.provider === "steam"
+                ? `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${cand.providerId}/header.jpg`
+                : null;
+            const thumbUrls = Array.from(
+              new Set(
+                [cand.coverUrl, cand.previewUrl, cand.heroUrl, steamFallbackHeader].filter(
+                  (u): u is string => Boolean(u && u.trim().length > 0),
+                ),
+              ),
+            );
+            const idx = thumbStep[key] ?? 0;
+            const activeThumbUrl = idx < thumbUrls.length ? thumbUrls[idx] : null;
             return (
               <div
                 key={key}
@@ -152,14 +165,15 @@ export function FixMetadataModal({ game, onClose, onApplied }: FixMetadataModalP
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <div className="h-16 w-11 shrink-0 overflow-hidden rounded-sm border border-white/10 bg-[#181B22]">
-                    {thumbOk && cand.coverUrl ? (
+                    {activeThumbUrl ? (
                       <img
-                        src={cand.coverUrl}
+                        src={activeThumbUrl}
                         alt={cand.title}
                         loading="lazy"
                         decoding="async"
+                        referrerPolicy="no-referrer"
                         onError={() =>
-                          setBrokenImages((prev) => ({ ...prev, [key]: true }))
+                          setThumbStep((prev) => ({ ...prev, [key]: (prev[key] ?? 0) + 1 }))
                         }
                         className="h-full w-full object-cover"
                       />

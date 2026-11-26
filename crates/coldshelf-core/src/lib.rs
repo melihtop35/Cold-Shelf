@@ -25,7 +25,7 @@ pub mod vault_planner;
 /// Semantic version of `coldshelf-core`.
 pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-pub use accounts::{LinkedAccountInfo, OAuthConfigUrls};
+pub use accounts::{AccountSyncProgress, LinkedAccountInfo, OAuthConfigUrls};
 pub use artwork::{
     embed_artwork_into_archive, fetch_game_artwork, has_steamgriddb_api_key,
     save_steamgriddb_api_key, ArtworkBundle,
@@ -61,11 +61,11 @@ pub use catalog::ColdShelfCatalog;
 pub use error::{ColdShelfError, Result};
 pub use manifest::{ArchiveManifest, ManifestExtensions, SPEC_VERSION};
 pub use model::{
-    ArchiveManifestSummary, ArchiveSummary, CatalogStats, ChunkEntry, ExtraFileEntry, GameEntry,
-    GameLibraryStatus, GameMetadata, GameRichMetadata, MediaPreset, MetadataSearchCandidate,
-    OwnedCloudGame, Platform, ProgressReporter, ShelfArchiveRecord, StoreKind, StoreManifestFormat,
-    StoreManifestRef, UnifiedGameEntry, VolumeInfo, CURRENT_METADATA_SCHEMA_VERSION,
-    MAX_CHUNK_BYTES,
+    ArchiveManifestSummary, ArchiveSummary, CatalogStats, ChunkEntry, CoverAspect, ExtraFileEntry,
+    GameEntry, GameLibraryStatus, GameMetadata, GameRichMetadata, MediaPreset,
+    MetadataSearchCandidate, OwnedCloudGame, Platform, ProgressReporter, ShelfArchiveRecord,
+    StoreKind, StoreManifestFormat, StoreManifestRef, UnifiedGameEntry, VolumeInfo,
+    CURRENT_METADATA_SCHEMA_VERSION, MAX_CHUNK_BYTES,
 };
 pub use metadata::{
     apply_metadata_candidate, metadata_game_key, normalize_title_for_search,

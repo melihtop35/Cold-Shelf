@@ -17,6 +17,8 @@ export type PartitionClass = "standard_data" | "efi_system_partition" | "microso
 
 export type StorageEligibility = "eligible_removable" | "blocked_internal_fixed" | "blocked_optical_read_only" | "blocked_network_or_virtual" | "filtered_system_boot_or_small";
 
+export type CoverAspect = "portrait" | "landscape" | "square";
+
 export type CaseTemplate = "ps4_ps5_bluray" | "standard_dvd" | "cd_jewel" | "media_sticker_sheet";
 
 export type ShelfHealthStatus = "healthy" | "damaged_repairable" | "damaged_unrepairable" | "no_parity_data";
@@ -45,9 +47,9 @@ export type ShelfArchiveRecord = { archiveId: string, store: StoreKind, storeApp
 
 export type GameLibraryStatus = { installed: boolean, archivedOnShelf: boolean, ownedCloudOnly: boolean, };
 
-export type GameRichMetadata = { gameKey: string, title: string, description: string | null, developer: string | null, publisher: string | null, franchise?: string | null, releaseYear: string | null, genres: Array<string>, coverPath: string | null, heroPath: string | null, logoPath: string | null, iconPath: string | null, source: string, matchConfidence?: number | null, userLocked: boolean, schemaVersion: number, updatedAt: string, };
+export type GameRichMetadata = { gameKey: string, title: string, description: string | null, developer: string | null, publisher: string | null, franchise?: string | null, releaseYear: string | null, genres: Array<string>, coverPath: string | null, coverAspect?: CoverAspect | null, coverWidth?: number | null, coverHeight?: number | null, heroPath: string | null, logoPath: string | null, iconPath: string | null, source: string, matchConfidence?: number | null, userLocked: boolean, schemaVersion: number, updatedAt: string, };
 
-export type MetadataSearchCandidate = { provider: string, providerId: string, title: string, releaseYear: string | null, developer: string | null, publisher: string | null, description: string | null, genres: Array<string>, coverUrl: string | null, heroUrl: string | null, logoUrl: string | null, confidence: number, };
+export type MetadataSearchCandidate = { provider: string, providerId: string, title: string, releaseYear: string | null, developer: string | null, publisher: string | null, description: string | null, genres: Array<string>, coverUrl: string | null, previewUrl?: string | null, heroUrl: string | null, logoUrl: string | null, confidence: number, };
 
 export type MetadataUpdatedPayload = { gameKey: string, metadata: GameRichMetadata, completed: number, total: number, };
 
@@ -55,7 +57,7 @@ export type UnifiedGameEntry = { title: string, store: StoreKind, storeAppId: st
 
 export type MediaRecommendation = { preset: MediaPreset, label: string, unitsRequired: number, fitsComfortably: boolean, isOptical: boolean, };
 
-export type MediaAdvisorReport = { originalBytes: number, fileCount: number, estimatedCompressedBytes: number, estimatedRatio: number, recommendations: Array<MediaRecommendation>, };
+export type MediaAdvisorReport = { originalBytes: number, fileCount: number, estimatedCompressedBytes: number, estimatedRatio: number, isMostlyIncompressible: boolean, recommendations: Array<MediaRecommendation>, };
 
 export type ArchiveManifestSummary = { archiveId: string, gameTitle: string, store: string, buildVersion: string, volumeIndex: number, totalVolumes: number, originalSizeBytes: number, compressedSizeBytes: number, };
 
@@ -136,6 +138,8 @@ export type SavedPrintDesign = { designId: string, gameKey: string, gameTitle: s
 export type QrMatrixDto = { side: number, modules: Array<boolean>, };
 
 export type AccountAuthEventPayload = { store: StoreKind, status: string, account: LinkedAccountInfo | null, message: string | null, };
+
+export type AccountSyncProgress = { store: StoreKind, stage: string, fetchedCount: number, totalEstimated: number | null, currentPage: number | null, message: string | null, };
 
 export type SyncBackPlan = { archiveId: string, gameTitle: string, installedDir: string, archiveVol1Dir: string, addedFiles: Array<string>, modifiedFiles: Array<string>, deletedFiles: Array<string>, unchangedCount: number, archiveBuildVersion: string, liveBuildVersion: string, };
 

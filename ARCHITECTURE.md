@@ -1,7 +1,7 @@
 # ColdShelf System Architecture (`ARCHITECTURE.md`)
 
-**Architecture Version:** `1.3`  
-**Status:** Phase 2.10 Active  
+**Architecture Version:** `1.4`  
+**Status:** Phase 2.11 Active  
 
 ---
 
@@ -59,13 +59,13 @@ crates/coldshelf-core/src/
 │   ├── playstation.rs# Cloud/console catalog-only PlayStation Store adapter
 │   └── manual.rs     # Arbitrary DRM-free folder adapter
 ├── storage/          # Strict dynamic OS-level removable vs fixed media classifier (Phase 2.1)
-├── catalog/          # Local SQLite (WAL + 5s busy_timeout) ColdShelf Catalog: shelf_archives, owned_games, game_metadata (v2 schema), print_designs
-├── accounts/         # OS-keyring credentials, Steam/EA/Ubisoft/PSN sessions, GOG/Epic/Amazon/Xbox Live OAuth flows
+├── catalog/          # Local SQLite (WAL + 5s busy_timeout) ColdShelf Catalog: shelf_archives, owned_games, game_metadata (v3 schema + cover aspect), print_designs
+├── accounts/         # OS-keyring credentials, Steam/EA/Ubisoft/PSN sessions, GOG/Epic/Amazon/Xbox Live OAuth/Device flows & paginated syncs
 ├── metadata/
-│   ├── mod.rs        # Identity-first multi-source keyless metadata & artwork pipeline + interactive search/lock
+│   ├── mod.rs        # Identity-first multi-source keyless metadata & aspect-aware artwork pipeline + interactive search/lock
 │   ├── matcher.rs    # Anti-mismatch candidate scorer (>= 0.65 gate, generic acronym/initialism & demo/DLC penalties)
-│   ├── providers.rs  # Tier 1 flat/hashed Steam librarycache, Steam/GOG/SteamGridDB parsers & HTTP helpers
-│   └── providers_extended.rs # Microsoft DisplayCatalog, Epic GraphQL, PCGamingWiki Cargo, Wikipedia & Amazon local providers
+│   ├── providers.rs  # Tier 1 flat/hashed Steam librarycache, image dimension classifier, Steam/GOG/SteamGridDB parsers & HTTP helpers
+│   └── providers_extended.rs # Microsoft DisplayCatalog, Epic GraphQL, GOG v2/v1, Lutris, PCGamingWiki Cargo, Wikipedia & Amazon local providers
 ├── artwork/
 │   └── mod.rs        # Thin compatibility facade re-exporting unified metadata/artwork APIs
 ├── print_studio/
@@ -106,7 +106,7 @@ src-tauri/src/
 ├── diagnostics.rs    # Panic hook & rotating local crash/frontend error log (<app_log_dir>/coldshelf.log)
 ├── state.rs          # Persisted AppSettings (including printOutputDir) & thread-safe AppState
 ├── watcher.rs        # Removable media & ISO polling watcher
-├── auth_webview.rs   # Hardened per-store WebviewWindow OAuth/Session broker (deferred close, duplicate focus, retry wipe)
+├── auth_webview.rs   # Hardened per-store WebviewWindow OAuth/Session broker (on_new_window SSO popups, desktop UA, deferred close, retry wipe)
 └── commands/         # Async spawn_blocking IPC command handlers (mod.rs, library.rs, archive.rs, restore.rs, vault.rs, storage.rs, accounts.rs, media.rs)
 ```
 
@@ -138,10 +138,11 @@ Each store adapter implements:
 | **PlayStation (PSN)** | Cloud/console owned library only (via Webview session; no Windows local install scan) | PSN Webview session / NPSSO sync | Catalog & Print Studio only (`catalog_only_store`; archiving disabled). |
 | **Manual / DRM-Free** | User-selected local folder | User-supplied title, relative executable, and version tag | Extract directly to target folder and surface launch executable path. |
 
-### 3.3 Crash Prevention, Concurrency & Multi-Source Metadata Guardrails (Phase 2.10)
-- **Non-Blocking IPC & Hardened WebView2 Lifecycle:** Heavy IPC commands run inside `tauri::async_runtime::spawn_blocking`. Secondary auth `WebviewWindow` instances never close synchronously inside `on_navigation` (deferred via async dispatch + `run_on_main_thread`), focus existing windows instead of colliding on duplicate labels, resolve `cancelled` cleanly on `CloseRequested`/`Destroyed`, retry `data_directory` wipe after window handle release, and enforce `15–25s` HTTP timeouts.
+### 3.3 Crash Prevention, Concurrency, Aspect-Aware Metadata & Store Sync Guardrails (Phase 2.10–2.11)
+- **Non-Blocking IPC & Hardened WebView2 Lifecycle:** Heavy IPC commands run inside `tauri::async_runtime::spawn_blocking`. Secondary auth `WebviewWindow` instances handle `on_new_window` OAuth SSO popups sharing the store's isolated `data_directory` + modern desktop User-Agent, never close synchronously inside `on_navigation` (deferred via async dispatch + `run_on_main_thread`), focus existing windows instead of colliding on duplicate labels, resolve `cancelled` cleanly on `CloseRequested`/`Destroyed`, retry `data_directory` wipe after window handle release, and enforce `15–25s` HTTP timeouts.
 - **SQLite Concurrency & Diagnostics:** `ColdShelfCatalog` enables `WAL` journal mode + `5000ms` `busy_timeout`. Unhandled Rust panics and frontend `ErrorBoundary`/`window.onerror` traps log to rotating `<app_log_dir>/coldshelf.log`.
-- **Identity-First Multi-Source Metadata Engine:** Known store IDs (`Steam` numeric AppID, `Xbox` 12-char `StoreId`, `Epic` namespace/item, `GOG` product ID, `Amazon` local `ProductDetails.sqlite`) resolve natively first without cross-store drift. Cross-store searches query Steam, Epic GraphQL, GOG Catalog, Microsoft DisplayCatalog, PCGamingWiki Cargo, Wikipedia, and optional SteamGridDB, gated by `metadata::matcher::score_candidate >= 0.65` (with generic algorithmic acronym/initialism matching and demo/OST/DLC penalties). `CURRENT_METADATA_SCHEMA_VERSION = 2` invalidates stale unlocked records, while user-selected **Fix Match** overrides lock via `user_locked = true`.
+- **Identity-First Aspect-Aware Metadata Engine:** Known store IDs (`Steam` numeric AppID, `Xbox` 12-char `StoreId`, `Epic` namespace/item, `GOG` product ID, `Amazon` local `ProductDetails.sqlite`) resolve natively first without cross-store drift. Downloaded covers undergo header dimension inspection via `image`, strictly preferring vertical portrait box art (`0.50..=0.88`) across Steam CDN, Epic GraphQL, Microsoft DisplayCatalog, GOG Catalog, Lutris API, PCGamingWiki Cargo (including cross-store Steam/GOG IDs), and optional SteamGridDB, storing `cover_aspect` (`portrait | landscape | square`) + pixel dimensions so landscape fallbacks render uncropped with blurred ambient backdrops. `CURRENT_METADATA_SCHEMA_VERSION = 3` invalidates stale unlocked records, while **Fix Match** locks overrides (`user_locked = true`).
+- **Paginated Store Account Syncs:** Epic (`nextCursor`), Amazon (`NextToken` + Device Registration PKCE S256), Xbox (`maxItems=1000` TitleHub + `collections.mp.microsoft.com`), Steam (`ajaxgetasyncconfig` `webapi_token` + `skip_unvetted_apps=0` + community fallback), EA (`ORIGIN_JS_SDK` + Juno GraphQL / consolidated entitlements), and Ubisoft (`public-ubiservices.ubi.com` with `Ubi-AppId` & `Ubi-RequestedPlatformType`) stream live `coldshelf://account-sync-progress` updates.
 
 ### 3.3 Strict Dynamic Removable Media Policy (Phase 2.1)
 - ColdShelf NEVER hardcodes drive letters, mount paths, or volume labels.
@@ -201,6 +202,7 @@ Each store adapter implements:
 | `coldshelf://media-removed` | `{ mountPath }` | Removable drive or ISO unmounted/ejected. |
 | `coldshelf://metadata-updated` | `{ gameKey, metadata, completed, total }` | Progressive background completion of keyless metadata/artwork enrichment. |
 | `coldshelf://account-auth-result` | `{ store, status, account?, message? }` | Direct Webview store login completion, cancellation, error, or Amazon local fallback. |
+| `coldshelf://account-sync-progress` | `{ store, stage, fetchedCount, totalEstimated?, currentPage?, message? }` | Real-time pagination/fetching progress during store account library sync. |
 
 ### 4.3 Rust <-> TypeScript IPC Type Contract Synchronization & Asset Protocol (Phase 2.8)
 - Shared IPC DTOs and enums in `coldshelf-core` and `src-tauri` derive `ts_rs::TS` behind the default `ts-bindings` feature (using explicit `number` mappings for `u64`/`usize` fields).
@@ -223,7 +225,7 @@ Each store adapter implements:
 - **Console-Inspired Navigation & Visual Polish (`Phase 2.5`–`2.7`):**
   - Keyboard-first focus rings (`focus-visible`) and top console navigation (`Library`, `Cold Storage`, `Physical Shelf`, `Print Box Art`, `Settings`) with slide-over `ArchiveWizard` / `RestoreWizard` hardware drawers.
   - Interactive `useGamepad` + `useInputMode` hooks polling `navigator.getGamepads()` and rendering the adaptive `ConsoleHudFooter.tsx`.
-  - Visual/Audio modules: `src/utils/ambientPalette.ts` (HTML5 Canvas RGB sampler driving `--ambient-*` CSS variables), `src/utils/soundFx.ts` (Web Audio API lock-in chime), `src/components/StatsHeroStrip.tsx`, `src/components/ShelfView.tsx` (CSS 3D `rotateY` case inspector), `src/components/MediaRitualOverlay.tsx`, and `src/components/ExtrasViewer.tsx`.
+  - Visual/Audio modules: `src/utils/ambientPalette.ts` (HTML5 Canvas RGB sampler driving `--ambient-*` CSS variables), `src/utils/soundFx.ts` (Web Audio API lock-in chime), `src/components/StatsHeroStrip.tsx`, `src/components/ShelfView.tsx` (CSS 3D `rotateY` case inspector), `src/components/GameDetailModal.tsx` (interactive game detail drawer), `src/components/FixMetadataModal.tsx`, `src/components/MediaRitualOverlay.tsx`, and `src/components/ExtrasViewer.tsx`.
 
 ---
 

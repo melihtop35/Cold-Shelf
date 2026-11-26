@@ -2,8 +2,8 @@
 
 use crate::error::Result;
 use crate::model::{
-    CatalogStats, GameEntry, GameLibraryStatus, GameRichMetadata, OwnedCloudGame, Platform,
-    ShelfArchiveRecord, StoreKind, UnifiedGameEntry, CURRENT_METADATA_SCHEMA_VERSION,
+    CatalogStats, CoverAspect, GameEntry, GameLibraryStatus, GameRichMetadata, OwnedCloudGame,
+    Platform, ShelfArchiveRecord, StoreKind, UnifiedGameEntry, CURRENT_METADATA_SCHEMA_VERSION,
 };
 use crate::print_studio::{BoxArtTemplate, SavedPrintDesign};
 use chrono::{DateTime, Utc};
@@ -123,6 +123,9 @@ impl ColdShelfCatalog {
             "ALTER TABLE game_metadata ADD COLUMN user_locked INTEGER NOT NULL DEFAULT 0",
             [],
         );
+        let _ = conn.execute("ALTER TABLE game_metadata ADD COLUMN cover_aspect TEXT", []);
+        let _ = conn.execute("ALTER TABLE game_metadata ADD COLUMN cover_width INTEGER", []);
+        let _ = conn.execute("ALTER TABLE game_metadata ADD COLUMN cover_height INTEGER", []);
         // Invalidate stale unlocked metadata from older schema versions so mis-matched covers re-resolve cleanly.
         conn.execute(
             "DELETE FROM game_metadata WHERE user_locked = 0 AND schema_version < ?1",
@@ -293,9 +296,10 @@ impl ColdShelfCatalog {
         self.conn.execute(
             "INSERT INTO game_metadata (
                 game_key, title, description, developer, publisher, franchise, release_year,
-                genres_json, cover_path, hero_path, logo_path, icon_path, source,
+                genres_json, cover_path, cover_aspect, cover_width, cover_height,
+                hero_path, logo_path, icon_path, source,
                 match_confidence, schema_version, user_locked, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
              ON CONFLICT(game_key) DO UPDATE SET
                 title = excluded.title,
                 description = CASE
@@ -327,6 +331,18 @@ impl ColdShelfCatalog {
                     WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.cover_path
                     ELSE COALESCE(excluded.cover_path, game_metadata.cover_path)
                 END,
+                cover_aspect = CASE
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.cover_aspect
+                    ELSE COALESCE(excluded.cover_aspect, game_metadata.cover_aspect)
+                END,
+                cover_width = CASE
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.cover_width
+                    ELSE COALESCE(excluded.cover_width, game_metadata.cover_width)
+                END,
+                cover_height = CASE
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.cover_height
+                    ELSE COALESCE(excluded.cover_height, game_metadata.cover_height)
+                END,
                 hero_path = CASE
                     WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.hero_path
                     ELSE COALESCE(excluded.hero_path, game_metadata.hero_path)
@@ -356,6 +372,9 @@ impl ColdShelfCatalog {
                 meta.cover_path
                     .as_ref()
                     .map(|p| p.to_string_lossy().into_owned()),
+                meta.cover_aspect.map(|a| a.as_str().to_owned()),
+                meta.cover_width.map(i64::from),
+                meta.cover_height.map(i64::from),
                 meta.hero_path
                     .as_ref()
                     .map(|p| p.to_string_lossy().into_owned()),
@@ -379,13 +398,16 @@ impl ColdShelfCatalog {
         let genres_raw: String = row.get(7)?;
         let genres: Vec<String> = serde_json::from_str(&genres_raw).unwrap_or_default();
         let cover_s: Option<String> = row.get(8)?;
-        let hero_s: Option<String> = row.get(9)?;
-        let logo_s: Option<String> = row.get(10)?;
-        let icon_s: Option<String> = row.get(11)?;
-        let match_confidence: Option<f64> = row.get(13)?;
-        let schema_version: u32 = row.get::<_, Option<u32>>(14)?.unwrap_or(1);
-        let user_locked: bool = row.get::<_, Option<i64>>(15)?.unwrap_or(0) != 0;
-        let ts_s: String = row.get(16)?;
+        let cover_aspect_s: Option<String> = row.get(9)?;
+        let cover_width: Option<u32> = row.get::<_, Option<i64>>(10)?.and_then(|v| u32::try_from(v).ok());
+        let cover_height: Option<u32> = row.get::<_, Option<i64>>(11)?.and_then(|v| u32::try_from(v).ok());
+        let hero_s: Option<String> = row.get(12)?;
+        let logo_s: Option<String> = row.get(13)?;
+        let icon_s: Option<String> = row.get(14)?;
+        let match_confidence: Option<f64> = row.get(16)?;
+        let schema_version: u32 = row.get::<_, Option<u32>>(17)?.unwrap_or(1);
+        let user_locked: bool = row.get::<_, Option<i64>>(18)?.unwrap_or(0) != 0;
+        let ts_s: String = row.get(19)?;
         let updated_at = DateTime::parse_from_rfc3339(&ts_s)
             .map(|dt| dt.with_timezone(&Utc))
             .unwrap_or_else(|_| Utc::now());
@@ -400,10 +422,13 @@ impl ColdShelfCatalog {
             release_year: row.get(6)?,
             genres,
             cover_path: cover_s.map(PathBuf::from),
+            cover_aspect: cover_aspect_s.as_deref().and_then(CoverAspect::from_str_opt),
+            cover_width,
+            cover_height,
             hero_path: hero_s.map(PathBuf::from),
             logo_path: logo_s.map(PathBuf::from),
             icon_path: icon_s.map(PathBuf::from),
-            source: row.get(12)?,
+            source: row.get(15)?,
             match_confidence,
             user_locked,
             schema_version,
@@ -415,7 +440,8 @@ impl ColdShelfCatalog {
     pub fn get_game_metadata(&self, game_key: &str) -> Result<Option<GameRichMetadata>> {
         let mut stmt = self.conn.prepare(
             "SELECT game_key, title, description, developer, publisher, franchise, release_year,
-                    genres_json, cover_path, hero_path, logo_path, icon_path, source,
+                    genres_json, cover_path, cover_aspect, cover_width, cover_height,
+                    hero_path, logo_path, icon_path, source,
                     match_confidence, schema_version, user_locked, updated_at
              FROM game_metadata WHERE game_key = ?1",
         )?;
@@ -429,7 +455,8 @@ impl ColdShelfCatalog {
     pub fn list_all_game_metadata(&self) -> Result<HashMap<String, GameRichMetadata>> {
         let mut stmt = self.conn.prepare(
             "SELECT game_key, title, description, developer, publisher, franchise, release_year,
-                    genres_json, cover_path, hero_path, logo_path, icon_path, source,
+                    genres_json, cover_path, cover_aspect, cover_width, cover_height,
+                    hero_path, logo_path, icon_path, source,
                     match_confidence, schema_version, user_locked, updated_at
              FROM game_metadata",
         )?;
@@ -834,6 +861,9 @@ mod tests {
             release_year: Some("2011".to_owned()),
             genres: vec!["Action".to_owned(), "Puzzle".to_owned()],
             cover_path: Some(PathBuf::from("cache/cover.jpg")),
+            cover_aspect: Some(CoverAspect::Portrait),
+            cover_width: Some(600),
+            cover_height: Some(900),
             hero_path: Some(PathBuf::from("cache/hero.jpg")),
             logo_path: Some(PathBuf::from("cache/logo.png")),
             icon_path: None,
@@ -925,6 +955,9 @@ mod tests {
                     release_year: None,
                     genres: vec![],
                     cover_path: Some(PathBuf::from("stale/cover.jpg")),
+                    cover_aspect: None,
+                    cover_width: None,
+                    cover_height: None,
                     hero_path: None,
                     logo_path: None,
                     icon_path: None,
@@ -946,6 +979,9 @@ mod tests {
                     release_year: None,
                     genres: vec![],
                     cover_path: Some(PathBuf::from("locked/cover.jpg")),
+                    cover_aspect: Some(CoverAspect::Portrait),
+                    cover_width: Some(600),
+                    cover_height: Some(900),
                     hero_path: None,
                     logo_path: None,
                     icon_path: None,

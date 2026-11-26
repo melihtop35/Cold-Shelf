@@ -236,6 +236,7 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
               fileCount: 400,
               estimatedCompressedBytes: 7_500_000_000,
               estimatedRatio: 0.625,
+              isMostlyIncompressible: false,
               recommendations: [
                 {
                   preset: "single_drive",

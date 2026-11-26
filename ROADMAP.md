@@ -170,6 +170,24 @@
   - [x] Pass Xbox `.GamingRoot`/`MicrosoftGame.config`/protected-package tests, Steam exact-ID fallback test, anti-mismatch & acronym scorer tests, SQLite WAL & schema invalidation tests, and Vitest ErrorBoundary/StrictMode/Fix-Match tests (`tempfile::tempdir()` only).
   - [x] Run strictly read-only `coldshelf scan --json` host audit, regenerate `ipc-types.ts`, pass `typecheck`/`test`/`build`/`cargo test`/`clippy`, and document root causes + fixes in `PROGRESS.md`.
 
+### Phase 2.11 — Playnite-Grade Store Auth/Sync Overhaul, Live Sync Progress, Aspect-Aware Artwork, Game Detail Drawer & Advisor Ceiling Fix
+- [x] **2.11.A Smart Media Advisor Incompressible Ceiling Fix (`coldshelf-core::advisor`, `DriveAndIsoSelector`):**
+  - [x] Compute realistic tar + Zstd frame ceiling (`<= ~100.2%` max, never `103%`) and apply the `+12%` sampling safety margin only to compressible ratios (`base_ratio < 0.96`).
+  - [x] Add `is_mostly_incompressible: bool` (`estimated_ratio >= 0.96`) on `MediaAdvisorReport` and surface a fast `Zstd-1` recommendation hint in `DriveAndIsoSelector`.
+  - [x] Unit test proving 100% incompressible random fixture never exceeds `100.5%` of original size.
+- [x] **2.11.B Aspect-Ratio-Aware Artwork Pipeline, Multi-Source Search & Game Detail Drawer:**
+  - [x] Inspect actual pixel dimensions (`width`, `height`) of downloaded candidate covers via `image` header decoding, preferring vertical portrait posters (`height > width`, `0.50 <= width/height <= 0.88`) and keeping wide banners strictly as landscape fallbacks.
+  - [x] Expand vertical poster sources with Lutris Public Keyless API (`lutris.net/api/games`), PCGamingWiki cross-store Steam/GOG ID resolution, GOG vertical `boxArtImage`/`coverVertical` preference, and Microsoft Store `Poster`/`BoxArt` dimension filtering.
+  - [x] Persist `cover_aspect`, `cover_width`, `cover_height` in SQLite `game_metadata`, bump `CURRENT_METADATA_SCHEMA_VERSION = 3`, and render landscape covers with blurred ambient backdrop + uncropped `object-contain` in `LibraryView` and `PrintStudioView`.
+  - [x] Fix `FixMetadataModal` Steam candidate thumbnails (`previewUrl`/`heroUrl` fallback chain) and filter out `< 25%` low-confidence noise when higher-scoring candidates exist.
+  - [x] Build clickable `GameDetailModal` (full hero, logo, poster, telemetry, Archive/Restore/Print Studio/Fix Match/Open Install Folder actions; `Esc`/Gamepad `B`/backdrop dismissal).
+- [x] **2.11.C Live Sync Progress & Playnite-Grade Store Auth/Sync Overhaul (`auth_webview.rs`, `coldshelf-core::accounts`):**
+  - [x] Emit real-time `coldshelf://account-sync-progress` events (`store`, `stage`, `fetchedCount`, `totalEstimated`, `currentPage`, `message`) to `TopConsoleBar` and `AccountsSettings` cards, and render cancelled/warning banners in amber warning styling.
+  - [x] Enable `on_new_window` OAuth popup support sharing isolated store `data_directory` + modern desktop browser User-Agent in `auth_webview.rs` for Google/Apple/Microsoft SSO buttons.
+  - [x] Overhaul Steam (`pointssummary/ajaxgetasyncconfig` `webapi_token` + `skip_unvetted_apps=0` + community cookie fallback), Epic (`library-service` full `nextCursor` pagination + `ue` filtering + `displayName`), Xbox (`maxItems=1000` + `collections.mp.microsoft.com` + multi-source deduplication), EA (`ORIGIN_JS_SDK` + Juno GraphQL / consolidated entitlements), Ubisoft (`connect.ubisoft.com` + `public-ubiservices.ubi.com` with `Ubi-AppId` & `Ubi-RequestedPlatformType`), and Amazon (Device Registration + PKCE S256 + `gaming.amazon.com/api/distribution/entitlements` `NextToken` pagination + SQLite fallback).
+- [x] **2.11.D Verification Gates:**
+  - [x] Pass Rust unit tests (incompressible ceiling, aspect classifier/Lutris/Fix-Match filter, Epic pagination, Xbox dedup, Steam/Amazon/EA/Ubisoft parsers inside `tempfile::tempdir()`), Vitest UI tests, `ipc_contract` TypeScript sync, `npm run typecheck`, `npm test`, `npm run build`, `cargo test --workspace -j 1`, and `cargo clippy --workspace --all-targets -- -D warnings`.
+
 ---
 
 ## Phase 3 — Hardware Ecosystem & Direct Optical Burning *(DO NOT IMPLEMENT YET)*

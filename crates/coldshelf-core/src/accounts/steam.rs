@@ -1,8 +1,12 @@
 //! Clean-room Steam Web API & authenticated Webview session client.
 
+use crate::accounts::{emit_progress, SyncProgressFn};
 use crate::error::{ColdShelfError, Result};
 use crate::model::{OwnedCloudGame, Platform, StoreKind};
 use serde::Deserialize;
+
+const STEAM_USER_AGENT: &str =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 #[derive(Debug, Deserialize)]
 struct SteamOwnedGamesEnvelope {
@@ -113,14 +117,130 @@ pub fn parse_steam_session_payload(
     })
 }
 
+/// Extracts `webapi_token` from `https://store.steampowered.com/pointssummary/ajaxgetasyncconfig` JSON.
+pub fn parse_steam_async_config_token(raw_json: &str) -> Option<String> {
+    let parsed: serde_json::Value = serde_json::from_str(raw_json).ok()?;
+    parsed
+        .get("data")
+        .and_then(|d| d.get("webapi_token"))
+        .or_else(|| parsed.get("webapi_token"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+}
+
+fn unescape_html_attr(raw: &str) -> String {
+    raw.replace("&quot;", "\"")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&#39;", "'")
+        .replace("&#x27;", "'")
+}
+
+/// Extracts owned games from Steam Community `games/?tab=all` HTML (`#gameslist_config` or `var rgGames = [...]`).
+pub fn parse_steam_games_page_html(html: &str) -> Result<Vec<OwnedCloudGame>> {
+    if let Some(attr_idx) = html.find("data-profile-gameslist=") {
+        let rest = &html[attr_idx + "data-profile-gameslist=".len()..];
+        let trimmed = rest.trim_start();
+        if let Some(quote) = trimmed.chars().next().filter(|c| *c == '"' || *c == '\'') {
+            if let Some(end) = trimmed[1..].find(quote) {
+                let raw_attr = &trimmed[1..1 + end];
+                let unescaped = unescape_html_attr(raw_attr);
+                if let Ok(games) = parse_community_games_json(&unescaped) {
+                    if !games.is_empty() {
+                        return Ok(games);
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(rg_idx) = html.find("rgGames") {
+        let after = &html[rg_idx..];
+        if let Some(eq_idx) = after.find('=') {
+            let after_eq = after[eq_idx + 1..].trim_start();
+            if after_eq.starts_with('[') {
+                let mut depth = 0i32;
+                let mut in_str = false;
+                let mut esc = false;
+                let mut end_pos = None;
+                for (i, ch) in after_eq.char_indices() {
+                    if esc {
+                        esc = false;
+                        continue;
+                    }
+                    if ch == '\\' && in_str {
+                        esc = true;
+                        continue;
+                    }
+                    if ch == '"' {
+                        in_str = !in_str;
+                        continue;
+                    }
+                    if !in_str {
+                        if ch == '[' {
+                            depth += 1;
+                        } else if ch == ']' {
+                            depth -= 1;
+                            if depth == 0 {
+                                end_pos = Some(i + 1);
+                                break;
+                            }
+                        }
+                    }
+                }
+                if let Some(end) = end_pos {
+                    return parse_community_games_json(&after_eq[..end]);
+                }
+            }
+        }
+    }
+
+    Ok(Vec::new())
+}
+
 /// Fetches owned Steam games via `IPlayerService/GetOwnedGames/v1/` using a Steam Web API key.
 pub fn fetch_owned_games(steam_id64: &str, api_key: &str) -> Result<Vec<OwnedCloudGame>> {
-    fetch_owned_games_query(&[
-        ("key", api_key),
-        ("steamid", steam_id64),
-        ("include_appinfo", "1"),
-        ("include_played_free_games", "1"),
-    ])
+    fetch_owned_games_with_progress(steam_id64, api_key, None)
+}
+
+/// Fetches owned Steam games via API key with progress callbacks.
+pub fn fetch_owned_games_with_progress(
+    steam_id64: &str,
+    api_key: &str,
+    progress: Option<SyncProgressFn<'_>>,
+) -> Result<Vec<OwnedCloudGame>> {
+    emit_progress(
+        progress,
+        StoreKind::Steam,
+        "fetching_pages",
+        0,
+        None,
+        Some(1),
+        Some("Querying Steam Web API GetOwnedGames".to_owned()),
+    );
+    let games = fetch_owned_games_query(
+        &[
+            ("key", api_key),
+            ("steamid", steam_id64),
+            ("include_appinfo", "1"),
+            ("include_played_free_games", "1"),
+            ("skip_unvetted_apps", "0"),
+        ],
+        steam_id64,
+    )?;
+    emit_progress(
+        progress,
+        StoreKind::Steam,
+        "merging_catalog",
+        games.len(),
+        Some(games.len()),
+        Some(1),
+        None,
+    );
+    Ok(games)
 }
 
 /// Fetches owned Steam games via `IPlayerService/GetOwnedGames/v1/` using the user's own
@@ -129,29 +249,93 @@ pub fn fetch_owned_games_with_access_token(
     steam_id64: &str,
     access_token: &str,
 ) -> Result<Vec<OwnedCloudGame>> {
-    fetch_owned_games_query(&[
-        ("access_token", access_token),
-        ("steamid", steam_id64),
-        ("include_appinfo", "1"),
-        ("include_played_free_games", "1"),
-    ])
+    fetch_owned_games_with_access_token_progress(steam_id64, access_token, None)
 }
 
-fn fetch_owned_games_query(query: &[(&str, &str)]) -> Result<Vec<OwnedCloudGame>> {
+/// Fetches owned Steam games using session `webapi_token` with progress callbacks.
+pub fn fetch_owned_games_with_access_token_progress(
+    steam_id64: &str,
+    access_token: &str,
+    progress: Option<SyncProgressFn<'_>>,
+) -> Result<Vec<OwnedCloudGame>> {
+    emit_progress(
+        progress,
+        StoreKind::Steam,
+        "fetching_pages",
+        0,
+        None,
+        Some(1),
+        Some("Querying Steam GetOwnedGames with session token".to_owned()),
+    );
+    let games = fetch_owned_games_query(
+        &[
+            ("access_token", access_token),
+            ("steamid", steam_id64),
+            ("include_appinfo", "1"),
+            ("include_played_free_games", "1"),
+            ("skip_unvetted_apps", "0"),
+        ],
+        steam_id64,
+    )?;
+    emit_progress(
+        progress,
+        StoreKind::Steam,
+        "merging_catalog",
+        games.len(),
+        Some(games.len()),
+        Some(1),
+        None,
+    );
+    Ok(games)
+}
+
+/// Fallback: fetches owned games from `steamcommunity.com/profiles/{steam_id64}/games/?tab=all`
+/// using authenticated session cookies if `webapi_token` returns 401/403.
+pub fn fetch_owned_games_from_community_page(
+    steam_id64: &str,
+    cookie_header: &str,
+) -> Result<Vec<OwnedCloudGame>> {
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
+        .user_agent(STEAM_USER_AGENT)
+        .build()
+        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+    let url = format!("https://steamcommunity.com/profiles/{steam_id64}/games/?tab=all");
+    let resp = client
+        .get(&url)
+        .header("Cookie", cookie_header)
+        .send()
+        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+    if !resp.status().is_success() {
+        return Err(ColdShelfError::AccountError(format!(
+            "Steam community games page ({url}) returned HTTP {}",
+            resp.status()
+        )));
+    }
+    let html = resp.text().map_err(|e| ColdShelfError::Http(e.to_string()))?;
+    parse_steam_games_page_html(&html)
+}
+
+fn fetch_owned_games_query(
+    query: &[(&str, &str)],
+    steam_id64: &str,
+) -> Result<Vec<OwnedCloudGame>> {
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .user_agent(STEAM_USER_AGENT)
         .build()
         .map_err(|e| ColdShelfError::Http(e.to_string()))?;
 
+    let endpoint = "https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/";
     let resp = client
-        .get("https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/")
+        .get(endpoint)
         .query(query)
         .send()
         .map_err(|e| ColdShelfError::Http(e.to_string()))?;
 
     if !resp.status().is_success() {
         return Err(ColdShelfError::AccountError(format!(
-            "Steam API returned HTTP {}",
+            "Steam API {endpoint} returned HTTP {} for steamid {steam_id64}",
             resp.status()
         )));
     }
@@ -204,5 +388,25 @@ mod tests {
         let parsed_obj = parse_community_games_json(obj_rg).unwrap();
         assert_eq!(parsed_obj.len(), 1);
         assert_eq!(parsed_obj[0].title, "Half-Life 2");
+    }
+
+    #[test]
+    fn parses_steam_async_config_token_and_html_games_page_fallback() {
+        let cfg = r#"{"success":1,"data":{"webapi_token":"eyAidHlwIjogIkpXVCJ9.sample"}}"#;
+        assert_eq!(
+            parse_steam_async_config_token(cfg).as_deref(),
+            Some("eyAidHlwIjogIkpXVCJ9.sample")
+        );
+
+        let html_cfg = r#"<html><div id="gameslist_config" data-profile-gameslist="{&quot;rgGames&quot;:[{&quot;appid&quot;:620,&quot;name&quot;:&quot;Portal 2&quot;}]}"></div></html>"#;
+        let games = parse_steam_games_page_html(html_cfg).unwrap();
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0].store_app_id, "620");
+        assert_eq!(games[0].title, "Portal 2");
+
+        let html_script = r#"<script>var rgGames = [{"appid":400,"name":"Portal"}];</script>"#;
+        let script_games = parse_steam_games_page_html(html_script).unwrap();
+        assert_eq!(script_games.len(), 1);
+        assert_eq!(script_games[0].store_app_id, "400");
     }
 }

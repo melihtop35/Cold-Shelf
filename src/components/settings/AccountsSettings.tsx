@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   CheckCircle2,
   ChevronDown,
   ExternalLink,
@@ -8,7 +9,7 @@ import {
   RefreshCw,
   ShieldAlert,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   isStoreArchivable,
@@ -21,6 +22,7 @@ import {
   syncSingleAccount,
   unlinkAccount,
   type AccountAuthEventPayload,
+  type AccountSyncProgress,
   type AppSettings,
   type LinkedAccountInfo,
   type OAuthConfigUrls,
@@ -32,10 +34,16 @@ interface AccountsSettingsProps {
   oauthUrls: OAuthConfigUrls | null;
   accountBusy: boolean;
   accountError: string | null;
+  syncProgress?: Partial<Record<StoreKind, AccountSyncProgress>>;
   runAccountAction: (fn: () => Promise<void>) => Promise<void>;
   onSettingsSaved: (updated: AppSettings) => void;
   onLibraryChanged: () => void;
   extraSlot?: React.ReactNode;
+}
+
+interface AuthBannerState {
+  tone: "success" | "warning" | "error";
+  text: string;
 }
 
 const DIRECT_STORES: StoreKind[] = [
@@ -54,6 +62,7 @@ export function AccountsSettings({
   oauthUrls,
   accountBusy,
   accountError,
+  syncProgress,
   runAccountAction,
   onSettingsSaved,
   onLibraryChanged,
@@ -65,7 +74,10 @@ export function AccountsSettings({
   const [gogCode, setGogCode] = useState("");
   const [epicCode, setEpicCode] = useState("");
   const [pendingStore, setPendingStore] = useState<StoreKind | null>(null);
-  const [authBanner, setAuthBanner] = useState<string | null>(null);
+  const [authBanner, setAuthBanner] = useState<AuthBannerState | null>(null);
+
+  const latestRef = useRef({ onLibraryChanged, onSettingsSaved, settings, t });
+  latestRef.current = { onLibraryChanged, onSettingsSaved, settings, t };
 
   useEffect(() => {
     let mounted = true;
@@ -73,27 +85,41 @@ export function AccountsSettings({
       "coldshelf://account-auth-result",
       (payload) => {
         if (!mounted) return;
+        const {
+          onLibraryChanged: notifyLibrary,
+          onSettingsSaved: saveUpdated,
+          settings: curSettings,
+          t: tr,
+        } = latestRef.current;
         setPendingStore(null);
         if ((payload.status === "linked" || payload.status === "local_fallback") && payload.account) {
-          onSettingsSaved({
-            ...settings,
+          saveUpdated({
+            ...curSettings,
             linkedAccounts: [
-              ...settings.linkedAccounts.filter((a) => a.store !== payload.store),
+              ...curSettings.linkedAccounts.filter((a) => a.store !== payload.store),
               payload.account,
             ],
           });
-          setAuthBanner(
-            payload.message ??
-              t("views.settings.accounts.authSuccess", {
-                store: t(`stores.${payload.store}`),
+          setAuthBanner({
+            tone: payload.status === "local_fallback" ? "warning" : "success",
+            text:
+              payload.message ??
+              tr("views.settings.accounts.authSuccess", {
+                store: tr(`stores.${payload.store}`),
                 count: payload.account.ownedCount,
               }),
-          );
-          onLibraryChanged();
+          });
+          notifyLibrary();
         } else if (payload.status === "cancelled") {
-          setAuthBanner(t("views.settings.accounts.authCancelled"));
+          setAuthBanner({
+            tone: "warning",
+            text: tr("views.settings.accounts.authCancelled"),
+          });
         } else if (payload.status === "error" && payload.message) {
-          setAuthBanner(`${t("common.errorPrefix")}: ${payload.message}`);
+          setAuthBanner({
+            tone: "error",
+            text: `${tr("common.errorPrefix")}: ${payload.message}`,
+          });
         }
       },
     );
@@ -101,7 +127,7 @@ export function AccountsSettings({
       mounted = false;
       void unlistenPromise.then((u) => u());
     };
-  }, [onLibraryChanged, onSettingsSaved, settings, t]);
+  }, []);
 
   function findAccount(store: StoreKind): LinkedAccountInfo | undefined {
     return settings.linkedAccounts.find((a) => a.store === store);
@@ -143,9 +169,25 @@ export function AccountsSettings({
       </div>
 
       {authBanner && (
-        <div className="flex items-center gap-2 rounded-sm border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-200">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
-          <span>{authBanner}</span>
+        <div
+          role="status"
+          data-tone={authBanner.tone}
+          className={`flex items-center gap-2 rounded-sm border p-3 text-xs ${
+            authBanner.tone === "success"
+              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
+              : authBanner.tone === "warning"
+                ? "border-amber-500/45 bg-amber-500/10 text-amber-200"
+                : "border-rose-500/40 bg-rose-500/10 text-rose-300"
+          }`}
+        >
+          {authBanner.tone === "success" ? (
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+          ) : authBanner.tone === "warning" ? (
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
+          ) : (
+            <ShieldAlert className="h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
+          )}
+          <span>{authBanner.text}</span>
         </div>
       )}
 
@@ -163,6 +205,10 @@ export function AccountsSettings({
           const info = findAccount(store);
           const connected = Boolean(info?.linked);
           const isSigning = pendingStore === store;
+          const activeSync = syncProgress?.[store];
+          const isSyncingNow = Boolean(
+            activeSync && activeSync.stage !== "done" && activeSync.stage !== "error",
+          );
           const storeLabel = t(`stores.${store}`);
 
           return (
@@ -223,6 +269,42 @@ export function AccountsSettings({
                   <p className="text-xs text-zinc-400">
                     {t("views.settings.accounts.webviewHint", { store: storeLabel })}
                   </p>
+                )}
+
+                {isSyncingNow && activeSync && (
+                  <div className="space-y-1.5 rounded-sm border border-sky-400/35 bg-sky-500/10 p-2.5 font-mono text-[11px] text-sky-200">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5">
+                        <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
+                        {t("views.settings.accounts.syncingProgress", {
+                          count: activeSync.fetchedCount,
+                        })}
+                      </span>
+                      {activeSync.currentPage && (
+                        <span className="text-sky-300">
+                          {t("views.settings.accounts.syncingPageBadge", {
+                            page: activeSync.currentPage,
+                          })}
+                        </span>
+                      )}
+                    </div>
+                    <div className="h-1 w-full overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className="h-full bg-sky-400 transition-all"
+                        style={{
+                          width:
+                            activeSync.totalEstimated && activeSync.totalEstimated > 0
+                              ? `${Math.min(
+                                  100,
+                                  Math.round(
+                                    (activeSync.fetchedCount / activeSync.totalEstimated) * 100,
+                                  ),
+                                )}%`
+                              : "60%",
+                        }}
+                      />
+                    </div>
+                  </div>
                 )}
               </div>
 

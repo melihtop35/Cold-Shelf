@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AccountAuthEventPayload,
+  AccountSyncProgress,
   AppInfo,
   AppSettings,
   ArchiveJobRequest,
@@ -271,6 +272,7 @@ export async function recommendBestFit(
           isOptical: true,
         },
       ],
+      isMostlyIncompressible: false,
     },
     requiredBytesWithMargin: 7_875_000_000,
     recommendedMountPath: volumes[1]?.mountPath ?? null,
@@ -651,7 +653,7 @@ export async function resolveSingleGameMetadata(
   };
 }
 
-export type { AccountAuthEventPayload };
+export type { AccountAuthEventPayload, AccountSyncProgress };
 
 export async function previewSyncBack(
   installedDir: string,

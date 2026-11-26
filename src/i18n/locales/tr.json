@@ -25,6 +25,8 @@
     "noDrives": "Çıkarılabilir disk yok",
     "metadataSyncing": "Kapak eşitleniyor {{completed}}/{{total}}",
     "metadataReady": "Kapaklar hazır",
+    "accountSyncing": "{{store}} eşitleniyor... {{count}} oyun{{pageText}}",
+    "accountSyncingPage": " (Sayfa {{page}})",
     "prevTabHint": "Q / LB",
     "nextTabHint": "E / RB"
   },
@@ -88,6 +90,16 @@
     "searchButton": "Ara",
     "applyButton": "Uygula ve Kilitle",
     "noCandidates": "Bu arama için metadata adayı bulunamadı."
+  },
+  "gameDetail": {
+    "storeLabel": "Mağaza",
+    "appIdLabel": "Uygulama Kimliği",
+    "statusLabel": "Durum",
+    "sizeLabel": "Kurulum Boyutu",
+    "buildLabel": "Derleme Sürümü",
+    "shelfVaultLabel": "Fiziksel Raf / Kasa",
+    "installPathLabel": "Kurulum Yolu",
+    "openFolderButton": "Kurulum Klasörünü Aç"
   },
   "stats": {
     "gamesOnShelf": "Fiziksel Raftaki Oyunlar",
@@ -236,6 +248,8 @@
       "advisorTitle": "Akıllı Medya Danışmanı ve En Uygun Bağlı Medya",
       "originalSize": "Özgün Boyut",
       "estimatedSize": "Tahmini Arşiv (%{{ratio}})",
+      "incompressibleHint": "Oyun dosyaları zaten sıkıştırılmış/şifreli (%96+). CPU harcamamak için hızlı Zstd-1 modu önerilir.",
+      "switchZstdFastButton": "Hızlı Zstd-1 Seç",
       "requiredMargin": "Ek Pay ile Gerekli: {{bytes}}",
       "fileCount": "{{count}} dosya",
       "recommendedBanner": "Önerilen En Uygun Medya: {{label}} ({{mount}})",
@@ -467,6 +481,8 @@
         "unlinkButton": "Çıkış Yap",
         "signInWithStore": "{{store}} ile Giriş Yap",
         "signingIn": "Mağaza Girişi Bekleniyor...",
+        "syncingProgress": "Eşitleniyor... {{count}} oyun",
+        "syncingPageBadge": "Sayfa {{page}}",
         "syncNow": "Şimdi Eşitle",
         "signOut": "Çıkış Yap",
         "accountNameLabel": "Hesap: {{name}}",

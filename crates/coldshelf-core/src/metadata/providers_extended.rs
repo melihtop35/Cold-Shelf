@@ -132,9 +132,26 @@ pub fn parse_microsoft_displaycatalog_json(
         .unwrap_or_default();
 
     let mut cover_url = None;
+    let mut preview_url = None;
     let mut hero_url = None;
     let mut logo_url = None;
     if let Some(images) = localized.get("Images").and_then(|v| v.as_array()) {
+        // First pass: prefer explicit vertical portrait images (Height > Width).
+        for purpose in ["Poster", "BoxArt"] {
+            if cover_url.is_none() {
+                cover_url = images.iter().find_map(|img| {
+                    let p = img.get("ImagePurpose").and_then(|v| v.as_str())?;
+                    let w = img.get("Width").and_then(|v| v.as_u64()).unwrap_or(0);
+                    let h = img.get("Height").and_then(|v| v.as_u64()).unwrap_or(0);
+                    if p.eq_ignore_ascii_case(purpose) && h > w && w > 0 {
+                        img.get("Uri").and_then(|v| v.as_str()).and_then(normalize_url)
+                    } else {
+                        None
+                    }
+                });
+            }
+        }
+        // Second pass: accept Poster/BoxArt/Tile even if dimensions are omitted in payload.
         for purpose in ["Poster", "BoxArt", "Tile"] {
             if cover_url.is_none() {
                 cover_url = images.iter().find_map(|img| {
@@ -167,6 +184,7 @@ pub fn parse_microsoft_displaycatalog_json(
                 None
             }
         });
+        preview_url = cover_url.clone().or_else(|| hero_url.clone());
     }
 
     let confidence = match query_title {
@@ -184,6 +202,7 @@ pub fn parse_microsoft_displaycatalog_json(
         description,
         genres,
         cover_url,
+        preview_url,
         hero_url,
         logo_url,
         confidence,
@@ -361,6 +380,7 @@ pub fn parse_epic_graphql_json(
             });
         }
 
+        let preview_url = cover_url.clone().or_else(|| hero_url.clone());
         out.push(MetadataSearchCandidate {
             provider: "epic_graphql".to_owned(),
             provider_id: if ns.is_empty() { id.to_owned() } else { format!("{ns}:{id}") },
@@ -371,6 +391,7 @@ pub fn parse_epic_graphql_json(
             description,
             genres: Vec::new(),
             cover_url,
+            preview_url,
             hero_url,
             logo_url,
             confidence,
@@ -410,7 +431,7 @@ pub fn search_epic_store_catalog(
     parse_epic_graphql_json(&body, query, namespace_hint)
 }
 
-/// Resolves exact-ID GOG product metadata via `api.gog.com/products/{id}`.
+/// Resolves exact-ID GOG product metadata via GOG v2/catalog (vertical boxArtImage) + `api.gog.com/products/{id}`.
 pub fn fetch_gog_product_by_id(
     client: &reqwest::blocking::Client,
     product_id: &str,
@@ -419,6 +440,71 @@ pub fn fetch_gog_product_by_id(
     if trimmed.is_empty() || !trimmed.chars().all(|c| c.is_ascii_digit()) {
         return None;
     }
+
+    // Try GOG v2 / catalog endpoint first to obtain true vertical boxArtImage/coverVertical.
+    let mut vertical_cover: Option<String> = None;
+    let mut v2_developer: Option<String> = None;
+    let mut v2_publisher: Option<String> = None;
+    let mut v2_genres: Vec<String> = Vec::new();
+    let v2_url = format!("https://api.gog.com/v2/games/{trimmed}?locale=en-US");
+    if let Some(v2_body) = client.get(&v2_url).send().ok().and_then(|r| r.text().ok()) {
+        if let Ok(v2) = serde_json::from_str::<serde_json::Value>(&v2_body) {
+            vertical_cover = v2
+                .get("_links")
+                .and_then(|l| l.get("boxArtImage"))
+                .and_then(|b| b.get("href"))
+                .and_then(|v| v.as_str())
+                .and_then(normalize_url);
+            let emb = v2.get("_embedded");
+            v2_developer = emb
+                .and_then(|e| e.get("developers"))
+                .and_then(|d| d.as_array())
+                .and_then(|a| a.first())
+                .and_then(|x| x.get("name"))
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned);
+            v2_publisher = emb
+                .and_then(|e| e.get("publisher"))
+                .and_then(|p| p.get("name"))
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned);
+            v2_genres = emb
+                .and_then(|e| e.get("tags"))
+                .and_then(|t| t.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|item| item.get("name").and_then(|v| v.as_str()))
+                        .map(|s| s.trim().to_owned())
+                        .filter(|s| !s.is_empty())
+                        .take(4)
+                        .collect()
+                })
+                .unwrap_or_default();
+        }
+    }
+
+    if vertical_cover.is_none() {
+        let cat_url = format!("https://catalog.gog.com/v1/catalog?productIds={trimmed}");
+        if let Some(cat_body) = client.get(&cat_url).send().ok().and_then(|r| r.text().ok()) {
+            if let Some(m) = crate::metadata::providers::parse_gog_catalog_json(&cat_body) {
+                vertical_cover = m.cover_vertical;
+                if v2_developer.is_none() {
+                    v2_developer = m.developer;
+                }
+                if v2_publisher.is_none() {
+                    v2_publisher = m.publisher;
+                }
+                if v2_genres.is_empty() {
+                    v2_genres = m.genres;
+                }
+            }
+        }
+    }
+
     let url = format!("https://api.gog.com/products/{trimmed}?expand=description");
     let body = client.get(&url).send().ok()?.text().ok()?;
     let val: serde_json::Value = serde_json::from_str(&body).ok()?;
@@ -439,25 +525,28 @@ pub fn fetch_gog_product_by_id(
         .and_then(|v| v.as_str())
         .and_then(extract_year);
     let images = val.get("images");
-    let cover_url = images
+    let wide_logo = images
         .and_then(|i| i.get("logo2x").or_else(|| i.get("logo")))
         .and_then(|v| v.as_str())
         .and_then(normalize_url);
     let hero_url = images
         .and_then(|i| i.get("background"))
         .and_then(|v| v.as_str())
-        .and_then(normalize_url);
+        .and_then(normalize_url)
+        .or_else(|| wide_logo.clone());
+    let preview_url = vertical_cover.clone().or_else(|| wide_logo.clone());
 
     Some(MetadataSearchCandidate {
         provider: "gog_product".to_owned(),
         provider_id: trimmed.to_owned(),
         title,
         release_year,
-        developer: None,
-        publisher: None,
+        developer: v2_developer,
+        publisher: v2_publisher,
         description,
-        genres: Vec::new(),
-        cover_url,
+        genres: v2_genres,
+        cover_url: vertical_cover.or(wide_logo),
+        preview_url,
         hero_url,
         logo_url: None,
         confidence: 1.0,
@@ -570,6 +659,7 @@ pub fn resolve_amazon_local_metadata(
 }
 
 /// Parses PCGamingWiki Cargo API JSON response (`cargoquery`) into scored candidates.
+/// Preserves Steam AppID / GOG ID mappings so abbreviated titles resolve to exact vertical store posters.
 pub fn parse_pcgamingwiki_cargo_json(
     json_str: &str,
     query: &str,
@@ -597,20 +687,46 @@ pub fn parse_pcgamingwiki_cargo_json(
         let confidence = score_candidate(query, title);
         let steam_id = title_obj
             .get("Steam AppID")
+            .or_else(|| title_obj.get("Steam_AppID"))
             .and_then(|v| v.as_str())
             .map(str::trim)
-            .filter(|s| !s.is_empty());
-        let cover_url = title_obj
-            .get("Cover URL")
+            .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()));
+        let gog_id = title_obj
+            .get("GOGcom ID")
+            .or_else(|| title_obj.get("GOGcom_ID"))
             .and_then(|v| v.as_str())
-            .and_then(normalize_url)
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()));
+        let cover_url = steam_id
+            .map(|id| {
+                format!(
+                    "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/library_600x900.jpg"
+                )
+            })
             .or_else(|| {
-                steam_id.map(|id| {
-                    format!(
-                        "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/library_600x900.jpg"
-                    )
-                })
+                title_obj
+                    .get("Cover URL")
+                    .or_else(|| title_obj.get("Cover_URL"))
+                    .and_then(|v| v.as_str())
+                    .and_then(normalize_url)
             });
+        let preview_url = steam_id
+            .map(|id| {
+                format!(
+                    "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/header.jpg"
+                )
+            })
+            .or_else(|| cover_url.clone());
+        let hero_url = steam_id.map(|id| {
+            format!(
+                "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/library_hero.jpg"
+            )
+        });
+        let logo_url = steam_id.map(|id| {
+            format!(
+                "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/logo.png"
+            )
+        });
         let developer = title_obj
             .get("Developers")
             .and_then(|v| v.as_str())
@@ -626,9 +742,17 @@ pub fn parse_pcgamingwiki_cargo_json(
             .and_then(|v| v.as_str())
             .and_then(extract_year);
 
+        let provider_id = if let Some(sid) = steam_id {
+            format!("steam:{sid}")
+        } else if let Some(gid) = gog_id {
+            format!("gog:{gid}")
+        } else {
+            title.to_owned()
+        };
+
         out.push(MetadataSearchCandidate {
             provider: "pcgamingwiki".to_owned(),
-            provider_id: steam_id.unwrap_or(title).to_owned(),
+            provider_id,
             title: title.to_owned(),
             release_year,
             developer,
@@ -636,12 +760,114 @@ pub fn parse_pcgamingwiki_cargo_json(
             description: None,
             genres: Vec::new(),
             cover_url,
-            hero_url: None,
-            logo_url: None,
+            preview_url,
+            hero_url,
+            logo_url,
             confidence,
         });
     }
     out
+}
+
+/// Parses Lutris Public Keyless API (`https://lutris.net/api/games?search=...&format=json`) JSON.
+pub fn parse_lutris_search_json(json_str: &str, query: &str) -> Vec<MetadataSearchCandidate> {
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(json_str) else {
+        return Vec::new();
+    };
+    let Some(results) = val.get("results").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in results {
+        let Some(title) = item
+            .get("name")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        let id = item
+            .get("id")
+            .and_then(|v| v.as_u64().map(|n| n.to_string()))
+            .or_else(|| {
+                item.get("slug")
+                    .and_then(|v| v.as_str())
+                    .map(ToOwned::to_owned)
+            })
+            .unwrap_or_else(|| title.to_owned());
+        let confidence = score_candidate(query, title);
+        let cover_url = item
+            .get("coverart")
+            .and_then(|v| v.as_str())
+            .and_then(normalize_url);
+        let hero_url = item
+            .get("banner")
+            .and_then(|v| v.as_str())
+            .and_then(normalize_url);
+        let release_year = item
+            .get("year")
+            .and_then(|v| {
+                v.as_u64()
+                    .map(|y| y.to_string())
+                    .or_else(|| v.as_str().and_then(extract_year))
+            });
+        let genres = item
+            .get("genre")
+            .and_then(|v| v.as_str())
+            .map(|s| {
+                s.split(',')
+                    .map(|p| p.trim().to_owned())
+                    .filter(|p| !p.is_empty())
+                    .take(4)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let preview_url = cover_url.clone().or_else(|| hero_url.clone());
+
+        out.push(MetadataSearchCandidate {
+            provider: "lutris".to_owned(),
+            provider_id: id,
+            title: title.to_owned(),
+            release_year,
+            developer: None,
+            publisher: None,
+            description: None,
+            genres,
+            cover_url,
+            preview_url,
+            hero_url,
+            logo_url: None,
+            confidence,
+        });
+    }
+    out.sort_by(|a, b| b.confidence.total_cmp(&a.confidence));
+    out
+}
+
+/// Queries the keyless Lutris Public API for vertical cover posters (`coverart`).
+pub fn search_lutris(
+    client: &reqwest::blocking::Client,
+    query: &str,
+) -> Vec<MetadataSearchCandidate> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    let url = format!(
+        "https://lutris.net/api/games?search={}&format=json",
+        percent_encode(trimmed)
+    );
+    let Ok(resp) = client.get(&url).send() else {
+        return Vec::new();
+    };
+    if !resp.status().is_success() {
+        return Vec::new();
+    }
+    let Ok(body) = resp.text() else {
+        return Vec::new();
+    };
+    parse_lutris_search_json(&body, trimmed)
 }
 
 /// Queries the keyless PCGamingWiki Cargo API (`Infobox_game`).
@@ -708,6 +934,7 @@ pub fn search_wikipedia_fallback(
             .and_then(|t| t.get("source"))
             .and_then(|v| v.as_str())
             .and_then(normalize_url);
+        let preview_url = cover_url.clone();
         return Some(MetadataSearchCandidate {
             provider: "wikipedia".to_owned(),
             provider_id: raw_title.to_owned(),
@@ -718,6 +945,7 @@ pub fn search_wikipedia_fallback(
             description,
             genres: Vec::new(),
             cover_url,
+            preview_url,
             hero_url: None,
             logo_url: None,
             confidence,

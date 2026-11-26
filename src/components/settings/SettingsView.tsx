@@ -7,8 +7,10 @@ import {
   getOAuthUrls,
   hasSteamGridDbKey,
   saveSettings,
+  type AccountSyncProgress,
   type AppSettings,
   type OAuthConfigUrls,
+  type StoreKind,
 } from "../../types/ipc";
 import { AccountsSettings } from "./AccountsSettings";
 import { GeneralSettings } from "./GeneralSettings";
@@ -18,6 +20,7 @@ import { StorePathsSettings } from "./StorePathsSettings";
 interface SettingsViewProps {
   settings: AppSettings;
   initialTab?: "general" | "accounts";
+  accountSyncProgress?: Partial<Record<StoreKind, AccountSyncProgress>>;
   onSettingsSaved: (updated: AppSettings) => void;
   onLibraryChanged: () => void;
   onRefreshMetadata?: () => void;
@@ -26,6 +29,7 @@ interface SettingsViewProps {
 export function SettingsView({
   settings,
   initialTab,
+  accountSyncProgress,
   onSettingsSaved,
   onLibraryChanged,
   onRefreshMetadata,
@@ -198,6 +202,7 @@ export function SettingsView({
           oauthUrls={oauthUrls}
           accountBusy={accountBusy}
           accountError={accountError}
+          syncProgress={accountSyncProgress}
           runAccountAction={runAccountAction}
           onSettingsSaved={onSettingsSaved}
           onLibraryChanged={onLibraryChanged}
