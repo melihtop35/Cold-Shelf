@@ -18,6 +18,6 @@ coldshelf-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = [] }
-sysinfo.workspace = true
 dirs.workspace = true
 uuid.workspace = true
+chrono.workspace = true

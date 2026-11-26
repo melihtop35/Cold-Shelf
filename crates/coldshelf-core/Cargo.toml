@@ -18,9 +18,22 @@ uuid.workspace = true
 chrono.workspace = true
 walkdir.workspace = true
 dirs.workspace = true
+rusqlite.workspace = true
+reqwest.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
+keyring = { version = "3", features = ["windows-native"] }
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
+] }
+
+[target.'cfg(not(windows))'.dependencies]
+sysinfo.workspace = true
+keyring = { version = "3", features = ["sync-secret-service"] }
 
 [dev-dependencies]
 tempfile.workspace = true

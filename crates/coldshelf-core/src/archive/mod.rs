@@ -28,6 +28,8 @@ pub struct ArchiveJobOptions {
     pub max_chunk_bytes: Option<u64>,
     pub compression_level: i32,
     pub emit_iso: bool,
+    #[serde(default)]
+    pub parity_redundancy_pct: Option<u8>,
 }
 
 /// Summary returned after packing an archive (loose volumes or split ISOs).
@@ -490,6 +492,12 @@ pub fn pack_archive(
             .map_err(|e| cleanup_on_err(e.into()))?;
         if first_manifest.is_none() {
             first_manifest = Some(vol_manifest);
+        }
+    }
+
+    if let Some(pct) = options.parity_redundancy_pct.filter(|&p| p > 0) {
+        for vol in &volumes {
+            crate::parity::generate_volume_parity(&vol.dir, pct).map_err(cleanup_on_err)?;
         }
     }
 

@@ -3,29 +3,58 @@
 //! Decoupled from all GUI/Tauri dependencies so archives remain verifiable
 //! and recoverable decades from now via `coldshelf-cli` or standard tools.
 
+pub mod accounts;
 pub mod advisor;
 pub mod archive;
+pub mod artwork;
+pub mod catalog;
 pub mod error;
 pub mod iso;
 pub mod manifest;
 pub mod model;
+pub mod parity;
+pub mod print_studio;
 pub mod restore;
+pub mod storage;
 pub mod stores;
+pub mod syncback;
 
 /// Semantic version of `coldshelf-core`.
 pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-pub use advisor::{advise_media, MediaAdvisorReport, MediaRecommendation};
+pub use accounts::{LinkedAccountInfo, OAuthConfigUrls};
+pub use artwork::{
+    embed_artwork_into_archive, fetch_game_artwork, has_steamgriddb_api_key,
+    save_steamgriddb_api_key, ArtworkBundle,
+};
+pub use parity::{
+    generate_volume_parity, repair_shelf_volume, scan_shelf_health, ParityMetadata,
+    ShelfHealthReport, ShelfHealthStatus, ShelfRepairReport,
+};
+pub use print_studio::{
+    default_pdf_filename, generate_case_pdf, CaseTemplate, PrintCaseRequest, PrintCaseResult,
+};
+pub use syncback::{apply_sync_back, compute_sync_diff, SyncBackPlan, SyncBackResult};
+pub use advisor::{
+    advise_media, recommend_best_fit_device, BestFitRecommendation, DeviceCandidateEvaluation,
+    MediaAdvisorReport, MediaRecommendation,
+};
 pub use archive::{pack_archive, ArchiveJobOptions, PackResult};
+pub use catalog::ColdShelfCatalog;
 pub use error::{ColdShelfError, Result};
 pub use manifest::{ArchiveManifest, SPEC_VERSION};
 pub use model::{
-    ArchiveSummary, ChunkEntry, GameEntry, GameMetadata, MediaPreset, Platform, ProgressReporter,
-    StoreKind, StoreManifestFormat, StoreManifestRef, VolumeInfo, MAX_CHUNK_BYTES,
+    ArchiveManifestSummary, ArchiveSummary, ChunkEntry, GameEntry, GameLibraryStatus, GameMetadata,
+    MediaPreset, OwnedCloudGame, Platform, ProgressReporter, ShelfArchiveRecord, StoreKind,
+    StoreManifestFormat, StoreManifestRef, UnifiedGameEntry, VolumeInfo, MAX_CHUNK_BYTES,
 };
 pub use restore::{
     inspect_volume, restore_archive, verify_archive, RestoreJobOptions, RestoreResult,
     SiblingOnlyVolumeProvider, VerifyReport, VolumeProvider,
+};
+pub use storage::{
+    assert_eligible_archive_target, list_classified_storage_volumes, ClassifiedStorageVolume,
+    OsDriveType, PartitionClass, StorageBusType, StorageEligibility, MIN_ELIGIBLE_VOLUME_BYTES,
 };
 pub use stores::{
     manual::{ManualAdapter, ManualGameSpec},

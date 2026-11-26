@@ -75,12 +75,28 @@
 
 ---
 
-## Phase 2 — Print Studio, Sync-Back & Bit-Rot Protection *(DO NOT IMPLEMENT YET)*
+## Phase 2 — Amazon Games, Strict Storage Policy, Account Sync, Print Studio & Bit-Rot Protection
 
-- [ ] SteamGridDB API integration to fetch covers, logos, and banners.
-- [ ] Printable A4 Box Art PDF Studio (PS4/PS5 Blu-ray case, standard DVD case, CD Jewel case templates with crop marks and spine generator).
-- [ ] Sync-Back delta update flow for writable media (USB/SD/HDD) after store patches.
-- [ ] PAR2 parity recovery block generation & scheduled bit-rot health scanner.
+### Phase 2.1 — Amazon Games Adapter, Strict Dynamic Removable Storage Policy & Unified Library State
+- [x] **Amazon Games Local Scanner (`coldshelf-core::stores::amazon`):** Clean-room parser for Windows Amazon Games local SQLite databases (`GameInstallInfo.sqlite` / `ProductDetails.sqlite`) to detect installed Amazon Games titles, install paths, IDs, and sizes, plus safe standalone restore support.
+- [x] **Strict Dynamic Removable Media Enforcement (`coldshelf-core::storage` & `src-tauri`):** OS-level bus, device, and partition classification (Windows `GetDriveTypeW` + `IOCTL_STORAGE_QUERY_PROPERTY` + `IOCTL_DISK_GET_PARTITION_INFO_EX`; Linux `/sys/block`), dynamically blocking internal fixed drives and filtering EFI/Recovery/utility/`< 256 MiB` partitions with zero hardcoded drive letters, mount paths, or labels.
+- [x] **Best-Fit Single-Media Recommender (`coldshelf-core::advisor` + Archive Wizard UI):** Automatically pick and highlight the smallest eligible connected removable volume with enough free space for the compressed archive (+ overhead margin), lock ineligible internal fixed drives, and show purchase/Split ISO fallback when none fits.
+- [x] **Unified Game Status Model & Local Catalog (`coldshelf-core::catalog`):** SQLite ColdShelf Catalog tracking `Installed`, `ArchivedOnShelf`, and `OwnedCloudOnly` states per game.
+
+### Phase 2.2 — Optional Store Account Linking (Full Owned Library Sync)
+- [x] **Secure Credential Storage (`coldshelf-core::accounts::keyring_store`):** Store OAuth tokens and API keys in OS-native keyrings (`keyring` crate — Windows Credential Manager / Linux Secret Service) with zero plaintext secrets.
+- [x] **Steam Account Sync:** Link SteamID64 + Steam Web API key to fetch owned games (`IPlayerService/GetOwnedGames`) and merge with installed Steam titles.
+- [x] **GOG Account Sync:** Clean-room OAuth2 flow to fetch owned GOG library titles and reconcile with local GOG installs.
+- [x] **Epic Games & Amazon Account Sync:** Clean-room read-only owned-library sync (Epic OAuth authorization code flow; Amazon local library SQLite catalog sync).
+- [x] **Library UI Filters & Settings Accounts Tab:** `All Owned`, `Installed on PC`, `On Physical Shelf`, and `Not Installed` filters/badges; enable "Archive to Cold Storage" only for `Installed` titles; display physical shelf label for `ArchivedOnShelf` titles.
+
+### Phase 2.3 — Media Artwork & Printable A4 Box Art PDF Studio
+- [x] **SteamGridDB & Store Artwork Engine:** Fetch high-resolution cover art, hero banners, logos, and icons (`coldshelf-core::artwork`); cache locally and optionally embed `.coldshelf/artwork/` inside physical archives.
+- [x] **A4 Print Studio (Pure-Rust PDF Generator):** Generate print-ready 300 DPI A4 PDFs (`coldshelf-core::print_studio`) with crop marks, fold lines, auto-generated spine text, store badges, and ColdShelf branding (PS4/PS5 Blu-ray, DVD, CD Jewel, MicroSD/USB sticker sheet).
+
+### Phase 2.4 — Sync-Back Delta Updates & Bit-Rot Protection
+- [x] **Writable Media Sync-Back:** Update writable physical media (`coldshelf-core::syncback` for USB/SD/HDD) after store patches and refresh `coldshelf.toml` + `checksums.b3`.
+- [x] **Reed-Solomon GF(2^8) Parity Recovery & Shelf Health Scanner:** Generate configurable recovery parity blocks (`coldshelf-core::parity`) and detect/repair bit-rot on aging removable media.
 
 ---
 

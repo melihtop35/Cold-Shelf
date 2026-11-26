@@ -26,4 +26,6 @@ clap = { version = "4", features = ["derive"] }
 walkdir = "2"
 dirs = "6"
 sysinfo = "0.33"
+rusqlite = { version = "0.32", features = ["bundled"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 tempfile = "3"

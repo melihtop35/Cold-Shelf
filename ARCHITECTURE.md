@@ -38,16 +38,24 @@ crates/coldshelf-core/src/
 ├── manifest.rs       # coldshelf.toml v1.0 parser, serializer, validator
 ├── stores/
 │   ├── mod.rs        # StoreAdapter trait & unified GameScanner aggregator
-│   ├── steam.rs      # Clean-room VDF/ACF parser & .acf restore writer (Phase 1)
-│   ├── gog.rs        # Clean-room goggame-*.info scanner & restorer (Phase 1)
-│   ├── epic.rs       # Clean-room LauncherInstalled.dat / .egstore scanner (Phase 1)
-│   └── manual.rs     # Arbitrary DRM-free folder adapter (Phase 1)
+│   ├── steam.rs      # Clean-room VDF/ACF parser & .acf restore writer
+│   ├── gog.rs        # Clean-room goggame-*.info scanner & restorer
+│   ├── epic.rs       # Clean-room LauncherInstalled.dat / .egstore scanner
+│   ├── amazon.rs     # Clean-room Amazon Games local SQLite scanner (Phase 2.1)
+│   └── manual.rs     # Arbitrary DRM-free folder adapter
+├── storage/          # Strict dynamic OS-level removable vs fixed media classifier (Phase 2.1)
+├── catalog/          # Local SQLite ColdShelf Catalog & unified 3-state game status (Phase 2.1)
+├── accounts/         # OS-keyring credentials & optional Steam/GOG/Epic/Amazon sync (Phase 2.2)
+├── artwork/          # SteamGridDB / Steam CDN cover art fetcher & archive embedder (Phase 2.3)
+├── print_studio/     # Pure-Rust 300 DPI A4 PDF box art & sticker sheet generator (Phase 2.3)
+├── parity/           # Pure-Rust GF(2^8) Reed-Solomon parity & bit-rot repair engine (Phase 2.4)
+├── syncback/         # Writable media diff & atomic patch sync-back updater (Phase 2.4)
 ├── advisor/
-│   └── mod.rs        # Smart Media Advisor (entropy + zstd sample estimator)
+│   └── mod.rs        # Smart Media Advisor + Best-Fit connected removable recommender
 ├── archive/
 │   └── mod.rs        # Streaming tar -> zstd -> blake3 -> chunked volume writer
 ├── iso/
-│   └── mod.rs        # Pure-Rust ISO 9660 (+ Joliet / Rock Ridge) DiskN.iso builder
+│   └── mod.rs        # Pure-Rust ISO 9660 (+ Joliet) DiskN.iso builder & reader
 └── restore/
     └── mod.rs        # Multi-volume verifier, swap state machine, safe tar extractor
 ```
@@ -74,7 +82,13 @@ Each store adapter implements:
 | **Steam** | Win: Registry `HKCU\Software\Valve\Steam` / `Program Files (x86)\Steam`<br/>Linux/Deck: `~/.local/share/Steam`, `~/.steam/steam`, Flatpak Steam | `steamapps/libraryfolders.vdf` + `steamapps/appmanifest_<appid>.acf` | Extract game files into `<library>/steamapps/common/<installdir>`, write clean `appmanifest_<appid>.acf` preserving `appid`, `installdir`, `buildid` (`StateFlags = "4"` or `"1026"` for verification), and offer `steam://validate/<appid>` trigger or Steam restart prompt. |
 | **GOG** | Win: `HKLM\SOFTWARE\WOW6432Node\GOG.com\Games\*`, `C:\GOG Games`<br/>Linux: `~/GOG Games`, user-configured paths | `goggame-*.info` (JSON) inside game folder | Extract directly as self-contained playable folder. No DRM login required. |
 | **Epic Games** | Win: `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests\*.item` & `LauncherInstalled.dat`<br/>Linux: user-configured / standard `.egstore` metadata where present | `.item` JSON / `LauncherInstalled.dat` / `.egstore` | Extract files to target directory; preserve `.egstore` if present and provide clean Epic verification/import instructions (or write `.item` entry when Epic manifest dir is writable). |
+| **Amazon Games** | Win: `%LOCALAPPDATA%\Amazon Games\Data\Games\Sql\GameInstallInfo.sqlite` & `ProductDetails.sqlite` | Read-only SQLite `DbSet` & `game_product_info` JSON | Extract directly as standalone folder and surface install metadata guidance. |
 | **Manual / DRM-Free** | User-selected local folder | User-supplied title, relative executable, and version tag | Extract directly to target folder and surface launch executable path. |
+
+### 3.3 Strict Dynamic Removable Media Policy (Phase 2.1)
+- ColdShelf NEVER hardcodes drive letters, mount paths, or volume labels.
+- Storage volumes are classified dynamically via OS hardware & partition APIs (`GetDriveTypeW` + `IOCTL_STORAGE_QUERY_PROPERTY` + `IOCTL_DISK_GET_PARTITION_INFO_EX` on Windows; `/sys/block/*` transport & mount flags on Linux).
+- Only `EligibleRemovable` volumes (`BusType::Usb`, `Sd`, `Mmc`, `FireWire1394`, or hardware-flagged removable non-fixed media >= `256 MiB` and non-ESP/non-Recovery) may be targeted for Cold Storage archiving. Internal fixed drives, EFI System Partitions, Recovery partitions, optical read-only drives, and tiny `< 256 MiB` partitions are automatically blocked/filtered.
 
 ---
 
@@ -94,6 +108,11 @@ Each store adapter implements:
 | **1** | `list_storage_devices` | *(none)* | `StorageDevice[]` | Lists mounted drives/volumes and detected ColdShelf archives. |
 | **1** | `inspect_coldshelf_media` | `{ path: string }` | `ArchiveManifestDto` | Parses `coldshelf.toml` at a given root path. |
 | **1** | `get_settings` / `save_settings` | `AppSettings` | `AppSettings` | Persists language, store overrides, temp dir, compression level. |
+| **2.1** | `get_unified_library` | *(none)* | `UnifiedGameEntry[]` | Merges installed games, SQLite shelf archives, and linked cloud-owned titles. |
+| **2.1** | `recommend_best_fit_cmd` | `{ gamePath, compressionLevel }` | `BestFitRecommendation` | Returns Advisor estimate + dynamically classified Best-Fit connected removable drive. |
+| **2.2** | `get_linked_accounts` / `get_oauth_urls` | *(none)* | `LinkedAccountInfo[]` / `OAuthConfigUrls` | Lists linked store status (no secrets) and OAuth authorization URLs. |
+| **2.2** | `link_steam_account` / `link_gog_account` / `link_epic_account` | `{ credentials / code }` | `LinkedAccountInfo` | Stores secrets in OS keyring and syncs owned library into SQLite catalog. |
+| **2.2** | `sync_amazon_library` / `sync_all_accounts` / `unlink_account` | `{ store? }` | `UnifiedGameEntry[]` / `void` | Refreshes owned library entries or clears credentials from OS keyring. |
 
 ### 4.2 Event Streams (`listen`)
 

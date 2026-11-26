@@ -2,7 +2,7 @@
   "app": {
     "name": "ColdShelf",
     "tagline": "Dijitalden Fiziksele Oyun Koruma ve Soğuk Depolama Stüdyosu",
-    "phaseBadge": "Faz 1 MVP",
+    "phaseBadge": "Faz 2",
     "runtimeTauri": "Tauri Masaüstü",
     "runtimeBrowser": "Tarayıcı Önizleme",
     "specLabel": "Arşiv Şeması v{{version}}",
@@ -12,11 +12,12 @@
   },
   "nav": {
     "ariaLabel": "Ana gezinme menüsü",
-    "library": "Yüklü Oyunlar",
-    "media": "Soğuk Depolama Medyaları",
+    "library": "Birleşik Kütüphane",
+    "media": "Depolama ve Medya",
     "archive": "Arşivleme Sihirbazı",
     "restore": "Geri Yükleme Sihirbazı",
-    "settings": "Ayarlar"
+    "print": "Kutu Tasarım Stüdyosu",
+    "settings": "Ayarlar ve Hesaplar"
   },
   "language": {
     "label": "Dil",
@@ -34,6 +35,7 @@
     "steam": "Steam",
     "gog": "GOG",
     "epic": "Epic Games",
+    "amazon": "Amazon Games",
     "manual": "Manuel / DRM-Free"
   },
   "common": {
@@ -46,8 +48,19 @@
   },
   "views": {
     "library": {
-      "title": "Yüklü Oyun Kütüphanesi",
-      "subtitle": "Steam, GOG, Epic Games ve yerel DRM-free klasörlerdeki yüklü oyunları keşfedin.",
+      "title": "Birleşik Oyun Kütüphanesi",
+      "subtitle": "Steam, GOG, Epic, Amazon ve yerel klasörlerdeki kurulu oyunları, fiziksel ColdShelf arşivlerini ve bulut kütüphanenizi tek yerden yönetin.",
+      "statusTabs": {
+        "all": "Tüm Sahip Olunanlar",
+        "installed": "PC'de Kurulu",
+        "shelf": "Fiziksel Rafta",
+        "cloud": "Kurulu Değil"
+      },
+      "statusBadges": {
+        "installed": "Kurulu",
+        "onShelf": "Rafta: {{media}}",
+        "cloudOnly": "Yalnızca Bulutta"
+      },
       "searchPlaceholder": "Oyun adı veya AppID ile ara...",
       "sortByTitle": "Sırala: Ad",
       "sortBySize": "Sırala: Boyut",
@@ -59,37 +72,67 @@
       "manualVersionLabel": "Sürüm Etiketi (isteğe bağlı)",
       "manualSubmit": "Kütüphaneye Ekle",
       "archiveAction": "Soğuk Depolamaya Arşivle",
-      "emptyTitle": "Yüklü Oyun Bulunamadı",
-      "emptyDescription": "Ayarlar bölümünden özel Steam/GOG/Epic kütüphane yolları ekleyin veya yukarıdan yerel bir DRM-free oyun klasörü kaydedin.",
+      "archiveDisabledHint": "Arşivlemek için oyunu bilgisayara kurun",
+      "emptyTitle": "Eşleşen Oyun Bulunamadı",
+      "emptyDescription": "Ayarlar ve Hesaplar bölümünden mağaza yolları ekleyin veya hesap bağlayın.",
       "buildLabel": "Derleme {{version}}"
     },
     "media": {
-      "title": "Soğuk Depolama Medyaları",
-      "subtitle": "İçinde coldshelf.toml bulunan USB bellek, MicroSD kart, harici disk ve bağlı DiskN.iso kalıplarını otomatik algılayın.",
+      "title": "Depolama Aygıtları ve Soğuk Medya",
+      "subtitle": "Dinamik işletim sistemi donanım ve bölüm sınıflandırması. Yalnızca uygun çıkarılabilir medyalar Soğuk Depolama için kullanılabilir; dahili sabit diskler kilitlidir.",
       "inspectLabel": "Arşiv Klasörü veya Disk1.iso Yolunu İncele",
       "inspectPlaceholder": "/arşiv/yolu veya Disk1.iso",
       "inspectButton": "İncele",
       "verifyButton": "BLAKE3 Doğrula",
       "restoreAction": "SSD'ye Geri Yükle",
-      "removableBadge": "Çıkarılabilir",
-      "fixedBadge": "Sabit Sürücü",
+      "eligibility": {
+        "eligible_removable": "Uygun Çıkarılabilir",
+        "blocked_internal_fixed": "Kilitli: Dahili Sabit Disk",
+        "blocked_optical_read_only": "Optik (Split ISO Kullanın)",
+        "blocked_network_or_virtual": "Engelli: Ağ / Sanal Disk",
+        "filtered_system_boot_or_small": "Filtreli: Sistem / <256 MiB"
+      },
+      "busLabel": "Veri Yolu: {{bus}}",
       "volumeBadge": "Birim {{index}} / {{total}}",
       "freeSpace": "{{total}} içinde {{free}} boş",
       "verifiedOk": "Doğrulama Başarılı: {{volumes}} birimde {{files}} dosya ve akış BLAKE3 geçerli.",
-      "noDevices": "Henüz depolama aygıtı veya ColdShelf arşivi algılanmadı."
+      "noDevices": "Henüz depolama aygıtı veya ColdShelf arşivi algılanmadı.",
+      "healthTitle": "Raf Bit-Rot Sağlığı ve Eşlik (Parity) Kurtarma",
+      "scanHealthButton": "Eşlik Sağlığını Tara",
+      "repairBitRotButton": "Bit-Rot Onar",
+      "healthStatus": {
+        "healthy": "Sağlıklı",
+        "damaged_repairable": "Hasarlı (Onarılabilir)",
+        "damaged_unrepairable": "Onarılamaz Hasar",
+        "no_parity_data": "Eşlik Verisi Yok"
+      },
+      "syncBackTitle": "Yazılabilir Medya Sync-Back (Yama / DLC Güncellemesi)",
+      "syncGameSelect": "Eşitlenecek Kurulu PC Oyunu",
+      "previewSyncButton": "Farkları Önizle",
+      "applySyncButton": "Sync-Back Uygula",
+      "syncSummary": "Arşiv ile Fark ({{oldVer}} -> {{newVer}}): +{{added}} eklenen, ~{{modified}} değişen, -{{deleted}} silinen ({{unchanged}} değişmedi)",
+      "syncCompleted": "Sync-Back tamamlandı: +{{added}}, ~{{modified}}, -{{deleted}} ({{size}})."
     },
     "archive": {
       "title": "Arşivleme Sihirbazı",
-      "subtitle": "Akıllı Medya Danışmanı ile Zstd sıkıştırmasını tahmin edin; diske veya bölünmüş Disk1.iso / Disk2.iso kalıplarına yazın.",
-      "selectGamePrompt": "Önce Yüklü Oyunlar'dan bir oyun seçin veya aşağıdan seçin:",
+      "subtitle": "Akıllı Medya Danışmanı bağlı çıkarılabilir medyalar arasından en uygun diski otomatik önerir veya bölünmüş Disk1.iso / Disk2.iso kalıpları üretir.",
+      "selectGamePrompt": "Önce Birleşik Kütüphane'den kurulu bir oyun seçin veya aşağıdan seçin:",
       "selectedGame": "Seçili Oyun",
-      "analyzeButton": "Akıllı Medya Danışmanını Çalıştır",
-      "advisorTitle": "Akıllı Medya Danışmanı",
+      "analyzeButton": "En Uygun Medya Danışmanını Yenile",
+      "advisorTitle": "Akıllı Medya Danışmanı ve En Uygun Bağlı Medya",
       "originalSize": "Özgün Boyut",
       "estimatedSize": "Tahmini Arşiv (%{{ratio}})",
+      "requiredMargin": "Ek Pay ile Gerekli: {{bytes}}",
       "fileCount": "{{count}} dosya",
+      "recommendedBanner": "Önerilen En Uygun Medya: {{label}} ({{mount}})",
+      "recommendedBadge": "Önerilen",
+      "lockedDriveReason": "Dahili sabit disk — Soğuk Depolama için kullanılamaz",
+      "fitsDrive": "Sığar ({{remaining}} boş kalır)",
+      "tooSmallDrive": "Yetersiz boş alan",
+      "connectedDrivesTitle": "Bağlı Depolama Hedefleri (Katı Çıkarılabilir Medya Politikası)",
+      "selectDriveButton": "Bu Sürücüyü Seç",
       "outputMode": "Çıktı Biçimi",
-      "modeDrive": "Sürücü / Klasör (tar.zst parçaları)",
+      "modeDrive": "Çıkarılabilir Sürücü (tar.zst parçaları)",
       "modeIso": "Bölünmüş Yakılabilir ISO (Disk1.iso, Disk2.iso...)",
       "presetLabel": "Medya Kapasite Ön Ayarı",
       "presets": {
@@ -102,9 +145,11 @@
         "custom": "Özel Birim Boyutu (MiB)"
       },
       "customMbLabel": "Özel Birim Sınırı (MiB)",
-      "outputDirLabel": "Hedef Sürücü / Çıktı Klasörü",
-      "outputDirPlaceholder": "D:\\ColdShelfArsivleri veya /mnt/usb",
+      "outputDirLabel": "Hedef Çıkarılabilir Sürücü / ISO Klasörü",
+      "outputDirPlaceholder": "E:\\ColdShelfArsivleri",
       "compressionLabel": "Zstd Sıkıştırma Düzeyi ({{level}})",
+      "parityEnable": "Reed-Solomon GF(2^8) Bit-Rot Eşlik Blokları Oluştur",
+      "parityPct": "Eşlik Yedeklilik Oranı (%{{pct}})",
       "startButton": "Soğuk Depolama Arşivini Başlat",
       "progressPhase": "Aşama: {{phase}}",
       "progressStats": "{{processed}} / {{total}} · {{speed}}/sn · Kalan {{eta}}sn",
@@ -129,19 +174,71 @@
       "completedBody": "{{files}} doğrulanmış dosya {{dest}} konumuna geri yüklendi.",
       "launchValidate": "Steam Doğrulama Bağlantısını Aç"
     },
+    "print": {
+      "title": "A4 Baskı ve Kutu Tasarım Stüdyosu",
+      "subtitle": "SteamGridDB veya Steam CDN üzerinden kapak görseli alın, kesim ve sırt katlama çizgili 300 DPI A4 PDF kılıflar üretin.",
+      "gameLabel": "Kütüphane Oyunundan Doldur",
+      "customEntryOption": "-- Özel Giriş --",
+      "titleLabel": "Oyun Başlığı",
+      "storeLabel": "Mağaza",
+      "versionLabel": "Derleme / Sürüm",
+      "archiveIdLabel": "Arşiv UUID (isteğe bağlı)",
+      "volumeLabel": "Birim No",
+      "totalVolumesLabel": "Toplam Birim",
+      "templateLabel": "300 DPI A4 Baskı Şablonu",
+      "templates": {
+        "ps4_ps5_bluray": "PS4 / PS5 Blu-ray Kutusu (273x161mm A4 Yatay)",
+        "standard_dvd": "Standart DVD Kutusu (273x183mm A4 Yatay)",
+        "cd_jewel": "CD Jewel Ön Kapak + Arka Tepsi (A4 Dikey)",
+        "media_sticker_sheet": "USB / MicroSD / Disk Etiket Sayfası (6x A4 Etiket)"
+      },
+      "fetchArtButton": "Kapak Görselini Getir",
+      "artStatusFound": "Görsel yüklendi ({{source}}): {{path}}",
+      "artStatusMissing": "İndirilebilir JPEG kapak bulunamadı; PDF ColdShelf vektör düzeniyle üretilecek.",
+      "outputPdfLabel": "Çıktı PDF Dosya Yolu",
+      "generateButton": "300 DPI PDF Üret",
+      "generatedOk": "PDF oluşturuldu ({{width}}x{{height}}mm, {{bytes}}): {{path}}",
+      "embeddedCoverYes": "Kapak görseli gömüldü",
+      "embeddedCoverNo": "Vektör kapak düzeni"
+    },
     "settings": {
-      "title": "Ayarlar",
-      "subtitle": "Uygulama dilini, varsayılan mağaza kütüphane yollarını, geçici çalışma klasörünü ve Zstd sıkıştırma düzeyini yapılandırın.",
+      "title": "Ayarlar ve Bağlı Hesaplar",
+      "subtitle": "Dil, mağaza yolları, sıkıştırma düzeyi ve isteğe bağlı salt okunur mağaza hesabı eşitlemesini yapılandırın.",
+      "tabGeneral": "Genel ve Yollar",
+      "tabAccounts": "Mağaza Hesapları",
       "languageSection": "Görüntüleme Dili",
       "languageHint": "Tüm stüdyo arayüzünde İngilizce ve Türkçe arasında anında geçiş yapın.",
       "pathsSection": "Özel Mağaza Kütüphane Yolları",
       "steamPathsLabel": "Steam Kütüphane Kökleri (satır başına bir yol)",
       "gogPathsLabel": "GOG Kütüphane Kökleri (satır başına bir yol)",
       "epicPathsLabel": "Epic Bildirim / Oyun Kökleri (satır başına bir yol)",
+      "amazonPathsLabel": "Amazon Games SQL Klasörleri (satır başına bir yol)",
       "tempDirLabel": "Geçici Çalışma Klasörü",
       "compressionLabel": "Varsayılan Zstd Sıkıştırma Düzeyi ({{level}})",
       "saveButton": "Ayarları Kaydet",
-      "savedToast": "Ayarlar kaydedildi."
+      "savedToast": "Ayarlar kaydedildi.",
+      "accounts": {
+        "securityNote": "API anahtarları ve OAuth belirteçleri yalnızca işletim sistemi kasasında (Windows Credential Manager / Linux Secret Service) saklanır; settings.json veya fiziksel medyaya yazılmaz.",
+        "syncAll": "Tüm Bağlı Hesapları Eşitle",
+        "linkedBadge": "Bağlı ({{count}} oyun)",
+        "notLinkedBadge": "Bağlı Değil",
+        "unlinkButton": "Bağlantıyı Kes",
+        "steamIdLabel": "SteamID64",
+        "steamKeyLabel": "Steam Web API Anahtarı",
+        "linkSteamButton": "Steam Bağla ve Eşitle",
+        "openAuthPage": "Yetkilendirme Sayfasını Aç",
+        "authCodeLabel": "Yetkilendirme Kodu",
+        "linkGogButton": "GOG Bağla ve Eşitle",
+        "linkEpicButton": "Epic Bağla ve Eşitle",
+        "amazonHint": "Sahip olunan oyunları doğrudan yerel Amazon Games SQLite veritabanından okur.",
+        "syncAmazonButton": "Yerel Amazon Kataloğunu Eşitle",
+        "steamGridTitle": "SteamGridDB Kapak Görseli Anahtarı",
+        "steamGridHint": "300 DPI Kutu Tasarım Stüdyosu için işletim sistemi kasasında saklanan isteğe bağlı API anahtarı.",
+        "steamGridKeyLabel": "SteamGridDB API Anahtarı",
+        "saveSteamGridButton": "Anahtarı Kaydet",
+        "steamGridSaved": "İşletim Sistemi Kasasında Kayıtlı",
+        "steamGridMissing": "Yapılandırılmadı"
+      }
     }
   }
 }

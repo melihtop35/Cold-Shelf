@@ -156,7 +156,7 @@ fn sanitize_rel_str(rel: &str) -> Result<String> {
     Ok(parts.join("/"))
 }
 
-fn parse_checksums_b3(raw: &[u8]) -> Result<BTreeMap<String, String>> {
+pub(crate) fn parse_checksums_b3(raw: &[u8]) -> Result<BTreeMap<String, String>> {
     let text = String::from_utf8(raw.to_vec())
         .map_err(|e| ColdShelfError::InvalidPath(format!("non-UTF8 checksums.b3: {e}")))?;
     let mut map = BTreeMap::new();

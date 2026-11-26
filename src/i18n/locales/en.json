@@ -2,7 +2,7 @@
   "app": {
     "name": "ColdShelf",
     "tagline": "Digital-to-Physical Game Preservation & Cold Storage Studio",
-    "phaseBadge": "Phase 1 MVP",
+    "phaseBadge": "Phase 2",
     "runtimeTauri": "Tauri Desktop",
     "runtimeBrowser": "Browser Preview",
     "specLabel": "Archive Spec v{{version}}",
@@ -12,11 +12,12 @@
   },
   "nav": {
     "ariaLabel": "Primary navigation",
-    "library": "Installed Library",
-    "media": "Cold Storage Media",
+    "library": "Unified Library",
+    "media": "Storage & Cold Media",
     "archive": "Archive Wizard",
     "restore": "Restore Wizard",
-    "settings": "Settings"
+    "print": "Print Box Art",
+    "settings": "Settings & Accounts"
   },
   "language": {
     "label": "Language",
@@ -34,6 +35,7 @@
     "steam": "Steam",
     "gog": "GOG",
     "epic": "Epic Games",
+    "amazon": "Amazon Games",
     "manual": "Manual / DRM-Free"
   },
   "common": {
@@ -46,8 +48,19 @@
   },
   "views": {
     "library": {
-      "title": "Installed Games Library",
-      "subtitle": "Discover installed games across Steam, GOG, Epic Games, and local DRM-free folders.",
+      "title": "Unified Games Library",
+      "subtitle": "View installed PC games, physical ColdShelf archives, and linked cloud-owned titles across Steam, GOG, Epic, Amazon, and local folders.",
+      "statusTabs": {
+        "all": "All Owned",
+        "installed": "Installed on PC",
+        "shelf": "On Physical Shelf",
+        "cloud": "Not Installed"
+      },
+      "statusBadges": {
+        "installed": "Installed",
+        "onShelf": "On Shelf: {{media}}",
+        "cloudOnly": "Cloud Only"
+      },
       "searchPlaceholder": "Search games by title or AppID...",
       "sortByTitle": "Sort: Title",
       "sortBySize": "Sort: Size",
@@ -59,37 +72,67 @@
       "manualVersionLabel": "Version Tag (optional)",
       "manualSubmit": "Add to Library",
       "archiveAction": "Archive to Cold Storage",
-      "emptyTitle": "No Installed Games Found",
-      "emptyDescription": "Configure custom Steam/GOG/Epic library directories in Settings or add a local DRM-free game folder above.",
+      "archiveDisabledHint": "Install game locally to archive",
+      "emptyTitle": "No Matching Games Found",
+      "emptyDescription": "Configure custom store directories or link store accounts in Settings & Accounts.",
       "buildLabel": "Build {{version}}"
     },
     "media": {
-      "title": "Cold Storage Media",
-      "subtitle": "Auto-detect USB flash drives, MicroSD cards, external HDDs, and mounted DiskN.iso images containing coldshelf.toml.",
+      "title": "Storage Devices & ColdShelf Media",
+      "subtitle": "Dynamic OS hardware & partition classification. Only eligible removable storage can be used for Cold Storage; internal fixed drives are locked.",
       "inspectLabel": "Inspect Archive Folder or Disk1.iso Path",
       "inspectPlaceholder": "/path/to/archive or Disk1.iso",
       "inspectButton": "Inspect",
       "verifyButton": "Verify BLAKE3",
       "restoreAction": "Restore to SSD",
-      "removableBadge": "Removable",
-      "fixedBadge": "Fixed Drive",
+      "eligibility": {
+        "eligible_removable": "Eligible Removable",
+        "blocked_internal_fixed": "Locked: Internal Fixed",
+        "blocked_optical_read_only": "Optical (Use Split ISO)",
+        "blocked_network_or_virtual": "Blocked: Virtual / Network",
+        "filtered_system_boot_or_small": "Filtered: System / <256 MiB"
+      },
+      "busLabel": "Bus: {{bus}}",
       "volumeBadge": "Vol {{index}} / {{total}}",
       "freeSpace": "{{free}} free of {{total}}",
       "verifiedOk": "Verified OK: {{files}} files across {{volumes}} volume(s), stream BLAKE3 valid.",
-      "noDevices": "No storage devices or ColdShelf archives detected yet."
+      "noDevices": "No storage devices or ColdShelf archives detected yet.",
+      "healthTitle": "Shelf Bit-Rot Health & Parity Recovery",
+      "scanHealthButton": "Scan Parity Health",
+      "repairBitRotButton": "Repair Bit-Rot",
+      "healthStatus": {
+        "healthy": "Healthy",
+        "damaged_repairable": "Damaged (Repairable)",
+        "damaged_unrepairable": "Unrepairable Damage",
+        "no_parity_data": "No Parity Data"
+      },
+      "syncBackTitle": "Writable Media Sync-Back (Patch & DLC Update)",
+      "syncGameSelect": "Installed PC Game to Sync From",
+      "previewSyncButton": "Preview Sync Diff",
+      "applySyncButton": "Apply Sync-Back",
+      "syncSummary": "Diff vs Archive ({{oldVer}} -> {{newVer}}): +{{added}} added, ~{{modified}} modified, -{{deleted}} deleted ({{unchanged}} unchanged)",
+      "syncCompleted": "Sync-Back completed: +{{added}}, ~{{modified}}, -{{deleted}} ({{size}})."
     },
     "archive": {
       "title": "Archive Wizard",
-      "subtitle": "Estimate Zstd compression with Smart Media Advisor and write to a drive or split burn-ready Disk1.iso / Disk2.iso images.",
-      "selectGamePrompt": "Select a game from Installed Library first, or pick one below:",
+      "subtitle": "Smart Media Advisor selects the Best-Fit connected removable drive automatically or creates split burn-ready Disk1.iso / Disk2.iso images.",
+      "selectGamePrompt": "Select an installed game from Unified Library first, or pick one below:",
       "selectedGame": "Selected Game",
-      "analyzeButton": "Run Smart Media Advisor",
-      "advisorTitle": "Smart Media Advisor",
+      "analyzeButton": "Refresh Best-Fit Advisor",
+      "advisorTitle": "Smart Media Advisor & Connected Media Best-Fit",
       "originalSize": "Original Size",
       "estimatedSize": "Estimated Archive ({{ratio}}%)",
+      "requiredMargin": "Required w/ Overhead: {{bytes}}",
       "fileCount": "{{count}} files",
+      "recommendedBanner": "Recommended Best-Fit Medium: {{label}} ({{mount}})",
+      "recommendedBadge": "Recommended",
+      "lockedDriveReason": "Internal fixed drive — cannot be used for Cold Storage",
+      "fitsDrive": "Fits ({{remaining}} left)",
+      "tooSmallDrive": "Not enough free space",
+      "connectedDrivesTitle": "Connected Storage Targets (Strict Removable Policy)",
+      "selectDriveButton": "Use This Drive",
       "outputMode": "Output Mode",
-      "modeDrive": "Drive / Folder (tar.zst chunks)",
+      "modeDrive": "Removable Drive (tar.zst chunks)",
       "modeIso": "Split Burn-Ready ISOs (Disk1.iso, Disk2.iso...)",
       "presetLabel": "Media Capacity Preset",
       "presets": {
@@ -102,9 +145,11 @@
         "custom": "Custom Volume Size (MiB)"
       },
       "customMbLabel": "Custom Volume Limit (MiB)",
-      "outputDirLabel": "Destination Drive / Output Folder",
-      "outputDirPlaceholder": "D:\\ColdShelfArchives or /mnt/usb",
+      "outputDirLabel": "Destination Removable Drive / ISO Folder",
+      "outputDirPlaceholder": "E:\\ColdShelfArchives",
       "compressionLabel": "Zstd Compression Level ({{level}})",
+      "parityEnable": "Generate Reed-Solomon GF(2^8) Bit-Rot Parity Blocks",
+      "parityPct": "Parity Redundancy Budget ({{pct}}%)",
       "startButton": "Start Cold Storage Archive",
       "progressPhase": "Phase: {{phase}}",
       "progressStats": "{{processed}} / {{total}} · {{speed}}/s · ETA {{eta}}s",
@@ -129,19 +174,71 @@
       "completedBody": "Restored {{files}} verified files to {{dest}}.",
       "launchValidate": "Open Steam Verification URI"
     },
+    "print": {
+      "title": "A4 Print & Box Art Studio",
+      "subtitle": "Fetch cover art from SteamGridDB or Steam CDN and export 300 DPI print-ready A4 PDF inserts with crop marks and spine folds.",
+      "gameLabel": "Fill From Library Game",
+      "customEntryOption": "-- Custom Entry --",
+      "titleLabel": "Game Title",
+      "storeLabel": "Store",
+      "versionLabel": "Build / Version",
+      "archiveIdLabel": "Archive UUID (optional)",
+      "volumeLabel": "Volume #",
+      "totalVolumesLabel": "Total Volumes",
+      "templateLabel": "300 DPI A4 Print Template",
+      "templates": {
+        "ps4_ps5_bluray": "PS4 / PS5 Blu-ray Case (273x161mm A4 Landscape)",
+        "standard_dvd": "Standard DVD Case (273x183mm A4 Landscape)",
+        "cd_jewel": "CD Jewel Booklet + Tray (A4 Portrait)",
+        "media_sticker_sheet": "USB / MicroSD / Disc Sticker Sheet (6x A4 Labels)"
+      },
+      "fetchArtButton": "Fetch Cover Artwork",
+      "artStatusFound": "Artwork loaded from {{source}}: {{path}}",
+      "artStatusMissing": "No downloadable JPEG cover found; PDF will render ColdShelf vector branding.",
+      "outputPdfLabel": "Output PDF Path",
+      "generateButton": "Generate 300 DPI PDF",
+      "generatedOk": "PDF written ({{width}}x{{height}}mm, {{bytes}}): {{path}}",
+      "embeddedCoverYes": "Cover image embedded",
+      "embeddedCoverNo": "Vector artwork layout"
+    },
     "settings": {
-      "title": "Settings",
-      "subtitle": "Configure studio language, default store library paths, temporary staging folder, and Zstd compression level.",
+      "title": "Settings & Linked Accounts",
+      "subtitle": "Configure language, store paths, compression level, and optional read-only store account linking (tokens stored in OS Credential Manager).",
+      "tabGeneral": "General & Paths",
+      "tabAccounts": "Store Accounts",
       "languageSection": "Display Language",
       "languageHint": "Switch instantly between English and Turkish across the entire studio.",
       "pathsSection": "Custom Store Library Paths",
       "steamPathsLabel": "Steam Library Roots (one path per line)",
       "gogPathsLabel": "GOG Library Roots (one path per line)",
       "epicPathsLabel": "Epic Manifest / Game Roots (one path per line)",
+      "amazonPathsLabel": "Amazon Games SQL Directories (one path per line)",
       "tempDirLabel": "Temporary Staging Directory",
       "compressionLabel": "Default Zstd Compression Level ({{level}})",
       "saveButton": "Save Settings",
-      "savedToast": "Settings saved."
+      "savedToast": "Settings saved.",
+      "accounts": {
+        "securityNote": "Credentials are stored exclusively in your OS Keyring (Windows Credential Manager / Linux Secret Service) and never written to settings.json or physical media.",
+        "syncAll": "Sync All Linked Accounts",
+        "linkedBadge": "Linked ({{count}} owned)",
+        "notLinkedBadge": "Not Linked",
+        "unlinkButton": "Unlink",
+        "steamIdLabel": "SteamID64",
+        "steamKeyLabel": "Steam Web API Key",
+        "linkSteamButton": "Link & Sync Steam",
+        "openAuthPage": "Open Authorization Page",
+        "authCodeLabel": "Authorization Code",
+        "linkGogButton": "Link & Sync GOG",
+        "linkEpicButton": "Link & Sync Epic",
+        "amazonHint": "Reads owned titles directly from local Amazon Games SQLite databases.",
+        "syncAmazonButton": "Sync Local Amazon Catalog",
+        "steamGridTitle": "SteamGridDB Cover Art Key",
+        "steamGridHint": "Optional API key stored in OS Keyring for 300 DPI Box Art fetching.",
+        "steamGridKeyLabel": "SteamGridDB API Key",
+        "saveSteamGridButton": "Save API Key",
+        "steamGridSaved": "Configured in OS Keyring",
+        "steamGridMissing": "Not Configured"
+      }
     }
   }
 }

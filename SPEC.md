@@ -74,7 +74,7 @@ All keys use `snake_case`. Timestamps use UTC RFC 3339. Byte counts are unsigned
 | `created_by` | `string` | Yes | Tool identifier & version (e.g. `"coldshelf-core/0.1.0"`). |
 | **`[game]`** | | | |
 | `game.title` | `string` | Yes | Human-readable game title. |
-| `game.store` | `string` | Yes | One of `"steam"`, `"gog"`, `"epic"`, `"manual"`. |
+| `game.store` | `string` | Yes | One of `"steam"`, `"gog"`, `"epic"`, `"amazon"`, `"manual"`. |
 | `game.store_app_id` | `string` | Yes | Store ID (e.g. Steam AppID `"620"`), or `"manual"`/slug for manual folders. |
 | `game.build_version` | `string` | Yes | Store build ID, version tag, or `"unknown"`. |
 | `game.executable_rel_path` | `string \| omitted` | No | Optional POSIX relative path to primary executable inside install dir. |
@@ -98,7 +98,7 @@ All keys use `snake_case`. Timestamps use UTC RFC 3339. Byte counts are unsigned
 | `size_bytes` | `u64` | Yes | Exact byte length of this chunk file. |
 | `blake3` | `string` | Yes | 64-char lowercase hex BLAKE3 digest of this chunk file. |
 | **`[store_manifest]`** | | | |
-| `store_manifest.format` | `string` | Yes | One of `"steam_acf"`, `"gog_info"`, `"epic_item"`, `"manual_none"`. |
+| `store_manifest.format` | `string` | Yes | One of `"steam_acf"`, `"gog_info"`, `"epic_item"`, `"amazon_sqlite"`, `"manual_none"`. |
 | `store_manifest.snapshot_files` | `string[]` | Yes | Relative paths inside `.coldshelf/store_snapshot/` (empty array if none). |
 | `[store_manifest.metadata]` | `table<string,string>` | Yes | Key-value snapshot for store restoration (e.g. Steam `appid`, `installdir`, `buildid`). |
 | **`[extensions]`** | `table` | No | Reserved namespace for Phase 2/3 (`par2`, `artwork`, `rfid`). |

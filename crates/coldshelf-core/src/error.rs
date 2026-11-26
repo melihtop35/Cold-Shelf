@@ -23,6 +23,10 @@ pub enum ColdShelfError {
     #[error("directory walk error: {0}")]
     WalkDir(#[from] walkdir::Error),
 
+    /// SQLite database error (Amazon Games local DB or ColdShelf catalog).
+    #[error("SQLite error: {0}")]
+    Sqlite(#[from] rusqlite::Error),
+
     /// Archive `spec_version` is not supported by this reader.
     #[error("unsupported coldshelf.toml spec_version: {0}")]
     UnsupportedSpecVersion(String),
@@ -65,6 +69,18 @@ pub enum ColdShelfError {
     /// Store manifest parsing or registration error.
     #[error("store adapter error: {0}")]
     StoreError(String),
+
+    /// Target storage volume is not an eligible removable medium.
+    #[error("ineligible cold storage target: {0}")]
+    IneligibleStorageTarget(String),
+
+    /// Linked store account authentication or credential storage error.
+    #[error("account error: {0}")]
+    AccountError(String),
+
+    /// HTTP client or upstream store API error.
+    #[error("HTTP error: {0}")]
+    Http(String),
 }
 
 /// Convenience result alias for `coldshelf-core`.

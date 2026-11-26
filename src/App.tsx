@@ -1,10 +1,11 @@
 import { Gamepad2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArchiveWizard } from "./components/ArchiveWizard";
 import { LanguageSwitcher } from "./components/LanguageSwitcher";
 import { LibraryView } from "./components/LibraryView";
 import { MediaView } from "./components/MediaView";
+import { PrintStudioView } from "./components/PrintStudioView";
 import { RestoreWizard } from "./components/RestoreWizard";
 import { SettingsView } from "./components/SettingsView";
 import { Sidebar, type NavSection } from "./components/Sidebar";
@@ -12,14 +13,15 @@ import { useGamepad } from "./hooks/useGamepad";
 import {
   getAppInfo,
   getSettings,
+  getUnifiedLibrary,
   isTauriRuntime,
   listStorageDevices,
-  scanInstalledGames,
   subscribeEvent,
   type AppInfo,
   type AppSettings,
   type GameEntry,
   type StorageDeviceDto,
+  type UnifiedGameEntry,
 } from "./types/ipc";
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -27,9 +29,11 @@ const DEFAULT_SETTINGS: AppSettings = {
   steamPaths: [],
   gogPaths: [],
   epicPaths: [],
+  amazonPaths: [],
   manualGames: [],
   tempDir: "",
   defaultCompressionLevel: 6,
+  linkedAccounts: [],
 };
 
 export function App() {
@@ -37,7 +41,7 @@ export function App() {
   const [activeSection, setActiveSection] = useState<NavSection>("library");
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
-  const [games, setGames] = useState<GameEntry[]>([]);
+  const [unifiedGames, setUnifiedGames] = useState<UnifiedGameEntry[]>([]);
   const [loadingGames, setLoadingGames] = useState(false);
   const [devices, setDevices] = useState<StorageDeviceDto[]>([]);
 
@@ -45,11 +49,19 @@ export function App() {
   const [selectedSourceForRestore, setSelectedSourceForRestore] = useState("");
   const gamepad = useGamepad();
 
-  const refreshGames = useCallback(async () => {
+  const installedGames = useMemo(
+    () =>
+      unifiedGames
+        .map((u) => u.installedGame)
+        .filter((g): g is GameEntry => g !== null),
+    [unifiedGames],
+  );
+
+  const refreshLibrary = useCallback(async () => {
     setLoadingGames(true);
     try {
-      const list = await scanInstalledGames();
-      setGames(list);
+      const list = await getUnifiedLibrary();
+      setUnifiedGames(list);
     } finally {
       setLoadingGames(false);
     }
@@ -67,7 +79,7 @@ export function App() {
       if (!mounted) return;
       setAppInfo(info);
       setSettings(loadedSettings);
-      await Promise.all([refreshGames(), refreshDevices()]);
+      await Promise.all([refreshLibrary(), refreshDevices()]);
     })();
 
     let unMountedEv: (() => void) | undefined;
@@ -86,7 +98,7 @@ export function App() {
       unMountedEv?.();
       unRemovedEv?.();
     };
-  }, [refreshDevices, refreshGames]);
+  }, [refreshDevices, refreshLibrary]);
 
   const platformLabel =
     appInfo?.platform === "linux" ? t("app.platformLinux") : t("app.platformWindows");
@@ -129,9 +141,9 @@ export function App() {
 
           {activeSection === "library" && (
             <LibraryView
-              games={games}
+              games={unifiedGames}
               loading={loadingGames}
-              onRefresh={() => void refreshGames()}
+              onRefresh={() => void refreshLibrary()}
               onArchiveGame={(game) => {
                 setSelectedGameForArchive(game);
                 setActiveSection("archive");
@@ -142,6 +154,8 @@ export function App() {
           {activeSection === "media" && (
             <MediaView
               devices={devices}
+              installedGames={installedGames}
+              defaultCompressionLevel={settings.defaultCompressionLevel}
               onRefresh={() => void refreshDevices()}
               onRestorePath={(path) => {
                 setSelectedSourceForRestore(path);
@@ -152,10 +166,11 @@ export function App() {
 
           {activeSection === "archive" && (
             <ArchiveWizard
-              games={games}
+              games={installedGames}
               selectedGame={selectedGameForArchive}
               defaultCompressionLevel={settings.defaultCompressionLevel}
               onSelectGame={setSelectedGameForArchive}
+              onArchivedSuccess={() => void refreshLibrary()}
             />
           )}
 
@@ -163,13 +178,18 @@ export function App() {
             <RestoreWizard initialSourcePath={selectedSourceForRestore} />
           )}
 
+          {activeSection === "print" && (
+            <PrintStudioView games={unifiedGames} defaultTempDir={settings.tempDir} />
+          )}
+
           {activeSection === "settings" && (
             <SettingsView
               settings={settings}
               onSettingsSaved={(updated) => {
                 setSettings(updated);
-                void refreshGames();
+                void refreshLibrary();
               }}
+              onLibraryChanged={() => void refreshLibrary()}
             />
           )}
         </main>

@@ -1,37 +1,70 @@
-import { CheckCircle2, Disc3, HardDrive, RefreshCw, ShieldCheck } from "lucide-react";
+import { CheckCircle2, Disc3, HardDrive, Lock, RefreshCw, ShieldAlert, ShieldCheck, Wrench } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   formatBytes,
   inspectColdShelfMedia,
+  previewSyncBack,
+  repairShelfVolume,
+  runSyncBack,
+  scanShelfHealth,
   verifyArchive,
   type ArchiveManifest,
+  type GameEntry,
+  type ShelfHealthReport,
+  type ShelfRepairReport,
   type StorageDeviceDto,
+  type SyncBackPlan,
+  type SyncBackResult,
   type VerifyReport,
 } from "../types/ipc";
 
 interface MediaViewProps {
   devices: StorageDeviceDto[];
+  installedGames: GameEntry[];
+  defaultCompressionLevel: number;
   onRefresh: () => void;
   onRestorePath: (path: string) => void;
 }
 
-export function MediaView({ devices, onRefresh, onRestorePath }: MediaViewProps) {
+export function MediaView({
+  devices,
+  installedGames,
+  defaultCompressionLevel,
+  onRefresh,
+  onRestorePath,
+}: MediaViewProps) {
   const { t } = useTranslation();
   const [inspectPath, setInspectPath] = useState("");
   const [inspected, setInspected] = useState<{ path: string; manifest: ArchiveManifest } | null>(
     null,
   );
   const [verifyReport, setVerifyReport] = useState<VerifyReport | null>(null);
+  const [healthReport, setHealthReport] = useState<ShelfHealthReport | null>(null);
+  const [repairReport, setRepairReport] = useState<ShelfRepairReport | null>(null);
+  const [syncGameKey, setSyncGameKey] = useState("");
+  const [syncPlan, setSyncPlan] = useState<SyncBackPlan | null>(null);
+  const [syncResult, setSyncResult] = useState<SyncBackResult | null>(null);
+  const [busyAction, setBusyAction] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function handleInspect(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setVerifyReport(null);
+    setHealthReport(null);
+    setRepairReport(null);
+    setSyncPlan(null);
+    setSyncResult(null);
     try {
       const m = await inspectColdShelfMedia(inspectPath.trim());
       setInspected({ path: inspectPath.trim(), manifest: m });
+      const matching = installedGames.find(
+        (g) => g.store === m.game.store && g.storeAppId === m.game.store_app_id,
+      );
+      if (matching) {
+        setSyncGameKey(`${matching.store}:${matching.storeAppId}`);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -45,6 +78,73 @@ export function MediaView({ devices, onRefresh, onRestorePath }: MediaViewProps)
       setVerifyReport(report);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handleScanHealth(path: string) {
+    setError(null);
+    setRepairReport(null);
+    setBusyAction(true);
+    try {
+      const report = await scanShelfHealth(path);
+      setHealthReport(report);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function handleRepairBitRot(path: string) {
+    setError(null);
+    setBusyAction(true);
+    try {
+      const rep = await repairShelfVolume(path);
+      setRepairReport(rep);
+      const refreshed = await scanShelfHealth(path);
+      setHealthReport(refreshed);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  const selectedSyncGame = installedGames.find(
+    (g) => `${g.store}:${g.storeAppId}` === syncGameKey,
+  );
+
+  async function handlePreviewSync(vol1Path: string) {
+    if (!selectedSyncGame) return;
+    setError(null);
+    setSyncResult(null);
+    setBusyAction(true);
+    try {
+      const plan = await previewSyncBack(
+        selectedSyncGame.installPath,
+        vol1Path,
+        selectedSyncGame.buildVersion,
+      );
+      setSyncPlan(plan);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function handleApplySync(vol1Path: string) {
+    if (!selectedSyncGame) return;
+    setError(null);
+    setBusyAction(true);
+    try {
+      const res = await runSyncBack(selectedSyncGame, vol1Path, defaultCompressionLevel);
+      setSyncResult(res);
+      setSyncPlan(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyAction(false);
     }
   }
 
@@ -99,35 +199,136 @@ export function MediaView({ devices, onRefresh, onRestorePath }: MediaViewProps)
       )}
 
       {inspected && (
-        <article className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-sky-500/40 bg-sky-500/10 p-4">
-          <div className="space-y-1">
-            <h3 className="text-sm font-semibold text-white">{inspected.manifest.game.title}</h3>
-            <p className="text-xs text-slate-300">
-              {t(`stores.${inspected.manifest.game.store}`)} ·{" "}
-              {t("views.media.volumeBadge", {
-                index: inspected.manifest.volume.index,
-                total: inspected.manifest.volume.total,
-              })}{" "}
-              · {formatBytes(inspected.manifest.archive.compressed_size_bytes)}
-            </p>
+        <article className="space-y-4 rounded-2xl border border-sky-500/40 bg-sky-500/10 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold text-white">{inspected.manifest.game.title}</h3>
+              <p className="text-xs text-slate-300">
+                {t(`stores.${inspected.manifest.game.store}`)} ·{" "}
+                {t("views.media.volumeBadge", {
+                  index: inspected.manifest.volume.index,
+                  total: inspected.manifest.volume.total,
+                })}{" "}
+                · {formatBytes(inspected.manifest.archive.compressed_size_bytes)}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => handleVerify(inspected.path)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                {t("views.media.verifyButton")}
+              </button>
+              {!inspected.path.toLowerCase().endsWith(".iso") && (
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => void handleScanHealth(inspected.path)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 disabled:opacity-50"
+                >
+                  <ShieldAlert className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+                  {t("views.media.scanHealthButton")}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onRestorePath(inspected.path)}
+                className="rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-semibold text-slate-950"
+              >
+                {t("views.media.restoreAction")}
+              </button>
+            </div>
           </div>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => handleVerify(inspected.path)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200"
-            >
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-              {t("views.media.verifyButton")}
-            </button>
-            <button
-              type="button"
-              onClick={() => onRestorePath(inspected.path)}
-              className="rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-semibold text-slate-950"
-            >
-              {t("views.media.restoreAction")}
-            </button>
-          </div>
+
+          {healthReport && (
+            <div className="space-y-2 rounded-xl border border-slate-700/80 bg-slate-950/80 p-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-white">{t("views.media.healthTitle")}</span>
+                <span className="rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-sky-300">
+                  {t(`views.media.healthStatus.${healthReport.status}`)}
+                </span>
+              </div>
+              <p className="text-slate-300">{healthReport.message}</p>
+              {healthReport.status === "damaged_repairable" && (
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => void handleRepairBitRot(inspected.path)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950 disabled:opacity-50"
+                >
+                  <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t("views.media.repairBitRotButton")}
+                </button>
+              )}
+              {repairReport && <p className="text-emerald-300">{repairReport.message}</p>}
+            </div>
+          )}
+
+          {!inspected.path.toLowerCase().endsWith(".iso") && installedGames.length > 0 && (
+            <div className="space-y-2 rounded-xl border border-slate-700/80 bg-slate-950/70 p-3 text-xs">
+              <p className="font-semibold text-white">{t("views.media.syncBackTitle")}</p>
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="min-w-52 flex-1 space-y-1 text-slate-300">
+                  <span>{t("views.media.syncGameSelect")}</span>
+                  <select
+                    value={syncGameKey}
+                    onChange={(e) => setSyncGameKey(e.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                  >
+                    <option value="">--</option>
+                    {installedGames.map((g) => {
+                      const k = `${g.store}:${g.storeAppId}`;
+                      return (
+                        <option key={k} value={k}>
+                          {g.title} ({t(`stores.${g.store}`)})
+                        </option>
+                      );
+                    })}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  disabled={busyAction || !selectedSyncGame}
+                  onClick={() => void handlePreviewSync(inspected.path)}
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-200 disabled:opacity-50"
+                >
+                  {t("views.media.previewSyncButton")}
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction || !selectedSyncGame}
+                  onClick={() => void handleApplySync(inspected.path)}
+                  className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 disabled:opacity-50"
+                >
+                  {t("views.media.applySyncButton")}
+                </button>
+              </div>
+              {syncPlan && (
+                <p className="text-sky-300">
+                  {t("views.media.syncSummary", {
+                    oldVer: syncPlan.archiveBuildVersion,
+                    newVer: syncPlan.liveBuildVersion,
+                    added: syncPlan.addedFiles.length,
+                    modified: syncPlan.modifiedFiles.length,
+                    deleted: syncPlan.deletedFiles.length,
+                    unchanged: syncPlan.unchangedCount,
+                  })}
+                </p>
+              )}
+              {syncResult && (
+                <p className="text-emerald-300">
+                  {t("views.media.syncCompleted", {
+                    added: syncResult.addedCount,
+                    modified: syncResult.modifiedCount,
+                    deleted: syncResult.deletedCount,
+                    size: formatBytes(syncResult.newCompressedSizeBytes),
+                  })}
+                </p>
+              )}
+            </div>
+          )}
         </article>
       )}
 
@@ -138,6 +339,7 @@ export function MediaView({ devices, onRefresh, onRestorePath }: MediaViewProps)
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {devices.map((dev) => {
+            const eligible = dev.eligibility === "eligible_removable";
             const usedPct =
               dev.totalBytes > 0
                 ? Math.min(100, Math.round(((dev.totalBytes - dev.freeBytes) / dev.totalBytes) * 100))
@@ -145,34 +347,45 @@ export function MediaView({ devices, onRefresh, onRestorePath }: MediaViewProps)
             return (
               <article
                 key={dev.mountPath}
-                className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/70 p-4"
+                className={`flex flex-col justify-between rounded-2xl border p-4 ${
+                  eligible
+                    ? "border-emerald-500/30 bg-slate-900/70"
+                    : "border-slate-800 bg-slate-900/40 opacity-85"
+                }`}
               >
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2.5">
                       {dev.manifest ? (
                         <Disc3 className="h-5 w-5 text-sky-400" aria-hidden="true" />
+                      ) : eligible ? (
+                        <HardDrive className="h-5 w-5 text-emerald-400" aria-hidden="true" />
                       ) : (
-                        <HardDrive className="h-5 w-5 text-slate-400" aria-hidden="true" />
+                        <Lock className="h-5 w-5 text-slate-500" aria-hidden="true" />
                       )}
                       <div>
                         <h3 className="text-sm font-semibold text-white">{dev.label}</h3>
                         <p className="text-xs text-slate-400">
-                          {dev.mountPath} · {dev.fileSystem || t("common.unknown")}
+                          {dev.mountPath} · {dev.fileSystem || t("common.unknown")} ·{" "}
+                          {t("views.media.busLabel", { bus: dev.busType.toUpperCase() })}
                         </p>
                       </div>
                     </div>
-                    <span className="rounded-md border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300">
-                      {dev.isRemovable
-                        ? t("views.media.removableBadge")
-                        : t("views.media.fixedBadge")}
+                    <span
+                      className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                        eligible
+                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                          : "border-slate-700 bg-slate-800 text-slate-400"
+                      }`}
+                    >
+                      {t(`views.media.eligibility.${dev.eligibility}`)}
                     </span>
                   </div>
 
                   <div>
                     <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
                       <div
-                        className="h-full rounded-full bg-sky-500"
+                        className={`h-full rounded-full ${eligible ? "bg-emerald-500" : "bg-slate-600"}`}
                         style={{ width: `${usedPct}%` }}
                       />
                     </div>
@@ -182,6 +395,7 @@ export function MediaView({ devices, onRefresh, onRestorePath }: MediaViewProps)
                         total: formatBytes(dev.totalBytes),
                       })}
                     </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">{dev.eligibilityReason}</p>
                   </div>
 
                   {dev.manifest && (

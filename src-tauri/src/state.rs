@@ -1,4 +1,4 @@
-use coldshelf_core::ManualGameSpec;
+use coldshelf_core::{LinkedAccountInfo, ManualGameSpec, StoreKind};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
-/// Persisted studio preferences managed by `src-tauri`.
+/// Persisted studio preferences managed by `src-tauri` (contains ZERO credentials).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -14,9 +14,13 @@ pub struct AppSettings {
     pub steam_paths: Vec<PathBuf>,
     pub gog_paths: Vec<PathBuf>,
     pub epic_paths: Vec<PathBuf>,
+    #[serde(default)]
+    pub amazon_paths: Vec<PathBuf>,
     pub manual_games: Vec<ManualGameSpec>,
     pub temp_dir: PathBuf,
     pub default_compression_level: i32,
+    #[serde(default)]
+    pub linked_accounts: Vec<LinkedAccountInfo>,
 }
 
 impl Default for AppSettings {
@@ -26,9 +30,11 @@ impl Default for AppSettings {
             steam_paths: Vec::new(),
             gog_paths: Vec::new(),
             epic_paths: Vec::new(),
+            amazon_paths: Vec::new(),
             manual_games: Vec::new(),
             temp_dir: std::env::temp_dir().join("coldshelf"),
             default_compression_level: 6,
+            linked_accounts: Vec::new(),
         }
     }
 }
@@ -37,6 +43,7 @@ impl Default for AppSettings {
 pub struct AppState {
     pub settings: Mutex<AppSettings>,
     pub settings_path: PathBuf,
+    pub catalog_path: PathBuf,
     pub cancel_tokens: Mutex<HashMap<String, Arc<AtomicBool>>>,
 }
 
@@ -46,6 +53,7 @@ impl AppState {
             .unwrap_or_else(std::env::temp_dir)
             .join("coldshelf");
         let settings_path = base_dir.join("settings.json");
+        let catalog_path = base_dir.join("catalog.sqlite");
 
         let settings = fs::read_to_string(&settings_path)
             .ok()
@@ -55,6 +63,7 @@ impl AppState {
         Self {
             settings: Mutex::new(settings),
             settings_path,
+            catalog_path,
             cancel_tokens: Mutex::new(HashMap::new()),
         }
     }
@@ -69,5 +78,30 @@ impl AppState {
             *guard = updated.clone();
         }
         Ok(updated)
+    }
+
+    pub fn upsert_linked_account(&self, info: LinkedAccountInfo) -> Result<Vec<LinkedAccountInfo>, String> {
+        let mut settings = self
+            .settings
+            .lock()
+            .map(|s| s.clone())
+            .map_err(|e| e.to_string())?;
+        settings.linked_accounts.retain(|a| a.store != info.store);
+        settings.linked_accounts.push(info);
+        let list = settings.linked_accounts.clone();
+        self.persist_settings(settings)?;
+        Ok(list)
+    }
+
+    pub fn remove_linked_account(&self, store: StoreKind) -> Result<Vec<LinkedAccountInfo>, String> {
+        let mut settings = self
+            .settings
+            .lock()
+            .map(|s| s.clone())
+            .map_err(|e| e.to_string())?;
+        settings.linked_accounts.retain(|a| a.store != store);
+        let list = settings.linked_accounts.clone();
+        self.persist_settings(settings)?;
+        Ok(list)
     }
 }

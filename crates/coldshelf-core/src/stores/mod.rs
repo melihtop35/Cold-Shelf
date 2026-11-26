@@ -1,8 +1,9 @@
 //! Clean-room store detection and post-restore registration adapters.
 //!
-//! Supports Steam, GOG, Epic Games, and Manual DRM-free folders.
+//! Supports Steam, GOG, Epic Games, Amazon Games, and Manual DRM-free folders.
 //! Xbox / Microsoft Store / UWP containers are explicitly out of scope.
 
+pub mod amazon;
 pub mod epic;
 pub mod gog;
 pub mod manual;
@@ -12,6 +13,7 @@ pub mod vdf;
 use crate::error::Result;
 use crate::manifest::ArchiveManifest;
 use crate::model::{GameEntry, StoreKind, StoreManifestRef};
+use amazon::AmazonAdapter;
 use epic::EpicAdapter;
 use gog::GogAdapter;
 use manual::{ManualAdapter, ManualGameSpec};
@@ -63,10 +65,12 @@ pub struct ScanConfig {
     #[serde(default)]
     pub epic_paths: Vec<PathBuf>,
     #[serde(default)]
+    pub amazon_paths: Vec<PathBuf>,
+    #[serde(default)]
     pub manual_games: Vec<ManualGameSpec>,
 }
 
-/// Scans all supported storefronts (Steam, GOG, Epic, Manual) and returns sorted game entries.
+/// Scans all supported storefronts (Steam, GOG, Epic, Amazon, Manual) and returns sorted game entries.
 pub fn scan_all_games(config: &ScanConfig) -> Vec<GameEntry> {
     let mut all = Vec::new();
     if let Ok(mut steam) = SteamAdapter.scan_games(&config.steam_paths) {
@@ -77,6 +81,9 @@ pub fn scan_all_games(config: &ScanConfig) -> Vec<GameEntry> {
     }
     if let Ok(mut epic) = EpicAdapter.scan_games(&config.epic_paths) {
         all.append(&mut epic);
+    }
+    if let Ok(mut amazon) = AmazonAdapter.scan_games(&config.amazon_paths) {
+        all.append(&mut amazon);
     }
     for manual_spec in &config.manual_games {
         if let Ok(entry) = ManualAdapter::from_spec(manual_spec) {
@@ -92,6 +99,7 @@ pub fn scan_games_isolated(config: &ScanConfig) -> Vec<GameEntry> {
     let mut all = SteamAdapter.scan_paths_only(&config.steam_paths);
     all.extend(GogAdapter.scan_paths_only(&config.gog_paths));
     all.extend(EpicAdapter.scan_paths_only(&config.epic_paths));
+    all.extend(AmazonAdapter.scan_paths_only(&config.amazon_paths));
     for manual_spec in &config.manual_games {
         if let Ok(entry) = ManualAdapter::from_spec(manual_spec) {
             all.push(entry);
@@ -107,6 +115,7 @@ pub fn adapter_for(kind: StoreKind) -> Box<dyn StoreAdapter> {
         StoreKind::Steam => Box::new(SteamAdapter),
         StoreKind::Gog => Box::new(GogAdapter),
         StoreKind::Epic => Box::new(EpicAdapter),
+        StoreKind::Amazon => Box::new(AmazonAdapter),
         StoreKind::Manual => Box::new(ManualAdapter),
     }
 }
@@ -155,10 +164,11 @@ pub fn find_candidate_executable(dir: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rusqlite::Connection;
     use tempfile::tempdir;
 
     #[test]
-    fn scans_steam_gog_and_epic_fixtures() {
+    fn scans_steam_gog_epic_and_amazon_fixtures() {
         let root = tempdir().expect("tempdir");
 
         // Steam fixture
@@ -225,5 +235,36 @@ mod tests {
         assert_eq!(epic_games.len(), 1);
         assert_eq!(epic_games[0].title, "Celeste");
         assert_eq!(epic_games[0].store_app_id, "Salt");
+
+        // Amazon Games SQLite fixture
+        let amz_sql = root.path().join("AmazonSql");
+        let amz_game = root.path().join("AmazonGames/10 Second Ninja X");
+        fs::create_dir_all(&amz_sql).unwrap();
+        fs::create_dir_all(&amz_game).unwrap();
+        fs::write(amz_game.join("10SecondNinjaX.exe"), b"MZ-amz").unwrap();
+
+        let conn = Connection::open(amz_sql.join("GameInstallInfo.sqlite")).unwrap();
+        conn.execute(
+            "CREATE TABLE DbSet (Id TEXT PRIMARY KEY, InstallDirectory TEXT, InstallVersion TEXT, InstallVersionName TEXT, Installed INTEGER, ProductTitle TEXT)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO DbSet (Id, InstallDirectory, InstallVersion, InstallVersionName, Installed, ProductTitle) VALUES (?1, ?2, ?3, ?4, 1, ?5)",
+            rusqlite::params![
+                "13a0d6e1-fce9-4b6c-9f3a-582a0f04b6b7",
+                amz_game.to_string_lossy().to_string(),
+                "v1.0",
+                "1.0.2",
+                "10 Second Ninja X"
+            ],
+        )
+        .unwrap();
+
+        let amz_games = AmazonAdapter.scan_paths_only(&[amz_sql]);
+        assert_eq!(amz_games.len(), 1);
+        assert_eq!(amz_games[0].store, StoreKind::Amazon);
+        assert_eq!(amz_games[0].title, "10 Second Ninja X");
+        assert_eq!(amz_games[0].build_version, "1.0.2");
     }
 }

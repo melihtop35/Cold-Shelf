@@ -1,3 +1,5 @@
+use crate::manifest::ArchiveManifest;
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -5,13 +7,14 @@ use std::path::PathBuf;
 /// Maximum payload chunk size (2 GiB) for universal FAT32 and ISO 9660 compatibility.
 pub const MAX_CHUNK_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
-/// Supported game store sources in Phase 1 (Xbox/UWP is explicitly out of scope).
+/// Supported game store sources (Xbox/UWP is explicitly out of scope).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StoreKind {
     Steam,
     Gog,
     Epic,
+    Amazon,
     Manual,
 }
 
@@ -69,6 +72,7 @@ pub enum StoreManifestFormat {
     SteamAcf,
     GogInfo,
     EpicItem,
+    AmazonSqlite,
     ManualNone,
 }
 
@@ -84,6 +88,90 @@ pub struct GameEntry {
     pub executable_rel_path: Option<String>,
     pub size_bytes: u64,
     pub platform: Platform,
+}
+
+/// Compact summary of a detected `coldshelf.toml` on a mounted storage device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveManifestSummary {
+    pub archive_id: String,
+    pub game_title: String,
+    pub store: String,
+    pub build_version: String,
+    pub volume_index: u32,
+    pub total_volumes: u32,
+    pub original_size_bytes: u64,
+    pub compressed_size_bytes: u64,
+}
+
+impl From<&ArchiveManifest> for ArchiveManifestSummary {
+    fn from(m: &ArchiveManifest) -> Self {
+        Self {
+            archive_id: m.archive_id.clone(),
+            game_title: m.game.title.clone(),
+            store: format!("{:?}", m.game.store).to_lowercase(),
+            build_version: m.game.build_version.clone(),
+            volume_index: m.volume.index,
+            total_volumes: m.volume.total,
+            original_size_bytes: m.archive.original_size_bytes,
+            compressed_size_bytes: m.archive.compressed_size_bytes,
+        }
+    }
+}
+
+/// Physical ColdShelf archive record persisted in the local SQLite catalog.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShelfArchiveRecord {
+    pub archive_id: String,
+    pub store: StoreKind,
+    pub store_app_id: String,
+    pub title: String,
+    pub build_version: String,
+    pub media_label: String,
+    pub shelf_id: Option<String>,
+    pub volume_count: u32,
+    pub original_size_bytes: u64,
+    pub compressed_size_bytes: u64,
+    pub archive_path: String,
+    pub archived_at: DateTime<Utc>,
+}
+
+/// Owned game title synced from a linked store account or local entitlement database.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnedCloudGame {
+    pub store: StoreKind,
+    pub store_app_id: String,
+    pub title: String,
+    pub platform: Platform,
+}
+
+/// Three independent lifecycle flags tracked per game in the Unified Library view.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameLibraryStatus {
+    pub installed: bool,
+    pub archived_on_shelf: bool,
+    pub owned_cloud_only: bool,
+}
+
+/// Unified game entry merging local installs, physical ColdShelf archives, and linked cloud ownership.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnifiedGameEntry {
+    pub title: String,
+    pub store: StoreKind,
+    pub store_app_id: String,
+    pub build_version: String,
+    pub install_path: Option<PathBuf>,
+    pub install_dir_name: Option<String>,
+    pub executable_rel_path: Option<String>,
+    pub size_bytes: u64,
+    pub platform: Platform,
+    pub status: GameLibraryStatus,
+    pub shelf_archives: Vec<ShelfArchiveRecord>,
+    pub installed_game: Option<GameEntry>,
 }
 
 /// `[game]` table inside `coldshelf.toml`.

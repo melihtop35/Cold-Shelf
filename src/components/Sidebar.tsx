@@ -1,7 +1,7 @@
-import { Archive, Disc3, HardDrive, Library, Settings, Snowflake } from "lucide-react";
+import { Archive, Disc3, HardDrive, Library, Printer, Settings, Snowflake } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-export type NavSection = "library" | "media" | "archive" | "restore" | "settings";
+export type NavSection = "library" | "media" | "archive" | "restore" | "print" | "settings";
 
 interface SidebarProps {
   activeSection: NavSection;
@@ -17,6 +17,7 @@ const NAV_ITEMS: Array<{
   { id: "media", labelKey: "nav.media", Icon: Disc3 },
   { id: "archive", labelKey: "nav.archive", Icon: Archive },
   { id: "restore", labelKey: "nav.restore", Icon: HardDrive },
+  { id: "print", labelKey: "nav.print", Icon: Printer },
   { id: "settings", labelKey: "nav.settings", Icon: Settings },
 ];
 

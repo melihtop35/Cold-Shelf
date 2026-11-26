@@ -83,3 +83,51 @@ Chronological log of architectural decisions, implementation milestones, verific
 - **Mode A (Standard Archive):** `pack -> verify -> restore` restored all **571** files with `0` SHA-256 differences against the original installation.
 - **Mode B (Split ISO, `--preset custom --custom-mb 25 --iso`):** Generated 3 sequential ISOs (`Disk1.iso`, `Disk2.iso`, `Disk3.iso`), ran `verify` and `restore` directly from `Disk1.iso` across all 3 ISOs, restoring all **571** files with `0` SHA-256 differences.
 - Cleaned up temporary test directory (`%TEMP%\coldshelf-live-test`); original game directory untouched.
+
+---
+
+## 2026-11-26 — Phase 2 Kickoff (Phases 2.1 & 2.2)
+
+- Expanded [ROADMAP.md](./ROADMAP.md), [SPEC.md](./SPEC.md), and [ARCHITECTURE.md](./ARCHITECTURE.md) for Phase 2.1 (Amazon Games adapter, strict dynamic OS-level removable storage enforcement, Best-Fit single-media recommender, Unified 3-state Game Status + SQLite Catalog) and Phase 2.2 (OS-keyring credentials + Steam/GOG/Epic/Amazon owned-library sync + Library UI filters).
+- Enforced strict host safety policy: zero writes to any connected physical drive during testing; all automated tests isolated inside `tempfile::tempdir()`.
+
+### Phase 2.1 + 2.2 Verification & Strictly Read-Only Host Audit (PASSED)
+- **Automated Verification Gates:**
+  - `npm run typecheck` (`tsc --noEmit`): 0 errors.
+  - `npm run build` (`vite build`): `2.12s` clean bundle.
+  - `cargo test --workspace`: **14** unit tests + **2** roundtrip integration tests passed (`0 failed`), all strictly inside `tempfile::tempdir()`.
+  - `cargo clippy --workspace --all-targets -- -D warnings`: 0 errors, 0 warnings.
+- **Read-Only Dynamic Storage Classification (`coldshelf storage`):**
+  - `C:\` (`NTFS`, `Bus: Nvme`, `StandardData`, `899.79 / 1906.72 GiB`) -> `BlockedInternalFixed`
+  - `D:\` (`Yeni Birim`, `NTFS`, `Bus: Sata`, `StandardData`, `223.40 / 223.55 GiB`) -> `BlockedInternalFixed`
+  - `E:\` (`Ventoy`, `exFAT`, `Bus: Usb`, `StandardData`, `113.84 / 115.43 GiB`) -> `EligibleRemovable`
+  - `F:\` (`VTOYEFI`, `FAT`, `Bus: Usb`, `EfiSystemPartition`, `4.30 / 31.74 MiB`) -> `FilteredSystemBootOrSmall`
+  - `G:\` (`7_8GB`, `FAT32`, `Bus: Usb`, `StandardData`, `7.25 / 7.25 GiB`) -> `EligibleRemovable`
+- **Full Installed Store Scan (`coldshelf scan`):** 12/12 real games detected across Steam (8), Epic (2), GOG (1), and Amazon Games (1: `10 Second Ninja X`).
+- **Dry-Run Best-Fit Matrix (`coldshelf recommend`, zero bytes written):**
+  - `10 Second Ninja X` (`350.20 MiB` req) -> `G:\ (7_8GB)`
+  - `The Coma: Recut` (`870.15 MiB` req) -> `G:\ (7_8GB)`
+  - `Darksiders Genesis` (`5.56 GiB` req) -> `G:\ (7_8GB)`
+  - `Warframe` (`30.83 GiB` req) -> `E:\ (Ventoy)`
+  - `Baldur's Gate 3` (`85.70 GiB` req) -> `E:\ (Ventoy)`
+
+### Smart Media Advisor Calibration (2026-11-26)
+- Upgraded `advise_media` in `crates/coldshelf-core/src/advisor/mod.rs` to size-weighted multi-offset Zstd sampling (top 32 largest files + 16 stratified files, start/mid/end 128 KiB slices) plus a `+12%` conservative safety margin (`1.12x`, capped at `1.03x` original + tar headers).
+- `cargo test --workspace`: **15** unit tests + **2** roundtrip integration tests passed (`0 failed`).
+- `cargo clippy --workspace --all-targets -- -D warnings`: 0 errors, 0 warnings.
+- Read-only `coldshelf recommend` check on `Astro Duel 2` now estimates `73.01 MiB` (`70.8%`), safely above the Phase 1 measured `60.76 MiB` (`63,713,804 B`) archive size. `Darksiders Genesis` (`8.20 GiB` req) and `Baldur's Gate 3` (`120.71 GiB` req) now avoid false fits on `G:\` (`7.25 GiB`) and `E:\` (`113.84 GiB`), respectively.
+
+### Phase 2.3 + 2.4 Completion & Full Verification (2026-11-26)
+- **Phase 2.3 (Media Artwork & 300 DPI A4 Print Studio):**
+  - Added `crates/coldshelf-core/src/artwork/mod.rs` with OS keyring SteamGridDB v2 API key storage (`save_steamgriddb_api_key`, `has_steamgriddb_api_key`), cover/hero/logo fetching + Steam public CDN fallback (`fetch_game_artwork`), and archive embedding (`embed_artwork_into_archive` into `.coldshelf/artwork/`).
+  - Added `crates/coldshelf-core/src/print_studio/mod.rs` pure-Rust 300 DPI A4 PDF 1.4 generator (`generate_case_pdf`) supporting PS4/PS5 Blu-ray wrap (`273x161mm`), Standard DVD wrap (`273x183mm`), CD Jewel booklet+tray, and 6-up USB/SD/Disc sticker sheets with crop marks, dashed spine folds, 90° rotated spine labels, and JPEG `/DCTDecode` XObject cover embedding.
+  - Added CLI `coldshelf print-case`, Tauri commands (`save_steamgriddb_key`, `has_steamgriddb_key_cmd`, `fetch_game_artwork_cmd`, `generate_case_pdf_cmd`), and localized `PrintStudioView.tsx` + `SettingsView.tsx` SteamGridDB card.
+- **Phase 2.4 (Sync-Back & Reed-Solomon `GF(2^8)` Bit-Rot Parity Recovery):**
+  - Added `crates/coldshelf-core/src/parity/mod.rs` systematic Cauchy Reed-Solomon encoder/decoder over `GF(2^8)` (`generate_volume_parity`, `scan_shelf_health`, `repair_shelf_volume`) storing `.coldshelf/parity/parity_meta.json` and `shard_pXXX.rs` shards; wired optional `--parity` / `parityRedundancyPct` directly into `pack_archive`.
+  - Added `crates/coldshelf-core/src/syncback/mod.rs` (`compute_sync_diff`, `apply_sync_back`) rejecting read-only `.iso` targets, staging atomic updates, preserving artwork + `archive_id`, and regenerating parity when configured.
+  - Added CLI `coldshelf pack --parity`, `coldshelf sync-back`, and `coldshelf health [--repair]`, Tauri commands, and localized `ArchiveWizard.tsx` / `MediaView.tsx` controls.
+- **Final Verification Gates (PASSED — zero writes to connected physical media):**
+  - `npm run typecheck && npm run build`: exit 0 (`dist/` built in `2.07s`).
+  - `cargo build --workspace`: exit 0.
+  - `cargo test --workspace -j 1`: **22** unit tests + **3** roundtrip integration tests passed (`0 failed`), all strictly inside `tempfile::tempdir()`.
+  - `cargo clippy --workspace --all-targets -- -D warnings`: exit 0 (0 errors, 0 warnings).

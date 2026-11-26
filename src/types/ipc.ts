@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-export type StoreKind = "steam" | "gog" | "epic" | "manual";
+export type StoreKind = "steam" | "gog" | "epic" | "amazon" | "manual";
 
 export type Platform = "windows" | "linux";
 
@@ -13,6 +13,29 @@ export type MediaPreset =
   | "bd25"
   | "bd50"
   | "custom";
+
+export type StorageBusType =
+  | "usb"
+  | "sd"
+  | "mmc"
+  | "fire_wire1394"
+  | "nvme"
+  | "sata"
+  | "ata"
+  | "scsi"
+  | "sas"
+  | "raid"
+  | "virtual"
+  | "file_backed_virtual"
+  | "spaces"
+  | "unknown";
+
+export type StorageEligibility =
+  | "eligible_removable"
+  | "blocked_internal_fixed"
+  | "blocked_optical_read_only"
+  | "blocked_network_or_virtual"
+  | "filtered_system_boot_or_small";
 
 export interface AppInfo {
   name: string;
@@ -29,14 +52,29 @@ export interface ManualGameSpec {
   versionTag?: string;
 }
 
+export interface LinkedAccountInfo {
+  store: StoreKind;
+  linked: boolean;
+  accountLabel: string | null;
+  lastSyncedAt: string | null;
+  ownedCount: number;
+}
+
+export interface OAuthConfigUrls {
+  gogAuthUrl: string;
+  epicAuthUrl: string;
+}
+
 export interface AppSettings {
   language: string;
   steamPaths: string[];
   gogPaths: string[];
   epicPaths: string[];
+  amazonPaths: string[];
   manualGames: ManualGameSpec[];
   tempDir: string;
   defaultCompressionLevel: number;
+  linkedAccounts: LinkedAccountInfo[];
 }
 
 export interface GameEntry {
@@ -49,6 +87,42 @@ export interface GameEntry {
   executableRelPath?: string;
   sizeBytes: number;
   platform: Platform;
+}
+
+export interface ShelfArchiveRecord {
+  archiveId: string;
+  store: StoreKind;
+  storeAppId: string;
+  title: string;
+  buildVersion: string;
+  mediaLabel: string;
+  shelfId: string | null;
+  volumeCount: number;
+  originalSizeBytes: number;
+  compressedSizeBytes: number;
+  archivePath: string;
+  archivedAt: string;
+}
+
+export interface GameLibraryStatus {
+  installed: boolean;
+  archivedOnShelf: boolean;
+  ownedCloudOnly: boolean;
+}
+
+export interface UnifiedGameEntry {
+  title: string;
+  store: StoreKind;
+  storeAppId: string;
+  buildVersion: string;
+  installPath: string | null;
+  installDirName: string | null;
+  executableRelPath: string | null;
+  sizeBytes: number;
+  platform: Platform;
+  status: GameLibraryStatus;
+  shelfArchives: ShelfArchiveRecord[];
+  installedGame: GameEntry | null;
 }
 
 export interface MediaRecommendation {
@@ -82,10 +156,31 @@ export interface StorageDeviceDto {
   mountPath: string;
   label: string;
   fileSystem: string;
-  isRemovable: boolean;
+  busType: StorageBusType;
+  osDriveType: string;
+  isRemovableMedia: boolean;
+  partitionClass: string;
   freeBytes: number;
   totalBytes: number;
+  eligibility: StorageEligibility;
+  eligibilityReason: string;
   manifest: ArchiveManifestSummary | null;
+}
+
+export interface DeviceCandidateEvaluation {
+  volume: StorageDeviceDto;
+  fitsSingleMedium: boolean;
+  isRecommendedBestFit: boolean;
+  remainingAfterArchiveBytes: number | null;
+}
+
+export interface BestFitRecommendation {
+  advisor: MediaAdvisorReport;
+  requiredBytesWithMargin: number;
+  recommendedMountPath: string | null;
+  recommendedLabel: string | null;
+  fallbackReason: string | null;
+  candidates: DeviceCandidateEvaluation[];
 }
 
 export interface ArchiveManifest {
@@ -180,6 +275,94 @@ export interface ArchiveJobRequest {
   customVolumeBytes?: number;
   compressionLevel: number;
   emitIso: boolean;
+  parityRedundancyPct?: number;
+}
+
+export type CaseTemplate =
+  | "ps4_ps5_bluray"
+  | "standard_dvd"
+  | "cd_jewel"
+  | "media_sticker_sheet";
+
+export interface ArtworkBundle {
+  gameTitle: string;
+  source: string;
+  coverPath: string | null;
+  gridPath: string | null;
+  heroPath: string | null;
+  logoPath: string | null;
+  notes: string[];
+}
+
+export interface PrintCaseRequest {
+  template: CaseTemplate;
+  title: string;
+  store: string;
+  buildVersion: string;
+  archiveId?: string | null;
+  volumeIndex: number;
+  totalVolumes: number;
+  coverImagePath?: string | null;
+  outputPdfPath: string;
+}
+
+export interface PrintCaseResult {
+  outputPdfPath: string;
+  template: CaseTemplate;
+  pageWidthMm: number;
+  pageHeightMm: number;
+  bytesWritten: number;
+  embeddedCoverImage: boolean;
+}
+
+export interface SyncBackPlan {
+  archiveId: string;
+  gameTitle: string;
+  installedDir: string;
+  archiveVol1Dir: string;
+  addedFiles: string[];
+  modifiedFiles: string[];
+  deletedFiles: string[];
+  unchangedCount: number;
+  archiveBuildVersion: string;
+  liveBuildVersion: string;
+}
+
+export interface SyncBackResult {
+  archiveId: string;
+  archiveVol1Dir: string;
+  addedCount: number;
+  modifiedCount: number;
+  deletedCount: number;
+  newCompressedSizeBytes: number;
+  parityRegenerated: boolean;
+}
+
+export type ShelfHealthStatus =
+  | "healthy"
+  | "damaged_repairable"
+  | "damaged_unrepairable"
+  | "no_parity_data";
+
+export interface ShelfHealthReport {
+  volumeDir: string;
+  status: ShelfHealthStatus;
+  redundancyPct: number;
+  totalDataShards: number;
+  totalParityShards: number;
+  damagedDataShards: number[];
+  damagedParityShards: number[];
+  damagedFiles: string[];
+  message: string;
+}
+
+export interface ShelfRepairReport {
+  volumeDir: string;
+  repaired: boolean;
+  repairedDataShards: number;
+  repairedParityShards: number;
+  finalStatus: ShelfHealthStatus;
+  message: string;
 }
 
 export interface RestoreJobRequest {
@@ -212,12 +395,14 @@ let mockSettings: AppSettings = {
   steamPaths: [],
   gogPaths: [],
   epicPaths: [],
+  amazonPaths: [],
   manualGames: [],
   tempDir: "/tmp/coldshelf",
   defaultCompressionLevel: 6,
+  linkedAccounts: [],
 };
 
-const MOCK_GAMES: GameEntry[] = [
+const MOCK_UNIFIED_GAMES: UnifiedGameEntry[] = [
   {
     title: "Portal 2 (Preview)",
     store: "steam",
@@ -228,28 +413,43 @@ const MOCK_GAMES: GameEntry[] = [
     executableRelPath: "portal2.exe",
     sizeBytes: 12_345_678_901,
     platform: "windows",
+    status: { installed: true, archivedOnShelf: false, ownedCloudOnly: false },
+    shelfArchives: [],
+    installedGame: {
+      title: "Portal 2 (Preview)",
+      store: "steam",
+      storeAppId: "620",
+      buildVersion: "14289103",
+      installPath: "C:\\Steam\\steamapps\\common\\Portal 2",
+      installDirName: "Portal 2",
+      executableRelPath: "portal2.exe",
+      sizeBytes: 12_345_678_901,
+      platform: "windows",
+    },
   },
   {
-    title: "Hollow Knight (Preview)",
-    store: "gog",
-    storeAppId: "1308320804",
-    buildVersion: "1.5.78",
-    installPath: "C:\\GOG Games\\Hollow Knight",
-    installDirName: "Hollow Knight",
-    executableRelPath: "hollow_knight.exe",
-    sizeBytes: 7_420_000_000,
+    title: "10 Second Ninja X (Preview)",
+    store: "amazon",
+    storeAppId: "13a0d6e1",
+    buildVersion: "1.0",
+    installPath: "C:\\Amazon Games\\Library\\10 Second Ninja X",
+    installDirName: "10 Second Ninja X",
+    executableRelPath: "10SecondNinjaX.exe",
+    sizeBytes: 185_000_000,
     platform: "windows",
-  },
-  {
-    title: "Celeste (Preview)",
-    store: "epic",
-    storeAppId: "Salt",
-    buildVersion: "1.4.0.0",
-    installPath: "C:\\Epic Games\\Celeste",
-    installDirName: "Celeste",
-    executableRelPath: "Celeste.exe",
-    sizeBytes: 1_250_000_000,
-    platform: "windows",
+    status: { installed: true, archivedOnShelf: false, ownedCloudOnly: false },
+    shelfArchives: [],
+    installedGame: {
+      title: "10 Second Ninja X (Preview)",
+      store: "amazon",
+      storeAppId: "13a0d6e1",
+      buildVersion: "1.0",
+      installPath: "C:\\Amazon Games\\Library\\10 Second Ninja X",
+      installDirName: "10 Second Ninja X",
+      executableRelPath: "10SecondNinjaX.exe",
+      sizeBytes: 185_000_000,
+      platform: "windows",
+    },
   },
 ];
 
@@ -281,11 +481,11 @@ export async function saveSettings(settings: AppSettings): Promise<AppSettings> 
   return settings;
 }
 
-export async function scanInstalledGames(): Promise<GameEntry[]> {
+export async function getUnifiedLibrary(): Promise<UnifiedGameEntry[]> {
   if (isTauriRuntime()) {
-    return invoke<GameEntry[]>("scan_installed_games");
+    return invoke<UnifiedGameEntry[]>("get_unified_library");
   }
-  return MOCK_GAMES;
+  return MOCK_UNIFIED_GAMES;
 }
 
 export async function addManualGame(spec: ManualGameSpec): Promise<GameEntry> {
@@ -303,48 +503,53 @@ export async function addManualGame(spec: ManualGameSpec): Promise<GameEntry> {
     sizeBytes: 512 * 1024 * 1024,
     platform: "windows",
   };
-  MOCK_GAMES.push(entry);
   return entry;
 }
 
-export async function adviseMedia(
+export async function recommendBestFit(
   gamePath: string,
   compressionLevel: number,
-): Promise<MediaAdvisorReport> {
+): Promise<BestFitRecommendation> {
   if (isTauriRuntime()) {
-    return invoke<MediaAdvisorReport>("advise_media_cmd", {
+    return invoke<BestFitRecommendation>("recommend_best_fit_cmd", {
       gamePath,
       compressionLevel,
     });
   }
+  const volumes = await listStorageDevices();
   return {
-    originalBytes: 7_420_000_000,
-    fileCount: 842,
-    estimatedCompressedBytes: 4_350_000_000,
-    estimatedRatio: 0.586,
-    recommendations: [
-      {
-        preset: "single_drive",
-        label: "8 GB USB / MicroSD",
-        unitsRequired: 1,
-        fitsComfortably: true,
-        isOptical: false,
-      },
-      {
-        preset: "dvd5",
-        label: "DVD-R / DVD+R (4.7 GB)",
-        unitsRequired: 1,
-        fitsComfortably: true,
-        isOptical: true,
-      },
-      {
-        preset: "bd25",
-        label: "BD-R (25 GB)",
-        unitsRequired: 1,
-        fitsComfortably: true,
-        isOptical: true,
-      },
-    ],
+    advisor: {
+      originalBytes: 12_345_678_901,
+      fileCount: 1482,
+      estimatedCompressedBytes: 7_500_000_000,
+      estimatedRatio: 0.607,
+      recommendations: [
+        {
+          preset: "single_drive",
+          label: "16 GB USB / MicroSD",
+          unitsRequired: 1,
+          fitsComfortably: true,
+          isOptical: false,
+        },
+        {
+          preset: "dvd9",
+          label: "DVD-R DL (8.5 GB)",
+          unitsRequired: 1,
+          fitsComfortably: true,
+          isOptical: true,
+        },
+      ],
+    },
+    requiredBytesWithMargin: 7_875_000_000,
+    recommendedMountPath: volumes[1]?.mountPath ?? null,
+    recommendedLabel: volumes[1]?.label ?? null,
+    fallbackReason: null,
+    candidates: volumes.map((volume, idx) => ({
+      volume,
+      fitsSingleMedium: idx === 1,
+      isRecommendedBestFit: idx === 1,
+      remainingAfterArchiveBytes: idx === 1 ? volume.freeBytes - 7_875_000_000 : null,
+    })),
   };
 }
 
@@ -354,22 +559,32 @@ export async function listStorageDevices(): Promise<StorageDeviceDto[]> {
   }
   return [
     {
+      mountPath: "C:\\",
+      label: "System NVMe (Preview)",
+      fileSystem: "NTFS",
+      busType: "nvme",
+      osDriveType: "fixed",
+      isRemovableMedia: false,
+      partitionClass: "standard_data",
+      freeBytes: 900_000_000_000,
+      totalBytes: 2_000_000_000_000,
+      eligibility: "blocked_internal_fixed",
+      eligibilityReason: "Internal fixed drive (Nvme) — cannot be used for Cold Storage",
+      manifest: null,
+    },
+    {
       mountPath: "E:\\",
-      label: "COLDSHELF_USB (Preview)",
+      label: "USB-128GB (Preview)",
       fileSystem: "exFAT",
-      isRemovable: true,
-      freeBytes: 48_000_000_000,
-      totalBytes: 64_000_000_000,
-      manifest: {
-        archiveId: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
-        gameTitle: "Portal 2",
-        store: "steam",
-        buildVersion: "14289103",
-        volumeIndex: 1,
-        totalVolumes: 1,
-        originalSizeBytes: 12_345_678_901,
-        compressedSizeBytes: 7_516_192_768,
-      },
+      busType: "usb",
+      osDriveType: "removable",
+      isRemovableMedia: true,
+      partitionClass: "standard_data",
+      freeBytes: 120_000_000_000,
+      totalBytes: 124_000_000_000,
+      eligibility: "eligible_removable",
+      eligibilityReason: "Eligible external removable storage (Usb)",
+      manifest: null,
     },
   ];
 }
@@ -449,6 +664,186 @@ export async function cancelJob(jobId: string): Promise<void> {
   if (isTauriRuntime()) {
     return invoke<void>("cancel_job", { jobId });
   }
+}
+
+export async function getOAuthUrls(): Promise<OAuthConfigUrls> {
+  if (isTauriRuntime()) {
+    return invoke<OAuthConfigUrls>("get_oauth_urls");
+  }
+  return {
+    gogAuthUrl: "https://auth.gog.com/",
+    epicAuthUrl: "https://www.epicgames.com/id/login",
+  };
+}
+
+export async function linkSteamAccount(
+  steamId64: string,
+  apiKey: string,
+): Promise<LinkedAccountInfo> {
+  return invoke<LinkedAccountInfo>("link_steam_account", { steamId64, apiKey });
+}
+
+export async function linkGogAccount(authCode: string): Promise<LinkedAccountInfo> {
+  return invoke<LinkedAccountInfo>("link_gog_account", { authCode });
+}
+
+export async function linkEpicAccount(authCode: string): Promise<LinkedAccountInfo> {
+  return invoke<LinkedAccountInfo>("link_epic_account", { authCode });
+}
+
+export async function syncAmazonLibrary(): Promise<LinkedAccountInfo> {
+  if (isTauriRuntime()) {
+    return invoke<LinkedAccountInfo>("sync_amazon_library");
+  }
+  return {
+    store: "amazon",
+    linked: true,
+    accountLabel: "Local Amazon SQLite",
+    lastSyncedAt: new Date().toISOString(),
+    ownedCount: 1,
+  };
+}
+
+export async function syncAllAccounts(): Promise<LinkedAccountInfo[]> {
+  if (isTauriRuntime()) {
+    return invoke<LinkedAccountInfo[]>("sync_all_accounts");
+  }
+  return [];
+}
+
+export async function unlinkAccount(store: StoreKind): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke<void>("unlink_account", { store });
+  }
+}
+
+export async function saveSteamGridDbKey(apiKey: string): Promise<boolean> {
+  if (isTauriRuntime()) {
+    return invoke<boolean>("save_steamgriddb_key", { apiKey });
+  }
+  return Boolean(apiKey.trim());
+}
+
+export async function hasSteamGridDbKey(): Promise<boolean> {
+  if (isTauriRuntime()) {
+    return invoke<boolean>("has_steamgriddb_key_cmd");
+  }
+  return false;
+}
+
+export async function fetchGameArtwork(
+  title: string,
+  store: StoreKind,
+  appId: string,
+): Promise<ArtworkBundle> {
+  if (isTauriRuntime()) {
+    return invoke<ArtworkBundle>("fetch_game_artwork_cmd", { title, store, appId });
+  }
+  return {
+    gameTitle: title,
+    source: "none",
+    coverPath: null,
+    gridPath: null,
+    heroPath: null,
+    logoPath: null,
+    notes: [],
+  };
+}
+
+export async function generateCasePdf(request: PrintCaseRequest): Promise<PrintCaseResult> {
+  if (isTauriRuntime()) {
+    return invoke<PrintCaseResult>("generate_case_pdf_cmd", { request });
+  }
+  return {
+    outputPdfPath: request.outputPdfPath,
+    template: request.template,
+    pageWidthMm: 297,
+    pageHeightMm: 210,
+    bytesWritten: 2048,
+    embeddedCoverImage: Boolean(request.coverImagePath),
+  };
+}
+
+export async function previewSyncBack(
+  installedDir: string,
+  archiveVol1Dir: string,
+  liveBuildVersion?: string,
+): Promise<SyncBackPlan> {
+  if (isTauriRuntime()) {
+    return invoke<SyncBackPlan>("preview_sync_back_cmd", {
+      installedDir,
+      archiveVol1Dir,
+      liveBuildVersion: liveBuildVersion ?? null,
+    });
+  }
+  return {
+    archiveId: "preview-id",
+    gameTitle: "Preview Game",
+    installedDir,
+    archiveVol1Dir,
+    addedFiles: [],
+    modifiedFiles: [],
+    deletedFiles: [],
+    unchangedCount: 0,
+    archiveBuildVersion: "1.0",
+    liveBuildVersion: liveBuildVersion ?? "1.0",
+  };
+}
+
+export async function runSyncBack(
+  game: GameEntry,
+  archiveVol1Dir: string,
+  compressionLevel: number,
+  parityRedundancyPct?: number,
+): Promise<SyncBackResult> {
+  if (isTauriRuntime()) {
+    return invoke<SyncBackResult>("run_sync_back_cmd", {
+      game,
+      archiveVol1Dir,
+      compressionLevel,
+      parityRedundancyPct: parityRedundancyPct ?? null,
+    });
+  }
+  return {
+    archiveId: "preview-id",
+    archiveVol1Dir,
+    addedCount: 0,
+    modifiedCount: 0,
+    deletedCount: 0,
+    newCompressedSizeBytes: 0,
+    parityRegenerated: false,
+  };
+}
+
+export async function scanShelfHealth(volumeDir: string): Promise<ShelfHealthReport> {
+  if (isTauriRuntime()) {
+    return invoke<ShelfHealthReport>("scan_shelf_health_cmd", { volumeDir });
+  }
+  return {
+    volumeDir,
+    status: "no_parity_data",
+    redundancyPct: 0,
+    totalDataShards: 0,
+    totalParityShards: 0,
+    damagedDataShards: [],
+    damagedParityShards: [],
+    damagedFiles: [],
+    message: "Preview mode",
+  };
+}
+
+export async function repairShelfVolume(volumeDir: string): Promise<ShelfRepairReport> {
+  if (isTauriRuntime()) {
+    return invoke<ShelfRepairReport>("repair_shelf_volume_cmd", { volumeDir });
+  }
+  return {
+    volumeDir,
+    repaired: false,
+    repairedDataShards: 0,
+    repairedParityShards: 0,
+    finalStatus: "no_parity_data",
+    message: "Preview mode",
+  };
 }
 
 export async function subscribeEvent<T>(

@@ -1,8 +1,9 @@
 use coldshelf_core::{
-    advise_media, inspect_volume, pack_archive, restore_archive, scan_games_isolated,
-    verify_archive, ArchiveJobOptions, ColdShelfError, GameEntry, ManualAdapter, ManualGameSpec,
-    MediaPreset, Platform, RestoreJobOptions, ScanConfig, SiblingOnlyVolumeProvider, StoreKind,
-    VolumeProvider,
+    advise_media, apply_sync_back, compute_sync_diff, inspect_volume, pack_archive,
+    repair_shelf_volume, restore_archive, scan_games_isolated, scan_shelf_health, verify_archive,
+    ArchiveJobOptions, ColdShelfError, GameEntry, ManualAdapter, ManualGameSpec, MediaPreset,
+    Platform, RestoreJobOptions, ScanConfig, ShelfHealthStatus, SiblingOnlyVolumeProvider,
+    StoreKind, VolumeProvider,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -95,6 +96,7 @@ fn single_volume_steam_roundtrip_writes_acf_and_matches_bytes() {
             max_chunk_bytes: None,
             compression_level: 3,
             emit_iso: false,
+            parity_redundancy_pct: None,
         },
         None,
         None,
@@ -173,6 +175,7 @@ fn multi_volume_and_split_iso_roundtrip_and_corruption_detection() {
             max_chunk_bytes: Some(150 * 1024),
             compression_level: 1,
             emit_iso: true,
+            parity_redundancy_pct: None,
         },
         None,
         None,
@@ -233,6 +236,7 @@ fn multi_volume_and_split_iso_roundtrip_and_corruption_detection() {
             max_chunk_bytes: None,
             compression_level: 1,
             emit_iso: false,
+            parity_redundancy_pct: None,
         },
         None,
         None,
@@ -246,4 +250,98 @@ fn multi_volume_and_split_iso_roundtrip_and_corruption_detection() {
     let err = verify_archive(&loose_pack.output_paths[0], &SiblingOnlyVolumeProvider, None, None)
         .unwrap_err();
     assert!(matches!(err, ColdShelfError::ChecksumMismatch { .. }));
+}
+
+#[test]
+fn parity_pack_bitrot_repair_and_syncback_roundtrip() {
+    let tmp = tempdir().unwrap();
+    let game_dir = tmp.path().join("ParitySyncGame");
+    create_sample_game_tree(&game_dir);
+
+    let game = GameEntry {
+        title: "Parity Sync Game".to_owned(),
+        store: StoreKind::Manual,
+        store_app_id: "parity-sync-1".to_owned(),
+        build_version: "1.0.0".to_owned(),
+        install_path: game_dir.clone(),
+        install_dir_name: "ParitySyncGame".to_owned(),
+        executable_rel_path: Some("game.exe".to_owned()),
+        size_bytes: 650_000,
+        platform: Platform::current(),
+    };
+
+    // 1. Pack with 20% Reed-Solomon GF(2^8) parity
+    let shelf = tmp.path().join("Shelf");
+    let packed = pack_archive(
+        &game,
+        &ArchiveJobOptions {
+            source_dir: game_dir.clone(),
+            output_dir: shelf,
+            media_preset: MediaPreset::SingleDrive,
+            custom_volume_bytes: None,
+            max_chunk_bytes: None,
+            compression_level: 3,
+            emit_iso: false,
+            parity_redundancy_pct: Some(20),
+        },
+        None,
+        None,
+    )
+    .unwrap();
+    let vol1 = &packed.output_paths[0];
+
+    let healthy = scan_shelf_health(vol1).unwrap();
+    assert_eq!(healthy.status, ShelfHealthStatus::Healthy);
+
+    // 2. Simulate bit-rot in payload archive chunk and verify repair + restore
+    let chunk_path = vol1.join("payload/data.tar.zst");
+    let mut bytes = fs::read(&chunk_path).unwrap();
+    let len = bytes.len();
+    for b in &mut bytes[len / 4..len / 4 + 128] {
+        *b ^= 0xAA;
+    }
+    fs::write(&chunk_path, bytes).unwrap();
+
+    let damaged = scan_shelf_health(vol1).unwrap();
+    assert_eq!(damaged.status, ShelfHealthStatus::DamagedRepairable);
+
+    let repair = repair_shelf_volume(vol1).unwrap();
+    assert!(repair.repaired);
+    assert_eq!(repair.final_status, ShelfHealthStatus::Healthy);
+
+    verify_archive(vol1, &SiblingOnlyVolumeProvider, None, None).unwrap();
+
+    // 3. Mutate live install (DLC added + exe updated) and Sync-Back into archive
+    fs::write(game_dir.join("game.exe"), b"MZ-PATCHED-V2").unwrap();
+    fs::write(game_dir.join("dlc_pack.bin"), b"BONUS-LEVEL-DATA").unwrap();
+
+    let diff = compute_sync_diff(&game_dir, vol1, Some("2.0.0")).unwrap();
+    assert_eq!(diff.added_files, vec!["dlc_pack.bin"]);
+    assert_eq!(diff.modified_files, vec!["game.exe"]);
+
+    let mut v2_game = game.clone();
+    v2_game.build_version = "2.0.0".to_owned();
+    let sync_res = apply_sync_back(&v2_game, vol1, 3, Some(20), false, None, None).unwrap();
+    assert_eq!(sync_res.added_count, 1);
+    assert_eq!(sync_res.modified_count, 1);
+    assert!(sync_res.parity_regenerated);
+
+    assert_eq!(scan_shelf_health(vol1).unwrap().status, ShelfHealthStatus::Healthy);
+    verify_archive(vol1, &SiblingOnlyVolumeProvider, None, None).unwrap();
+
+    let restored = tmp.path().join("RestoredAfterSync");
+    restore_archive(
+        &RestoreJobOptions {
+            volume_one_path: vol1.clone(),
+            destination_dir: restored.clone(),
+            verify_extracted_files: true,
+            register_with_store: false,
+        },
+        &SiblingOnlyVolumeProvider,
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(fs::read(restored.join("game.exe")).unwrap(), b"MZ-PATCHED-V2");
+    assert_eq!(fs::read(restored.join("dlc_pack.bin")).unwrap(), b"BONUS-LEVEL-DATA");
 }

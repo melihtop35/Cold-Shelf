@@ -1,15 +1,23 @@
-import { Archive, CheckCircle2, Disc, Sparkles, XCircle } from "lucide-react";
+import {
+  Archive,
+  CheckCircle2,
+  Disc,
+  HardDrive,
+  Lock,
+  Sparkles,
+  XCircle,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  adviseMedia,
   cancelJob,
   formatBytes,
+  recommendBestFit,
   startArchiveJob,
   subscribeEvent,
+  type BestFitRecommendation,
   type GameEntry,
   type JobProgressEvent,
-  type MediaAdvisorReport,
   type MediaPreset,
   type PackResult,
 } from "../types/ipc";
@@ -19,6 +27,7 @@ interface ArchiveWizardProps {
   selectedGame: GameEntry | null;
   defaultCompressionLevel: number;
   onSelectGame: (game: GameEntry) => void;
+  onArchivedSuccess: () => void;
 }
 
 const PRESET_ORDER: MediaPreset[] = [
@@ -31,11 +40,22 @@ const PRESET_ORDER: MediaPreset[] = [
   "custom",
 ];
 
+function joinArchiveSubdir(mountPath: string, title: string): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const sep = mountPath.includes("\\") ? "\\" : "/";
+  const base = mountPath.endsWith(sep) ? mountPath : `${mountPath}${sep}`;
+  return `${base}ColdShelf${sep}${slug || "archive"}`;
+}
+
 export function ArchiveWizard({
   games,
   selectedGame,
   defaultCompressionLevel,
   onSelectGame,
+  onArchivedSuccess,
 }: ArchiveWizardProps) {
   const { t } = useTranslation();
   const [outputDir, setOutputDir] = useState("");
@@ -43,7 +63,9 @@ export function ArchiveWizard({
   const [preset, setPreset] = useState<MediaPreset>("single_drive");
   const [customMb, setCustomMb] = useState(4400);
   const [compressionLevel, setCompressionLevel] = useState(defaultCompressionLevel);
-  const [advisor, setAdvisor] = useState<MediaAdvisorReport | null>(null);
+  const [enableParity, setEnableParity] = useState(false);
+  const [parityPct, setParityPct] = useState(15);
+  const [bestFit, setBestFit] = useState<BestFitRecommendation | null>(null);
   const [advising, setAdvising] = useState(false);
 
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
@@ -52,10 +74,34 @@ export function ArchiveWizard({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setAdvisor(null);
+    setBestFit(null);
     setResult(null);
     setError(null);
-  }, [selectedGame]);
+    if (!selectedGame) return;
+
+    let cancelled = false;
+    setAdvising(true);
+    void recommendBestFit(selectedGame.installPath, compressionLevel)
+      .then((rec) => {
+        if (cancelled) return;
+        setBestFit(rec);
+        if (rec.recommendedMountPath && !emitIso) {
+          setOutputDir(joinArchiveSubdir(rec.recommendedMountPath, selectedGame.title));
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : String(err));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setAdvising(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedGame, compressionLevel, emitIso]);
 
   useEffect(() => {
     if (!activeJobId) return;
@@ -76,6 +122,7 @@ export function ArchiveWizard({
           if (ev.jobId === activeJobId) {
             setResult(ev.result);
             setActiveJobId(null);
+            onArchivedSuccess();
           }
         },
       );
@@ -95,15 +142,18 @@ export function ArchiveWizard({
       unlistenFinish?.();
       unlistenError?.();
     };
-  }, [activeJobId]);
+  }, [activeJobId, onArchivedSuccess]);
 
   async function handleRunAdvisor() {
     if (!selectedGame) return;
     setAdvising(true);
     setError(null);
     try {
-      const report = await adviseMedia(selectedGame.installPath, compressionLevel);
-      setAdvisor(report);
+      const rec = await recommendBestFit(selectedGame.installPath, compressionLevel);
+      setBestFit(rec);
+      if (rec.recommendedMountPath && !emitIso) {
+        setOutputDir(joinArchiveSubdir(rec.recommendedMountPath, selectedGame.title));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -125,6 +175,7 @@ export function ArchiveWizard({
         customVolumeBytes: preset === "custom" ? customMb * 1024 * 1024 : undefined,
         compressionLevel,
         emitIso,
+        parityRedundancyPct: enableParity ? parityPct : undefined,
       });
       setActiveJobId(started.jobId);
     } catch (err) {
@@ -179,32 +230,120 @@ export function ArchiveWizard({
         </section>
       )}
 
-      {advisor && (
-        <section className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
+      {bestFit && (
+        <section className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-white">{t("views.archive.advisorTitle")}</h3>
             <span className="text-xs text-slate-400">
-              {t("views.archive.fileCount", { count: advisor.fileCount })}
+              {t("views.archive.fileCount", { count: bestFit.advisor.fileCount })} ·{" "}
+              {t("views.archive.requiredMargin", {
+                bytes: formatBytes(bestFit.requiredBytesWithMargin),
+              })}
             </span>
           </div>
+
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
               <p className="text-xs text-slate-400">{t("views.archive.originalSize")}</p>
-              <p className="text-base font-bold text-white">{formatBytes(advisor.originalBytes)}</p>
+              <p className="text-base font-bold text-white">
+                {formatBytes(bestFit.advisor.originalBytes)}
+              </p>
             </div>
             <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
               <p className="text-xs text-slate-400">
                 {t("views.archive.estimatedSize", {
-                  ratio: (advisor.estimatedRatio * 100).toFixed(1),
+                  ratio: (bestFit.advisor.estimatedRatio * 100).toFixed(1),
                 })}
               </p>
               <p className="text-base font-bold text-emerald-300">
-                {formatBytes(advisor.estimatedCompressedBytes)}
+                {formatBytes(bestFit.advisor.estimatedCompressedBytes)}
               </p>
             </div>
           </div>
+
+          {bestFit.recommendedMountPath && bestFit.recommendedLabel ? (
+            <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs font-medium text-emerald-200">
+              <Sparkles className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+              <span>
+                {t("views.archive.recommendedBanner", {
+                  label: bestFit.recommendedLabel,
+                  mount: bestFit.recommendedMountPath,
+                })}
+              </span>
+            </div>
+          ) : (
+            bestFit.fallbackReason && (
+              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+                {bestFit.fallbackReason}
+              </div>
+            )
+          )}
+
+          <div className="space-y-2">
+            <p className="text-xs font-medium text-slate-300">
+              {t("views.archive.connectedDrivesTitle")}
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {bestFit.candidates.map((cand) => {
+                const eligible = cand.volume.eligibility === "eligible_removable";
+                return (
+                  <div
+                    key={cand.volume.mountPath}
+                    className={`flex items-center justify-between gap-2 rounded-xl border p-3 text-xs ${
+                      cand.isRecommendedBestFit
+                        ? "border-emerald-500 bg-emerald-500/10"
+                        : eligible
+                          ? "border-slate-700 bg-slate-950/70"
+                          : "border-slate-800/80 bg-slate-950/40 opacity-65"
+                    }`}
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-1.5">
+                        {eligible ? (
+                          <HardDrive className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                        ) : (
+                          <Lock className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+                        )}
+                        <span className="truncate font-semibold text-white">
+                          {cand.volume.mountPath} ({cand.volume.label})
+                        </span>
+                        {cand.isRecommendedBestFit && (
+                          <span className="rounded bg-emerald-500 px-1.5 py-0.5 text-[10px] font-bold text-slate-950">
+                            {t("views.archive.recommendedBadge")}
+                          </span>
+                        )}
+                      </div>
+                      <p className="truncate text-[11px] text-slate-400">
+                        {eligible
+                          ? cand.fitsSingleMedium && cand.remainingAfterArchiveBytes !== null
+                            ? t("views.archive.fitsDrive", {
+                                remaining: formatBytes(cand.remainingAfterArchiveBytes),
+                              })
+                            : t("views.archive.tooSmallDrive")
+                          : t("views.archive.lockedDriveReason")}
+                      </p>
+                    </div>
+                    {eligible && selectedGame && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEmitIso(false);
+                          setPreset("single_drive");
+                          setOutputDir(joinArchiveSubdir(cand.volume.mountPath, selectedGame.title));
+                        }}
+                        className="shrink-0 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-300 hover:bg-sky-500 hover:text-slate-950"
+                      >
+                        {t("views.archive.selectDriveButton")}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="flex flex-wrap gap-2">
-            {advisor.recommendations.map((rec, idx) => (
+            {bestFit.advisor.recommendations.map((rec, idx) => (
               <button
                 key={`${rec.preset}-${idx}`}
                 type="button"
@@ -320,6 +459,32 @@ export function ArchiveWizard({
                 className="mt-2 w-full accent-sky-500"
               />
             </label>
+          </div>
+
+          <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+            <label className="flex items-center gap-2 text-xs text-slate-200">
+              <input
+                type="checkbox"
+                checked={enableParity}
+                onChange={(e) => setEnableParity(e.target.checked)}
+                className="rounded border-slate-600 bg-slate-950 text-sky-500"
+              />
+              <span>{t("views.archive.parityEnable")}</span>
+            </label>
+            {enableParity && (
+              <label className="block space-y-1 text-xs text-slate-300">
+                <span>{t("views.archive.parityPct", { pct: parityPct })}</span>
+                <input
+                  type="range"
+                  min={5}
+                  max={50}
+                  step={5}
+                  value={parityPct}
+                  onChange={(e) => setParityPct(Number(e.target.value))}
+                  className="w-full accent-sky-500"
+                />
+              </label>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-3">

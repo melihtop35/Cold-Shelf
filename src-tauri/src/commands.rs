@@ -1,11 +1,19 @@
 use crate::state::{AppSettings, AppState};
-use crate::watcher::{collect_storage_devices, StorageDeviceDto};
+use crate::watcher::collect_storage_devices;
+use chrono::Utc;
+use coldshelf_core::accounts;
 use coldshelf_core::{
-    advise_media, inspect_volume, pack_archive, restore_archive, scan_all_games, verify_archive,
-    ArchiveJobOptions, ArchiveManifest, ColdShelfError, GameEntry, ManualAdapter, ManualGameSpec,
-    MediaAdvisorReport, MediaPreset, Platform, ProgressReporter, RestoreJobOptions, RestoreResult,
-    ScanConfig, SiblingOnlyVolumeProvider, VerifyReport, VolumeProvider, CORE_VERSION,
-    SPEC_VERSION,
+    advise_media, apply_sync_back, assert_eligible_archive_target, compute_sync_diff,
+    fetch_game_artwork, generate_case_pdf, has_steamgriddb_api_key, inspect_volume,
+    list_classified_storage_volumes, pack_archive, recommend_best_fit_device, repair_shelf_volume,
+    restore_archive, save_steamgriddb_api_key, scan_all_games, scan_shelf_health, verify_archive,
+    ArchiveJobOptions, ArchiveManifest, ArtworkBundle, BestFitRecommendation,
+    ClassifiedStorageVolume, ColdShelfCatalog, ColdShelfError, GameEntry, LinkedAccountInfo,
+    ManualAdapter, ManualGameSpec, MediaAdvisorReport, MediaPreset, OAuthConfigUrls, Platform,
+    PrintCaseRequest, PrintCaseResult, ProgressReporter, RestoreJobOptions, RestoreResult,
+    ScanConfig, ShelfArchiveRecord, ShelfHealthReport, ShelfRepairReport,
+    SiblingOnlyVolumeProvider, StoreKind, SyncBackPlan, SyncBackResult, UnifiedGameEntry,
+    VerifyReport, VolumeProvider, CORE_VERSION, SPEC_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -79,6 +87,8 @@ pub struct ArchiveJobRequest {
     pub custom_volume_bytes: Option<u64>,
     pub compression_level: i32,
     pub emit_iso: bool,
+    #[serde(default)]
+    pub parity_redundancy_pct: Option<u8>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -183,10 +193,18 @@ impl VolumeProvider for TauriVolumeSwapProvider {
             },
         );
 
-        let path = rx
-            .recv()
-            .map_err(|_| ColdShelfError::Cancelled)?;
+        let path = rx.recv().map_err(|_| ColdShelfError::Cancelled)?;
         Ok(path)
+    }
+}
+
+fn scan_config_from_settings(settings: &AppSettings) -> ScanConfig {
+    ScanConfig {
+        steam_paths: settings.steam_paths.clone(),
+        gog_paths: settings.gog_paths.clone(),
+        epic_paths: settings.epic_paths.clone(),
+        amazon_paths: settings.amazon_paths.clone(),
+        manual_games: settings.manual_games.clone(),
     }
 }
 
@@ -225,12 +243,21 @@ pub fn scan_installed_games(state: State<'_, AppState>) -> Result<Vec<GameEntry>
         .lock()
         .map(|s| s.clone())
         .map_err(|e| e.to_string())?;
-    Ok(scan_all_games(&ScanConfig {
-        steam_paths: settings.steam_paths,
-        gog_paths: settings.gog_paths,
-        epic_paths: settings.epic_paths,
-        manual_games: settings.manual_games,
-    }))
+    Ok(scan_all_games(&scan_config_from_settings(&settings)))
+}
+
+#[tauri::command]
+pub fn get_unified_library(state: State<'_, AppState>) -> Result<Vec<UnifiedGameEntry>, String> {
+    let settings = state
+        .settings
+        .lock()
+        .map(|s| s.clone())
+        .map_err(|e| e.to_string())?;
+    let installed = scan_all_games(&scan_config_from_settings(&settings));
+    let catalog = ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
+    catalog
+        .build_unified_library(&installed)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -258,7 +285,17 @@ pub fn advise_media_cmd(
 }
 
 #[tauri::command]
-pub fn list_storage_devices() -> Vec<StorageDeviceDto> {
+pub fn recommend_best_fit_cmd(
+    game_path: PathBuf,
+    compression_level: i32,
+) -> Result<BestFitRecommendation, String> {
+    let advisor = advise_media(&game_path, compression_level).map_err(|e| e.to_string())?;
+    let volumes = list_classified_storage_volumes();
+    Ok(recommend_best_fit_device(advisor, &volumes))
+}
+
+#[tauri::command]
+pub fn list_storage_devices() -> Vec<ClassifiedStorageVolume> {
     collect_storage_devices()
 }
 
@@ -278,6 +315,14 @@ pub fn start_archive_job(
     state: State<'_, AppState>,
     request: ArchiveJobRequest,
 ) -> Result<JobStartedDto, String> {
+    // Enforce Strict Removable Media Policy before starting any loose archive job!
+    let target_media_label = if !request.emit_iso {
+        let vol = assert_eligible_archive_target(&request.output_dir).map_err(|e| e.to_string())?;
+        vol.label
+    } else {
+        format!("ISO ({:?})", request.media_preset)
+    };
+
     let job_id = Uuid::new_v4().to_string();
     let cancel = Arc::new(AtomicBool::new(false));
     if let Ok(mut map) = state.cancel_tokens.lock() {
@@ -285,12 +330,10 @@ pub fn start_archive_job(
     }
 
     let jid = job_id.clone();
+    let catalog_path = state.catalog_path.clone();
     thread::spawn(move || {
-        let reporter = TauriProgressReporter::new(
-            app.clone(),
-            "coldshelf://archive-progress",
-            jid.clone(),
-        );
+        let reporter =
+            TauriProgressReporter::new(app.clone(), "coldshelf://archive-progress", jid.clone());
         let opts = ArchiveJobOptions {
             source_dir: request.game.install_path.clone(),
             output_dir: request.output_dir,
@@ -299,9 +342,31 @@ pub fn start_archive_job(
             max_chunk_bytes: None,
             compression_level: request.compression_level,
             emit_iso: request.emit_iso,
+            parity_redundancy_pct: request.parity_redundancy_pct,
         };
         match pack_archive(&request.game, &opts, Some(&reporter), Some(&cancel)) {
             Ok(result) => {
+                if let Ok(catalog) = ColdShelfCatalog::open(&catalog_path) {
+                    let archive_path = result
+                        .output_paths
+                        .first()
+                        .map(|p| p.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    let _ = catalog.upsert_shelf_archive(&ShelfArchiveRecord {
+                        archive_id: result.archive_id.clone(),
+                        store: request.game.store,
+                        store_app_id: request.game.store_app_id.clone(),
+                        title: request.game.title.clone(),
+                        build_version: request.game.build_version.clone(),
+                        media_label: target_media_label,
+                        shelf_id: None,
+                        volume_count: result.volume_count,
+                        original_size_bytes: result.original_size_bytes,
+                        compressed_size_bytes: result.compressed_size_bytes,
+                        archive_path,
+                        archived_at: Utc::now(),
+                    });
+                }
                 let _ = app.emit(
                     "coldshelf://job-finished",
                     JobFinishedPayload {
@@ -338,15 +403,10 @@ pub fn start_restore_job(
     }
 
     let jid = job_id.clone();
-    // Move swap waiter map handle into a standalone channel bridge via Arc if needed;
-    // since State cannot outlive the command, store swap sender via a per-process registry.
     let swap_registry = SWAP_WAITERS.clone();
     thread::spawn(move || {
-        let reporter = TauriProgressReporter::new(
-            app.clone(),
-            "coldshelf://restore-progress",
-            jid.clone(),
-        );
+        let reporter =
+            TauriProgressReporter::new(app.clone(), "coldshelf://restore-progress", jid.clone());
         let provider = TauriVolumeSwapProvider {
             app: app.clone(),
             job_id: jid.clone(),
@@ -409,4 +469,180 @@ pub fn cancel_job(state: State<'_, AppState>, job_id: String) -> Result<(), Stri
         waiters.remove(&job_id);
     }
     Ok(())
+}
+
+#[tauri::command]
+pub fn get_linked_accounts(state: State<'_, AppState>) -> Result<Vec<LinkedAccountInfo>, String> {
+    state
+        .settings
+        .lock()
+        .map(|s| s.linked_accounts.clone())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_oauth_urls() -> OAuthConfigUrls {
+    accounts::get_oauth_urls()
+}
+
+#[tauri::command]
+pub fn link_steam_account(
+    state: State<'_, AppState>,
+    steam_id64: String,
+    api_key: String,
+) -> Result<LinkedAccountInfo, String> {
+    let mut catalog = ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
+    let (info, _) =
+        accounts::link_steam_account(&mut catalog, &steam_id64, &api_key).map_err(|e| e.to_string())?;
+    state.upsert_linked_account(info.clone())?;
+    Ok(info)
+}
+
+#[tauri::command]
+pub fn link_gog_account(
+    state: State<'_, AppState>,
+    auth_code: String,
+) -> Result<LinkedAccountInfo, String> {
+    let mut catalog = ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
+    let (info, _) =
+        accounts::link_gog_account(&mut catalog, &auth_code).map_err(|e| e.to_string())?;
+    state.upsert_linked_account(info.clone())?;
+    Ok(info)
+}
+
+#[tauri::command]
+pub fn link_epic_account(
+    state: State<'_, AppState>,
+    auth_code: String,
+) -> Result<LinkedAccountInfo, String> {
+    let mut catalog = ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
+    let (info, _) =
+        accounts::link_epic_account(&mut catalog, &auth_code).map_err(|e| e.to_string())?;
+    state.upsert_linked_account(info.clone())?;
+    Ok(info)
+}
+
+#[tauri::command]
+pub fn sync_amazon_library(state: State<'_, AppState>) -> Result<LinkedAccountInfo, String> {
+    let amazon_paths = state
+        .settings
+        .lock()
+        .map(|s| s.amazon_paths.clone())
+        .map_err(|e| e.to_string())?;
+    let mut catalog = ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
+    let (info, _) =
+        accounts::sync_amazon_local(&mut catalog, &amazon_paths).map_err(|e| e.to_string())?;
+    state.upsert_linked_account(info.clone())?;
+    Ok(info)
+}
+
+#[tauri::command]
+pub fn sync_all_accounts(state: State<'_, AppState>) -> Result<Vec<LinkedAccountInfo>, String> {
+    let settings = state
+        .settings
+        .lock()
+        .map(|s| s.clone())
+        .map_err(|e| e.to_string())?;
+    let mut catalog = ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
+    let mut updated = Vec::new();
+    for acc in &settings.linked_accounts {
+        let res = accounts::refresh_account(&mut catalog, acc, &settings.amazon_paths)
+            .map_err(|e| e.to_string())?;
+        updated.push(res);
+    }
+    let mut new_settings = settings;
+    new_settings.linked_accounts = updated.clone();
+    state.persist_settings(new_settings)?;
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn unlink_account(state: State<'_, AppState>, store: StoreKind) -> Result<(), String> {
+    let label = state
+        .settings
+        .lock()
+        .map_err(|e| e.to_string())?
+        .linked_accounts
+        .iter()
+        .find(|a| a.store == store)
+        .and_then(|a| a.account_label.clone());
+
+    let catalog = ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
+    accounts::unlink_account(&catalog, store, label.as_deref()).map_err(|e| e.to_string())?;
+    state.remove_linked_account(store)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn save_steamgriddb_key(api_key: String) -> Result<bool, String> {
+    save_steamgriddb_api_key(&api_key).map_err(|e| e.to_string())?;
+    has_steamgriddb_api_key().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn has_steamgriddb_key_cmd() -> Result<bool, String> {
+    has_steamgriddb_api_key().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn fetch_game_artwork_cmd(
+    state: State<'_, AppState>,
+    title: String,
+    store: StoreKind,
+    app_id: String,
+) -> Result<ArtworkBundle, String> {
+    let cache_root = state
+        .catalog_path
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."))
+        .join("artwork_cache");
+    fetch_game_artwork(&title, store, &app_id, &cache_root).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn generate_case_pdf_cmd(request: PrintCaseRequest) -> Result<PrintCaseResult, String> {
+    generate_case_pdf(&request).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn preview_sync_back_cmd(
+    installed_dir: PathBuf,
+    archive_vol1_dir: PathBuf,
+    live_build_version: Option<String>,
+) -> Result<SyncBackPlan, String> {
+    compute_sync_diff(
+        &installed_dir,
+        &archive_vol1_dir,
+        live_build_version.as_deref(),
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn run_sync_back_cmd(
+    game: GameEntry,
+    archive_vol1_dir: PathBuf,
+    compression_level: i32,
+    parity_redundancy_pct: Option<u8>,
+) -> Result<SyncBackResult, String> {
+    apply_sync_back(
+        &game,
+        &archive_vol1_dir,
+        compression_level,
+        parity_redundancy_pct,
+        true,
+        None,
+        None,
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn scan_shelf_health_cmd(volume_dir: PathBuf) -> Result<ShelfHealthReport, String> {
+    scan_shelf_health(&volume_dir).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn repair_shelf_volume_cmd(volume_dir: PathBuf) -> Result<ShelfRepairReport, String> {
+    repair_shelf_volume(&volume_dir).map_err(|e| e.to_string())
 }
