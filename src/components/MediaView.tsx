@@ -1,9 +1,10 @@
-import { CheckCircle2, Disc3, HardDrive, Lock, RefreshCw, ShieldAlert, ShieldCheck, Sparkles, Wrench } from "lucide-react";
+import { CheckCircle2, Disc3, HardDrive, Layers, Lock, RefreshCw, ShieldAlert, ShieldCheck, Sparkles, Wrench } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   formatBytes,
   inspectColdShelfMedia,
+  inspectColdShelfVault,
   previewSyncBack,
   repairShelfVolume,
   runSyncBack,
@@ -16,6 +17,7 @@ import {
   type StorageDeviceDto,
   type SyncBackPlan,
   type SyncBackResult,
+  type VaultSummary,
   type VerifyReport,
 } from "../types/ipc";
 
@@ -49,6 +51,7 @@ export function MediaView({
   const [inspected, setInspected] = useState<{ path: string; manifest: ArchiveManifest } | null>(
     null,
   );
+  const [inspectedVault, setInspectedVault] = useState<VaultSummary | null>(null);
   const [verifyReport, setVerifyReport] = useState<VerifyReport | null>(null);
   const [healthReport, setHealthReport] = useState<ShelfHealthReport | null>(null);
   const [repairReport, setRepairReport] = useState<ShelfRepairReport | null>(null);
@@ -61,22 +64,30 @@ export function MediaView({
   async function handleInspect(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setInspected(null);
+    setInspectedVault(null);
     setVerifyReport(null);
     setHealthReport(null);
     setRepairReport(null);
     setSyncPlan(null);
     setSyncResult(null);
+    const trimmed = inspectPath.trim();
     try {
-      const m = await inspectColdShelfMedia(inspectPath.trim());
-      setInspected({ path: inspectPath.trim(), manifest: m });
+      const m = await inspectColdShelfMedia(trimmed);
+      setInspected({ path: trimmed, manifest: m });
       const matching = installedGames.find(
         (g) => g.store === m.game.store && g.storeAppId === m.game.store_app_id,
       );
       if (matching) {
         setSyncGameKey(`${matching.store}:${matching.storeAppId}`);
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      try {
+        const v = await inspectColdShelfVault(trimmed);
+        setInspectedVault(v);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
     }
   }
 
@@ -342,6 +353,51 @@ export function MediaView({
         </article>
       )}
 
+      {inspectedVault && (
+        <article className="space-y-3 rounded-2xl border border-violet-500/40 bg-violet-500/10 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-white">{inspectedVault.vaultLabel}</h3>
+              <p className="text-xs text-violet-200">
+                {t("views.media.vaultBadge", { count: inspectedVault.gameCount })} ·{" "}
+                {formatBytes(inspectedVault.totalCompressedBytes)}
+              </p>
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            {inspectedVault.games.map((g) => (
+              <div
+                key={g.archiveId}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs"
+              >
+                <div>
+                  <p className="font-semibold text-white">{g.title}</p>
+                  <p className="text-[11px] text-slate-400">
+                    {t(`stores.${g.store}`)} · {formatBytes(g.compressedSizeBytes)}
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleVerify(g.fullPath)}
+                    className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-slate-200"
+                  >
+                    {t("views.media.verifyButton")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onRestorePath(g.fullPath)}
+                    className="rounded-lg bg-sky-500 px-2.5 py-1 font-semibold text-slate-950"
+                  >
+                    {t("views.media.restoreAction")}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </article>
+      )}
+
       {devices.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 p-8 text-center text-xs text-slate-400">
           {t("views.media.noDevices")}
@@ -447,6 +503,52 @@ export function MediaView({
                           </button>
                         )}
                       </div>
+                    </div>
+                  )}
+
+                  {dev.vault && (
+                    <div className="space-y-2 rounded-xl border border-violet-500/35 bg-violet-500/10 p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <Layers className="h-4 w-4 text-violet-300" aria-hidden="true" />
+                          <p className="text-sm font-semibold text-violet-100">
+                            {dev.vault.vaultLabel}
+                          </p>
+                        </div>
+                        <span className="text-xs text-violet-200">
+                          {t("views.media.vaultBadge", { count: dev.vault.gameCount })}
+                        </span>
+                      </div>
+                      <p className="text-[11px] font-medium text-slate-300">
+                        {t("views.media.vaultGamesList")}:
+                      </p>
+                      <div className="space-y-1">
+                        {dev.vault.games.map((g) => (
+                          <div
+                            key={g.archiveId}
+                            className="flex items-center justify-between gap-2 rounded-lg bg-slate-950/60 px-2.5 py-1 text-xs"
+                          >
+                            <span className="truncate text-slate-100">{g.title}</span>
+                            <button
+                              type="button"
+                              onClick={() => onRestorePath(g.fullPath)}
+                              className="shrink-0 rounded bg-sky-500 px-2 py-0.5 text-[11px] font-semibold text-slate-950"
+                            >
+                              {t("views.media.restoreAction")}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                      {onPreviewRitual && (
+                        <button
+                          type="button"
+                          onClick={() => onPreviewRitual(dev)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-violet-400/40 bg-violet-500/15 px-3 py-1.5 text-xs font-medium text-violet-100"
+                        >
+                          <Sparkles className="h-3 w-3" aria-hidden="true" />
+                          {t("ritual.previewButton")}
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

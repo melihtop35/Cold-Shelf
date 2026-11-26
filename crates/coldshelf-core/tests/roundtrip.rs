@@ -1,9 +1,10 @@
 use coldshelf_core::{
-    advise_media, apply_sync_back, compute_sync_diff, inspect_volume, list_archive_extras,
-    pack_archive, read_archive_extra_bytes, repair_shelf_volume, restore_archive,
-    scan_games_isolated, scan_shelf_health, verify_archive, ArchiveJobOptions, ColdShelfError,
-    GameEntry, ManualAdapter, ManualGameSpec, MediaPreset, Platform, RestoreJobOptions, ScanConfig,
-    ShelfHealthStatus, SiblingOnlyVolumeProvider, StoreKind, VolumeProvider,
+    advise_media, apply_sync_back, compute_sync_diff, inspect_vault, inspect_volume,
+    list_archive_extras, pack_archive, pack_games_into_vault, read_archive_extra_bytes,
+    repair_shelf_volume, restore_archive, scan_games_isolated, scan_shelf_health, verify_archive,
+    ArchiveJobOptions, ColdShelfError, GameEntry, ManualAdapter, ManualGameSpec, MediaPreset,
+    Platform, RestoreJobOptions, ScanConfig, ShelfHealthStatus, SiblingOnlyVolumeProvider,
+    StoreKind, VaultPackOptions, VolumeProvider,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -447,4 +448,105 @@ fn extras_pack_list_preview_and_iso_roundtrip() {
         None,
     )
     .unwrap();
+}
+
+#[test]
+fn multi_game_vault_pack_append_inspect_verify_and_single_restore_roundtrip() {
+    let tmp = tempdir().unwrap();
+    let g1_dir = tmp.path().join("VaultGame1");
+    let g2_dir = tmp.path().join("VaultGame2");
+    create_sample_game_tree(&g1_dir);
+    create_sample_game_tree(&g2_dir);
+    fs::write(g2_dir.join("game2_unique.txt"), b"SECOND-GAME-UNIQUE").unwrap();
+
+    let game1 = GameEntry {
+        title: "Half-Life".to_owned(),
+        store: StoreKind::Manual,
+        store_app_id: "hl1".to_owned(),
+        build_version: "1.0".to_owned(),
+        install_path: g1_dir,
+        install_dir_name: "VaultGame1".to_owned(),
+        executable_rel_path: Some("game.exe".to_owned()),
+        size_bytes: 650_000,
+        platform: Platform::current(),
+    };
+    let game2 = GameEntry {
+        title: "Half-Life 2".to_owned(),
+        store: StoreKind::Manual,
+        store_app_id: "hl2".to_owned(),
+        build_version: "2.0".to_owned(),
+        install_path: g2_dir.clone(),
+        install_dir_name: "VaultGame2".to_owned(),
+        executable_rel_path: Some("game.exe".to_owned()),
+        size_bytes: 650_020,
+        platform: Platform::current(),
+    };
+
+    let vault_root = tmp.path().join("VaultDrive");
+    let res1 = pack_games_into_vault(
+        &VaultPackOptions {
+            vault_root: vault_root.clone(),
+            vault_label: "Valve Vault #01".to_owned(),
+            games: vec![game1],
+            compression_level: 3,
+            parity_redundancy_pct: None,
+            enforce_removable_policy: false,
+        },
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(res1.total_games_in_vault, 1);
+
+    // Append Game 2 to the existing Vault without overwriting Game 1
+    let res2 = pack_games_into_vault(
+        &VaultPackOptions {
+            vault_root: vault_root.clone(),
+            vault_label: "Valve Vault #01".to_owned(),
+            games: vec![game2],
+            compression_level: 3,
+            parity_redundancy_pct: None,
+            enforce_removable_policy: false,
+        },
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(res2.total_games_in_vault, 2);
+
+    let inspected = inspect_vault(&vault_root).unwrap();
+    assert_eq!(inspected.game_count, 2);
+    assert_eq!(inspected.vault_label, "Valve Vault #01");
+
+    // Both contained sub-archives must verify and restore cleanly as standalone ColdShelf volumes
+    for vg in &inspected.games {
+        verify_archive(&vg.full_path, &SiblingOnlyVolumeProvider, None, None).unwrap();
+    }
+
+    let g2_summary = inspected
+        .games
+        .iter()
+        .find(|g| g.title == "Half-Life 2")
+        .unwrap();
+    let restored_g2 = tmp.path().join("RestoredG2");
+    restore_archive(
+        &RestoreJobOptions {
+            volume_one_path: g2_summary.full_path.clone(),
+            destination_dir: restored_g2.clone(),
+            verify_extracted_files: true,
+            register_with_store: false,
+        },
+        &SiblingOnlyVolumeProvider,
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read(restored_g2.join("game2_unique.txt")).unwrap(),
+        b"SECOND-GAME-UNIQUE"
+    );
+    assert_eq!(
+        fs::read(restored_g2.join("assets/pack1.bin")).unwrap(),
+        fs::read(g2_dir.join("assets/pack1.bin")).unwrap()
+    );
 }

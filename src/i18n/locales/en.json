@@ -2,7 +2,7 @@
   "app": {
     "name": "ColdShelf",
     "tagline": "Digital-to-Physical Game Preservation & Cold Storage Studio",
-    "phaseBadge": "Phase 2.5",
+    "phaseBadge": "Phase 2.6",
     "runtimeTauri": "Tauri Desktop",
     "runtimeBrowser": "Browser Preview",
     "specLabel": "Archive Spec v{{version}}",
@@ -64,7 +64,11 @@
     "verifyHealthCta": "Verify Health",
     "dismissCta": "Dismiss",
     "keyboardHint": "Press Enter to Restore or Escape / Controller B to dismiss",
-    "previewButton": "Console Ritual Preview"
+    "previewButton": "Console Ritual Preview",
+    "vaultDetected": "Multi-Game Vault Detected",
+    "vaultGameCount": "{{count}} games inside this Vault",
+    "restoreSelectedCta": "Restore Selected Game",
+    "verifyVaultCta": "Verify Vault in Media View"
   },
   "views": {
     "library": {
@@ -115,7 +119,9 @@
       "printArtAction": "Print Box Art",
       "healthCheckAction": "Health Check",
       "closeInspector": "Close 3D Inspector",
-      "keyboardHint": "Use Left/Right arrows or D-pad to browse spines, Enter/A to inspect"
+      "keyboardHint": "Use Left/Right arrows or D-pad to browse spines, Enter/A to inspect",
+      "vaultSharedBadge": "Vault: {{label}}",
+      "vaultSiblingsLabel": "Games Sharing This Vault"
     },
     "media": {
       "title": "Storage Devices & ColdShelf Media",
@@ -151,7 +157,9 @@
       "previewSyncButton": "Preview Sync Diff",
       "applySyncButton": "Apply Sync-Back",
       "syncSummary": "Diff vs Archive ({{oldVer}} -> {{newVer}}): +{{added}} added, ~{{modified}} modified, -{{deleted}} deleted ({{unchanged}} unchanged)",
-      "syncCompleted": "Sync-Back completed: +{{added}}, ~{{modified}}, -{{deleted}} ({{size}})."
+      "syncCompleted": "Sync-Back completed: +{{added}}, ~{{modified}}, -{{deleted}} ({{size}}).",
+      "vaultBadge": "Vault ({{count}} games)",
+      "vaultGamesList": "Games in This Vault"
     },
     "archive": {
       "title": "Archive Wizard",
@@ -202,7 +210,29 @@
       "progressPhase": "Phase: {{phase}}",
       "progressStats": "{{processed}} / {{total}} · {{speed}}/s · ETA {{eta}}s",
       "completedTitle": "Archive Completed Successfully",
-      "completedBody": "Created {{volumes}} volume(s). Stream BLAKE3: {{hash}}"
+      "completedBody": "Created {{volumes}} volume(s). Stream BLAKE3: {{hash}}",
+      "modeSingle": "Single Game",
+      "modeVault": "Multi-Game Vault (Auto Best-Fit)",
+      "vaultDriveLabel": "Target Eligible Removable Drive",
+      "vaultNameLabel": "Vault Label",
+      "vaultNamePlaceholder": "Vault #01 - Valve & Indies",
+      "vaultStartButton": "Pack Multi-Game Vault ({{count}} games)",
+      "vaultCompletedTitle": "Multi-Game Vault Packed Successfully",
+      "vaultCompletedBody": "Vault '{{label}}' now contains {{count}} game(s) ({{compressed}} compressed).",
+      "bundleSuggestionsTitle": "Smart Bundle Suggestions",
+      "bundleSuggestionsSubtitle": "Your selected removable drive has extra free space — bundle related or fitting games into a Multi-Game Vault:",
+      "applyBundleButton": "Apply Bundle",
+      "customizeSelectionTitle": "Customize Games in Vault",
+      "utilizationLabel": "{{pct}}% filled ({{used}} / {{free}})",
+      "remainingFreeLabel": "{{remaining}} free remaining",
+      "planningBusy": "Calculating Smart Bundle scenarios...",
+      "noScenariosAvailable": "No fitting multi-game scenarios found for available free space on this drive.",
+      "scenarioBadges": {
+        "franchise": "Franchise Bundle",
+        "best_fit": "Space Maximizer",
+        "max_count": "Max Game Count",
+        "same_store": "Same Store"
+      }
     },
     "restore": {
       "title": "Restore Wizard",

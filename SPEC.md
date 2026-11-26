@@ -1,7 +1,7 @@
 # ColdShelf Archive & Multi-Volume Format Specification (`SPEC.md`)
 
-**Specification Version:** `1.1` (backward-compatible extension over `1.0`)  
-**Status:** Active for Phase 0–2.5 Implementation  
+**Specification Version:** `1.2` (backward-compatible extension over `1.0`/`1.1`)  
+**Status:** Active for Phase 0–2.6 Implementation  
 
 ---
 
@@ -60,6 +60,27 @@ Every volume MUST contain a `coldshelf.toml` at its root so ColdShelf can identi
 ```
 
 > **Stream Concatenation Rule:** Concatenating `data.tar.zst.001 || data.tar.zst.002 || ... || data.tar.zst.M` in strict numeric order produces the exact original single `tar.zst` byte stream. Its whole-stream BLAKE3 digest equals `archive.stream_blake3`.
+
+### 2.3 Multi-Game Vault Layout (`coldshelf-vault.toml`, v1.2 Extension)
+
+A writable physical drive (USB, MicroSD, external HDD/SSD) may also serve as a **Multi-Game Vault ("Raf Kasası")** holding multiple independent ColdShelf game archives side-by-side without overwriting existing titles:
+
+```text
+<vault_root>/
+├── coldshelf-vault.toml             # Root vault index manifest (`spec_version = "1.2"`)
+└── games/
+    ├── half-life/                   # Self-contained standard ColdShelf Volume 1 layout
+    │   ├── coldshelf.toml
+    │   ├── .coldshelf/
+    │   └── payload/
+    └── the-coma-recut/
+        ├── coldshelf.toml
+        ├── .coldshelf/
+        └── payload/
+```
+
+- **Atomic Appending:** Adding new games writes each sub-archive inside `games/<slug>/` using the identical v1.0/v1.1 `coldshelf.toml` format (so single-game `verify`, `restore`, `health`, and `sync-back` work unchanged per folder), then atomically replaces `coldshelf-vault.toml`.
+- **Single-Game Compatibility:** Root single-game archives (`coldshelf.toml` at `<drive_root>/`) remain 100% supported and unchanged.
 
 ---
 

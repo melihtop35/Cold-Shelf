@@ -84,6 +84,9 @@ impl ColdShelfCatalog {
             );
             ",
         )?;
+        // Backward-compatible schema upgrade for Phase 2.6 Multi-Game Vault columns
+        let _ = conn.execute("ALTER TABLE shelf_archives ADD COLUMN vault_id TEXT", []);
+        let _ = conn.execute("ALTER TABLE shelf_archives ADD COLUMN vault_label TEXT", []);
         Ok(Self { conn })
     }
 
@@ -93,13 +96,15 @@ impl ColdShelfCatalog {
             "INSERT INTO shelf_archives (
                 archive_id, store, store_app_id, title, build_version, media_label,
                 shelf_id, volume_count, original_size_bytes, compressed_size_bytes,
-                archive_path, archived_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                archive_path, archived_at, vault_id, vault_label
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
              ON CONFLICT(archive_id) DO UPDATE SET
                 media_label = excluded.media_label,
                 shelf_id = excluded.shelf_id,
                 archive_path = excluded.archive_path,
-                archived_at = excluded.archived_at",
+                archived_at = excluded.archived_at,
+                vault_id = excluded.vault_id,
+                vault_label = excluded.vault_label",
             params![
                 record.archive_id,
                 store_to_str(record.store),
@@ -113,6 +118,8 @@ impl ColdShelfCatalog {
                 record.compressed_size_bytes as i64,
                 record.archive_path,
                 record.archived_at.to_rfc3339(),
+                record.vault_id,
+                record.vault_label,
             ],
         )?;
         Ok(())
@@ -123,7 +130,7 @@ impl ColdShelfCatalog {
         let mut stmt = self.conn.prepare(
             "SELECT archive_id, store, store_app_id, title, build_version, media_label,
                     shelf_id, volume_count, original_size_bytes, compressed_size_bytes,
-                    archive_path, archived_at
+                    archive_path, archived_at, vault_id, vault_label
              FROM shelf_archives ORDER BY archived_at DESC",
         )?;
         let rows = stmt.query_map([], |row| {
@@ -147,6 +154,8 @@ impl ColdShelfCatalog {
                 compressed_size_bytes: comp.max(0) as u64,
                 archive_path: row.get(10)?,
                 archived_at,
+                vault_id: row.get(12)?,
+                vault_label: row.get(13)?,
             })
         })?;
 
@@ -387,6 +396,8 @@ mod tests {
                 compressed_size_bytes: 12_000,
                 archive_path: "E:\\dead-cells".to_owned(),
                 archived_at: Utc::now(),
+                vault_id: Some("vault-a1".to_owned()),
+                vault_label: Some("Vault #01".to_owned()),
             })
             .unwrap();
 
@@ -404,6 +415,8 @@ mod tests {
                 compressed_size_bytes: 4_000_000,
                 archive_path: "D:\\hollow-knight".to_owned(),
                 archived_at: Utc::now(),
+                vault_id: None,
+                vault_label: None,
             })
             .unwrap();
 

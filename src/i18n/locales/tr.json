@@ -2,7 +2,7 @@
   "app": {
     "name": "ColdShelf",
     "tagline": "Dijitalden Fiziksele Oyun Koruma ve Soğuk Depolama Stüdyosu",
-    "phaseBadge": "Faz 2.5",
+    "phaseBadge": "Faz 2.6",
     "runtimeTauri": "Tauri Masaüstü",
     "runtimeBrowser": "Tarayıcı Önizleme",
     "specLabel": "Arşiv Şeması v{{version}}",
@@ -64,7 +64,11 @@
     "verifyHealthCta": "Sağlığı Doğrula",
     "dismissCta": "Kapat",
     "keyboardHint": "Geri yüklemek için Enter'a veya kapatmak için Escape / B tuşuna basın",
-    "previewButton": "Konsol Ritüelini Önizle"
+    "previewButton": "Konsol Ritüelini Önizle",
+    "vaultDetected": "Çoklu Oyun Kasası Algılandı",
+    "vaultGameCount": "Bu Kasada {{count}} oyun bulunuyor",
+    "restoreSelectedCta": "Seçili Oyunu Geri Yükle",
+    "verifyVaultCta": "Kasayı Medya Ekranında İncele"
   },
   "views": {
     "library": {
@@ -115,7 +119,9 @@
       "printArtAction": "Kutu Kapağı Yazdır",
       "healthCheckAction": "Sağlık Taraması",
       "closeInspector": "3B İncelemeyi Kapat",
-      "keyboardHint": "Sırtlar arasında Sol/Sağ ok veya D-pad ile gezinin, incelemek için Enter/A tuşuna basın"
+      "keyboardHint": "Sırtlar arasında Sol/Sağ ok veya D-pad ile gezinin, incelemek için Enter/A tuşuna basın",
+      "vaultSharedBadge": "Kasa: {{label}}",
+      "vaultSiblingsLabel": "Bu Kasayı Paylaşan Oyunlar"
     },
     "media": {
       "title": "Depolama Aygıtları ve Soğuk Medya",
@@ -151,7 +157,9 @@
       "previewSyncButton": "Farkları Önizle",
       "applySyncButton": "Sync-Back Uygula",
       "syncSummary": "Arşiv ile Fark ({{oldVer}} -> {{newVer}}): +{{added}} eklenen, ~{{modified}} değişen, -{{deleted}} silinen ({{unchanged}} değişmedi)",
-      "syncCompleted": "Sync-Back tamamlandı: +{{added}}, ~{{modified}}, -{{deleted}} ({{size}})."
+      "syncCompleted": "Sync-Back tamamlandı: +{{added}}, ~{{modified}}, -{{deleted}} ({{size}}).",
+      "vaultBadge": "Kasa ({{count}} oyun)",
+      "vaultGamesList": "Kasada Bulunan Oyunlar"
     },
     "archive": {
       "title": "Arşivleme Sihirbazı",
@@ -202,7 +210,29 @@
       "progressPhase": "Aşama: {{phase}}",
       "progressStats": "{{processed}} / {{total}} · {{speed}}/sn · Kalan {{eta}}sn",
       "completedTitle": "Arşivleme Başarıyla Tamamlandı",
-      "completedBody": "{{volumes}} birim oluşturuldu. Akış BLAKE3: {{hash}}"
+      "completedBody": "{{volumes}} birim oluşturuldu. Akış BLAKE3: {{hash}}",
+      "modeSingle": "Tek Oyun",
+      "modeVault": "Çoklu Oyun Kasası (Otomatik En İyi Dolum)",
+      "vaultDriveLabel": "Hedef Uygun Çıkarılabilir Sürücü",
+      "vaultNameLabel": "Kasa Etiketi",
+      "vaultNamePlaceholder": "Kasa #01 - Valve ve Bağımsızlar",
+      "vaultStartButton": "Çoklu Oyun Kasasını Paketle ({{count}} oyun)",
+      "vaultCompletedTitle": "Çoklu Oyun Kasası Başarıyla Oluşturuldu",
+      "vaultCompletedBody": "'{{label}}' kasası artık {{count}} oyun içeriyor ({{compressed}} sıkıştırılmış).",
+      "bundleSuggestionsTitle": "Akıllı Paket Önerileri",
+      "bundleSuggestionsSubtitle": "Seçili çıkarılabilir diskte boş alan kaldı — ilgili veya sığan oyunları tek Kasada birleştirin:",
+      "applyBundleButton": "Paketi Uygula",
+      "customizeSelectionTitle": "Kasadaki Oyunları Özelleştir",
+      "utilizationLabel": "%{{pct}} dolu ({{used}} / {{free}})",
+      "remainingFreeLabel": "{{remaining}} boş alan kalacak",
+      "planningBusy": "Akıllı Paket senaryoları hesaplanıyor...",
+      "noScenariosAvailable": "Bu sürücüdeki boş alan için uygun çoklu oyun senaryosu bulunamadı.",
+      "scenarioBadges": {
+        "franchise": "Seri Paketi",
+        "best_fit": "Alan Maksimizasyonu",
+        "max_count": "Maksimum Oyun",
+        "same_store": "Aynı Mağaza"
+      }
     },
     "restore": {
       "title": "Geri Yükleme Sihirbazı",

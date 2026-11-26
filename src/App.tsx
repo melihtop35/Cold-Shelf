@@ -167,7 +167,7 @@ export function App() {
         "coldshelf://media-mounted",
         (dev) => {
           void refreshDevices();
-          if (dev && dev.manifest) {
+          if (dev && (dev.manifest || (dev.vault && dev.vault.games.length > 0))) {
             setRitualDevice(dev);
           }
         },
@@ -269,6 +269,7 @@ export function App() {
           {activeSection === "archive" && (
             <ArchiveWizard
               games={installedGames}
+              devices={devices}
               selectedGame={selectedGameForArchive}
               defaultCompressionLevel={settings.defaultCompressionLevel}
               onSelectGame={(game) => {

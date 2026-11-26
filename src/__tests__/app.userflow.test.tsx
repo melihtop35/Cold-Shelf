@@ -153,6 +153,7 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
               eligibility: "blocked_internal_fixed",
               eligibilityReason: "Internal fixed bus",
               manifest: null,
+              vault: null,
             },
             {
               mountPath: "E:\\",
@@ -167,8 +168,46 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
               eligibility: "eligible_removable",
               eligibilityReason: "Removable USB target",
               manifest: null,
+              vault: null,
             },
           ];
+        case "plan_vault_bundles_cmd":
+          return {
+            targetMountPath: "E:\\",
+            targetLabel: "USB-128",
+            availableFreeBytes: 100_000_000_000,
+            anchorGameKey: (args.anchorGameKey as string | null) ?? null,
+            scenarios: [
+              {
+                id: "companion-franchise",
+                kind: "franchise",
+                reasonBadge: "franchise",
+                title: "Portal + Ninja Collection",
+                description: "Bundles related games into remaining USB drive space.",
+                suggestedVaultLabel: "Vault #01 - Collection",
+                games: [
+                  {
+                    game: SAMPLE_UNIFIED_GAMES[0].installedGame!,
+                    estimatedBytes: 7_500_000_000,
+                    isAnchor: true,
+                    affinityTag: "anchor",
+                  },
+                  {
+                    game: SAMPLE_UNIFIED_GAMES[1].installedGame!,
+                    estimatedBytes: 150_000_000,
+                    isAnchor: false,
+                    affinityTag: "indie",
+                  },
+                ],
+                totalEstimatedBytes: 7_650_000_000,
+                remainingFreeBytes: 92_350_000_000,
+                utilizationPct: 7.7,
+              },
+            ],
+            allFittingCandidates: [],
+          };
+        case "start_vault_archive_job":
+          return { jobId: "vault-job-1" };
         case "recommend_best_fit_cmd":
           return {
             advisor: {
@@ -352,6 +391,7 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
             originalSizeBytes: 250_000_000,
             compressedSizeBytes: 140_000_000,
           },
+          vault: null,
         },
       });
     });
@@ -393,5 +433,108 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
 
     await user.click(screen.getByRole("button", { name: "Türkçe" }));
     await screen.findByText("Ayarlar ve Bağlı Hesaplar");
+  });
+
+  it("Flow 6: Companion Smart Bundle suggestion applies into Multi-Game Vault mode and starts batch archive job", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await screen.findByText("Portal 2");
+    const portalCard = screen.getByText("Portal 2").closest("article");
+    await user.click(
+      within(portalCard!).getByRole("button", { name: /Archive to Cold Storage/i }),
+    );
+
+    await screen.findByText("Smart Bundle Suggestions");
+    expect(screen.getByText("Portal + Ninja Collection")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Apply Bundle/i }));
+    await screen.findByRole("button", { name: /Pack Multi-Game Vault \(2 games\)/i });
+
+    await user.click(screen.getByRole("button", { name: /Pack Multi-Game Vault \(2 games\)/i }));
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "start_vault_archive_job",
+        expect.objectContaining({
+          request: expect.objectContaining({
+            vaultLabel: "Vault #01 - Collection",
+          }),
+        }),
+      );
+    });
+  });
+
+  it("Flow 7: Multi-Game Vault mount event displays Vault games in Ritual overlay and restores chosen game", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await waitFor(() => {
+      expect(eventHandlers.has("coldshelf://media-mounted")).toBe(true);
+    });
+
+    act(() => {
+      eventHandlers.get("coldshelf://media-mounted")?.({
+        payload: {
+          mountPath: "E:\\",
+          label: "USB-128",
+          fileSystem: "exFAT",
+          busType: "usb",
+          osDriveType: "removable",
+          isRemovableMedia: true,
+          partitionClass: "standard_data",
+          freeBytes: 90_000_000_000,
+          totalBytes: 120_000_000_000,
+          eligibility: "eligible_removable",
+          eligibilityReason: "Removable USB drive",
+          manifest: null,
+          vault: {
+            vaultId: "vault-01",
+            vaultLabel: "Vault #01 - Collection",
+            rootPath: "E:\\ColdShelfVault",
+            gameCount: 2,
+            totalOriginalBytes: 12_250_000_000,
+            totalCompressedBytes: 7_640_000_000,
+            games: [
+              {
+                archiveId: "arch-p2",
+                title: "Portal 2",
+                store: "steam",
+                storeAppId: "620",
+                buildVersion: "142",
+                relDir: "games/portal-2",
+                fullPath: "E:\\ColdShelfVault\\games\\portal-2",
+                originalSizeBytes: 12_000_000_000,
+                compressedSizeBytes: 7_500_000_000,
+                archivedAt: "2026-11-26T12:00:00Z",
+              },
+              {
+                archiveId: "arch-ninja",
+                title: "10 Second Ninja X",
+                store: "amazon",
+                storeAppId: "ninja-10s",
+                buildVersion: "1.0.2",
+                relDir: "games/10-second-ninja-x",
+                fullPath: "E:\\ColdShelfVault\\games\\10-second-ninja-x",
+                originalSizeBytes: 250_000_000,
+                compressedSizeBytes: 140_000_000,
+                archivedAt: "2026-11-26T12:00:00Z",
+              },
+            ],
+          },
+        },
+      });
+    });
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Multi-Game Vault Detected");
+    expect(dialog).toHaveTextContent("Portal 2");
+    expect(dialog).toHaveTextContent("10 Second Ninja X");
+
+    await user.click(within(dialog).getByRole("button", { name: /10 Second Ninja X/i }));
+    await user.click(within(dialog).getByRole("button", { name: /Restore Selected Game/i }));
+
+    await screen.findByRole("heading", { name: "Restore Wizard" });
+    const srcInput = screen.getByPlaceholderText(/E:\\ or \/path\/to\/Disk1\.iso/i);
+    expect(srcInput).toHaveValue("E:\\ColdShelfVault\\games\\10-second-ninja-x");
   });
 });

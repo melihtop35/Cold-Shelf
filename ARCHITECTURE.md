@@ -50,6 +50,8 @@ crates/coldshelf-core/src/
 ├── print_studio/     # Pure-Rust 300 DPI A4 PDF box art & sticker sheet generator (Phase 2.3)
 ├── parity/           # Pure-Rust GF(2^8) Reed-Solomon parity & bit-rot repair engine (Phase 2.4)
 ├── syncback/         # Writable media diff & atomic patch sync-back updater (Phase 2.4)
+├── vault/            # Multi-Game Vault (`coldshelf-vault.toml`) atomic writer & inspector (Phase 2.6)
+├── vault_planner/    # Multi-layered Franchise, 0/1 Knapsack & Indie bundle planner (Phase 2.6)
 ├── advisor/
 │   └── mod.rs        # Smart Media Advisor + Best-Fit connected removable recommender
 ├── archive/
@@ -117,6 +119,9 @@ Each store adapter implements:
 | **2.5** | `list_archive_extras_cmd` | `{ volumeOnePath }` | `ExtraFileEntry[]` | Lists optional manuals, maps, screenshots, and artwork bundled in `.coldshelf/extras/` or `.coldshelf/artwork/`. |
 | **2.5** | `read_archive_extra_preview_cmd` | `{ volumeOnePath, relativePath }` | `ExtraPreviewDto` | Reads safe text or base64 data URL preview from a directory archive or `Disk1.iso`. |
 | **2.5** | `read_local_image_data_url_cmd` | `{ path }` | `string \| null` | Encodes a local cached artwork image to a data URL for Canvas ambient palette sampling. |
+| **2.6** | `plan_vault_bundles_cmd` | `{ targetMountPath, anchorGameKey?, compressionLevel }` | `VaultBundlePlan` | Computes Auto Best-Fit or Anchor Companion bundle scenarios for an eligible removable drive. |
+| **2.6** | `start_vault_archive_job` | `VaultArchiveJobRequest` | `{ jobId: string }` | Enforces strict removable policy and sequentially packs selected games into a Multi-Game Vault. |
+| **2.6** | `inspect_coldshelf_vault_cmd` | `{ path }` | `VaultSummary` | Parses `coldshelf-vault.toml` and returns contained game entries. |
 
 ### 4.2 Event Streams (`listen`)
 
@@ -125,7 +130,7 @@ Each store adapter implements:
 | `coldshelf://archive-progress` | `{ jobId, phase, currentFile, bytesProcessed, totalBytes, bytesPerSec, etaSeconds, currentVolume, totalVolumes }` | Periodic (~100ms) during archive/ISO generation. |
 | `coldshelf://restore-progress` | `{ jobId, phase, currentFile, bytesProcessed, totalBytes, bytesPerSec, etaSeconds, verifiedFiles }` | Periodic (~100ms) during verification & extraction. |
 | `coldshelf://volume-swap-required` | `{ jobId, archiveId, gameTitle, expectedVolumeIndex, totalVolumes }` | When multi-volume restore needs next disc/drive. |
-| `coldshelf://media-mounted` | `{ mountPath, label, freeBytes, totalBytes, manifest?: ArchiveManifestSummary }` | Removable drive or ISO mounted (watcher). |
+| `coldshelf://media-mounted` | `{ mountPath, label, freeBytes, totalBytes, manifest?: ArchiveManifestSummary, vault?: VaultSummary }` | Removable drive, single-game ISO, or Multi-Game Vault mounted (watcher). |
 | `coldshelf://media-removed` | `{ mountPath }` | Removable drive or ISO unmounted/ejected. |
 
 ---

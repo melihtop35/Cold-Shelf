@@ -1,6 +1,6 @@
 use super::{
-    classify_volume_policy, probe_coldshelf_manifest, ClassifiedStorageVolume, OsDriveType,
-    PartitionClass, StorageBusType,
+    classify_volume_policy, probe_coldshelf_manifest, probe_coldshelf_vault,
+    ClassifiedStorageVolume, OsDriveType, PartitionClass, StorageBusType,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -134,6 +134,7 @@ pub fn enumerate_volumes() -> Vec<ClassifiedStorageVolume> {
             eligibility,
             eligibility_reason,
             manifest: probe_coldshelf_manifest(&mount),
+            vault: probe_coldshelf_vault(&mount),
         });
     }
 

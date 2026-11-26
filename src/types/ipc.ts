@@ -129,6 +129,8 @@ export interface ShelfArchiveRecord {
   compressedSizeBytes: number;
   archivePath: string;
   archivedAt: string;
+  vaultId?: string | null;
+  vaultLabel?: string | null;
 }
 
 export interface GameLibraryStatus {
@@ -179,6 +181,78 @@ export interface ArchiveManifestSummary {
   compressedSizeBytes: number;
 }
 
+export interface VaultGameSummary {
+  archiveId: string;
+  title: string;
+  store: StoreKind;
+  storeAppId: string;
+  buildVersion: string;
+  relDir: string;
+  fullPath: string;
+  originalSizeBytes: number;
+  compressedSizeBytes: number;
+  archivedAt: string;
+}
+
+export interface VaultSummary {
+  vaultId: string;
+  vaultLabel: string;
+  rootPath: string;
+  gameCount: number;
+  totalOriginalBytes: number;
+  totalCompressedBytes: number;
+  games: VaultGameSummary[];
+}
+
+export type BundleScenarioKind = "franchise" | "best_fit" | "max_count" | "same_store";
+
+export interface PlannedGameItem {
+  game: GameEntry;
+  estimatedBytes: number;
+  isAnchor: boolean;
+  affinityTag: string | null;
+}
+
+export interface BundleScenario {
+  id: string;
+  kind: BundleScenarioKind;
+  reasonBadge: string;
+  title: string;
+  description: string;
+  suggestedVaultLabel: string;
+  games: PlannedGameItem[];
+  totalEstimatedBytes: number;
+  remainingFreeBytes: number;
+  utilizationPct: number;
+}
+
+export interface VaultBundlePlan {
+  targetMountPath: string;
+  targetLabel: string;
+  availableFreeBytes: number;
+  anchorGameKey: string | null;
+  scenarios: BundleScenario[];
+  allFittingCandidates: PlannedGameItem[];
+}
+
+export interface VaultArchiveJobRequest {
+  vaultRoot: string;
+  vaultLabel: string;
+  games: GameEntry[];
+  compressionLevel: number;
+  parityRedundancyPct?: number;
+}
+
+export interface VaultPackResult {
+  vaultId: string;
+  vaultLabel: string;
+  vaultRoot: string;
+  packedGames: VaultGameSummary[];
+  totalOriginalBytes: number;
+  totalCompressedBytes: number;
+  totalGamesInVault: number;
+}
+
 export interface StorageDeviceDto {
   mountPath: string;
   label: string;
@@ -192,6 +266,7 @@ export interface StorageDeviceDto {
   eligibility: StorageEligibility;
   eligibilityReason: string;
   manifest: ArchiveManifestSummary | null;
+  vault: VaultSummary | null;
 }
 
 export interface DeviceCandidateEvaluation {
@@ -631,6 +706,7 @@ export async function listStorageDevices(): Promise<StorageDeviceDto[]> {
       eligibility: "blocked_internal_fixed",
       eligibilityReason: "Internal fixed drive (Nvme) — cannot be used for Cold Storage",
       manifest: null,
+      vault: null,
     },
     {
       mountPath: "E:\\",
@@ -645,6 +721,7 @@ export async function listStorageDevices(): Promise<StorageDeviceDto[]> {
       eligibility: "eligible_removable",
       eligibilityReason: "Eligible external removable storage (Usb)",
       manifest: null,
+      vault: null,
     },
   ];
 }
@@ -951,6 +1028,52 @@ export async function readLocalImageDataUrl(path: string): Promise<string | null
     return invoke<string | null>("read_local_image_data_url_cmd", { path });
   }
   return null;
+}
+
+export async function planVaultBundles(
+  targetMountPath: string,
+  anchorGameKey: string | null,
+  compressionLevel: number,
+): Promise<VaultBundlePlan> {
+  if (isTauriRuntime()) {
+    return invoke<VaultBundlePlan>("plan_vault_bundles_cmd", {
+      targetMountPath,
+      anchorGameKey,
+      compressionLevel,
+    });
+  }
+  return {
+    targetMountPath,
+    targetLabel: "Preview USB",
+    availableFreeBytes: 120_000_000_000,
+    anchorGameKey,
+    scenarios: [],
+    allFittingCandidates: [],
+  };
+}
+
+export async function startVaultArchiveJob(
+  request: VaultArchiveJobRequest,
+): Promise<{ jobId: string }> {
+  if (isTauriRuntime()) {
+    return invoke<{ jobId: string }>("start_vault_archive_job", { request });
+  }
+  return { jobId: "preview-vault-job" };
+}
+
+export async function inspectColdShelfVault(path: string): Promise<VaultSummary> {
+  if (isTauriRuntime()) {
+    return invoke<VaultSummary>("inspect_coldshelf_vault_cmd", { path });
+  }
+  return {
+    vaultId: "preview-vault",
+    vaultLabel: "Preview Vault",
+    rootPath: path,
+    gameCount: 0,
+    totalOriginalBytes: 0,
+    totalCompressedBytes: 0,
+    games: [],
+  };
 }
 
 export async function subscribeEvent<T>(

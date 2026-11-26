@@ -18,6 +18,8 @@ pub mod restore;
 pub mod storage;
 pub mod stores;
 pub mod syncback;
+pub mod vault;
+pub mod vault_planner;
 
 /// Semantic version of `coldshelf-core`.
 pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -35,6 +37,16 @@ pub use print_studio::{
     default_pdf_filename, generate_case_pdf, CaseTemplate, PrintCaseRequest, PrintCaseResult,
 };
 pub use syncback::{apply_sync_back, compute_sync_diff, SyncBackPlan, SyncBackResult};
+pub use vault::{
+    inspect_vault, load_vault_manifest, pack_games_into_vault, write_vault_manifest_atomic,
+    VaultGameRecord, VaultGameSummary, VaultManifest, VaultPackOptions, VaultPackResult,
+    VaultSummary, VAULT_MANIFEST_FILENAME, VAULT_SPEC_VERSION,
+};
+pub use vault_planner::{
+    extract_franchise_info, game_key, plan_vault_bundles, plan_vault_bundles_from_candidates,
+    prepare_sized_candidates, BundleScenario, BundleScenarioKind, PlannedGameItem,
+    SizedGameCandidate, VaultBundlePlan,
+};
 pub use advisor::{
     advise_media, recommend_best_fit_device, BestFitRecommendation, DeviceCandidateEvaluation,
     MediaAdvisorReport, MediaRecommendation,

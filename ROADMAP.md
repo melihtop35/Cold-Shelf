@@ -106,6 +106,13 @@
 - [x] **2.5.5 In-Box Manual & Extras Support (`.coldshelf/extras/`):** Pack optional PDF manuals, maps, screenshots, notes, and save backups into `.coldshelf/extras/` (`coldshelf.toml` v1.1 `[extensions.extras]`) and browse them during `RestoreWizard` extraction.
 - [x] **Archive Wizard Fixes & Strict UI User-Flow Test Suite:** Fix `GameEntry` serde camelCase (`installPath` -> `gamePath`), add Change Game / Back to Library navigation, and cover real user journeys + i18n parity with Vitest + Testing Library.
 
+### Phase 2.6 — Multi-Game Vault ("Raf Kasası") & Smart Bundle Planner
+- [x] **2.6.1 Multi-Game Vault Core (`coldshelf-core::vault`, `storage`, `catalog`):** Implement `coldshelf-vault.toml` v1.2 schema, atomic append writer, vault discovery in `list_classified_storage_volumes`, and `vault_id`/`vault_label` columns in SQLite Catalog.
+- [x] **2.6.2 Multi-Layered Smart Bundle Planner (`coldshelf-core::vault_planner`):** Auto Best-Fit & Anchor Companion planning modes generating up to 4 deduplicated scenarios (`franchise`, `best_fit` 0/1 knapsack, `max_count`, `same_store`) with title/series/Valve-universe clustering.
+- [x] **2.6.3 CLI & Tauri Batch Vault Execution:** Add `coldshelf plan-vault` (read-only dry-run) and `coldshelf pack-vault`, plus `plan_vault_bundles_cmd`, `start_vault_archive_job`, `inspect_coldshelf_vault_cmd`, and Vault-aware Watcher.
+- [x] **2.6.4 Localized Vault UI, Ritual & Shelf Grouping:** Archive Wizard Single Game vs Multi-Game Vault modes + Companion Smart Bundle Suggestions, Multi-Game Vault Media Ritual picker, Media View Vault inspection, and Shelf View sibling badges (`en.json` & `tr.json` 100% coverage).
+- [x] **Phase 2.6 Verification & Read-Only Host Dry-Run:** Franchise/knapsack/vault unit & roundtrip integration tests (`tempfile::tempdir()` only), UI user-flow tests, strict clippy/build checks, and read-only `coldshelf plan-vault` audit logged in `PROGRESS.md`.
+
 ---
 
 ## Phase 3 — Hardware Ecosystem & Direct Optical Burning *(DO NOT IMPLEMENT YET)*

@@ -136,6 +136,10 @@ pub struct ShelfArchiveRecord {
     pub compressed_size_bytes: u64,
     pub archive_path: String,
     pub archived_at: DateTime<Utc>,
+    #[serde(default)]
+    pub vault_id: Option<String>,
+    #[serde(default)]
+    pub vault_label: Option<String>,
 }
 
 /// Owned game title synced from a linked store account or local entitlement database.

@@ -40,6 +40,8 @@ pub fn spawn_media_watcher(app: AppHandle) {
                     Some(prev) => {
                         prev.manifest.as_ref().map(|m| &m.archive_id)
                             != dev.manifest.as_ref().map(|m| &m.archive_id)
+                            || prev.vault.as_ref().map(|v| (&v.vault_id, v.game_count))
+                                != dev.vault.as_ref().map(|v| (&v.vault_id, v.game_count))
                     }
                 };
                 if changed {

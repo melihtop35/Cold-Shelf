@@ -129,6 +129,12 @@ export function ShelfView({
   }
 
   const activeArchive = selectedGame?.shelfArchives[0] ?? null;
+  const vaultSiblings = useMemo(() => {
+    if (!activeArchive?.vaultId) return [];
+    return shelfGames.filter((g) =>
+      g.shelfArchives.some((a) => a.vaultId && a.vaultId === activeArchive.vaultId),
+    );
+  }, [activeArchive, shelfGames]);
   const catalogIdText = `#${String(selectedIndex + 1).padStart(3, "0")}`;
   const ratioPct =
     activeArchive && activeArchive.originalSizeBytes > 0
@@ -182,7 +188,9 @@ export function ShelfView({
                   <p className="truncate text-[9px] font-semibold uppercase text-sky-300">
                     {game.store}
                   </p>
-                  <p className="text-[8px] font-mono text-slate-400">{mediaTag}</p>
+                  <p className="truncate text-[8px] font-mono text-slate-400">
+                    {rec.vaultLabel ? `V:${mediaTag}` : mediaTag}
+                  </p>
                 </div>
               </button>
             );
@@ -274,9 +282,16 @@ export function ShelfView({
           <div className="flex flex-col justify-between space-y-4">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <span className="text-xs font-mono text-[rgb(var(--ambient-primary))]">
-                  {catalogIdText} · {activeArchive.mediaLabel}
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-mono text-[rgb(var(--ambient-primary))]">
+                    {catalogIdText} · {activeArchive.mediaLabel}
+                  </span>
+                  {activeArchive.vaultLabel && (
+                    <span className="rounded-md border border-violet-500/40 bg-violet-500/15 px-2 py-0.5 text-[11px] font-semibold text-violet-200">
+                      {t("views.shelf.vaultSharedBadge", { label: activeArchive.vaultLabel })}
+                    </span>
+                  )}
+                </div>
                 <h2 className="mt-1 text-2xl font-bold text-white">{selectedGame.title}</h2>
                 <p className="mt-1 truncate text-xs text-slate-400">{activeArchive.archivePath}</p>
               </div>
@@ -309,6 +324,24 @@ export function ShelfView({
                 </p>
               </div>
             </div>
+
+            {vaultSiblings.length > 1 && (
+              <div className="rounded-xl border border-violet-500/30 bg-violet-500/10 p-3 text-xs">
+                <p className="font-semibold text-violet-200">
+                  {t("views.shelf.vaultSiblingsLabel")} ({vaultSiblings.length})
+                </p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {vaultSiblings.map((sib) => (
+                    <span
+                      key={`${sib.store}:${sib.storeAppId}`}
+                      className="rounded-md border border-violet-400/30 bg-slate-950/70 px-2 py-0.5 text-[11px] text-slate-200"
+                    >
+                      {sib.title}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="flex flex-wrap gap-2.5">
               <button

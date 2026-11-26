@@ -1,6 +1,6 @@
 use super::{
-    classify_volume_policy, probe_coldshelf_manifest, ClassifiedStorageVolume, OsDriveType,
-    PartitionClass, StorageBusType,
+    classify_volume_policy, probe_coldshelf_manifest, probe_coldshelf_vault,
+    ClassifiedStorageVolume, OsDriveType, PartitionClass, StorageBusType,
 };
 use std::ffi::OsString;
 use std::fs::OpenOptions;
@@ -271,6 +271,11 @@ pub fn enumerate_volumes() -> Vec<ClassifiedStorageVolume> {
         } else {
             None
         };
+        let vault = if total_bytes > 0 && os_drive_type != OsDriveType::Remote {
+            probe_coldshelf_vault(Path::new(&mount_path))
+        } else {
+            None
+        };
 
         volumes.push(ClassifiedStorageVolume {
             mount_path,
@@ -285,6 +290,7 @@ pub fn enumerate_volumes() -> Vec<ClassifiedStorageVolume> {
             eligibility,
             eligibility_reason,
             manifest,
+            vault,
         });
     }
 

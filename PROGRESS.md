@@ -154,3 +154,24 @@ Chronological log of architectural decisions, implementation milestones, verific
   - `npm run typecheck && npm run build`: exit 0 (`dist/` built cleanly in `2.15s`).
   - `cargo test --workspace -j 1`: **23 unit tests + 4 roundtrip integration tests passed** (`0 failed`), strictly isolated in `tempfile::tempdir()`.
   - `cargo clippy --workspace --all-targets -- -D warnings`: exit 0 (`0 errors, 0 warnings`).
+
+---
+
+## 2026-11-26 — Phase 2.6 Kickoff: Multi-Game Vault & Smart Bundle Planner
+
+- Updating [SPEC.md](./SPEC.md) (`v1.2` `coldshelf-vault.toml` multi-game layout), [ROADMAP.md](./ROADMAP.md), and [ARCHITECTURE.md](./ARCHITECTURE.md) before code implementation.
+- Strict host safety policy remains enforced: zero writes to any connected physical drive during automated tests or dry-run `coldshelf plan-vault` verification.
+
+### Phase 2.6 Verification & Read-Only Host Dry-Run (PASSED — 2026-11-26)
+- **Automated Verification Gates (strictly inside `tempfile::tempdir()`, zero writes to physical drives):**
+  - `npm run test` (Vitest + Testing Library): **2 test files, 7 tests passed** (`i18n.parity.test.ts` + Flows 1–7 in `app.userflow.test.tsx`, including Companion bundle apply, `start_vault_archive_job`, and Multi-Game Vault Media Ritual restore).
+  - `npm run typecheck && npm run build`: exit 0 (`dist/` built cleanly in `2.42s`).
+  - `cargo build --workspace`: exit 0.
+  - `cargo test --workspace -j 1`: **26 unit tests + 5 roundtrip integration tests passed** (`0 failed`), covering franchise/Valve-universe clustering, 0/1 knapsack Space Maximizer vs Max Game Count scenarios, and `pack-vault -> append -> inspect -> verify -> single-game restore` round-trip.
+  - `cargo clippy --workspace --all-targets -- -D warnings`: exit 0 (`0 errors, 0 warnings`).
+- **Strictly Read-Only Live Host Dry-Run (`coldshelf plan-vault`):**
+  - `coldshelf.exe plan-vault --drive E:\` (`Ventoy`, `113.84 GiB` free, Auto Best-Fit):
+    - `[BEST_FIT] Space Maximizer (Optimal Fit)` — 4 games (`Counter-Strike 2` ~60.82 GiB, `Dead Cells` ~1.08 GiB, `Dying Light 2: Reloaded Edition` ~51.62 GiB, `TBH: Task Bar Hero` ~230.44 MiB) -> `113.74 GiB / 113.84 GiB` (**99.9% used**, `105.92 MiB` left).
+    - `[MAX_COUNT] Max Game Count (9 Titles)` — 9 games -> `103.50 GiB / 113.84 GiB` (**90.9% used**, `10.34 GiB` left).
+  - `coldshelf.exe plan-vault --drive G:\ --anchor "The Coma: Recut"` (`7_8GB`, `7.25 GiB` free, Anchor `gog:1163487128`):
+    - `[BEST_FIT] Space Maximizer Companion Pack` — 6 games (`The Coma: Recut [ANCHOR]` + `10 Second Ninja X` + `Astro Duel 2` + `Dead Cells` + `TBH: Task Bar Hero` + `Wallpaper Engine`) -> `3.08 GiB / 7.25 GiB` (**42.5% used**, `4.17 GiB` left).

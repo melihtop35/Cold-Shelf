@@ -12,6 +12,7 @@ mod windows;
 use crate::error::{ColdShelfError, Result};
 use crate::model::ArchiveManifestSummary;
 use crate::restore::inspect_volume;
+use crate::vault::{inspect_vault, VaultSummary, VAULT_MANIFEST_FILENAME};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -105,6 +106,8 @@ pub struct ClassifiedStorageVolume {
     pub eligibility: StorageEligibility,
     pub eligibility_reason: String,
     pub manifest: Option<ArchiveManifestSummary>,
+    #[serde(default)]
+    pub vault: Option<VaultSummary>,
 }
 
 /// Pure, OS-independent eligibility classifier evaluated from hardware & partition signals.
@@ -179,6 +182,18 @@ pub(crate) fn probe_coldshelf_manifest(mount_root: &Path) -> Option<ArchiveManif
     } else {
         None
     }
+}
+
+/// Inspects a mounted volume for a Multi-Game Vault (`coldshelf-vault.toml`) at root or `ColdShelf/`.
+pub(crate) fn probe_coldshelf_vault(mount_root: &Path) -> Option<VaultSummary> {
+    for candidate in [mount_root.to_path_buf(), mount_root.join("ColdShelf")] {
+        if candidate.join(VAULT_MANIFEST_FILENAME).is_file() {
+            if let Ok(summary) = inspect_vault(&candidate) {
+                return Some(summary);
+            }
+        }
+    }
+    None
 }
 
 /// Enumerates and dynamically classifies all mounted volumes on the current OS (read-only).
