@@ -380,3 +380,14 @@ Chronological log of architectural decisions, implementation milestones, verific
 - `cargo clippy --workspace --all-targets -- -D warnings`: exit 0 (`0 errors, 0 warnings`).
 - Non-test `.unwrap()` / `.expect()` audit across `crates/coldshelf-core/src` and `src-tauri/src`: **0 occurrences**.
 - Host safety verified: zero writes outside workspace / `tempfile::tempdir()`.
+
+### 4. Hotfix — Same-Store SKU/Promo Dedup & GOG `getFilteredProducts` Pagination (`2026-11-27`)
+- **Root Cause Found on Live SQLite Inspection:**
+  1. `coldshelf-core::dedup::are_entries_duplicate` returned `false` whenever `a.store == b.store`, leaving duplicate SKUs on GOG (e.g., identical titles under distinct product IDs, `... - Amazon Prime` redemption SKUs, `(Classic)` / `Remastered`, and `GOTY Edition Deluxe`) unmerged even when their normalized base titles matched identically.
+  2. `accounts::gog::fetch_owned_games` queried `/user/data/games` (which returns extra non-game/promo product IDs without filtering) rather than paginated `account/getFilteredProducts?mediaType=1&page={n}`.
+- **Fixes Applied:**
+  - Enabled **Tier 1 & Tier 2** matching for same-store entries while keeping **Tier 3** fuzzy matching strictly cross-store, simplified Union-Find so multi-SKU + cross-store groups collapse cleanly with deduplicated per-store badges, expanded `GENERIC_EDITION_PHRASES` (`amazon prime`, `prime gaming`, `twitch prime`, `humble bundle`, `gog/steam/epic/windows/pc edition`, `extended edition`, `remaster`, `classic`, `original`, `deluxe`), and added `"upgrade"`, `"dlc"`, `"expansion"`, and `"season pass"` to the Variant Guard.
+  - Added copy tab disambiguator (`#{storeAppId}`) inside `GameDetailModal.tsx` when a group has multiple copies from the same store.
+  - Upgraded [crates/coldshelf-core/src/accounts/gog.rs](file:///C:/Users/Melih/Desktop/Dijital%20Miras/crates/coldshelf-core/src/accounts/gog.rs) to paginate `https://embed.gog.com/account/getFilteredProducts?mediaType=1&page={page}` (`isGame != false`) with live `coldshelf://account-sync-progress` emission and `/user/data/games` fallback.
+  - Cleared ColdShelf's local app cache/state (`%APPDATA%\coldshelf` and `%LOCALAPPDATA%\dev.coldshelf.studio`) for a clean resync without touching game installations or removable drives.
+- **Hotfix Verification (PASSED — 2026-11-27):** `cargo test --workspace -j 1` (**88 Rust tests passed**: `81` unit + `5` `roundtrip` + `2` `ipc_contract`), `cargo clippy --workspace --all-targets -- -D warnings` (0 warnings), `npm run typecheck`, `npm test` (**4 files, 25 tests passed**), `npm run build`, and `0` non-test `.unwrap()`/`.expect()` calls.

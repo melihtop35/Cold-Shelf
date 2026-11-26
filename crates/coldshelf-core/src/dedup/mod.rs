@@ -20,6 +20,7 @@ const GENERIC_EDITION_PHRASES: &[&str] = &[
     "legendary edition",
     "complete edition",
     "enhanced edition",
+    "extended edition",
     "standard edition",
     "ultimate edition",
     "platinum edition",
@@ -29,11 +30,24 @@ const GENERIC_EDITION_PHRASES: &[&str] = &[
     "premium edition",
     "director s cut",
     "directors cut",
+    "windows edition",
     "deluxe edition",
+    "amazon prime",
+    "prime gaming",
+    "twitch prime",
+    "humble bundle",
+    "gog edition",
+    "steam edition",
+    "epic edition",
     "goty edition",
     "gold edition",
+    "pc edition",
     "hd remaster",
     "remastered",
+    "remaster",
+    "classic",
+    "original",
+    "deluxe",
     "goty",
 ];
 
@@ -236,6 +250,12 @@ fn extract_signature(title: &str) -> TitleSignature {
             }
             "sdk" | "editor" | "modkit" | "benchmark" => {
                 variants.insert("tool");
+            }
+            "upgrade" | "dlc" | "expansion" => {
+                variants.insert("dlc");
+            }
+            "season" if next == Some("pass") => {
+                variants.insert("dlc");
             }
             "dedicated" if next == Some("server") => {
                 variants.insert("server");
@@ -484,16 +504,12 @@ fn are_entries_duplicate(
     sig_b: &TitleSignature,
     fuzzy_enabled: bool,
 ) -> bool {
-    if a.store == b.store {
-        return false;
-    }
-
     // Critical Sequel & Variant Guard across ALL tiers: different numerals or variant markers never merge.
     if sig_a.numerals != sig_b.numerals || sig_a.variants != sig_b.variants {
         return false;
     }
 
-    // Tier 1: Canonical Cross-Store Identity Match
+    // Tier 1: Canonical Cross-Store Identity Match (also consolidates same-store SKU aliases)
     if let (Some(ca), Some(cb)) = (effective_canonical_id(a), effective_canonical_id(b)) {
         if ca == cb {
             return true;
@@ -519,13 +535,14 @@ fn are_entries_duplicate(
         }
     }
 
-    // Tier 2: Strict Normalized Title Match
+    // Tier 2: Strict Normalized Title Match (works across stores AND same-store SKU/promo duplicates)
     if !sig_a.base_key.is_empty() && sig_a.base_key == sig_b.base_key {
         return true;
     }
 
-    // Tier 3: Guarded Fuzzy Match
-    if !fuzzy_enabled || sig_a.base_key.len() < 4 || sig_b.base_key.len() < 4 {
+    // Tier 3: Guarded Fuzzy Match (strictly cross-store to avoid fuzzy collisions within one catalog)
+    if a.store == b.store || !fuzzy_enabled || sig_a.base_key.len() < 4 || sig_b.base_key.len() < 4
+    {
         return false;
     }
     if let (Some(ya), Some(yb)) = (parse_release_year(a), parse_release_year(b)) {
@@ -612,23 +629,15 @@ fn build_grouped_entry(
     }
 }
 
-struct DisjointUnionFind {
+struct UnionFind {
     parent: Vec<usize>,
-    stores: Vec<HashSet<StoreKind>>,
 }
 
-impl DisjointUnionFind {
-    fn new(entries: &[UnifiedGameEntry]) -> Self {
-        let parent = (0..entries.len()).collect();
-        let stores = entries
-            .iter()
-            .map(|e| {
-                let mut set = HashSet::new();
-                set.insert(e.store);
-                set
-            })
-            .collect();
-        Self { parent, stores }
+impl UnionFind {
+    fn new(len: usize) -> Self {
+        Self {
+            parent: (0..len).collect(),
+        }
     }
 
     fn find(&mut self, x: usize) -> usize {
@@ -638,23 +647,16 @@ impl DisjointUnionFind {
         self.parent[x]
     }
 
-    fn try_union(&mut self, a: usize, b: usize) {
+    fn union(&mut self, a: usize, b: usize) {
         let ra = self.find(a);
         let rb = self.find(b);
-        if ra == rb {
-            return;
+        if ra != rb {
+            self.parent[rb] = ra;
         }
-        // Prevent transitive same-store merges: only merge disjoint store components.
-        if !self.stores[ra].is_disjoint(&self.stores[rb]) {
-            return;
-        }
-        self.parent[rb] = ra;
-        let drained: Vec<StoreKind> = self.stores[rb].drain().collect();
-        self.stores[ra].extend(drained);
     }
 }
 
-/// Groups cross-store duplicate entries non-destructively into unified presentation records.
+/// Groups cross-store and same-store SKU/promo duplicate entries non-destructively.
 pub fn group_library_entries(
     entries: &[UnifiedGameEntry],
     exclusions: &HashSet<String>,
@@ -679,7 +681,7 @@ pub fn group_library_entries(
         .map(|e| exclusions.contains(&game_key(e)))
         .collect();
 
-    let mut uf = DisjointUnionFind::new(entries);
+    let mut uf = UnionFind::new(entries.len());
     for i in 0..entries.len() {
         if excluded_flags[i] {
             continue;
@@ -695,7 +697,7 @@ pub fn group_library_entries(
                 &signatures[j],
                 config.fuzzy_matching,
             ) {
-                uf.try_union(i, j);
+                uf.union(i, j);
             }
         }
     }
@@ -1009,5 +1011,50 @@ mod tests {
         let remake_groups =
             group_library_entries(&[old_game, new_game], &HashSet::new(), &DedupConfig::default());
         assert_eq!(remake_groups.len(), 2);
+    }
+
+    #[test]
+    fn same_store_sku_and_promo_variants_merge_and_rejects_upgrades_and_same_store_fuzzy() {
+        let entries = vec![
+            make_entry("Echo Base", StoreKind::Gog, "100001", false, false),
+            make_entry("Echo Base", StoreKind::Gog, "100002", true, false),
+            make_entry("Echo Base - Amazon Prime", StoreKind::Gog, "100003", false, false),
+            make_entry("Echo Base (Classic)", StoreKind::Gog, "100004", false, false),
+            make_entry("Echo Base Remastered", StoreKind::Gog, "100005", false, false),
+            make_entry(
+                "Echo Base - Game of the Year Edition Deluxe",
+                StoreKind::Gog,
+                "100006",
+                false,
+                false,
+            ),
+            make_entry("Echo Base Deluxe Upgrade", StoreKind::Gog, "100007", false, false),
+            make_entry("Echo Base DLC", StoreKind::Gog, "100008", false, false),
+        ];
+
+        let groups = group_library_entries(&entries, &HashSet::new(), &DedupConfig::default());
+        // All 6 base/SKU/promo/edition copies merge into 1 group, while Deluxe Upgrade and DLC stay separate.
+        assert_eq!(groups.len(), 3);
+        let main = groups
+            .iter()
+            .find(|g| g.copies.len() == 6)
+            .expect("all 6 base/promo/classic/edition copies should group together");
+        assert_eq!(main.primary.store_app_id, "100002");
+        assert!(main.has_installed_copy);
+        assert_eq!(main.store_badges.len(), 1);
+        assert_eq!(main.store_badges[0].store, StoreKind::Gog);
+        assert_eq!(main.store_badges[0].status, StoreCopyStatus::Installed);
+
+        // Same-store near-typo titles must NOT merge via Tier 3 fuzzy matching.
+        let same_store_typos = vec![
+            make_entry("Nebula Adventure Squad", StoreKind::Gog, "201", false, false),
+            make_entry("Nebula Adventur Squad", StoreKind::Gog, "202", false, false),
+        ];
+        let split_groups = group_library_entries(
+            &same_store_typos,
+            &HashSet::new(),
+            &DedupConfig::default(),
+        );
+        assert_eq!(split_groups.len(), 2);
     }
 }

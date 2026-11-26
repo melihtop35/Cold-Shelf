@@ -286,6 +286,8 @@ export function GameDetailModal({
                 {group.copies.map((copy) => {
                   const key = makeCopyKey(copy);
                   const active = key === makeCopyKey(game);
+                  const hasSameStoreSibling =
+                    group.copies.filter((c) => c.store === copy.store).length > 1;
                   const copyBadgeText = copy.status.installed
                     ? t("views.library.copyStatusInstalled")
                     : copy.status.archivedOnShelf
@@ -302,6 +304,7 @@ export function GameDetailModal({
                       type="button"
                       role="tab"
                       aria-selected={active}
+                      title={copy.title}
                       onClick={() => setSelectedCopyKey(key)}
                       className={`inline-flex items-center gap-2 rounded-sm border px-3 py-1.5 text-xs font-medium transition-colors ${
                         active
@@ -311,6 +314,11 @@ export function GameDetailModal({
                     >
                       <StoreIcon store={copy.store} size={14} />
                       <span>{t(`stores.${copy.store}`)}</span>
+                      {hasSameStoreSibling && (
+                        <span className="font-mono text-[10px] text-zinc-400">
+                          #{copy.storeAppId}
+                        </span>
+                      )}
                       <span
                         className={`rounded-sm border px-1.5 py-0.5 font-mono text-[10px] uppercase ${pillTone}`}
                       >

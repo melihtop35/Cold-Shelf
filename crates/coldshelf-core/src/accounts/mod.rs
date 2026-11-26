@@ -338,7 +338,7 @@ pub fn link_gog_account_with_progress(
     }
     let display_name = gog::fetch_user_display_name(&token.access_token);
     emit_progress(progress, StoreKind::Gog, "fetching_pages", 0, None, Some(1), None);
-    let games = gog::fetch_owned_games(&token.access_token)?;
+    let games = gog::fetch_owned_games_with_progress(&token.access_token, progress)?;
     emit_progress(
         progress,
         StoreKind::Gog,
@@ -832,7 +832,7 @@ pub fn refresh_account_with_progress(
                 keyring_store::store_secret(secret_key_gog_refresh(), new_refresh)?;
             }
             emit_progress(progress, StoreKind::Gog, "fetching_pages", 0, None, Some(1), None);
-            let games = gog::fetch_owned_games(&token.access_token)?;
+            let games = gog::fetch_owned_games_with_progress(&token.access_token, progress)?;
             catalog.replace_owned_games(StoreKind::Gog, &games)?;
             Ok(LinkedAccountInfo {
                 last_synced_at: Some(Utc::now()),
