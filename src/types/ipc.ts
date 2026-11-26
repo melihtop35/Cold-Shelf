@@ -19,6 +19,7 @@ import type {
   GameRichMetadata,
   LinkedAccountInfo,
   ManualGameSpec,
+  MetadataSearchCandidate,
   OAuthConfigUrls,
   PrintCaseRequest,
   PrintCaseResult,
@@ -51,7 +52,12 @@ export function isTauriRuntime(): boolean {
 }
 
 export function isStoreArchivable(store: StoreKind): boolean {
-  return store !== "xbox" && store !== "playstation";
+  return store !== "playstation";
+}
+
+export function isGameArchivable(game: UnifiedGameEntry): boolean {
+  if (!isStoreArchivable(game.store)) return false;
+  return !game.archivalBlockedReason;
 }
 
 export function formatBytes(bytes: number): string {
@@ -132,6 +138,9 @@ const MOCK_UNIFIED_GAMES: UnifiedGameEntry[] = [
       logoPath: null,
       iconPath: null,
       source: "preview",
+      matchConfidence: 1,
+      userLocked: false,
+      schemaVersion: 2,
       updatedAt: "2026-11-26T12:00:00Z",
     },
   },
@@ -635,6 +644,9 @@ export async function resolveSingleGameMetadata(
     logoPath: null,
     iconPath: null,
     source: "preview",
+    matchConfidence: 1,
+    userLocked: false,
+    schemaVersion: 2,
     updatedAt: new Date().toISOString(),
   };
 }
@@ -828,6 +840,65 @@ export async function startMetadataEnrichment(forceRefresh = false): Promise<num
     return invoke<number>("start_metadata_enrichment_cmd", { forceRefresh });
   }
   return 0;
+}
+
+export async function searchMetadataCandidates(
+  query: string,
+  store?: StoreKind | null,
+): Promise<MetadataSearchCandidate[]> {
+  if (isTauriRuntime()) {
+    return invoke<MetadataSearchCandidate[]>("search_metadata_candidates_cmd", {
+      query,
+      store: store ?? null,
+    });
+  }
+  return [];
+}
+
+export async function applyMetadataMatch(
+  gameKey: string,
+  candidate: MetadataSearchCandidate,
+): Promise<GameRichMetadata> {
+  if (isTauriRuntime()) {
+    return invoke<GameRichMetadata>("apply_metadata_match_cmd", { gameKey, candidate });
+  }
+  return {
+    gameKey,
+    title: candidate.title,
+    description: candidate.description,
+    developer: candidate.developer,
+    publisher: candidate.publisher,
+    franchise: null,
+    releaseYear: candidate.releaseYear,
+    genres: candidate.genres,
+    coverPath: null,
+    heroPath: null,
+    logoPath: null,
+    iconPath: null,
+    source: `user_locked:${candidate.provider}`,
+    matchConfidence: candidate.confidence,
+    userLocked: true,
+    schemaVersion: 2,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export async function logFrontendError(
+  source: string,
+  message: string,
+  stack?: string | null,
+): Promise<void> {
+  if (isTauriRuntime()) {
+    try {
+      await invoke<void>("log_frontend_error_cmd", {
+        source,
+        message,
+        stack: stack ?? null,
+      });
+    } catch {
+      // Never throw from error logging
+    }
+  }
 }
 
 export async function subscribeEvent<T>(

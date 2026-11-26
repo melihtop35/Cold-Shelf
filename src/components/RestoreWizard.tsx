@@ -46,54 +46,49 @@ export function RestoreWizard({ initialSourcePath }: RestoreWizardProps) {
 
   useEffect(() => {
     if (!activeJobId) return;
-    let unProgress: (() => void) | undefined;
-    let unSwap: (() => void) | undefined;
-    let unFinish: (() => void) | undefined;
-    let unError: (() => void) | undefined;
+    let disposed = false;
+    const unlisteners: Array<() => void> = [];
 
-    void (async () => {
-      unProgress = await subscribeEvent<JobProgressEvent>(
-        "coldshelf://restore-progress",
-        (ev) => {
-          if (ev.jobId === activeJobId) setProgress(ev);
-        },
-      );
-      unSwap = await subscribeEvent<VolumeSwapEvent>(
-        "coldshelf://volume-swap-required",
-        (ev) => {
-          if (ev.jobId === activeJobId) {
-            setSwapPrompt(ev);
-            setSwapPathInput("");
-          }
-        },
-      );
-      unFinish = await subscribeEvent<{ jobId: string; result: RestoreResult }>(
-        "coldshelf://job-finished",
-        (ev) => {
-          if (ev.jobId === activeJobId) {
-            setResult(ev.result);
-            setSwapPrompt(null);
-            setActiveJobId(null);
-          }
-        },
-      );
-      unError = await subscribeEvent<{ jobId: string; error: string }>(
-        "coldshelf://job-error",
-        (ev) => {
-          if (ev.jobId === activeJobId) {
-            setError(ev.error);
-            setSwapPrompt(null);
-            setActiveJobId(null);
-          }
-        },
-      );
-    })();
+    const register = async <T,>(event: string, cb: (payload: T) => void) => {
+      const un = await subscribeEvent<T>(event, (payload) => {
+        if (!disposed) cb(payload);
+      });
+      if (disposed) {
+        un();
+      } else {
+        unlisteners.push(un);
+      }
+    };
+
+    void register<JobProgressEvent>("coldshelf://restore-progress", (ev) => {
+      if (ev.jobId === activeJobId) setProgress(ev);
+    });
+    void register<VolumeSwapEvent>("coldshelf://volume-swap-required", (ev) => {
+      if (ev.jobId === activeJobId) {
+        setSwapPrompt(ev);
+        setSwapPathInput("");
+      }
+    });
+    void register<{ jobId: string; result: RestoreResult }>("coldshelf://job-finished", (ev) => {
+      if (ev.jobId === activeJobId) {
+        setResult(ev.result);
+        setSwapPrompt(null);
+        setActiveJobId(null);
+      }
+    });
+    void register<{ jobId: string; error: string }>("coldshelf://job-error", (ev) => {
+      if (ev.jobId === activeJobId) {
+        setError(ev.error);
+        setSwapPrompt(null);
+        setActiveJobId(null);
+      }
+    });
 
     return () => {
-      unProgress?.();
-      unSwap?.();
-      unFinish?.();
-      unError?.();
+      disposed = true;
+      for (const un of unlisteners) {
+        un();
+      }
     };
   }, [activeJobId]);
 

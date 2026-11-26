@@ -3,7 +3,10 @@
 use crate::error::Result;
 use crate::manifest::ArchiveManifest;
 use crate::model::{GameEntry, Platform, StoreKind, StoreManifestFormat, StoreManifestRef};
-use crate::stores::{calculate_dir_size, find_candidate_executable, RestorePostAction, StoreAdapter};
+use crate::stores::{
+    calculate_dir_size, find_candidate_executable, join_drive_root, RestorePostAction,
+    StoreAdapter,
+};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -56,7 +59,7 @@ impl GogAdapter {
                 }
             }
             if let Some(sys_drive) = std::env::var_os("SystemDrive") {
-                roots.push(PathBuf::from(sys_drive).join("GOG Games"));
+                roots.push(join_drive_root(&sys_drive, "GOG Games"));
             }
             if let Some(pf86) = std::env::var_os("ProgramFiles(x86)") {
                 roots.push(PathBuf::from(pf86).join(r"GOG Galaxy\Games"));

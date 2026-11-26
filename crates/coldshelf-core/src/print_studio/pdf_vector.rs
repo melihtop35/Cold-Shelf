@@ -33,21 +33,23 @@ struct FontBundle {
     mono: Font,
 }
 
-fn load_fonts() -> &'static FontBundle {
-    static FONTS: OnceLock<FontBundle> = OnceLock::new();
-    FONTS.get_or_init(|| {
+fn load_fonts() -> Result<&'static FontBundle> {
+    static FONTS: OnceLock<std::result::Result<FontBundle, String>> = OnceLock::new();
+    let res = FONTS.get_or_init(|| {
         let regular = Font::new(dejavu::sans::regular().to_vec().into(), 0)
-            .expect("embedded DejaVu Sans Regular TTF");
+            .ok_or_else(|| "Failed to load embedded DejaVu Sans Regular TTF".to_owned())?;
         let bold = Font::new(dejavu::sans::bold().to_vec().into(), 0)
-            .expect("embedded DejaVu Sans Bold TTF");
+            .ok_or_else(|| "Failed to load embedded DejaVu Sans Bold TTF".to_owned())?;
         let mono = Font::new(dejavu::sans_mono::regular().to_vec().into(), 0)
-            .expect("embedded DejaVu Sans Mono TTF");
-        FontBundle {
+            .ok_or_else(|| "Failed to load embedded DejaVu Sans Mono TTF".to_owned())?;
+        Ok(FontBundle {
             regular,
             bold,
             mono,
-        }
-    })
+        })
+    });
+    res.as_ref()
+        .map_err(|msg| ColdShelfError::InvalidPath(msg.clone()))
 }
 
 #[derive(Clone, Copy)]
@@ -390,13 +392,28 @@ impl From<&BoxArtPalette> for PaletteColors {
     fn from(p: &BoxArtPalette) -> Self {
         let fb = preset_palette(super::model::PaletteMode::TactileObsidian, None);
         Self {
-            surface: color_from_hex(&p.surface, parse_hex_rgb(&fb.surface).unwrap()),
-            surface_alt: color_from_hex(&p.surface_alt, parse_hex_rgb(&fb.surface_alt).unwrap()),
-            accent: color_from_hex(&p.accent, parse_hex_rgb(&fb.accent).unwrap()),
-            text_primary: color_from_hex(&p.text_primary, parse_hex_rgb(&fb.text_primary).unwrap()),
-            text_muted: color_from_hex(&p.text_muted, parse_hex_rgb(&fb.text_muted).unwrap()),
-            badge_bg: color_from_hex(&p.badge_bg, parse_hex_rgb(&fb.badge_bg).unwrap()),
-            badge_text: color_from_hex(&p.badge_text, parse_hex_rgb(&fb.badge_text).unwrap()),
+            surface: color_from_hex(&p.surface, parse_hex_rgb(&fb.surface).unwrap_or((9, 10, 13))),
+            surface_alt: color_from_hex(
+                &p.surface_alt,
+                parse_hex_rgb(&fb.surface_alt).unwrap_or((17, 19, 24)),
+            ),
+            accent: color_from_hex(&p.accent, parse_hex_rgb(&fb.accent).unwrap_or((245, 158, 11))),
+            text_primary: color_from_hex(
+                &p.text_primary,
+                parse_hex_rgb(&fb.text_primary).unwrap_or((243, 245, 248)),
+            ),
+            text_muted: color_from_hex(
+                &p.text_muted,
+                parse_hex_rgb(&fb.text_muted).unwrap_or((156, 163, 175)),
+            ),
+            badge_bg: color_from_hex(
+                &p.badge_bg,
+                parse_hex_rgb(&fb.badge_bg).unwrap_or((245, 158, 11)),
+            ),
+            badge_text: color_from_hex(
+                &p.badge_text,
+                parse_hex_rgb(&fb.badge_text).unwrap_or((9, 10, 13)),
+            ),
         }
     }
 }
@@ -1451,7 +1468,7 @@ pub fn generate_box_art_pdf(
 
     let geom = template_geometry(design.template);
     let pal = PaletteColors::from(&design.palette);
-    let fonts = load_fonts();
+    let fonts = load_fonts()?;
 
     let cover_img = design.cover_image_path.as_deref().and_then(load_krilla_image);
     let hero_img = design.hero_image_path.as_deref().and_then(load_krilla_image);

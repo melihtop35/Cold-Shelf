@@ -1,11 +1,15 @@
-//! Clean-room Xbox / Microsoft account session parser (catalog-only; archiving disabled).
+//! Clean-room Xbox Live MSA OAuth2 -> XBL -> XSTS -> TitleHub client & session parser.
 
-use crate::error::Result;
+use crate::error::{ColdShelfError, Result};
 use crate::model::{OwnedCloudGame, Platform, StoreKind};
 use crate::stores::xbox::XboxAdapter;
 use crate::stores::StoreAdapter;
 use serde::Deserialize;
 use std::collections::BTreeMap;
+use std::time::Duration;
+
+const XBOX_CLIENT_ID: &str = "00000000402b5328";
+const XBOX_REDIRECT_URI: &str = "https://login.live.com/oauth20_desktop.srf";
 
 #[derive(Debug, Deserialize)]
 struct XboxTitlesEnvelope {
@@ -20,21 +24,270 @@ struct XboxTitleRow {
     title_id: Option<String>,
     #[serde(alias = "title")]
     name: Option<String>,
+    #[serde(default)]
+    modern_title_id: Option<String>,
+    #[serde(default, rename = "type")]
+    title_type: Option<String>,
+    #[serde(default)]
+    detail: Option<TitleHubDetail>,
 }
 
-/// Official Xbox login URL opened inside ColdShelf's isolated auth webview.
-pub fn login_url() -> &'static str {
-    "https://www.xbox.com/auth/msa?action=logIn"
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TitleHubDetail {
+    #[serde(default)]
+    availabilities: Vec<TitleHubAvailability>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TitleHubAvailability {
+    #[serde(default)]
+    product_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MsaTokenResponse {
+    pub access_token: String,
+    pub refresh_token: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct XstsSession {
+    pub xsts_token: String,
+    pub uhs: String,
+    pub xuid: String,
+    pub gamertag: Option<String>,
+}
+
+/// Official Xbox / Microsoft OAuth2 login URL opened inside ColdShelf's isolated auth webview.
+pub fn login_url() -> String {
+    format!(
+        "https://login.live.com/oauth20_authorize.srf?client_id={XBOX_CLIENT_ID}&response_type=code&redirect_uri={}&scope=XboxLive.signin+offline_access",
+        "https%3A%2F%2Flogin.live.com%2Foauth20_desktop.srf"
+    )
+}
+
+/// Extracts `?code=...` from Microsoft's `oauth20_desktop.srf` redirect URL.
+pub fn extract_oauth_code_from_redirect_url(url: &str) -> Option<String> {
+    let parsed = reqwest::Url::parse(url).ok()?;
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    if host != "login.live.com" || !parsed.path().contains("oauth20_desktop.srf") {
+        return None;
+    }
+    parsed
+        .query_pairs()
+        .find(|(k, _)| k == "code")
+        .map(|(_, v)| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
+}
+
+fn build_http_client() -> Result<reqwest::blocking::Client> {
+    reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .user_agent(format!("ColdShelf/{}", crate::CORE_VERSION))
+        .build()
+        .map_err(|e| ColdShelfError::Http(e.to_string()))
+}
+
+/// Exchanges an MSA OAuth2 authorization code for an access + refresh token.
+pub fn exchange_msa_code(code: &str) -> Result<MsaTokenResponse> {
+    let client = build_http_client()?;
+    let resp = client
+        .post("https://login.live.com/oauth20_token.srf")
+        .form(&[
+            ("client_id", XBOX_CLIENT_ID),
+            ("grant_type", "authorization_code"),
+            ("code", code.trim()),
+            ("redirect_uri", XBOX_REDIRECT_URI),
+            ("scope", "XboxLive.signin offline_access"),
+        ])
+        .send()
+        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+    if !resp.status().is_success() {
+        return Err(ColdShelfError::AccountError(format!(
+            "Xbox MSA token exchange failed: HTTP {}",
+            resp.status()
+        )));
+    }
+    resp.json::<MsaTokenResponse>()
+        .map_err(|e| ColdShelfError::Http(e.to_string()))
+}
+
+/// Refreshes an MSA OAuth2 token using a stored refresh token.
+pub fn refresh_msa_token(refresh_token: &str) -> Result<MsaTokenResponse> {
+    let client = build_http_client()?;
+    let resp = client
+        .post("https://login.live.com/oauth20_token.srf")
+        .form(&[
+            ("client_id", XBOX_CLIENT_ID),
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh_token.trim()),
+            ("redirect_uri", XBOX_REDIRECT_URI),
+            ("scope", "XboxLive.signin offline_access"),
+        ])
+        .send()
+        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+    if !resp.status().is_success() {
+        return Err(ColdShelfError::AccountError(format!(
+            "Xbox MSA token refresh failed: HTTP {}",
+            resp.status()
+        )));
+    }
+    resp.json::<MsaTokenResponse>()
+        .map_err(|e| ColdShelfError::Http(e.to_string()))
+}
+
+/// Authenticates an MSA access token with `user.auth.xboxlive.com` to obtain an XBL user token.
+pub fn authenticate_xbl_user(msa_access_token: &str) -> Result<String> {
+    let client = build_http_client()?;
+    let body = serde_json::json!({
+        "Properties": {
+            "AuthMethod": "RPS",
+            "SiteName": "user.auth.xboxlive.com",
+            "RpsTicket": format!("d={msa_access_token}")
+        },
+        "RelyingParty": "http://auth.xboxlive.com",
+        "TokenType": "JWT"
+    });
+    let resp = client
+        .post("https://user.auth.xboxlive.com/user/authenticate")
+        .header("x-xbl-contract-version", "1")
+        .json(&body)
+        .send()
+        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+    if !resp.status().is_success() {
+        return Err(ColdShelfError::AccountError(format!(
+            "Xbox XBL authentication failed: HTTP {}",
+            resp.status()
+        )));
+    }
+    let val: serde_json::Value = resp
+        .json()
+        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+    val.get("Token")
+        .and_then(|v| v.as_str())
+        .map(ToOwned::to_owned)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| ColdShelfError::AccountError("Missing XBL Token in response".to_owned()))
+}
+
+/// Parses an `xsts.auth.xboxlive.com/xsts/authorize` JSON response into `XstsSession`.
+pub fn parse_xsts_response_json(raw_json: &str) -> Result<XstsSession> {
+    let val: serde_json::Value = serde_json::from_str(raw_json)?;
+    let xsts_token = val
+        .get("Token")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| ColdShelfError::AccountError("Missing XSTS Token".to_owned()))?
+        .to_owned();
+    let xui = val
+        .get("DisplayClaims")
+        .and_then(|d| d.get("xui"))
+        .and_then(|a| a.as_array())
+        .and_then(|a| a.first())
+        .ok_or_else(|| ColdShelfError::AccountError("Missing XSTS DisplayClaims.xui".to_owned()))?;
+    let uhs = xui
+        .get("uhs")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| ColdShelfError::AccountError("Missing XSTS user hash (uhs)".to_owned()))?
+        .to_owned();
+    let xuid = xui
+        .get("xid")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&uhs)
+        .to_owned();
+    let gamertag = xui
+        .get("gtg")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+
+    Ok(XstsSession {
+        xsts_token,
+        uhs,
+        xuid,
+        gamertag,
+    })
+}
+
+/// Authorizes an XBL user token with `xsts.auth.xboxlive.com` for TitleHub API access.
+pub fn authorize_xsts(xbl_token: &str) -> Result<XstsSession> {
+    let client = build_http_client()?;
+    let body = serde_json::json!({
+        "Properties": {
+            "SandboxId": "RETAIL",
+            "UserTokens": [xbl_token]
+        },
+        "RelyingParty": "http://xboxlive.com",
+        "TokenType": "JWT"
+    });
+    let resp = client
+        .post("https://xsts.auth.xboxlive.com/xsts/authorize")
+        .header("x-xbl-contract-version", "1")
+        .json(&body)
+        .send()
+        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+    if !resp.status().is_success() {
+        return Err(ColdShelfError::AccountError(format!(
+            "Xbox XSTS authorization failed: HTTP {}",
+            resp.status()
+        )));
+    }
+    let text = resp.text().map_err(|e| ColdShelfError::Http(e.to_string()))?;
+    parse_xsts_response_json(&text)
+}
+
+/// Fetches played/owned Xbox PC titles from TitleHub using an authorized XSTS session.
+pub fn fetch_titlehub_games(session: &XstsSession) -> Result<Vec<OwnedCloudGame>> {
+    let client = build_http_client()?;
+    let url = format!(
+        "https://titlehub.xboxlive.com/users/xuid({})/titles/titlehistory/decoration/detail,image,scid",
+        session.xuid
+    );
+    let resp = client
+        .get(&url)
+        .header(
+            "Authorization",
+            format!("XBL3.0 x={};{}", session.uhs, session.xsts_token),
+        )
+        .header("x-xbl-contract-version", "2")
+        .header("Accept-Language", "en-US")
+        .send()
+        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+    if !resp.status().is_success() {
+        return Err(ColdShelfError::AccountError(format!(
+            "Xbox TitleHub request failed: HTTP {}",
+            resp.status()
+        )));
+    }
+    let body = resp.text().map_err(|e| ColdShelfError::Http(e.to_string()))?;
+    parse_xbox_games_json(&body)
 }
 
 fn map_xbox_rows(rows: Vec<XboxTitleRow>) -> Vec<OwnedCloudGame> {
     let mut out: Vec<OwnedCloudGame> = rows
         .into_iter()
+        .filter(|r| {
+            r.title_type
+                .as_deref()
+                .is_none_or(|t| t.eq_ignore_ascii_case("Game"))
+        })
         .filter_map(|r| {
-            let id = r
-                .title_id
+            let product_id = r
+                .detail
+                .and_then(|d| d.availabilities.into_iter().find_map(|a| a.product_id))
                 .map(|s| s.trim().to_owned())
-                .filter(|s| !s.is_empty())?;
+                .filter(|s| !s.is_empty());
+            let id = product_id
+                .or_else(|| r.modern_title_id.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()))
+                .or_else(|| r.title_id.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()))?;
             let title = r
                 .name
                 .map(|s| s.trim().to_owned())
@@ -53,7 +306,7 @@ fn map_xbox_rows(rows: Vec<XboxTitleRow>) -> Vec<OwnedCloudGame> {
     out
 }
 
-/// Parses Xbox title history (`{"titles": [...]}`) or array JSON captured from Webview.
+/// Parses Xbox title history (`{"titles": [...]}`) or array JSON captured from TitleHub/Webview.
 pub fn parse_xbox_games_json(raw_json: &str) -> Result<Vec<OwnedCloudGame>> {
     let trimmed = raw_json.trim();
     if trimmed.is_empty() {
@@ -101,7 +354,7 @@ pub fn parse_xbox_session_payload(
     })
 }
 
-/// Reconciles cloud-discovered Xbox titles with read-only local `XboxGames` entries.
+/// Reconciles cloud-discovered Xbox titles with read-only local `XboxAdapter` entries.
 pub fn reconcile_with_local(cloud_games: Vec<OwnedCloudGame>) -> Vec<OwnedCloudGame> {
     let local = XboxAdapter.scan_games(&[]).unwrap_or_default();
     let mut by_id: BTreeMap<String, OwnedCloudGame> = BTreeMap::new();
@@ -127,16 +380,38 @@ mod tests {
 
     #[test]
     fn parses_xbox_title_history_and_array_payloads() {
-        let env_json = r#"{"titles":[{"titleId":"1805418762","name":"Forza Horizon 5"}]}"#;
+        let env_json = r#"{"titles":[
+            {"titleId":"1805418762","name":"Forza Horizon 5","type":"Game","detail":{"availabilities":[{"productId":"9NNX1VVR3KNQ"}]}},
+            {"titleId":"9999","name":"Xbox App","type":"Application"}
+        ]}"#;
         let parsed =
             parse_xbox_session_payload(Some("Spartan117"), None, Some("xbl_tok"), Some(env_json))
                 .unwrap();
         assert_eq!(parsed.account_label.as_deref(), Some("Spartan117"));
         assert_eq!(parsed.cloud_games.len(), 1);
         assert_eq!(parsed.cloud_games[0].store, StoreKind::Xbox);
+        assert_eq!(parsed.cloud_games[0].store_app_id, "9NNX1VVR3KNQ");
         assert_eq!(parsed.cloud_games[0].title, "Forza Horizon 5");
 
         let arr_json = r#"[{"id":"111","name":"Halo Infinite"}]"#;
         assert_eq!(parse_xbox_games_json(arr_json).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn extracts_msa_oauth_code_and_parses_xsts_json() {
+        let code = extract_oauth_code_from_redirect_url(
+            "https://login.live.com/oauth20_desktop.srf?code=M.R3_BAY.abc123&lc=1033",
+        );
+        assert_eq!(code.as_deref(), Some("M.R3_BAY.abc123"));
+        assert!(extract_oauth_code_from_redirect_url("https://www.xbox.com/").is_none());
+
+        let xsts = parse_xsts_response_json(
+            r#"{"Token":"xsts_tok","DisplayClaims":{"xui":[{"uhs":"userhash1","xid":"2533274790000001","gtg":"Archivist"}]}}"#,
+        )
+        .unwrap();
+        assert_eq!(xsts.xsts_token, "xsts_tok");
+        assert_eq!(xsts.uhs, "userhash1");
+        assert_eq!(xsts.xuid, "2533274790000001");
+        assert_eq!(xsts.gamertag.as_deref(), Some("Archivist"));
     }
 }

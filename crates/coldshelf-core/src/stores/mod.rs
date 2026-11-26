@@ -1,8 +1,8 @@
 //! Clean-room store detection and post-restore registration adapters.
 //!
-//! Supports Steam, GOG, Epic Games, Amazon Games, EA Games, Ubisoft Connect, and Manual
-//! DRM-free folders for full archiving & restore, plus catalog-only Xbox & PlayStation Store
-//! listings (archiving disabled for Xbox and PlayStation Store).
+//! Supports Steam, GOG, Epic Games, Amazon Games, EA Games, Ubisoft Connect, Xbox PC
+//! (3-tier `.GamingRoot`, `GamingServices`/Appx registry, readable GDK vs OS-protected
+//! `WindowsApps`), and Manual DRM-free folders, plus cloud/console catalog-only PlayStation Store.
 
 pub mod amazon;
 pub mod ea;
@@ -152,7 +152,7 @@ pub fn adapter_for(kind: StoreKind) -> Box<dyn StoreAdapter> {
     }
 }
 
-/// Sums regular file sizes under `dir`.
+/// Sums regular file sizes under `dir` (safely ignoring `Access Denied` entries).
 pub fn calculate_dir_size(dir: &Path) -> u64 {
     WalkDir::new(dir)
         .follow_links(false)
@@ -162,6 +162,63 @@ pub fn calculate_dir_size(dir: &Path) -> u64 {
         .filter_map(|e| e.metadata().ok())
         .map(|m| m.len())
         .sum()
+}
+
+/// Safely joins a Windows `SystemDrive` env var (`"C:"`) with a root-relative subdirectory
+/// (`"C:\\XboxGames"` instead of the drive-relative bug `"C:XboxGames"`).
+pub(crate) fn join_drive_root(drive: &std::ffi::OsStr, subdir: &str) -> PathBuf {
+    let raw = drive.to_string_lossy();
+    let trimmed = raw.trim().trim_end_matches(['\\', '/']);
+    let base = if trimmed.ends_with(':') {
+        format!("{trimmed}\\")
+    } else {
+        format!("{trimmed}/")
+    };
+    PathBuf::from(base).join(subdir)
+}
+
+/// Dynamically enumerates all mounted fixed local drive roots on Windows (zero hardcoded letters).
+pub(crate) fn mounted_fixed_drive_roots() -> Vec<PathBuf> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::ffi::OsString;
+        use std::os::windows::ffi::{OsStrExt, OsStringExt};
+        use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDriveStringsW};
+        const DRIVE_FIXED: u32 = 3;
+
+        let mut buf = vec![0u16; 512];
+        let len = unsafe { GetLogicalDriveStringsW(buf.len() as u32, buf.as_mut_ptr()) } as usize;
+        if len == 0 {
+            return Vec::new();
+        }
+        if len > buf.len() {
+            buf.resize(len + 1, 0);
+            let _ = unsafe { GetLogicalDriveStringsW(buf.len() as u32, buf.as_mut_ptr()) };
+        }
+
+        let mut roots = Vec::new();
+        let mut start = 0usize;
+        while start < len {
+            let Some(rel_nul) = buf[start..].iter().position(|&c| c == 0) else {
+                break;
+            };
+            if rel_nul == 0 {
+                break;
+            }
+            let root_os = OsString::from_wide(&buf[start..start + rel_nul]);
+            start += rel_nul + 1;
+            let wide: Vec<u16> = root_os.encode_wide().chain(std::iter::once(0)).collect();
+            let drive_type = unsafe { GetDriveTypeW(wide.as_ptr()) };
+            if drive_type == DRIVE_FIXED {
+                roots.push(PathBuf::from(root_os));
+            }
+        }
+        roots
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Vec::new()
+    }
 }
 
 /// Attempts to locate a primary top-level executable inside a game folder.

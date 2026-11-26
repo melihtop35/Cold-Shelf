@@ -3,6 +3,7 @@
 use crate::error::Result;
 use crate::model::{OwnedCloudGame, Platform, StoreKind};
 use serde::Deserialize;
+use std::time::Duration;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -52,6 +53,117 @@ pub struct ParsedPlaystationSession {
     pub account_label: Option<String>,
     pub access_token: Option<String>,
     pub cloud_games: Vec<OwnedCloudGame>,
+}
+
+/// Best-effort PSN NPSSO-to-access-token exchange with strict 20s timeout.
+/// Returns `Ok(Vec::new())` if Sony blocks automated code exchange so session-captured titles/ID remain intact.
+pub fn fetch_titles_with_npsso(npsso: &str) -> Vec<OwnedCloudGame> {
+    let trimmed = npsso.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    let Ok(client) = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent(format!("ColdShelf/{}", crate::CORE_VERSION))
+        .build()
+    else {
+        return Vec::new();
+    };
+    let auth_url = "https://ca.account.sony.com/api/authz/v3/oauth/authorize?access_type=offline&client_id=09515159-7237-4370-9b40-3806e67c0891&redirect_uri=com.scee.psxandroid.sceplibrary://redirect&response_type=code&scope=psn:mobile.v2.core%20psn:clientapp";
+    let Ok(resp) = client
+        .get(auth_url)
+        .header("Cookie", format!("npsso={trimmed}"))
+        .send()
+    else {
+        return Vec::new();
+    };
+    let Some(location) = resp
+        .headers()
+        .get(reqwest::header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+    else {
+        return Vec::new();
+    };
+    let Ok(parsed_loc) = reqwest::Url::parse(location) else {
+        return Vec::new();
+    };
+    let Some(code) = parsed_loc
+        .query_pairs()
+        .find(|(k, _)| k == "code")
+        .map(|(_, v)| v.into_owned())
+    else {
+        return Vec::new();
+    };
+
+    let Ok(tok_resp) = client
+        .post("https://ca.account.sony.com/api/authz/v3/oauth/token")
+        .header(
+            "Authorization",
+            "Basic MDk1MTUxNTktNzIzNy00MzcwLTliNDAtMzgwNmU2N2MwODkxOnVjUGprYTV0bnRCMktxc1A=",
+        )
+        .form(&[
+            ("code", code.as_str()),
+            ("redirect_uri", "com.scee.psxandroid.sceplibrary://redirect"),
+            ("grant_type", "authorization_code"),
+            ("token_format", "jwt"),
+        ])
+        .send()
+    else {
+        return Vec::new();
+    };
+    if !tok_resp.status().is_success() {
+        return Vec::new();
+    }
+    let Ok(tok_json) = tok_resp.json::<serde_json::Value>() else {
+        return Vec::new();
+    };
+    let Some(access_token) = tok_json.get("access_token").and_then(|v| v.as_str()) else {
+        return Vec::new();
+    };
+    let Ok(titles_resp) = client
+        .get("https://m.np.playstation.com/api/gamelist/v2/users/me/titles?limit=200")
+        .bearer_auth(access_token)
+        .send()
+    else {
+        return Vec::new();
+    };
+    if !titles_resp.status().is_success() {
+        return Vec::new();
+    }
+    let Ok(val) = titles_resp.json::<serde_json::Value>() else {
+        return Vec::new();
+    };
+    let Some(arr) = val.get("titles").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in arr {
+        let Some(id) = item
+            .get("titleId")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        let title = item
+            .get("name")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(id)
+            .to_owned();
+        out.push(OwnedCloudGame {
+            store: StoreKind::Playstation,
+            store_app_id: id.to_owned(),
+            title,
+            platform: Platform::Linux,
+        });
+    }
+    out.sort_by_key(|g| g.title.to_lowercase());
+    out.dedup_by(|a, b| a.store_app_id == b.store_app_id);
+    out
 }
 
 /// Validates and normalizes captured PlayStation Webview session metadata and game list.

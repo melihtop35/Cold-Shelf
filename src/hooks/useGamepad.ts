@@ -40,7 +40,8 @@ export function useGamepad(onAction?: (action: GamepadAction) => void): GamepadS
     }
 
     const syncCount = () => {
-      setConnectedCount(countConnectedGamepads());
+      const next = countConnectedGamepads();
+      setConnectedCount((prev) => (prev === next ? prev : next));
     };
 
     syncCount();

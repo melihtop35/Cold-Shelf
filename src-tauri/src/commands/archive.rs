@@ -34,24 +34,32 @@ pub struct ArchiveJobRequest {
 }
 
 #[tauri::command]
-pub fn start_archive_job(
+pub async fn start_archive_job(
     app: AppHandle,
     state: State<'_, AppState>,
     request: ArchiveJobRequest,
 ) -> Result<JobStartedDto, String> {
-    if !request.game.store.is_archivable() {
+    if !request.game.is_archivable() {
         return Err(format!(
-            "Archiving is currently disabled for {} titles.",
+            "Archiving is currently disabled for {} titles or OS-protected packages.",
             request.game.store.as_str()
         ));
     }
-    // Enforce Strict Removable Media Policy before starting any loose archive job!
-    let target_media_label = if !request.emit_iso {
-        let vol = assert_eligible_archive_target(&request.output_dir).map_err(|e| e.to_string())?;
-        vol.label
-    } else {
-        format!("ISO ({:?})", request.media_preset)
-    };
+    // Enforce Strict Removable Media Policy off the main UI thread!
+    let emit_iso = request.emit_iso;
+    let output_dir_check = request.output_dir.clone();
+    let media_preset = request.media_preset;
+    let target_media_label = tauri::async_runtime::spawn_blocking(move || {
+        if !emit_iso {
+            let vol =
+                assert_eligible_archive_target(&output_dir_check).map_err(|e| e.to_string())?;
+            Ok::<String, String>(vol.label)
+        } else {
+            Ok(format!("ISO ({:?})", media_preset))
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())??;
 
     let job_id = Uuid::new_v4().to_string();
     let cancel = Arc::new(AtomicBool::new(false));
@@ -124,40 +132,48 @@ pub fn start_archive_job(
 }
 
 #[tauri::command]
-pub fn preview_sync_back_cmd(
+pub async fn preview_sync_back_cmd(
     installed_dir: PathBuf,
     archive_vol1_dir: PathBuf,
     live_build_version: Option<String>,
 ) -> Result<SyncBackPlan, String> {
-    compute_sync_diff(
-        &installed_dir,
-        &archive_vol1_dir,
-        live_build_version.as_deref(),
-    )
-    .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        compute_sync_diff(
+            &installed_dir,
+            &archive_vol1_dir,
+            live_build_version.as_deref(),
+        )
+        .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn run_sync_back_cmd(
+pub async fn run_sync_back_cmd(
     game: GameEntry,
     archive_vol1_dir: PathBuf,
     compression_level: i32,
     parity_redundancy_pct: Option<u8>,
 ) -> Result<SyncBackResult, String> {
-    if !game.store.is_archivable() {
+    if !game.is_archivable() {
         return Err(format!(
-            "Sync-Back is currently disabled for {} titles.",
+            "Sync-Back is currently disabled for {} titles or OS-protected packages.",
             game.store.as_str()
         ));
     }
-    apply_sync_back(
-        &game,
-        &archive_vol1_dir,
-        compression_level,
-        parity_redundancy_pct,
-        true,
-        None,
-        None,
-    )
-    .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        apply_sync_back(
+            &game,
+            &archive_vol1_dir,
+            compression_level,
+            parity_redundancy_pct,
+            true,
+            None,
+            None,
+        )
+        .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }

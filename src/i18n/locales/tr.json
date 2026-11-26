@@ -76,6 +76,19 @@
     "errorPrefix": "Hata",
     "unknown": "Bilinmiyor"
   },
+  "errorBoundary": {
+    "title": "{{view}} görünümünde beklenmeyen bir hata oluştu",
+    "body": "ColdShelf bu hatayı izole etti; stüdyonun geri kalanı çalışmaya devam eder.",
+    "reloadView": "Görünümü Yenile",
+    "detailsToggle": "Teknik Hata Ayrıntıları"
+  },
+  "fixMatch": {
+    "modalTitle": "Metadata Eşleşmesini Düzelt",
+    "searchPlaceholder": "Steam, Epic, GOG, Xbox veya PCGamingWiki'de ara...",
+    "searchButton": "Ara",
+    "applyButton": "Uygula ve Kilitle",
+    "noCandidates": "Bu arama için metadata adayı bulunamadı."
+  },
   "stats": {
     "gamesOnShelf": "Fiziksel Raftaki Oyunlar",
     "compressionSavings": "Sıkıştırma Kazancı",
@@ -135,6 +148,8 @@
       "openArchiveWizard": "Arşiv / Kasa Sihirbazı",
       "archiveDisabledHint": "Arşivlemek için oyunu bilgisayara kurun",
       "archiveNotSupportedStoreHint": "Bu mağaza için arşivleme şimdilik kapalı (Yalnızca katalog)",
+      "protectedXboxPackageHint": "Korumalı WindowsApps / Şifreli Paket (Yalnızca katalog)",
+      "fixMatchButton": "Eşleşmeyi Düzelt",
       "emptyTitle": "Eşleşen Oyun Bulunamadı",
       "emptyDescription": "Ayarlar ve Hesaplar bölümünden mağaza yolları ekleyin veya hesap bağlayın.",
       "buildLabel": "Derleme {{version}}",

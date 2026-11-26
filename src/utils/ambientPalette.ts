@@ -11,8 +11,19 @@ export const DEFAULT_AMBIENT_PALETTE: AmbientPalette = {
 };
 
 const SAMPLE_SIZE = 32;
+const MAX_PALETTE_CACHE_ENTRIES = 512;
 const paletteCache = new Map<string, AmbientPalette>();
 const inflightPaletteRequests = new Map<string, Promise<AmbientPalette>>();
+
+function cachePalette(key: string, palette: AmbientPalette): void {
+  if (paletteCache.size >= MAX_PALETTE_CACHE_ENTRIES && !paletteCache.has(key)) {
+    const oldest = paletteCache.keys().next().value;
+    if (oldest !== undefined) {
+      paletteCache.delete(oldest);
+    }
+  }
+  paletteCache.set(key, palette);
+}
 
 let sharedCanvas: HTMLCanvasElement | null = null;
 let sharedCtx: CanvasRenderingContext2D | null = null;
@@ -288,7 +299,7 @@ export function extractPaletteFromImageElement(
     const { data } = ctx.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
     const palette = extractPaletteFromPixels(data, SAMPLE_SIZE, SAMPLE_SIZE);
     if (palette && cacheKey) {
-      paletteCache.set(cacheKey, palette);
+      cachePalette(cacheKey, palette);
     }
     return palette;
   } catch {

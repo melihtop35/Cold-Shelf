@@ -25,4 +25,5 @@ tauri = { version = "2", features = ["protocol-asset"] }
 dirs.workspace = true
 uuid.workspace = true
 chrono.workspace = true
+tokio = { version = "1", features = ["sync"] }
 ts-rs = { workspace = true, optional = true }

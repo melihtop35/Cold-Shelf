@@ -1,9 +1,10 @@
 use crate::commands::library::trigger_background_metadata_enrichment;
+use crate::diagnostics::append_log;
 use crate::state::AppState;
 use coldshelf_core::accounts::{
     amazon, ea, epic, gog, link_amazon_with_fallback, link_ea_session, link_epic_account,
     link_gog_account, link_playstation_session, link_steam_session, link_ubisoft_session,
-    link_xbox_session, playstation, ubisoft, xbox,
+    link_xbox_oauth_code, link_xbox_session, playstation, ubisoft, xbox,
 };
 use coldshelf_core::{ColdShelfCatalog, LinkedAccountInfo, StoreKind};
 use serde::Serialize;
@@ -13,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 const AUTH_CALLBACK_HOST: &str = "coldshelf.internal";
@@ -39,15 +41,44 @@ pub fn auth_session_dir(base_dir: &Path, store: StoreKind) -> PathBuf {
     base_dir.join("auth_sessions").join(store_slug(store))
 }
 
-/// Deletes the isolated WebView profile directory for `store` (called on Sign Out).
+/// Defers closing a secondary WebView window outside of WebView2's synchronous `on_navigation`
+/// callback to avoid re-entrant COM/navigation crashes on Windows.
+fn defer_close_webview(app: AppHandle, label: String) {
+    tauri::async_runtime::spawn(async move {
+        let _ = tauri::async_runtime::spawn_blocking(|| {
+            thread::sleep(Duration::from_millis(60));
+        })
+        .await;
+        let app_for_main = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(win) = app_for_main.get_webview_window(&label) {
+                let _ = win.close();
+            }
+        });
+    });
+}
+
+/// Closes any open auth window and safely retries wiping the WebView `data_directory`
+/// after WebView2 releases open file handles (called on Sign Out).
 pub fn wipe_auth_session_dir(app: &AppHandle, base_dir: &Path, store: StoreKind) {
     let label = auth_window_label(store);
-    if let Some(existing) = app.get_webview_window(&label) {
-        let _ = existing.close();
-    }
+    let app_for_close = app.clone();
+    let label_for_close = label.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(existing) = app_for_close.get_webview_window(&label_for_close) {
+            let _ = existing.close();
+        }
+    });
     let dir = auth_session_dir(base_dir, store);
     if dir.exists() {
-        let _ = fs::remove_dir_all(&dir);
+        thread::spawn(move || {
+            for _ in 0..8 {
+                if !dir.exists() || fs::remove_dir_all(&dir).is_ok() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(350));
+            }
+        });
     }
 }
 
@@ -256,7 +287,19 @@ fn playstation_init_script() -> &'static str {
         var q = new URLSearchParams();
         q.set('store', 'playstation');
         q.set('online_id', onlineId);
-        window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
+        if (window.fetch) {
+          window.fetch('https://ca.account.sony.com/api/v1/ssocookie', { credentials: 'include' })
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+              if (d && d.npsso) q.set('token', String(d.npsso));
+              window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
+            })
+            .catch(function () {
+              window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
+            });
+        } else {
+          window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
+        }
       }
     }
   }
@@ -275,7 +318,7 @@ fn finalize_auth_in_background(
     params: HashMap<String, String>,
     amazon_error_note: Option<String>,
 ) {
-    thread::spawn(move || {
+    tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let (amazon_paths, ea_paths, ubisoft_paths) = state
             .settings
@@ -340,15 +383,21 @@ fn finalize_auth_in_background(
                     .map_err(|e| e.to_string())
             }
             StoreKind::Xbox => {
-                let gamertag = params.get("gamertag").map(String::as_str);
-                let xuid = params.get("xuid").map(String::as_str);
-                let token = params.get("token").map(String::as_str);
-                let games = params.get("games").map(String::as_str);
                 let mut catalog = ColdShelfCatalog::open(&state.catalog_path)
                     .map_err(|e| e.to_string())?;
-                link_xbox_session(&mut catalog, gamertag, xuid, token, games)
-                    .map(|(info, _)| (info, false))
-                    .map_err(|e| e.to_string())
+                if let Some(code) = params.get("code").map(String::as_str).filter(|s| !s.is_empty()) {
+                    link_xbox_oauth_code(&mut catalog, code)
+                        .map(|(info, _)| (info, false))
+                        .map_err(|e| e.to_string())
+                } else {
+                    let gamertag = params.get("gamertag").map(String::as_str);
+                    let xuid = params.get("xuid").map(String::as_str);
+                    let token = params.get("token").map(String::as_str);
+                    let games = params.get("games").map(String::as_str);
+                    link_xbox_session(&mut catalog, gamertag, xuid, token, games)
+                        .map(|(info, _)| (info, false))
+                        .map_err(|e| e.to_string())
+                }
             }
             StoreKind::Playstation => {
                 let online_id = params.get("online_id").map(String::as_str);
@@ -367,6 +416,7 @@ fn finalize_auth_in_background(
         match result {
             Ok((info, is_fallback)) => {
                 if let Err(e) = state.upsert_linked_account(info.clone()) {
+                    append_log("ERROR", "auth_webview", &e);
                     emit_auth_result(
                         &app,
                         AccountAuthEventPayload {
@@ -394,6 +444,7 @@ fn finalize_auth_in_background(
                 );
             }
             Err(err) => {
+                append_log("WARN", "auth_webview", &format!("{}: {err}", store.as_str()));
                 emit_auth_result(
                     &app,
                     AccountAuthEventPayload {
@@ -409,9 +460,10 @@ fn finalize_auth_in_background(
 }
 
 /// Opens an isolated secondary Tauri WebviewWindow for official first-party store sign-in.
-pub fn open_store_login_webview(
-    app: &AppHandle,
-    state: &AppState,
+/// Must be called from an async command and never holds a `Mutex` guard across window creation.
+pub async fn open_store_login_webview(
+    app: AppHandle,
+    base_dir: PathBuf,
     store: StoreKind,
 ) -> Result<(), String> {
     if store == StoreKind::Manual {
@@ -420,11 +472,25 @@ pub fn open_store_login_webview(
 
     let label = auth_window_label(store);
     if let Some(existing) = app.get_webview_window(&label) {
-        let _ = existing.close();
+        let app_focus = app.clone();
+        let label_focus = label.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(win) = app_focus.get_webview_window(&label_focus) {
+                let _ = win.unminimize();
+                let _ = win.show();
+                let _ = win.set_focus();
+            }
+        });
+        let _ = existing;
+        return Ok(());
     }
 
-    let session_dir = auth_session_dir(&state.base_dir(), store);
-    fs::create_dir_all(&session_dir).map_err(|e| e.to_string())?;
+    let session_dir = auth_session_dir(&base_dir, store);
+    let session_dir_create = session_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || fs::create_dir_all(&session_dir_create))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
 
     let (title, start_url_str, init_script) = match store {
         StoreKind::Steam => (
@@ -459,7 +525,7 @@ pub fn open_store_login_webview(
         ),
         StoreKind::Xbox => (
             "ColdShelf — Sign in with Xbox",
-            xbox::login_url().to_owned(),
+            xbox::login_url(),
             Some(xbox_init_script()),
         ),
         StoreKind::Playstation => (
@@ -478,106 +544,138 @@ pub fn open_store_login_webview(
     let app_close = app.clone();
     let label_nav = label.clone();
 
-    let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(start_url))
-        .title(title)
-        .inner_size(980.0, 760.0)
-        .center()
-        .data_directory(session_dir)
-        .on_navigation(move |url| {
-            let url_str = url.as_str();
-            if url.host_str() == Some(AUTH_CALLBACK_HOST) {
-                if handled_nav.swap(true, Ordering::SeqCst) {
-                    return false;
-                }
-                let params: HashMap<String, String> = url
-                    .query_pairs()
-                    .map(|(k, v)| (k.into_owned(), v.into_owned()))
-                    .collect();
-                finalize_auth_in_background(app_nav.clone(), store, params, None);
-                if let Some(win) = app_nav.get_webview_window(&label_nav) {
-                    let _ = win.close();
-                }
-                return false;
-            }
-
-            if store == StoreKind::Gog {
-                if let Some(code) = gog::extract_code_from_redirect_url(url_str) {
-                    if handled_nav.swap(true, Ordering::SeqCst) {
-                        return false;
-                    }
-                    let mut params = HashMap::new();
-                    params.insert("code".to_owned(), code);
-                    finalize_auth_in_background(app_nav.clone(), StoreKind::Gog, params, None);
-                    if let Some(win) = app_nav.get_webview_window(&label_nav) {
-                        let _ = win.close();
-                    }
-                    return false;
-                }
-            }
-
-            if store == StoreKind::Amazon {
-                match amazon::extract_amazon_auth_result(url_str) {
-                    amazon::AmazonRedirectOutcome::Code(code) => {
+    let (tx, rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
+    let app_for_build = app.clone();
+    app.run_on_main_thread(move || {
+        let mut builder =
+            WebviewWindowBuilder::new(&app_for_build, &label, WebviewUrl::External(start_url))
+                .title(title)
+                .inner_size(980.0, 760.0)
+                .center()
+                .data_directory(session_dir)
+                .on_navigation(move |url| {
+                    let url_str = url.as_str();
+                    if url.host_str() == Some(AUTH_CALLBACK_HOST) {
                         if handled_nav.swap(true, Ordering::SeqCst) {
                             return false;
                         }
-                        let mut params = HashMap::new();
-                        params.insert("code".to_owned(), code);
-                        finalize_auth_in_background(
-                            app_nav.clone(),
-                            StoreKind::Amazon,
-                            params,
-                            None,
-                        );
-                        if let Some(win) = app_nav.get_webview_window(&label_nav) {
-                            let _ = win.close();
-                        }
+                        let params: HashMap<String, String> = url
+                            .query_pairs()
+                            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+                            .collect();
+                        finalize_auth_in_background(app_nav.clone(), store, params, None);
+                        defer_close_webview(app_nav.clone(), label_nav.clone());
                         return false;
                     }
-                    amazon::AmazonRedirectOutcome::Error(err_msg) => {
-                        if handled_nav.swap(true, Ordering::SeqCst) {
+
+                    if store == StoreKind::Gog {
+                        if let Some(code) = gog::extract_code_from_redirect_url(url_str) {
+                            if handled_nav.swap(true, Ordering::SeqCst) {
+                                return false;
+                            }
+                            let mut params = HashMap::new();
+                            params.insert("code".to_owned(), code);
+                            finalize_auth_in_background(
+                                app_nav.clone(),
+                                StoreKind::Gog,
+                                params,
+                                None,
+                            );
+                            defer_close_webview(app_nav.clone(), label_nav.clone());
                             return false;
                         }
-                        finalize_auth_in_background(
-                            app_nav.clone(),
-                            StoreKind::Amazon,
-                            HashMap::new(),
-                            Some(format!(
-                                "Amazon OAuth unavailable ({err_msg}); synced local Amazon Games catalog instead."
-                            )),
-                        );
-                        if let Some(win) = app_nav.get_webview_window(&label_nav) {
-                            let _ = win.close();
-                        }
-                        return false;
                     }
-                    amazon::AmazonRedirectOutcome::NotFinal => {}
-                }
+
+                    if store == StoreKind::Xbox {
+                        if let Some(code) = xbox::extract_oauth_code_from_redirect_url(url_str) {
+                            if handled_nav.swap(true, Ordering::SeqCst) {
+                                return false;
+                            }
+                            let mut params = HashMap::new();
+                            params.insert("code".to_owned(), code);
+                            finalize_auth_in_background(
+                                app_nav.clone(),
+                                StoreKind::Xbox,
+                                params,
+                                None,
+                            );
+                            defer_close_webview(app_nav.clone(), label_nav.clone());
+                            return false;
+                        }
+                    }
+
+                    if store == StoreKind::Amazon {
+                        match amazon::extract_amazon_auth_result(url_str) {
+                            amazon::AmazonRedirectOutcome::Code(code) => {
+                                if handled_nav.swap(true, Ordering::SeqCst) {
+                                    return false;
+                                }
+                                let mut params = HashMap::new();
+                                params.insert("code".to_owned(), code);
+                                finalize_auth_in_background(
+                                    app_nav.clone(),
+                                    StoreKind::Amazon,
+                                    params,
+                                    None,
+                                );
+                                defer_close_webview(app_nav.clone(), label_nav.clone());
+                                return false;
+                            }
+                            amazon::AmazonRedirectOutcome::Error(err_msg) => {
+                                if handled_nav.swap(true, Ordering::SeqCst) {
+                                    return false;
+                                }
+                                finalize_auth_in_background(
+                                    app_nav.clone(),
+                                    StoreKind::Amazon,
+                                    HashMap::new(),
+                                    Some(format!(
+                                        "Amazon OAuth unavailable ({err_msg}); synced local Amazon Games catalog instead."
+                                    )),
+                                );
+                                defer_close_webview(app_nav.clone(), label_nav.clone());
+                                return false;
+                            }
+                            amazon::AmazonRedirectOutcome::NotFinal => {}
+                        }
+                    }
+
+                    true
+                });
+
+        if let Some(script) = init_script {
+            builder = builder.initialization_script(script);
+        }
+
+        match builder.build() {
+            Ok(window) => {
+                window.on_window_event(move |event| {
+                    if matches!(
+                        event,
+                        WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed
+                    ) && !handled_close.swap(true, Ordering::SeqCst)
+                    {
+                        emit_auth_result(
+                            &app_close,
+                            AccountAuthEventPayload {
+                                store,
+                                status: "cancelled".to_owned(),
+                                account: None,
+                                message: None,
+                            },
+                        );
+                    }
+                });
+                let _ = tx.send(Ok(()));
             }
-
-            true
-        });
-
-    if let Some(script) = init_script {
-        builder = builder.initialization_script(script);
-    }
-
-    let window = builder.build().map_err(|e| e.to_string())?;
-    window.on_window_event(move |event| {
-        if let WindowEvent::Destroyed = event {
-            if !handled_close.load(Ordering::SeqCst) {
-                emit_auth_result(
-                    &app_close,
-                    AccountAuthEventPayload {
-                        store,
-                        status: "cancelled".to_owned(),
-                        account: None,
-                        message: None,
-                    },
-                );
+            Err(err) => {
+                append_log("ERROR", "auth_webview", &err.to_string());
+                let _ = tx.send(Err(err.to_string()));
             }
         }
-    });
+    })
+    .map_err(|e| e.to_string())?;
 
-    Ok(())
+    rx.await
+        .map_err(|_| "Auth window creation channel closed unexpectedly".to_owned())?
 }

@@ -147,21 +147,26 @@ export function ArchiveWizard({
 
   useEffect(() => {
     if (!activeJobId) return;
-    let unlistenProgress: (() => void) | undefined;
-    let unlistenFinish: (() => void) | undefined;
-    let unlistenError: (() => void) | undefined;
+    let disposed = false;
+    const unlisteners: Array<() => void> = [];
 
-    void (async () => {
-      unlistenProgress = await subscribeEvent<JobProgressEvent>(
-        "coldshelf://archive-progress",
-        (ev) => {
-          if (ev.jobId === activeJobId) setProgress(ev);
-        },
-      );
-      unlistenFinish = await subscribeEvent<{
-        jobId: string;
-        result: PackResult | VaultPackResult;
-      }>("coldshelf://job-finished", (ev) => {
+    const register = async <T,>(event: string, cb: (payload: T) => void) => {
+      const un = await subscribeEvent<T>(event, (payload) => {
+        if (!disposed) cb(payload);
+      });
+      if (disposed) {
+        un();
+      } else {
+        unlisteners.push(un);
+      }
+    };
+
+    void register<JobProgressEvent>("coldshelf://archive-progress", (ev) => {
+      if (ev.jobId === activeJobId) setProgress(ev);
+    });
+    void register<{ jobId: string; result: PackResult | VaultPackResult }>(
+      "coldshelf://job-finished",
+      (ev) => {
         if (ev.jobId === activeJobId) {
           if (isPackResult(ev.result)) {
             setSingleResult(ev.result);
@@ -171,22 +176,20 @@ export function ArchiveWizard({
           setActiveJobId(null);
           onArchivedSuccess();
         }
-      });
-      unlistenError = await subscribeEvent<{ jobId: string; error: string }>(
-        "coldshelf://job-error",
-        (ev) => {
-          if (ev.jobId === activeJobId) {
-            setError(ev.error);
-            setActiveJobId(null);
-          }
-        },
-      );
-    })();
+      },
+    );
+    void register<{ jobId: string; error: string }>("coldshelf://job-error", (ev) => {
+      if (ev.jobId === activeJobId) {
+        setError(ev.error);
+        setActiveJobId(null);
+      }
+    });
 
     return () => {
-      unlistenProgress?.();
-      unlistenFinish?.();
-      unlistenError?.();
+      disposed = true;
+      for (const un of unlisteners) {
+        un();
+      }
     };
   }, [activeJobId, onArchivedSuccess]);
 

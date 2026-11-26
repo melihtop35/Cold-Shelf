@@ -30,7 +30,7 @@ pub struct VaultArchiveJobRequest {
 }
 
 #[tauri::command]
-pub fn plan_vault_bundles_cmd(
+pub async fn plan_vault_bundles_cmd(
     state: State<'_, AppState>,
     target_mount_path: String,
     anchor_game_key: Option<String>,
@@ -41,47 +41,61 @@ pub fn plan_vault_bundles_cmd(
         .lock()
         .map(|s| s.clone())
         .map_err(|e| e.to_string())?;
-    let installed = scan_all_games(&scan_config_from_settings(&settings));
-    let metadata_map = ColdShelfCatalog::open(&state.catalog_path)
-        .and_then(|c| c.list_all_game_metadata())
-        .unwrap_or_default();
-    let volumes = list_classified_storage_volumes();
+    let cfg = scan_config_from_settings(&settings);
+    let catalog_path = state.catalog_path.clone();
 
-    let norm = |s: &str| s.replace('\\', "/").trim_end_matches('/').to_ascii_lowercase();
-    let target_norm = norm(&target_mount_path);
-    let target_volume = volumes
-        .iter()
-        .find(|v| norm(&v.mount_path) == target_norm)
-        .ok_or_else(|| format!("Removable volume '{}' not found.", target_mount_path))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let installed = scan_all_games(&cfg);
+        let metadata_map = ColdShelfCatalog::open(&catalog_path)
+            .and_then(|c| c.list_all_game_metadata())
+            .unwrap_or_default();
+        let volumes = list_classified_storage_volumes();
 
-    Ok(plan_vault_bundles(
-        target_volume,
-        &installed,
-        &metadata_map,
-        anchor_game_key.as_deref(),
-        compression_level,
-    ))
+        let norm = |s: &str| s.replace('\\', "/").trim_end_matches('/').to_ascii_lowercase();
+        let target_norm = norm(&target_mount_path);
+        let target_volume = volumes
+            .iter()
+            .find(|v| norm(&v.mount_path) == target_norm)
+            .ok_or_else(|| format!("Removable volume '{}' not found.", target_mount_path))?;
+
+        Ok(plan_vault_bundles(
+            target_volume,
+            &installed,
+            &metadata_map,
+            anchor_game_key.as_deref(),
+            compression_level,
+        ))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn inspect_coldshelf_vault_cmd(path: PathBuf) -> Result<VaultSummary, String> {
-    inspect_vault(&path).map_err(|e| e.to_string())
+pub async fn inspect_coldshelf_vault_cmd(path: PathBuf) -> Result<VaultSummary, String> {
+    tauri::async_runtime::spawn_blocking(move || inspect_vault(&path).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn start_vault_archive_job(
+pub async fn start_vault_archive_job(
     app: AppHandle,
     state: State<'_, AppState>,
     request: VaultArchiveJobRequest,
 ) -> Result<JobStartedDto, String> {
-    if let Some(blocked) = request.games.iter().find(|g| !g.store.is_archivable()) {
+    if let Some(blocked) = request.games.iter().find(|g| !g.is_archivable()) {
         return Err(format!(
-            "Vault archiving is currently disabled for {} titles ('{}').",
+            "Vault archiving is currently disabled for {} titles or OS-protected packages ('{}').",
             blocked.store.as_str(),
             blocked.title
         ));
     }
-    let vol = assert_eligible_archive_target(&request.vault_root).map_err(|e| e.to_string())?;
+    let vault_root_check = request.vault_root.clone();
+    let vol = tauri::async_runtime::spawn_blocking(move || {
+        assert_eligible_archive_target(&vault_root_check).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     let target_media_label = vol.label;
 
     let job_id = Uuid::new_v4().to_string();

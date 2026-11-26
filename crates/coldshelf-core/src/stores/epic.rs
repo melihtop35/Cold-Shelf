@@ -3,7 +3,10 @@
 use crate::error::Result;
 use crate::manifest::ArchiveManifest;
 use crate::model::{GameEntry, Platform, StoreKind, StoreManifestFormat, StoreManifestRef};
-use crate::stores::{calculate_dir_size, find_candidate_executable, RestorePostAction, StoreAdapter};
+use crate::stores::{
+    calculate_dir_size, find_candidate_executable, join_drive_root, RestorePostAction,
+    StoreAdapter,
+};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -18,6 +21,9 @@ struct EpicItemManifest {
     app_version_string: Option<String>,
     launch_executable: Option<String>,
     install_size: Option<u64>,
+    catalog_namespace: Option<String>,
+    catalog_item_id: Option<String>,
+    main_game_catalog_item_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -45,7 +51,10 @@ impl EpicAdapter {
         if cfg!(target_os = "windows") {
             if let Some(program_data) = std::env::var_os("ProgramData")
                 .map(PathBuf::from)
-                .or_else(|| std::env::var_os("SystemDrive").map(|sd| PathBuf::from(sd).join("ProgramData")))
+                .or_else(|| {
+                    std::env::var_os("SystemDrive")
+                        .map(|sd| join_drive_root(&sd, "ProgramData"))
+                })
             {
                 dirs_list.push(program_data.join(r"Epic\EpicGamesLauncher\Data\Manifests"));
                 dirs_list.push(
@@ -58,6 +67,63 @@ impl EpicAdapter {
             dirs_list.push(home.join(".config/epic/manifests"));
         }
         dirs_list
+    }
+
+    /// Looks up `(CatalogNamespace, CatalogItemId)` from local Epic `.item` manifests or `.egstore`.
+    pub fn read_item_catalog_ids(
+        app_name: &str,
+        install_path: Option<&Path>,
+    ) -> Option<(Option<String>, Option<String>)> {
+        for dir in Self::default_manifest_dirs() {
+            if !dir.is_dir() {
+                continue;
+            }
+            if let Ok(entries) = fs::read_dir(&dir) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if p.extension().and_then(|e| e.to_str()) == Some("item") {
+                        if let Ok(raw) = fs::read_to_string(&p) {
+                            if let Ok(item) = serde_json::from_str::<EpicItemManifest>(&raw) {
+                                if item.app_name.as_deref() == Some(app_name)
+                                    || item.catalog_item_id.as_deref() == Some(app_name)
+                                {
+                                    let item_id = item
+                                        .main_game_catalog_item_id
+                                        .or(item.catalog_item_id);
+                                    return Some((item.catalog_namespace, item_id));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(path) = install_path {
+            let egstore = path.join(".egstore");
+            if let Ok(entries) = fs::read_dir(egstore) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if p.extension().and_then(|e| e.to_str()) == Some("mancpn") {
+                        if let Ok(raw) = fs::read_to_string(&p) {
+                            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                                let ns = val
+                                    .get("CatalogNamespace")
+                                    .and_then(|v| v.as_str())
+                                    .map(ToOwned::to_owned);
+                                let cid = val
+                                    .get("CatalogItemId")
+                                    .and_then(|v| v.as_str())
+                                    .map(ToOwned::to_owned);
+                                if ns.is_some() || cid.is_some() {
+                                    return Some((ns, cid));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        None
     }
 
     fn parse_item_file(path: &Path) -> Option<GameEntry> {

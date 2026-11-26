@@ -220,9 +220,9 @@ pub fn pack_games_into_vault(
             "Select at least one game to pack into the Multi-Game Vault.".to_owned(),
         ));
     }
-    if let Some(blocked) = games.iter().find(|g| !g.store.is_archivable()) {
+    if let Some(blocked) = games.iter().find(|g| !g.is_archivable()) {
         return Err(ColdShelfError::StoreError(format!(
-            "Archiving is currently disabled for {} titles ('{}') to prevent platform compatibility issues.",
+            "Archiving is currently disabled for {} titles ('{}') or OS-protected packages to prevent platform compatibility issues.",
             blocked.store.as_str(),
             blocked.title
         )));
@@ -448,16 +448,22 @@ mod tests {
     fn blocks_vault_packing_for_xbox_and_playstation() {
         let tmp = tempdir().unwrap();
         let g_dir = tmp.path().join("ConsoleTitle");
+        let protected_xbox_dir = tmp.path().join("WindowsApps").join("ConsoleTitle");
         fs::create_dir_all(&g_dir).unwrap();
+        fs::create_dir_all(&protected_xbox_dir).unwrap();
         fs::write(g_dir.join("game.bin"), b"DATA").unwrap();
+        fs::write(protected_xbox_dir.join("game.bin"), b"DATA").unwrap();
 
-        for blocked_store in [StoreKind::Xbox, StoreKind::Playstation] {
+        for (blocked_store, install_path) in [
+            (StoreKind::Playstation, g_dir),
+            (StoreKind::Xbox, protected_xbox_dir),
+        ] {
             let game = GameEntry {
                 title: "Blocked Vault Title".to_owned(),
                 store: blocked_store,
                 store_app_id: "blk-1".to_owned(),
                 build_version: "1.0".to_owned(),
-                install_path: g_dir.clone(),
+                install_path,
                 install_dir_name: "ConsoleTitle".to_owned(),
                 executable_rel_path: None,
                 size_bytes: 4,

@@ -358,9 +358,9 @@ pub fn pack_archive(
     progress: Option<&dyn ProgressReporter>,
     cancel: Option<&AtomicBool>,
 ) -> Result<PackResult> {
-    if !game.store.is_archivable() {
+    if !game.is_archivable() {
         return Err(ColdShelfError::StoreError(format!(
-            "Archiving is currently disabled for {} titles to prevent platform compatibility issues.",
+            "Archiving is currently disabled for {} titles (or OS-protected WindowsApps packages) to prevent platform compatibility issues.",
             game.store.as_str()
         )));
     }
@@ -663,7 +663,9 @@ pub fn pack_archive(
         compressed_size_bytes,
         file_count: files.len() as u64,
         stream_blake3,
-        manifest: first_manifest.expect("at least one volume manifest"),
+        manifest: first_manifest.ok_or_else(|| {
+            ColdShelfError::InvalidPath("no volume manifest produced".to_owned())
+        })?,
     })
 }
 
@@ -674,30 +676,36 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
-    fn blocks_archiving_xbox_and_playstation_titles() {
+    fn blocks_archiving_protected_xbox_and_playstation_titles() {
         let tmp = tempdir().unwrap();
         let src = tmp.path().join("Game");
+        let protected_xbox_src = tmp.path().join("WindowsApps").join("XboxPkg");
         let out = tmp.path().join("Out");
         fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&protected_xbox_src).unwrap();
         fs::write(src.join("data.bin"), b"test").unwrap();
+        fs::write(protected_xbox_src.join("data.bin"), b"test").unwrap();
 
-        for blocked_store in [StoreKind::Xbox, StoreKind::Playstation] {
-            assert!(!blocked_store.is_archivable());
+        for (blocked_store, blocked_path) in [
+            (StoreKind::Playstation, src.clone()),
+            (StoreKind::Xbox, protected_xbox_src),
+        ] {
             let game = GameEntry {
                 title: "Blocked Title".to_owned(),
                 store: blocked_store,
                 store_app_id: "id-1".to_owned(),
                 build_version: "1.0".to_owned(),
-                install_path: src.clone(),
+                install_path: blocked_path.clone(),
                 install_dir_name: "Game".to_owned(),
                 executable_rel_path: None,
                 size_bytes: 4,
                 platform: Platform::current(),
             };
+            assert!(!game.is_archivable());
             let err = pack_archive(
                 &game,
                 &ArchiveJobOptions {
-                    source_dir: src.clone(),
+                    source_dir: blocked_path,
                     output_dir: out.clone(),
                     media_preset: MediaPreset::SingleDrive,
                     custom_volume_bytes: None,
@@ -721,6 +729,7 @@ mod tests {
             StoreKind::Amazon,
             StoreKind::Ea,
             StoreKind::Ubisoft,
+            StoreKind::Xbox,
             StoreKind::Manual,
         ] {
             assert!(allowed_store.is_archivable());

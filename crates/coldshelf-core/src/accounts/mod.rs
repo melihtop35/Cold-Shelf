@@ -91,6 +91,10 @@ fn secret_key_xbox_session() -> &'static str {
     "xbox_session_token"
 }
 
+fn secret_key_xbox_refresh() -> &'static str {
+    "xbox_refresh_token"
+}
+
 fn secret_key_playstation_session() -> &'static str {
     "playstation_session_token"
 }
@@ -320,7 +324,36 @@ pub fn link_ubisoft_session(
     )
 }
 
-/// Links an Xbox account from an authenticated Webview session (catalog-only; archiving disabled).
+/// Links an Xbox account via MSA OAuth2 authorization code -> XBL -> XSTS -> TitleHub
+/// and merges with local installed Xbox titles.
+pub fn link_xbox_oauth_code(
+    catalog: &mut ColdShelfCatalog,
+    auth_code: &str,
+) -> Result<(LinkedAccountInfo, Vec<OwnedCloudGame>)> {
+    let msa = xbox::exchange_msa_code(auth_code)?;
+    if let Some(ref refresh) = msa.refresh_token {
+        keyring_store::store_secret(secret_key_xbox_refresh(), refresh)?;
+    }
+    let xbl = xbox::authenticate_xbl_user(&msa.access_token)?;
+    let xsts = xbox::authorize_xsts(&xbl)?;
+    let cloud = xbox::fetch_titlehub_games(&xsts).unwrap_or_default();
+    let merged = xbox::reconcile_with_local(cloud);
+    catalog.replace_owned_games(StoreKind::Xbox, &merged)?;
+
+    let label = xsts.gamertag.unwrap_or(xsts.xuid);
+    let info = LinkedAccountInfo {
+        store: StoreKind::Xbox,
+        linked: true,
+        account_label: Some(label),
+        last_synced_at: Some(Utc::now()),
+        owned_count: merged.len(),
+        auth_mode: Some("oauth2_xsts".to_owned()),
+        status_note: None,
+    };
+    Ok((info, merged))
+}
+
+/// Links an Xbox account from an authenticated Webview session (reconciling local installs).
 pub fn link_xbox_session(
     catalog: &mut ColdShelfCatalog,
     gamertag: Option<&str>,
@@ -351,6 +384,15 @@ pub fn link_playstation_session(
 ) -> Result<(LinkedAccountInfo, Vec<OwnedCloudGame>)> {
     let parsed =
         playstation::parse_playstation_session_payload(online_id, account_id, access_token, games_json)?;
+    let cloud_games = if parsed.cloud_games.is_empty() {
+        parsed
+            .access_token
+            .as_deref()
+            .map(playstation::fetch_titles_with_npsso)
+            .unwrap_or_default()
+    } else {
+        parsed.cloud_games
+    };
     persist_webview_session(
         catalog,
         StoreKind::Playstation,
@@ -358,7 +400,7 @@ pub fn link_playstation_session(
         parsed.access_token.as_deref(),
         parsed.account_label,
         "PlayStation Account",
-        parsed.cloud_games,
+        cloud_games,
     )
 }
 
@@ -475,8 +517,24 @@ pub fn refresh_account(
             })
         }
         StoreKind::Xbox => {
-            let existing_cloud = cached_cloud_for_store(catalog, StoreKind::Xbox)?;
-            let merged = xbox::reconcile_with_local(existing_cloud);
+            let mut cloud = cached_cloud_for_store(catalog, StoreKind::Xbox)?;
+            if let Ok(Some(refresh)) = keyring_store::load_secret(secret_key_xbox_refresh()) {
+                if let Ok(msa) = xbox::refresh_msa_token(&refresh) {
+                    if let Some(ref new_ref) = msa.refresh_token {
+                        let _ = keyring_store::store_secret(secret_key_xbox_refresh(), new_ref);
+                    }
+                    if let Ok(xbl) = xbox::authenticate_xbl_user(&msa.access_token) {
+                        if let Ok(xsts) = xbox::authorize_xsts(&xbl) {
+                            if let Ok(fetched) = xbox::fetch_titlehub_games(&xsts) {
+                                if !fetched.is_empty() {
+                                    cloud = fetched;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let merged = xbox::reconcile_with_local(cloud);
             catalog.replace_owned_games(StoreKind::Xbox, &merged)?;
             Ok(LinkedAccountInfo {
                 last_synced_at: Some(Utc::now()),
@@ -485,7 +543,17 @@ pub fn refresh_account(
             })
         }
         StoreKind::Playstation => {
-            let existing_cloud = cached_cloud_for_store(catalog, StoreKind::Playstation)?;
+            let mut existing_cloud = cached_cloud_for_store(catalog, StoreKind::Playstation)?;
+            if existing_cloud.is_empty() {
+                if let Ok(Some(npsso)) = keyring_store::load_secret(secret_key_playstation_session())
+                {
+                    let fetched = playstation::fetch_titles_with_npsso(&npsso);
+                    if !fetched.is_empty() {
+                        catalog.replace_owned_games(StoreKind::Playstation, &fetched)?;
+                        existing_cloud = fetched;
+                    }
+                }
+            }
             Ok(LinkedAccountInfo {
                 last_synced_at: Some(Utc::now()),
                 owned_count: existing_cloud.len(),
@@ -518,7 +586,10 @@ pub fn unlink_account(
         StoreKind::Amazon => keyring_store::delete_secret(secret_key_amazon_refresh())?,
         StoreKind::Ea => keyring_store::delete_secret(secret_key_ea_session())?,
         StoreKind::Ubisoft => keyring_store::delete_secret(secret_key_ubisoft_session())?,
-        StoreKind::Xbox => keyring_store::delete_secret(secret_key_xbox_session())?,
+        StoreKind::Xbox => keyring_store::delete_secrets(&[
+            secret_key_xbox_session(),
+            secret_key_xbox_refresh(),
+        ])?,
         StoreKind::Playstation => keyring_store::delete_secret(secret_key_playstation_session())?,
         StoreKind::Manual => {}
     }

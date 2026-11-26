@@ -3,7 +3,10 @@
 use crate::error::Result;
 use crate::manifest::ArchiveManifest;
 use crate::model::{GameEntry, Platform, StoreKind, StoreManifestFormat, StoreManifestRef};
-use crate::stores::{calculate_dir_size, find_candidate_executable, RestorePostAction, StoreAdapter};
+use crate::stores::{
+    calculate_dir_size, find_candidate_executable, mounted_fixed_drive_roots, RestorePostAction,
+    StoreAdapter,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -49,6 +52,10 @@ impl UbisoftAdapter {
                     None,
                 ));
             }
+            for drive in mounted_fixed_drive_roots() {
+                entries.push((drive.join(r"Ubisoft Game Launcher\games"), None));
+                entries.push((drive.join("Ubisoft"), None));
+            }
         }
         if let Some(home) = dirs::home_dir() {
             entries.push((home.join("Games/Ubisoft"), None));
@@ -84,6 +91,17 @@ impl UbisoftAdapter {
 
     fn scan_game_dir(dir: &Path, registry_id: Option<&str>) -> Option<GameEntry> {
         if !dir.is_dir() {
+            return None;
+        }
+        let lower_dir = dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default();
+        if matches!(
+            lower_dir.as_str(),
+            "ubisoft game launcher" | "directx" | "vcredist" | "cache" | "logs" | "data"
+        ) {
             return None;
         }
         if registry_id.is_none() && !Self::has_ubisoft_marker(dir) {

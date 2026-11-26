@@ -21,59 +21,75 @@ pub fn get_oauth_urls() -> OAuthConfigUrls {
 }
 
 #[tauri::command]
-pub fn start_store_webview_login_cmd(
+pub async fn start_store_webview_login_cmd(
     app: AppHandle,
     state: State<'_, AppState>,
     store: StoreKind,
 ) -> Result<(), String> {
-    auth_webview::open_store_login_webview(&app, &state, store)
+    let base_dir = state.base_dir();
+    auth_webview::open_store_login_webview(app, base_dir, store).await
 }
 
 #[tauri::command]
-pub fn link_steam_account(
+pub async fn link_steam_account(
     app: AppHandle,
     state: State<'_, AppState>,
     steam_id64: String,
     api_key: String,
 ) -> Result<LinkedAccountInfo, String> {
-    let mut catalog = ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
-    let (info, _) =
-        accounts::link_steam_account(&mut catalog, &steam_id64, &api_key).map_err(|e| e.to_string())?;
+    let catalog_path = state.catalog_path.clone();
+    let (info, _) = tauri::async_runtime::spawn_blocking(move || {
+        let mut catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        accounts::link_steam_account(&mut catalog, &steam_id64, &api_key).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
     state.upsert_linked_account(info.clone())?;
     let _ = trigger_background_metadata_enrichment(&app, &state, false);
     Ok(info)
 }
 
 #[tauri::command]
-pub fn link_gog_account(
+pub async fn link_gog_account(
     app: AppHandle,
     state: State<'_, AppState>,
     auth_code: String,
 ) -> Result<LinkedAccountInfo, String> {
-    let mut catalog = ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
-    let (info, _) =
-        accounts::link_gog_account(&mut catalog, &auth_code).map_err(|e| e.to_string())?;
+    let catalog_path = state.catalog_path.clone();
+    let (info, _) = tauri::async_runtime::spawn_blocking(move || {
+        let mut catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        accounts::link_gog_account(&mut catalog, &auth_code).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
     state.upsert_linked_account(info.clone())?;
     let _ = trigger_background_metadata_enrichment(&app, &state, false);
     Ok(info)
 }
 
 #[tauri::command]
-pub fn link_epic_account(
+pub async fn link_epic_account(
     app: AppHandle,
     state: State<'_, AppState>,
     auth_code: String,
 ) -> Result<LinkedAccountInfo, String> {
-    let mut catalog = ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
-    let (info, _) =
-        accounts::link_epic_account(&mut catalog, &auth_code).map_err(|e| e.to_string())?;
+    let catalog_path = state.catalog_path.clone();
+    let (info, _) = tauri::async_runtime::spawn_blocking(move || {
+        let mut catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        accounts::link_epic_account(&mut catalog, &auth_code).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
     state.upsert_linked_account(info.clone())?;
     let _ = trigger_background_metadata_enrichment(&app, &state, false);
     Ok(info)
 }
 
 #[tauri::command]
-pub fn sync_single_account_cmd(
+pub async fn sync_single_account_cmd(
     app: AppHandle,
     state: State<'_, AppState>,
     store: StoreKind,
@@ -90,16 +106,22 @@ pub fn sync_single_account_cmd(
         .cloned()
         .ok_or_else(|| format!("Account for {:?} is not currently linked", store))?;
     let scan_config = scan_config_from_settings(&settings);
-    let mut catalog = ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
-    let refreshed = accounts::refresh_account(&mut catalog, &existing, &scan_config)
-        .map_err(|e| e.to_string())?;
+    let catalog_path = state.catalog_path.clone();
+
+    let refreshed = tauri::async_runtime::spawn_blocking(move || {
+        let mut catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        accounts::refresh_account(&mut catalog, &existing, &scan_config).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
     state.upsert_linked_account(refreshed.clone())?;
     let _ = trigger_background_metadata_enrichment(&app, &state, false);
     Ok(refreshed)
 }
 
 #[tauri::command]
-pub fn sync_all_accounts(
+pub async fn sync_all_accounts(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Vec<LinkedAccountInfo>, String> {
@@ -109,13 +131,22 @@ pub fn sync_all_accounts(
         .map(|s| s.clone())
         .map_err(|e| e.to_string())?;
     let scan_config = scan_config_from_settings(&settings);
-    let mut catalog = ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
-    let mut updated = Vec::new();
-    for acc in &settings.linked_accounts {
-        let res = accounts::refresh_account(&mut catalog, acc, &scan_config)
-            .map_err(|e| e.to_string())?;
-        updated.push(res);
-    }
+    let catalog_path = state.catalog_path.clone();
+    let linked = settings.linked_accounts.clone();
+
+    let updated = tauri::async_runtime::spawn_blocking(move || {
+        let mut catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for acc in &linked {
+            let res = accounts::refresh_account(&mut catalog, acc, &scan_config)
+                .map_err(|e| e.to_string())?;
+            out.push(res);
+        }
+        Ok::<Vec<LinkedAccountInfo>, String>(out)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
     let mut new_settings = settings;
     new_settings.linked_accounts = updated.clone();
     state.persist_settings(new_settings)?;
@@ -124,7 +155,7 @@ pub fn sync_all_accounts(
 }
 
 #[tauri::command]
-pub fn unlink_account(
+pub async fn unlink_account(
     app: AppHandle,
     state: State<'_, AppState>,
     store: StoreKind,
@@ -138,8 +169,14 @@ pub fn unlink_account(
         .find(|a| a.store == store)
         .and_then(|a| a.account_label.clone());
 
-    let catalog = ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
-    accounts::unlink_account(&catalog, store, label.as_deref()).map_err(|e| e.to_string())?;
+    let catalog_path = state.catalog_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        accounts::unlink_account(&catalog, store, label.as_deref()).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
     auth_webview::wipe_auth_session_dir(&app, &state.base_dir(), store);
     state.remove_linked_account(store)?;
     Ok(())

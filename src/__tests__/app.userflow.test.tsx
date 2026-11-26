@@ -714,35 +714,62 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
     expect(screen.getByText(/Advanced \/ Manual Token Fallback/i)).toBeInTheDocument();
   });
 
-  it("Flow 9b: Xbox and PlayStation games are browsable in Library but archiving is strictly disabled", async () => {
+  it("Flow 9b: Protected WindowsApps Xbox and PlayStation games disable archiving while readable GDK Xbox games remain archivable", async () => {
     const baseImpl = mockInvoke.getMockImplementation()!;
     mockInvoke.mockImplementation(async (cmd: string, args: Record<string, unknown> = {}) => {
       if (cmd === "get_unified_library") {
         return [
           {
-            title: "Halo Infinite",
+            title: "Protected Xbox Title",
             store: "xbox",
-            storeAppId: "Microsoft.Halo",
+            storeAppId: "Microsoft.Protected",
             buildVersion: "1.0.0",
-            installPath: "C:\\XboxGames\\Halo Infinite",
-            installDirName: "Halo Infinite",
+            installPath: "C:\\Program Files\\WindowsApps\\Microsoft.Protected_1.0",
+            installDirName: "Microsoft.Protected_1.0",
             executableRelPath: null,
             sizeBytes: 0,
             platform: "windows",
             status: { installed: true, archivedOnShelf: false, ownedCloudOnly: false },
             shelfArchives: [],
             installedGame: {
-              title: "Halo Infinite",
+              title: "Protected Xbox Title",
               store: "xbox",
-              storeAppId: "Microsoft.Halo",
+              storeAppId: "Microsoft.Protected",
               buildVersion: "1.0.0",
-              installPath: "C:\\XboxGames\\Halo Infinite",
-              installDirName: "Halo Infinite",
+              installPath: "C:\\Program Files\\WindowsApps\\Microsoft.Protected_1.0",
+              installDirName: "Microsoft.Protected_1.0",
               executableRelPath: null,
               sizeBytes: 0,
               platform: "windows",
             },
             metadata: null,
+            archivalBlockedReason: "protected_xbox_package",
+          },
+          {
+            title: "Halo Infinite",
+            store: "xbox",
+            storeAppId: "9PP5G1F0C2B6",
+            buildVersion: "1.0.0",
+            installPath: "C:\\XboxGames\\Halo Infinite",
+            installDirName: "Halo Infinite",
+            executableRelPath: "Content/Halo.exe",
+            sizeBytes: 5_000_000_000,
+            platform: "windows",
+            status: { installed: true, archivedOnShelf: false, ownedCloudOnly: false },
+            shelfArchives: [],
+            installedGame: {
+              title: "Halo Infinite",
+              store: "xbox",
+              storeAppId: "9PP5G1F0C2B6",
+              buildVersion: "1.0.0",
+              installPath: "C:\\XboxGames\\Halo Infinite",
+              installDirName: "Halo Infinite",
+              executableRelPath: "Content/Halo.exe",
+              sizeBytes: 5_000_000_000,
+              platform: "windows",
+            },
+            metadata: null,
+            archivalBlockedReason: null,
           },
           {
             title: "Bloodborne",
@@ -758,19 +785,29 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
             shelfArchives: [],
             installedGame: null,
             metadata: null,
+            archivalBlockedReason: "catalog_only_store",
           },
         ];
       }
       return baseImpl(cmd, args);
     });
 
+    const user = userEvent.setup();
     render(<App />);
-    await screen.findByRole("heading", { name: "Halo Infinite" });
-    expect(screen.queryByRole("button", { name: /Archive to Cold Storage/i })).toBeNull();
-    const disabledBtn = screen.getByRole("button", {
-      name: /Archiving disabled for this store \(Catalog only\)/i,
-    });
-    expect(disabledBtn).toBeDisabled();
+    await screen.findByRole("heading", { level: 2, name: "Bloodborne" });
+    expect(screen.getByRole("button", { name: /Archiving disabled for this store \(Catalog only\)/i })).toBeDisabled();
+
+    // Protected WindowsApps Xbox title cannot be archived directly
+    expect(screen.queryByRole("button", { name: /Archive to Cold Storage: Protected Xbox Title/i })).toBeNull();
+    await user.click(screen.getByRole("button", { name: /Protected Xbox Title/i }));
+    expect(
+      await screen.findByRole("button", { name: /Protected WindowsApps \/ OS-Encrypted Package/i }),
+    ).toBeDisabled();
+
+    // Readable GDK Xbox title CAN be archived
+    expect(
+      screen.getByRole("button", { name: /Archive to Cold Storage: Halo Infinite/i }),
+    ).toBeEnabled();
   });
 
   it("Flow 10: Interactive Print Studio exports persistent PDF and exposes Open PDF & Show in Folder actions", async () => {

@@ -154,6 +154,22 @@
   - [x] Build split interactive studio UI (`GamePickerSidebar`, live 2D/3D `BoxArtSvgCanvas` with drag-to-pan framing, `CustomizationInspector` with Auto-Design Smart Reset, `SavedDesignsGallery`) with 100% EN/TR i18n parity.
 - [x] **2.9.C Verification Gates:** Pass unit/integration tests (`tempfile::tempdir()` only), UTF-8 Turkish PDF tests across all 6 templates, SQLite `print_designs` CRUD, `npm run typecheck`, `npm test`, `npm run build`, `cargo test --workspace -j 1`, and `cargo clippy --workspace --all-targets -- -D warnings`.
 
+### Phase 2.10 — Crash Root-Cause Audit, Stability/Performance Optimization, Extended Store Fix & Multi-Source Metadata Engine
+- [x] **2.10.A Crash Audit, WebView2 Auth Hardening, Async Offloading & Frontend Stability:**
+  - [x] Harden `src-tauri/src/auth_webview.rs` (async commands, deferred close via `run_on_main_thread`, duplicate window focus, `CloseRequested`/`Destroyed` cleanup, safe `data_directory` retry wipe, explicit 15–25s HTTP timeouts).
+  - [x] Convert blocking Tauri I/O, SQLite, registry, network, and PDF commands to `async fn` + `tauri::async_runtime::spawn_blocking`, eliminate non-test `.unwrap()`/`.expect()` panics, configure SQLite `WAL` + `busy_timeout(5000ms)`, and install panic hook + rotating `<app_log_dir>/coldshelf.log`.
+  - [x] Add themed `ErrorBoundary` + `window.onerror`/`unhandledrejection` traps, StrictMode-safe `subscribeEvent` unlisten cleanup, 200ms metadata event batching, RAF `setState` deduplication in `useGamepad`/`useInputMode`, 100ms debounced 32x32 canvas palette sampling, and safe `<img>` error fallbacks.
+- [x] **2.10.B Extended Store Discovery & Xbox PC Fix (`Xbox`, `EA`, `Ubisoft`, `PlayStation`):**
+  - [x] Fix Windows `SystemDrive` root joining (`C:` -> `C:\`) across `xbox.rs`, `ea.rs`, `gog.rs`, `epic.rs` and implement 3-tier dynamic Xbox discovery (`.GamingRoot` `RGBX` UTF-16LE pointer across all mounted fixed volumes + `GamingServices`/Appx registry + readable GDK vs OS-protected/encrypted `WindowsApps` capability).
+  - [x] Upgrade Xbox Live MSA OAuth2 -> XBL -> XSTS -> TitleHub sync (`accounts/xbox.rs`) and audit EA, Ubisoft, and PlayStation (`accounts/playstation.rs` NPSSO fallback + catalog-only) adapters.
+- [x] **2.10.C High-Accuracy Multi-Source Keyless Metadata Engine (`coldshelf-core::metadata`):**
+  - [x] Enforce Identity-First rules (Steam Exact-ID lock exhausting local flat/hashed `librarycache` + official CDN chain + `appdetails`; Epic GraphQL native lookup; Xbox DisplayCatalog `bigIds`; GOG `api.gog.com`; Amazon `ProductDetails.sqlite`).
+  - [x] Build `metadata/matcher.rs` anti-mismatch scorer (`>= 0.65` confidence threshold, generic algorithmic acronym/initialism matching, demo/OST/DLC penalties, reject unrelated matches) across Steam, Epic GraphQL, GOG Catalog, Microsoft DisplayCatalog, PCGamingWiki Cargo, Wikipedia, and optional SteamGridDB.
+  - [x] Bump `CURRENT_METADATA_SCHEMA_VERSION = 2` (invalidating stale mis-matched unlocked cache entries on open) and add non-intrusive Playnite-style **Fix Match** modal with `user_locked = true`.
+- [x] **2.10.D Verification Gates & Read-Only Host Audit:**
+  - [x] Pass Xbox `.GamingRoot`/`MicrosoftGame.config`/protected-package tests, Steam exact-ID fallback test, anti-mismatch & acronym scorer tests, SQLite WAL & schema invalidation tests, and Vitest ErrorBoundary/StrictMode/Fix-Match tests (`tempfile::tempdir()` only).
+  - [x] Run strictly read-only `coldshelf scan --json` host audit, regenerate `ipc-types.ts`, pass `typecheck`/`test`/`build`/`cargo test`/`clippy`, and document root causes + fixes in `PROGRESS.md`.
+
 ---
 
 ## Phase 3 — Hardware Ecosystem & Direct Optical Burning *(DO NOT IMPLEMENT YET)*

@@ -1,7 +1,7 @@
 # ColdShelf System Architecture (`ARCHITECTURE.md`)
 
-**Architecture Version:** `1.2`  
-**Status:** Phase 2.9 Complete  
+**Architecture Version:** `1.3`  
+**Status:** Phase 2.10 Active  
 
 ---
 
@@ -48,18 +48,24 @@ crates/coldshelf-core/src/
 ├── model.rs          # StoreKind, Platform, MediaPreset, GameEntry, ArchivePlan, etc. (ts-rs annotated)
 ├── manifest.rs       # coldshelf.toml v1.0/v1.1 parser, serializer, validator
 ├── stores/
-│   ├── mod.rs        # StoreAdapter trait & unified GameScanner aggregator
+│   ├── mod.rs        # StoreAdapter trait, dynamic Windows volume helpers & GameScanner aggregator
 │   ├── steam.rs      # Clean-room VDF/ACF parser & .acf restore writer
 │   ├── gog.rs        # Clean-room goggame-*.info scanner & restorer
-│   ├── epic.rs       # Clean-room LauncherInstalled.dat / .egstore scanner
+│   ├── epic.rs       # Clean-room LauncherInstalled.dat / .egstore / .item scanner
 │   ├── amazon.rs     # Clean-room Amazon Games local SQLite scanner (Phase 2.1)
+│   ├── ea.rs         # Clean-room EA App / Origin installerdata.xml scanner
+│   ├── ubisoft.rs    # Clean-room Ubisoft Connect uplay_install.state / registry scanner
+│   ├── xbox.rs       # 3-tier dynamic .GamingRoot + GamingServices/Appx + readable-vs-protected Xbox scanner
+│   ├── playstation.rs# Cloud/console catalog-only PlayStation Store adapter
 │   └── manual.rs     # Arbitrary DRM-free folder adapter
 ├── storage/          # Strict dynamic OS-level removable vs fixed media classifier (Phase 2.1)
-├── catalog/          # Local SQLite ColdShelf Catalog: shelf_archives, owned_games, game_metadata, print_designs
-├── accounts/         # OS-keyring credentials, Steam session webapi token, GOG/Epic/Amazon PKCE OAuth flows
+├── catalog/          # Local SQLite (WAL + 5s busy_timeout) ColdShelf Catalog: shelf_archives, owned_games, game_metadata (v2 schema), print_designs
+├── accounts/         # OS-keyring credentials, Steam/EA/Ubisoft/PSN sessions, GOG/Epic/Amazon/Xbox Live OAuth flows
 ├── metadata/
-│   ├── mod.rs        # Unified 3-tier keyless metadata & artwork pipeline + archive embedder
-│   └── providers.rs  # Shared HTTP/cache helpers, Tier 1 local cache, Steam/GOG parsers, pluggable SteamGridDB
+│   ├── mod.rs        # Identity-first multi-source keyless metadata & artwork pipeline + interactive search/lock
+│   ├── matcher.rs    # Anti-mismatch candidate scorer (>= 0.65 gate, generic acronym/initialism & demo/DLC penalties)
+│   ├── providers.rs  # Tier 1 flat/hashed Steam librarycache, Steam/GOG/SteamGridDB parsers & HTTP helpers
+│   └── providers_extended.rs # Microsoft DisplayCatalog, Epic GraphQL, PCGamingWiki Cargo, Wikipedia & Amazon local providers
 ├── artwork/
 │   └── mod.rs        # Thin compatibility facade re-exporting unified metadata/artwork APIs
 ├── print_studio/
@@ -96,19 +102,19 @@ crates/coldshelf-cli/src/
 └── commands/         # Modular command handlers (mod.rs, scan.rs, archive.rs, vault.rs, restore.rs, media.rs)
 
 src-tauri/src/
-├── lib.rs            # Tauri v2 builder, protocol-asset & command registration
+├── lib.rs            # Tauri v2 builder, panic hook setup, protocol-asset & async command registration
+├── diagnostics.rs    # Panic hook & rotating local crash/frontend error log (<app_log_dir>/coldshelf.log)
 ├── state.rs          # Persisted AppSettings (including printOutputDir) & thread-safe AppState
 ├── watcher.rs        # Removable media & ISO polling watcher
-├── auth_webview.rs   # Isolated per-store secondary WebviewWindow OAuth/Session broker (coldshelf.internal callback)
-└── commands/         # Modular IPC command handlers (mod.rs, library.rs, archive.rs, restore.rs, vault.rs, storage.rs, accounts.rs, media.rs)
+├── auth_webview.rs   # Hardened per-store WebviewWindow OAuth/Session broker (deferred close, duplicate focus, retry wipe)
+└── commands/         # Async spawn_blocking IPC command handlers (mod.rs, library.rs, archive.rs, restore.rs, vault.rs, storage.rs, accounts.rs, media.rs)
 ```
 
 ---
 
 ## 3. Clean-Room Store Adapter Contracts
 
-> **Legal Guardrail:** Every adapter is 100% original Rust written strictly from publicly observable local filesystem manifest schemas. **No GPL or C# launcher code may ever be referenced or copied.**  
-> **Out of Scope:** Xbox / Microsoft Store / UWP encrypted packages are explicitly excluded.
+> **Legal Guardrail:** Every adapter is 100% original Rust written strictly from publicly observable local filesystem manifest schemas and public registry keys. **No GPL or C# launcher code may ever be referenced or copied.**
 
 ### 3.1 `StoreAdapter` Trait (Core Contract)
 Each store adapter implements:
@@ -123,10 +129,19 @@ Each store adapter implements:
 | Store | Discovery Paths (Defaults) | Manifest Files Parsed | Restore Injection & Post-Action |
 | :--- | :--- | :--- | :--- |
 | **Steam** | Win: Registry `HKCU\Software\Valve\Steam` / `Program Files (x86)\Steam`<br/>Linux/Deck: `~/.local/share/Steam`, `~/.steam/steam`, Flatpak Steam | `steamapps/libraryfolders.vdf` + `steamapps/appmanifest_<appid>.acf` | Extract game files into `<library>/steamapps/common/<installdir>`, write clean `appmanifest_<appid>.acf` preserving `appid`, `installdir`, `buildid` (`StateFlags = "4"` or `"1026"` for verification), and offer `steam://validate/<appid>` trigger or Steam restart prompt. |
-| **GOG** | Win: `HKLM\SOFTWARE\WOW6432Node\GOG.com\Games\*`, `C:\GOG Games`<br/>Linux: `~/GOG Games`, user-configured paths | `goggame-*.info` (JSON) inside game folder | Extract directly as self-contained playable folder. No DRM login required. |
-| **Epic Games** | Win: `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests\*.item` & `LauncherInstalled.dat`<br/>Linux: user-configured / standard `.egstore` metadata where present | `.item` JSON / `LauncherInstalled.dat` / `.egstore` | Extract files to target directory; preserve `.egstore` if present and provide clean Epic verification/import instructions (or write `.item` entry when Epic manifest dir is writable). |
+| **GOG** | Win: `HKLM\SOFTWARE\WOW6432Node\GOG.com\Games\*`, `<SystemDrive>\GOG Games`<br/>Linux: `~/GOG Games`, user-configured paths | `goggame-*.info` (JSON) inside game folder | Extract directly as self-contained playable folder. No DRM login required. |
+| **Epic Games** | Win: `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests\*.item` & `LauncherInstalled.dat`<br/>Linux: user-configured / standard `.egstore` metadata where present | `.item` JSON (`CatalogNamespace`/`CatalogItemId`/`DisplayName`) / `LauncherInstalled.dat` / `.egstore` | Extract files to target directory; preserve `.egstore` if present and provide clean Epic verification/import instructions. |
 | **Amazon Games** | Win: `%LOCALAPPDATA%\Amazon Games\Data\Games\Sql\GameInstallInfo.sqlite` & `ProductDetails.sqlite` | Read-only SQLite `DbSet` & `game_product_info` JSON | Extract directly as standalone folder and surface install metadata guidance. |
+| **EA App / Origin** | Win: `HKLM\SOFTWARE\{WOW6432Node\,}EA Games`, `Origin Games`, `Electronic Arts\EA Desktop` + all fixed drives `\EA Games`, `\Origin Games` | `__Installer/installerdata.xml` (`contentID`, `gameTitle`, `gameVersion`, `filePath`) | Extract to target directory and instruct EA App to locate/verify folder. |
+| **Ubisoft Connect** | Win: `HKLM\SOFTWARE\{WOW6432Node\,}Ubisoft\Launcher\Installs\*` + all fixed drives `\Ubisoft Game Launcher\games` | `uplay_install.state`, `uplay_install.manifest`, `upc_install.manifest` | Extract to target directory and offer `uplay://launch/<id>/0` + 'Locate installed game' guidance. |
+| **Xbox / PC Game Pass** | Tier 1: All fixed drives `.GamingRoot` (`RGBX` + UTF-16LE root) & `\XboxGames`<br/>Tier 2: `HKLM\SOFTWARE\Microsoft\GamingServices\{PackageRepository\Root, GameConfig}` & `HKCU\...\AppModel\Repository\Packages` | `Content\MicrosoftGame.config` / `AppxManifest.xml` (`StoreId`, `Identity`, `ShellVisuals`, `ExecutableList`; filters DLC `<MainPackageDependency>`) | Tier 3 capability check: readable unencrypted GDK packages are archivable; OS-protected/encrypted `WindowsApps` packages are listed with real status & `protected_xbox_package` archival notice without crashing. |
+| **PlayStation (PSN)** | Cloud/console owned library only (via Webview session; no Windows local install scan) | PSN Webview session / NPSSO sync | Catalog & Print Studio only (`catalog_only_store`; archiving disabled). |
 | **Manual / DRM-Free** | User-selected local folder | User-supplied title, relative executable, and version tag | Extract directly to target folder and surface launch executable path. |
+
+### 3.3 Crash Prevention, Concurrency & Multi-Source Metadata Guardrails (Phase 2.10)
+- **Non-Blocking IPC & Hardened WebView2 Lifecycle:** Heavy IPC commands run inside `tauri::async_runtime::spawn_blocking`. Secondary auth `WebviewWindow` instances never close synchronously inside `on_navigation` (deferred via async dispatch + `run_on_main_thread`), focus existing windows instead of colliding on duplicate labels, resolve `cancelled` cleanly on `CloseRequested`/`Destroyed`, retry `data_directory` wipe after window handle release, and enforce `15–25s` HTTP timeouts.
+- **SQLite Concurrency & Diagnostics:** `ColdShelfCatalog` enables `WAL` journal mode + `5000ms` `busy_timeout`. Unhandled Rust panics and frontend `ErrorBoundary`/`window.onerror` traps log to rotating `<app_log_dir>/coldshelf.log`.
+- **Identity-First Multi-Source Metadata Engine:** Known store IDs (`Steam` numeric AppID, `Xbox` 12-char `StoreId`, `Epic` namespace/item, `GOG` product ID, `Amazon` local `ProductDetails.sqlite`) resolve natively first without cross-store drift. Cross-store searches query Steam, Epic GraphQL, GOG Catalog, Microsoft DisplayCatalog, PCGamingWiki Cargo, Wikipedia, and optional SteamGridDB, gated by `metadata::matcher::score_candidate >= 0.65` (with generic algorithmic acronym/initialism matching and demo/OST/DLC penalties). `CURRENT_METADATA_SCHEMA_VERSION = 2` invalidates stale unlocked records, while user-selected **Fix Match** overrides lock via `user_locked = true`.
 
 ### 3.3 Strict Dynamic Removable Media Policy (Phase 2.1)
 - ColdShelf NEVER hardcodes drive letters, mount paths, or volume labels.
@@ -172,6 +187,8 @@ Each store adapter implements:
 | **2.9** | `extract_box_art_palette_cmd` / `generate_qr_matrix_cmd` | `{ imagePath }` / `{ payload }` | `BoxArtPalette` / `QrMatrixDto` | Computes WCAG-compliant artwork palette and shared SVG/PDF vector QR matrix. |
 | **2.9** | `save_print_design_cmd` / `list_saved_print_designs_cmd` / `delete_print_design_cmd` | `{ design, pdfPath? }` / `{ designId }` | `SavedPrintDesign` / `SavedPrintDesign[]` / `bool` | Full SQLite CRUD for Print Studio `print_designs` history gallery. |
 | **2.9** | `export_box_art_pdf_cmd` / `open_path_in_os_cmd` / `reveal_path_in_folder_cmd` | `BoxArtExportRequest` / `{ path }` | `BoxArtExportResult` / `void` | Exports UTF-8 300 DPI vector PDF to persistent folder, records design, and opens PDF or OS file explorer. |
+| **2.10** | `search_metadata_candidates_cmd` / `apply_metadata_match_cmd` | `{ query, store? }` / `{ gameKey, candidate }` | `MetadataSearchCandidate[]` / `GameRichMetadata` | Searches scored multi-source metadata providers and locks user-chosen match (`user_locked = true`). |
+| **2.10** | `log_frontend_error_cmd` | `{ source, message, stack? }` | `void` | Appends frontend ErrorBoundary / unhandled exceptions to rotating `coldshelf.log`. |
 
 ### 4.2 Event Streams (`listen`)
 

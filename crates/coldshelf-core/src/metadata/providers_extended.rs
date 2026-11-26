@@ -1,0 +1,727 @@
+//! Extended keyless metadata providers:
+//! - Microsoft Store DisplayCatalog (`displaycatalog.mp.microsoft.com`)
+//! - Epic Games Public Store GraphQL (`graphql.epicgames.com/graphql`)
+//! - GOG Exact-ID Product API (`api.gog.com/products/{id}`)
+//! - Amazon Local `ProductDetails.sqlite` Artwork Extractor
+//! - PCGamingWiki Cargo API (`pcgamingwiki.com/w/api.php`)
+//! - Wikipedia Public Search + Summary API fallback
+
+use crate::metadata::matcher::{score_candidate, MIN_MATCH_CONFIDENCE};
+use crate::metadata::providers::percent_encode;
+use crate::model::MetadataSearchCandidate;
+use rusqlite::{Connection, OpenFlags};
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+fn normalize_url(raw: &str) -> Option<String> {
+    let t = raw.trim();
+    if t.is_empty() {
+        return None;
+    }
+    if t.starts_with("//") {
+        Some(format!("https:{t}"))
+    } else if t.starts_with("http://") || t.starts_with("https://") {
+        Some(t.to_owned())
+    } else {
+        None
+    }
+}
+
+fn extract_year(raw: &str) -> Option<String> {
+    for win in raw.as_bytes().windows(4) {
+        if win.iter().all(|b| b.is_ascii_digit()) {
+            if let Ok(s) = std::str::from_utf8(win) {
+                if let Ok(y) = s.parse::<u16>() {
+                    if (1970..=2099).contains(&y) {
+                        return Some(s.to_owned());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn strip_html(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut in_tag = false;
+    for ch in raw.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => {
+                in_tag = false;
+                out.push(' ');
+            }
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    out.replace("&quot;", "\"")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Parses Microsoft Store DisplayCatalog `v7.0/products` JSON for a product.
+pub fn parse_microsoft_displaycatalog_json(
+    json_str: &str,
+    query_title: Option<&str>,
+) -> Option<MetadataSearchCandidate> {
+    let val: serde_json::Value = serde_json::from_str(json_str).ok()?;
+    let product = val.get("Products")?.as_array()?.first()?;
+    let product_id = product
+        .get("ProductId")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    let localized = product
+        .get("LocalizedProperties")
+        .and_then(|v| v.as_array())
+        .and_then(|a| a.first())?;
+
+    let title = localized
+        .get("ProductTitle")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())?
+        .to_owned();
+    let description = localized
+        .get("ShortDescription")
+        .or_else(|| localized.get("ProductDescription"))
+        .and_then(|v| v.as_str())
+        .map(strip_html)
+        .filter(|s| !s.is_empty());
+    let developer = localized
+        .get("DeveloperName")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+    let publisher = localized
+        .get("PublisherName")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+
+    let release_year = product
+        .get("MarketProperties")
+        .and_then(|v| v.as_array())
+        .and_then(|a| a.first())
+        .and_then(|m| m.get("OriginalReleaseDate"))
+        .and_then(|v| v.as_str())
+        .and_then(extract_year);
+
+    let genres = product
+        .get("Properties")
+        .and_then(|p| p.get("Categories"))
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .take(4)
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let mut cover_url = None;
+    let mut hero_url = None;
+    let mut logo_url = None;
+    if let Some(images) = localized.get("Images").and_then(|v| v.as_array()) {
+        for purpose in ["Poster", "BoxArt", "Tile"] {
+            if cover_url.is_none() {
+                cover_url = images.iter().find_map(|img| {
+                    let p = img.get("ImagePurpose").and_then(|v| v.as_str())?;
+                    if p.eq_ignore_ascii_case(purpose) {
+                        img.get("Uri").and_then(|v| v.as_str()).and_then(normalize_url)
+                    } else {
+                        None
+                    }
+                });
+            }
+        }
+        for purpose in ["SuperHeroArt", "BrandedKeyArt", "TitledHeroArt"] {
+            if hero_url.is_none() {
+                hero_url = images.iter().find_map(|img| {
+                    let p = img.get("ImagePurpose").and_then(|v| v.as_str())?;
+                    if p.eq_ignore_ascii_case(purpose) {
+                        img.get("Uri").and_then(|v| v.as_str()).and_then(normalize_url)
+                    } else {
+                        None
+                    }
+                });
+            }
+        }
+        logo_url = images.iter().find_map(|img| {
+            let p = img.get("ImagePurpose").and_then(|v| v.as_str())?;
+            if p.eq_ignore_ascii_case("Logo") {
+                img.get("Uri").and_then(|v| v.as_str()).and_then(normalize_url)
+            } else {
+                None
+            }
+        });
+    }
+
+    let confidence = match query_title {
+        Some(q) => score_candidate(q, &title),
+        None => 1.0,
+    };
+
+    Some(MetadataSearchCandidate {
+        provider: "microsoft_store".to_owned(),
+        provider_id: product_id,
+        title,
+        release_year,
+        developer,
+        publisher,
+        description,
+        genres,
+        cover_url,
+        hero_url,
+        logo_url,
+        confidence,
+    })
+}
+
+/// Fetches exact Microsoft Store DisplayCatalog metadata by 12-char `StoreId` (`bigIds`).
+pub fn fetch_microsoft_store_by_id(
+    client: &reqwest::blocking::Client,
+    store_id: &str,
+) -> Option<MetadataSearchCandidate> {
+    let trimmed = store_id.trim();
+    if trimmed.len() != 12 || !trimmed.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return None;
+    }
+    let url = format!(
+        "https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds={}&market=US&languages=en-US",
+        percent_encode(trimmed)
+    );
+    let body = client.get(&url).send().ok()?.text().ok()?;
+    parse_microsoft_displaycatalog_json(&body, None)
+}
+
+/// Searches Microsoft Store keyless autosuggest + DisplayCatalog for scored game candidates.
+pub fn search_microsoft_store(
+    client: &reqwest::blocking::Client,
+    query: &str,
+) -> Vec<MetadataSearchCandidate> {
+    let url = format!(
+        "https://displaycatalog.mp.microsoft.com/v7.0/productFamilies/autosuggest?market=US&languages=en-US&query={}&productFamilyNames=Games",
+        percent_encode(query)
+    );
+    let Ok(body) = client.get(&url).send().and_then(|r| r.text()) else {
+        return Vec::new();
+    };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(&body) else {
+        return Vec::new();
+    };
+    let Some(results) = val.get("Results").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+
+    let mut out = Vec::new();
+    for group in results {
+        let Some(products) = group.get("Products").and_then(|v| v.as_array()) else {
+            continue;
+        };
+        for prod in products.iter().take(4) {
+            let Some(pid) = prod.get("ProductId").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let title_hint = prod.get("Title").and_then(|v| v.as_str()).unwrap_or("");
+            if !title_hint.is_empty() && score_candidate(query, title_hint) < 0.45 {
+                continue;
+            }
+            let prod_url = format!(
+                "https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds={}&market=US&languages=en-US",
+                percent_encode(pid)
+            );
+            if let Some(detail_body) = client.get(&prod_url).send().ok().and_then(|r| r.text().ok())
+            {
+                if let Some(cand) = parse_microsoft_displaycatalog_json(&detail_body, Some(query)) {
+                    out.push(cand);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Parses Epic Games Public Store GraphQL `Catalog.searchStore` JSON response.
+pub fn parse_epic_graphql_json(
+    json_str: &str,
+    query: &str,
+    namespace_hint: Option<&str>,
+) -> Vec<MetadataSearchCandidate> {
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(json_str) else {
+        return Vec::new();
+    };
+    let Some(elements) = val
+        .get("data")
+        .and_then(|d| d.get("Catalog"))
+        .and_then(|c| c.get("searchStore"))
+        .and_then(|s| s.get("elements"))
+        .and_then(|e| e.as_array())
+    else {
+        return Vec::new();
+    };
+
+    let mut out = Vec::new();
+    for el in elements {
+        let Some(title) = el
+            .get("title")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        let ns = el.get("namespace").and_then(|v| v.as_str()).unwrap_or("");
+        let id = el.get("id").and_then(|v| v.as_str()).unwrap_or(ns);
+        let ns_match = namespace_hint.is_some_and(|h| !h.is_empty() && h == ns);
+        let mut confidence = score_candidate(query, title);
+        if ns_match {
+            confidence = 1.0;
+        }
+
+        let description = el
+            .get("description")
+            .and_then(|v| v.as_str())
+            .map(strip_html)
+            .filter(|s| !s.is_empty());
+        let developer = el
+            .get("developer")
+            .and_then(|v| v.as_str())
+            .or_else(|| {
+                el.get("seller")
+                    .and_then(|s| s.get("name"))
+                    .and_then(|v| v.as_str())
+            })
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned);
+        let publisher = el
+            .get("publisher")
+            .and_then(|v| v.as_str())
+            .or_else(|| {
+                el.get("seller")
+                    .and_then(|s| s.get("name"))
+                    .and_then(|v| v.as_str())
+            })
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned);
+        let release_year = el
+            .get("effectiveDate")
+            .and_then(|v| v.as_str())
+            .and_then(extract_year);
+
+        let mut cover_url = None;
+        let mut hero_url = None;
+        let mut logo_url = None;
+        if let Some(images) = el.get("keyImages").and_then(|v| v.as_array()) {
+            for kind in ["DieselGameBoxTall", "OfferImageTall", "Thumbnail"] {
+                if cover_url.is_none() {
+                    cover_url = images.iter().find_map(|img| {
+                        let k = img.get("type").and_then(|v| v.as_str())?;
+                        if k == kind {
+                            img.get("url").and_then(|v| v.as_str()).and_then(normalize_url)
+                        } else {
+                            None
+                        }
+                    });
+                }
+            }
+            for kind in ["DieselGameBox", "OfferImageWide", "DieselStoreFrontWide"] {
+                if hero_url.is_none() {
+                    hero_url = images.iter().find_map(|img| {
+                        let k = img.get("type").and_then(|v| v.as_str())?;
+                        if k == kind {
+                            img.get("url").and_then(|v| v.as_str()).and_then(normalize_url)
+                        } else {
+                            None
+                        }
+                    });
+                }
+            }
+            logo_url = images.iter().find_map(|img| {
+                let k = img.get("type").and_then(|v| v.as_str())?;
+                if k == "DieselGameBoxLogo" {
+                    img.get("url").and_then(|v| v.as_str()).and_then(normalize_url)
+                } else {
+                    None
+                }
+            });
+        }
+
+        out.push(MetadataSearchCandidate {
+            provider: "epic_graphql".to_owned(),
+            provider_id: if ns.is_empty() { id.to_owned() } else { format!("{ns}:{id}") },
+            title: title.to_owned(),
+            release_year,
+            developer,
+            publisher,
+            description,
+            genres: Vec::new(),
+            cover_url,
+            hero_url,
+            logo_url,
+            confidence,
+        });
+    }
+    out
+}
+
+/// Queries Epic Games' keyless public GraphQL store catalog.
+pub fn search_epic_store_catalog(
+    client: &reqwest::blocking::Client,
+    query: &str,
+    namespace_hint: Option<&str>,
+) -> Vec<MetadataSearchCandidate> {
+    let gql = serde_json::json!({
+        "query": "query searchStoreQuery($keywords: String!, $count: Int, $country: String!, $locale: String) { Catalog { searchStore(keywords: $keywords, count: $count, country: $country, locale: $locale, category: \"games/edition/base|software/edition/base|games/edition\") { elements { title id namespace description effectiveDate seller { name } keyImages { type url } } } } }",
+        "variables": {
+            "keywords": query,
+            "count": 8,
+            "country": "US",
+            "locale": "en-US"
+        }
+    });
+    let Ok(resp) = client
+        .post("https://graphql.epicgames.com/graphql")
+        .json(&gql)
+        .send()
+    else {
+        return Vec::new();
+    };
+    if !resp.status().is_success() {
+        return Vec::new();
+    }
+    let Ok(body) = resp.text() else {
+        return Vec::new();
+    };
+    parse_epic_graphql_json(&body, query, namespace_hint)
+}
+
+/// Resolves exact-ID GOG product metadata via `api.gog.com/products/{id}`.
+pub fn fetch_gog_product_by_id(
+    client: &reqwest::blocking::Client,
+    product_id: &str,
+) -> Option<MetadataSearchCandidate> {
+    let trimmed = product_id.trim();
+    if trimmed.is_empty() || !trimmed.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let url = format!("https://api.gog.com/products/{trimmed}?expand=description");
+    let body = client.get(&url).send().ok()?.text().ok()?;
+    let val: serde_json::Value = serde_json::from_str(&body).ok()?;
+    let title = val
+        .get("title")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())?
+        .to_owned();
+    let description = val
+        .get("description")
+        .and_then(|d| d.get("lead").or_else(|| d.get("full")))
+        .and_then(|v| v.as_str())
+        .map(strip_html)
+        .filter(|s| !s.is_empty());
+    let release_year = val
+        .get("release_date")
+        .and_then(|v| v.as_str())
+        .and_then(extract_year);
+    let images = val.get("images");
+    let cover_url = images
+        .and_then(|i| i.get("logo2x").or_else(|| i.get("logo")))
+        .and_then(|v| v.as_str())
+        .and_then(normalize_url);
+    let hero_url = images
+        .and_then(|i| i.get("background"))
+        .and_then(|v| v.as_str())
+        .and_then(normalize_url);
+
+    Some(MetadataSearchCandidate {
+        provider: "gog_product".to_owned(),
+        provider_id: trimmed.to_owned(),
+        title,
+        release_year,
+        developer: None,
+        publisher: None,
+        description,
+        genres: Vec::new(),
+        cover_url,
+        hero_url,
+        logo_url: None,
+        confidence: 1.0,
+    })
+}
+
+/// Amazon Games local `ProductDetails.sqlite` extracted artwork & description metadata.
+#[derive(Debug, Clone, Default)]
+pub struct AmazonLocalMeta {
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub developer: Option<String>,
+    pub publisher: Option<String>,
+    pub cover_url: Option<String>,
+    pub hero_url: Option<String>,
+    pub icon_url: Option<String>,
+}
+
+/// Reads Amazon Games local `ProductDetails.sqlite` (`game_product_info`) for `product_id`.
+pub fn resolve_amazon_local_metadata(
+    product_id: &str,
+    custom_paths: &[PathBuf],
+) -> Option<AmazonLocalMeta> {
+    let mut dirs_to_check = BTreeSet::new();
+    if let Some(local_data) = dirs::data_local_dir() {
+        dirs_to_check.insert(
+            local_data
+                .join("Amazon Games")
+                .join("Data")
+                .join("Games")
+                .join("Sql"),
+        );
+    }
+    for p in custom_paths {
+        dirs_to_check.insert(p.clone());
+    }
+
+    for dir in dirs_to_check {
+        let db = dir.join("ProductDetails.sqlite");
+        if !db.is_file() {
+            continue;
+        }
+        let Ok(conn) = Connection::open_with_flags(
+            &db,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        ) else {
+            continue;
+        };
+        let Ok(raw): rusqlite::Result<Vec<u8>> = conn.query_row(
+            "SELECT value FROM game_product_info WHERE key = ?1",
+            rusqlite::params![product_id],
+            |r| r.get(0),
+        ) else {
+            continue;
+        };
+        let Ok(val) = serde_json::from_slice::<serde_json::Value>(&raw) else {
+            continue;
+        };
+        let product = val.get("Product").unwrap_or(&val);
+        let detail = product.get("ProductDetail").unwrap_or(product);
+        let details_inner = detail.get("Details").unwrap_or(detail);
+
+        let title = val
+            .get("ProductTitle")
+            .or_else(|| product.get("Title"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned);
+        let description = details_inner
+            .get("ShortDescription")
+            .or_else(|| details_inner.get("Description"))
+            .and_then(|v| v.as_str())
+            .map(strip_html)
+            .filter(|s| !s.is_empty());
+        let developer = details_inner
+            .get("Developer")
+            .and_then(|v| v.as_str())
+            .map(ToOwned::to_owned);
+        let publisher = details_inner
+            .get("Publisher")
+            .and_then(|v| v.as_str())
+            .map(ToOwned::to_owned);
+        let cover_url = details_inner
+            .get("BoxArtUrl")
+            .or_else(|| detail.get("IconUrl"))
+            .and_then(|v| v.as_str())
+            .and_then(normalize_url);
+        let hero_url = details_inner
+            .get("BackgroundUrl1")
+            .or_else(|| details_inner.get("HeroUrl"))
+            .and_then(|v| v.as_str())
+            .and_then(normalize_url);
+        let icon_url = detail
+            .get("IconUrl")
+            .and_then(|v| v.as_str())
+            .and_then(normalize_url);
+
+        return Some(AmazonLocalMeta {
+            title,
+            description,
+            developer,
+            publisher,
+            cover_url,
+            hero_url,
+            icon_url,
+        });
+    }
+    None
+}
+
+/// Parses PCGamingWiki Cargo API JSON response (`cargoquery`) into scored candidates.
+pub fn parse_pcgamingwiki_cargo_json(
+    json_str: &str,
+    query: &str,
+) -> Vec<MetadataSearchCandidate> {
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(json_str) else {
+        return Vec::new();
+    };
+    let Some(rows) = val.get("cargoquery").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+
+    let mut out = Vec::new();
+    for row in rows {
+        let Some(title_obj) = row.get("title") else {
+            continue;
+        };
+        let Some(title) = title_obj
+            .get("Title")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        let confidence = score_candidate(query, title);
+        let steam_id = title_obj
+            .get("Steam AppID")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let cover_url = title_obj
+            .get("Cover URL")
+            .and_then(|v| v.as_str())
+            .and_then(normalize_url)
+            .or_else(|| {
+                steam_id.map(|id| {
+                    format!(
+                        "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/library_600x900.jpg"
+                    )
+                })
+            });
+        let developer = title_obj
+            .get("Developers")
+            .and_then(|v| v.as_str())
+            .map(|s| s.split(',').next().unwrap_or(s).trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let publisher = title_obj
+            .get("Publishers")
+            .and_then(|v| v.as_str())
+            .map(|s| s.split(',').next().unwrap_or(s).trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let release_year = title_obj
+            .get("Released")
+            .and_then(|v| v.as_str())
+            .and_then(extract_year);
+
+        out.push(MetadataSearchCandidate {
+            provider: "pcgamingwiki".to_owned(),
+            provider_id: steam_id.unwrap_or(title).to_owned(),
+            title: title.to_owned(),
+            release_year,
+            developer,
+            publisher,
+            description: None,
+            genres: Vec::new(),
+            cover_url,
+            hero_url: None,
+            logo_url: None,
+            confidence,
+        });
+    }
+    out
+}
+
+/// Queries the keyless PCGamingWiki Cargo API (`Infobox_game`).
+pub fn search_pcgamingwiki(
+    client: &reqwest::blocking::Client,
+    query: &str,
+) -> Vec<MetadataSearchCandidate> {
+    let safe_where: String = query
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == ' ')
+        .collect();
+    let trimmed = safe_where.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    let where_clause = format!("_pageName LIKE '%{trimmed}%'");
+    let url = format!(
+        "https://www.pcgamingwiki.com/w/api.php?action=cargoquery&tables=Infobox_game&fields=_pageName%3DTitle,Cover_URL,Developers,Publishers,Released,Steam_AppID,GOGcom_ID&where={}&limit=6&format=json",
+        percent_encode(&where_clause)
+    );
+    let Ok(body) = client.get(&url).send().and_then(|r| r.text()) else {
+        return Vec::new();
+    };
+    parse_pcgamingwiki_cargo_json(&body, query)
+}
+
+/// Optional keyless Wikipedia search + REST summary fallback strictly gated by `MIN_MATCH_CONFIDENCE`.
+pub fn search_wikipedia_fallback(
+    client: &reqwest::blocking::Client,
+    query: &str,
+) -> Option<MetadataSearchCandidate> {
+    let search_url = format!(
+        "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch={}%20video%20game&srlimit=3&format=json",
+        percent_encode(query)
+    );
+    let body = client.get(&search_url).send().ok()?.text().ok()?;
+    let val: serde_json::Value = serde_json::from_str(&body).ok()?;
+    let hits = val.get("query")?.get("search")?.as_array()?;
+
+    for hit in hits {
+        let raw_title = hit.get("title").and_then(|v| v.as_str())?;
+        let cleaned_title = raw_title
+            .trim_end_matches(" (video game)")
+            .trim_end_matches(" (game)")
+            .trim();
+        let confidence = score_candidate(query, cleaned_title);
+        if confidence < MIN_MATCH_CONFIDENCE {
+            continue;
+        }
+        let summary_url = format!(
+            "https://en.wikipedia.org/api/rest_v1/page/summary/{}",
+            percent_encode(raw_title)
+        );
+        let summary_body = client.get(&summary_url).send().ok()?.text().ok()?;
+        let s_val: serde_json::Value = serde_json::from_str(&summary_body).ok()?;
+        let description = s_val
+            .get("extract")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned);
+        let cover_url = s_val
+            .get("thumbnail")
+            .and_then(|t| t.get("source"))
+            .and_then(|v| v.as_str())
+            .and_then(normalize_url);
+        return Some(MetadataSearchCandidate {
+            provider: "wikipedia".to_owned(),
+            provider_id: raw_title.to_owned(),
+            title: cleaned_title.to_owned(),
+            release_year: None,
+            developer: None,
+            publisher: None,
+            description,
+            genres: Vec::new(),
+            cover_url,
+            hero_url: None,
+            logo_url: None,
+            confidence,
+        });
+    }
+    None
+}

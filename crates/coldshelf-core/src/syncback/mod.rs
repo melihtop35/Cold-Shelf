@@ -177,9 +177,9 @@ pub fn apply_sync_back(
     progress: Option<&dyn ProgressReporter>,
     cancel: Option<&AtomicBool>,
 ) -> Result<SyncBackResult> {
-    if !game.store.is_archivable() {
+    if !game.is_archivable() {
         return Err(ColdShelfError::StoreError(format!(
-            "Sync-Back is currently disabled for {} titles.",
+            "Sync-Back is currently disabled for {} titles or OS-protected packages.",
             game.store.as_str()
         )));
     }

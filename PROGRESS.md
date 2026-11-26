@@ -264,3 +264,50 @@ Chronological log of architectural decisions, implementation milestones, verific
 - `npm test` (Vitest): **3 test files, 17 tests passed** (`i18n.parity.test.ts` 100% EN/TR key parity, `ambientPalette.test.ts` 7 tests, `app.userflow.test.tsx` Flows 1–10).
 - `npm run build`: exit 0 (`dist/` built cleanly in `2.60s`).
 - Host safety verified: zero writes outside workspace / `tempfile::tempdir()`.
+
+---
+
+## Phase 2.10 — Crash Root-Cause Audit, Stability/Performance Optimization, Extended Store Fix & Multi-Source Metadata Engine
+
+### 1. Crash & Stability Root-Cause Report (Part A)
+1. **WebView2 Auth Login Crash (`src-tauri/src/auth_webview.rs`, `commands/accounts.rs`):**
+   - **Root Cause:** Synchronous `win.close()` inside `WebviewWindowBuilder::on_navigation` caused re-entrant Windows WebView2 COM navigation panics; duplicate `open_store_login_webview` calls raced on the same `data_directory` while WebView2 still held file handles; and `wipe_auth_session_dir` could fail silently under active locks.
+   - **Fix:** Made auth commands `async fn`, focused an already-open auth window instead of rebuilding on duplicate label, deferred `win.close()` via `defer_close_webview` (`60ms` delay + `app_handle.run_on_main_thread(...)`), cleanly resolved pending receivers on `WindowEvent::CloseRequested`/`Destroyed`, retried `wipe_auth_session_dir` up to 8×350ms, and enforced explicit `15–25s` HTTP timeouts across OAuth/XBL/XSTS/TitleHub/PSN requests.
+2. **Main-Thread IPC Blocking & SQLite Contention (`src-tauri/src/commands/*`, `crates/coldshelf-core/src/catalog/mod.rs`):**
+   - **Root Cause:** Blocking SQLite queries, Windows registry/filesystem walks, HTTP metadata enrichment, and PDF generation ran synchronously inside Tauri commands on the GUI thread, while SQLite lacked `WAL` mode and `busy_timeout`.
+   - **Fix:** Converted blocking IPC commands (`accounts`, `library`, `storage`, `media`, `restore`, `archive`, `vault`) to `async fn` + `tauri::async_runtime::spawn_blocking`; configured `WAL` journal mode, `synchronous = NORMAL`, and `busy_timeout(5000ms)` in `catalog/mod.rs`.
+3. **Non-Test Panics & Diagnostics (`archive/mod.rs`, `print_studio/pdf_vector.rs`, `src-tauri/src/diagnostics.rs`):**
+   - **Root Cause:** Remaining non-test `.expect()` / `.unwrap()` calls could panic on malformed/missing inputs, and crashes left no local trace.
+   - **Fix:** Eliminated all non-test `.unwrap()` / `.expect()` calls across `crates/coldshelf-core/src` and `src-tauri/src`, replacing them with structured `Result` / `.unwrap_or(...)` fallbacks; installed a global Rust panic hook + 2 MiB rotating `<app_log_dir>/coldshelf.log` and `log_frontend_error_cmd`.
+4. **Frontend Crashes, Render Storms & Memory Churn (`src/`):**
+   - **Root Cause:** Unhandled component/async errors blanked the screen; React 19 StrictMode could leak `listen()` unlisteners; unbatched `coldshelf://metadata-updated` triggered full library re-renders; `useInputMode` / `useGamepad` dispatched redundant `setState` calls inside `requestAnimationFrame`; and full-resolution poster sampling in `ambientPalette.ts` stressed canvas memory.
+   - **Fix:** Added themed `ErrorBoundary` wrapping root + views, global `window.error` & `unhandledrejection` traps, StrictMode-safe `subscribeEvent`, `200ms` metadata update batching, RAF `setState` equality guards + proper cleanup, `100ms` debounced `32×32` offscreen canvas palette extraction with in-memory URL caching, `loading="lazy"` + `decoding="async"` posters, and safe `<img>` `onError` guards.
+
+### 2. Xbox & Extended Store Detection Audit (Part B)
+- **Root Causes Found:**
+  1. `PathBuf::from(env::var_os("SystemDrive")).join("XboxGames")` produced drive-relative `C:XboxGames` instead of `C:\XboxGames` across `xbox.rs`, `ea.rs`, `gog.rs`, and `epic.rs`.
+  2. `XboxAdapter` ignored `.GamingRoot` (`"RGBX"` magic + UTF-16LE relative folder pointer) across mounted fixed volumes.
+  3. `XboxAdapter` did not query `HKLM\SOFTWARE\Microsoft\GamingServices\{PackageRepository\Root, GameConfig}` or `HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages` for `WindowsApps`/protected installs.
+- **Fixes Applied (`stores/mod.rs`, `stores/xbox.rs`, `stores/{ea,ubisoft,epic,gog}.rs`, `accounts/{xbox,playstation}.rs`):**
+  - Added `join_drive_root` + dynamic `mounted_fixed_drive_roots()` (`GetLogicalDriveStringsW` / `GetDriveTypeW == DRIVE_FIXED`).
+  - Implemented 3-tier dynamic Xbox discovery (`.GamingRoot` `RGBX` parsing, `MicrosoftGame.config` + `AppxManifest.xml` parsing with `ms-resource:` indirect string fallback and DLC/framework exclusion, GamingServices/AppModel registry discovery, and `inspect_xbox_archival_capability` separating readable GDK folders from OS-protected `WindowsApps`/EFS packages without panicking).
+  - Updated `StoreKind::is_archivable()` / `GameEntry::is_archivable()` and `UnifiedGameEntry.archival_blocked_reason` (`"protected_xbox_package"` vs `"catalog_only_store"`).
+  - Upgraded Xbox Live MSA OAuth2 -> XBL -> XSTS -> TitleHub flow (`accounts/xbox.rs`) and hardened PSN NPSSO session fallback + catalog-only modeling (`accounts/playstation.rs`).
+- **Live Read-Only Host Discovery Audit (`cargo run -p coldshelf-cli -- scan --json`):**
+  - Detected **16 installed games total** with zero writes to host drives/directories:
+    - **Xbox (3):** `DOOM: The Dark Ages` (`9PH9X0760B0T`, `112033269174` B), `Minecraft Dungeons II` (`9P5786PJB9RP`, `9746835424` B), `Minecraft Launcher` (`9PGW18NPBZV5`, `6488638` B) — while cleanly excluding `DOOM- The Dark Ages Void DOOM Slayer Skin` DLC, `GameSave`, and system UWP packages.
+    - **Steam (8), Epic (2), GOG (1), Amazon (1), EA (1: `EA SPORTS FC 27`, `16425884`, `75926575292` B)**.
+
+### 3. High-Accuracy Multi-Source Keyless Metadata Engine (Part C)
+- Built `crates/coldshelf-core/src/metadata/matcher.rs` (`MIN_MATCH_CONFIDENCE = 0.65`, generic algorithmic acronym/initialism matching, demo/OST/DLC penalties, zero-overlap rejection) and `providers_extended.rs` (Microsoft Store DisplayCatalog `bigIds`, Epic GraphQL, GOG Catalog `api.gog.com`, Amazon `ProductDetails.sqlite`, PCGamingWiki Cargo, Wikipedia).
+- Enforced Steam Exact-ID Lock (flat + hashed `librarycache/<appid>/<hash>/` -> Steam CDN chain -> `appdetails` — never falling back to fuzzy search on another title), native Xbox/Epic/GOG/Amazon lookup paths, and scored cross-store fallback.
+- Bumped `CURRENT_METADATA_SCHEMA_VERSION = 2` (auto-invalidating unlocked stale entries on startup while preserving user overrides) and added the non-intrusive Playnite-style **Fix Match** modal (`search_metadata_candidates_cmd` / `apply_metadata_match_cmd` setting `user_locked = true`) with full EN/TR i18n parity.
+
+### 4. Final Verification Gates (PASSED — 2026-11-26)
+- `cargo clippy --workspace --all-targets -- -D warnings`: exit 0 (`0 errors, 0 warnings`).
+- `cargo test --workspace -j 1`: **72 Rust tests passed, 0 failed** (`65` `coldshelf-core` unit tests + `5` `roundtrip` integration tests + `2` `ipc_contract` tests verifying `src/types/generated/ipc-types.ts` parity).
+- Non-test `.unwrap()` / `.expect()` audit across `crates/coldshelf-core/src` and `src-tauri/src`: **0 occurrences**.
+- `npm run typecheck`: exit 0 (`0 errors`).
+- `npm test` (Vitest): **4 test files, 21 tests passed** (`ambientPalette.test.ts` 7, `i18n.parity.test.ts` 1, `stability.and.fixmatch.test.tsx` 3, `app.userflow.test.tsx` 10).
+- `npm run build`: exit 0 (`dist/` built cleanly in `2.81s`).
+- Host safety verified: zero writes outside workspace / `tempfile::tempdir()`.

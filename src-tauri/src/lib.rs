@@ -1,20 +1,25 @@
 pub mod auth_webview;
 pub mod commands;
+pub mod diagnostics;
 pub mod state;
 mod watcher;
 
 use state::AppState;
+use tauri::Manager;
 
 /// Launches the Tauri v2 desktop application.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .manage(AppState::load())
         .setup(|app| {
+            let log_dir = app.path().app_log_dir().ok();
+            diagnostics::init_diagnostics(log_dir);
             watcher::spawn_media_watcher(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            diagnostics::log_frontend_error_cmd,
             commands::get_app_info,
             commands::get_settings,
             commands::save_settings,
@@ -26,6 +31,8 @@ pub fn run() {
             commands::library::start_metadata_enrichment_cmd,
             commands::library::get_game_metadata_cmd,
             commands::library::resolve_single_game_metadata_cmd,
+            commands::library::search_metadata_candidates_cmd,
+            commands::library::apply_metadata_match_cmd,
             commands::storage::advise_media_cmd,
             commands::storage::recommend_best_fit_cmd,
             commands::storage::list_storage_devices,
@@ -67,7 +74,10 @@ pub fn run() {
             commands::vault::plan_vault_bundles_cmd,
             commands::vault::start_vault_archive_job,
             commands::vault::inspect_coldshelf_vault_cmd,
-        ])
-        .run(tauri::generate_context!())
-        .expect("error while running ColdShelf Tauri application");
+        ]);
+
+    if let Err(err) = builder.run(tauri::generate_context!()) {
+        diagnostics::append_log("FATAL", "tauri_run", &err.to_string());
+        eprintln!("ColdShelf application error: {err}");
+    }
 }

@@ -15,9 +15,11 @@ import { useTranslation } from "react-i18next";
 import {
   addManualGame,
   formatBytes,
+  isGameArchivable,
   isStoreArchivable,
   type CatalogStats,
   type GameEntry,
+  type GameRichMetadata,
   type StoreKind,
   type UnifiedGameEntry,
 } from "../types/ipc";
@@ -29,6 +31,7 @@ import {
 } from "../utils/ambientPalette";
 import { resolveCachedImageDataUrl, useCachedImageDataUrl } from "../utils/artworkCache";
 import { playConsoleSelectSound } from "../utils/soundFx";
+import { FixMetadataModal } from "./FixMetadataModal";
 import { StatsHeroStrip } from "./StatsHeroStrip";
 
 type StatusFilter = "all" | "installed" | "shelf" | "cloud";
@@ -54,6 +57,7 @@ interface LibraryViewProps {
   ) => void;
   onRestoreArchivePath: (path: string) => void;
   onPrintBoxArt: (game: UnifiedGameEntry) => void;
+  onMetadataMatched?: (metadata: GameRichMetadata) => void;
 }
 
 function gameKey(g: UnifiedGameEntry): string {
@@ -136,6 +140,10 @@ const PosterCard = memo(function PosterCard({
   }, []);
 
   const coverUrl = useCachedImageDataUrl(isNearViewport ? coverPath : null);
+  const [imgFailed, setImgFailed] = useState(false);
+  useEffect(() => {
+    setImgFailed(false);
+  }, [coverUrl]);
   const firstShelf = game.shelfArchives[0];
 
   // Fallback extraction when coverPath is absent but hero/icon artwork exists
@@ -215,7 +223,7 @@ const PosterCard = memo(function PosterCard({
         }}
         className="relative aspect-[2/3] w-full overflow-hidden bg-[#181B22] text-left focus:outline-none"
       >
-        {coverUrl ? (
+        {coverUrl && !imgFailed ? (
           <img
             ref={imgRef}
             src={coverUrl}
@@ -223,6 +231,7 @@ const PosterCard = memo(function PosterCard({
             decoding="async"
             loading="lazy"
             onLoad={handleImgLoad}
+            onError={() => setImgFailed(true)}
             className="h-full w-full object-cover"
           />
         ) : (
@@ -270,7 +279,7 @@ const PosterCard = memo(function PosterCard({
           </p>
         </div>
 
-        {game.installedGame && isStoreArchivable(game.store) ? (
+        {game.installedGame && isGameArchivable(game) ? (
           <button
             type="button"
             onClick={() => onArchiveGame(game.installedGame!)}
@@ -312,6 +321,7 @@ export function LibraryView({
   onFocusGame,
   onRestoreArchivePath,
   onPrintBoxArt,
+  onMetadataMatched,
 }: LibraryViewProps) {
   const { t } = useTranslation();
   const [storeFilter, setStoreFilter] = useState<"all" | StoreKind>("all");
@@ -320,6 +330,7 @@ export function LibraryView({
   const [sortBy, setSortBy] = useState<"title" | "size">("title");
   const [showManualForm, setShowManualForm] = useState(false);
   const [focusedKey, setFocusedKey] = useState<string>("");
+  const [fixMatchGame, setFixMatchGame] = useState<UnifiedGameEntry | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const hoverTimerRef = useRef<number | null>(null);
 
@@ -433,6 +444,14 @@ export function LibraryView({
     focusedGame?.metadata?.heroPath ?? focusedGame?.metadata?.coverPath,
   );
   const logoUrl = useCachedImageDataUrl(focusedGame?.metadata?.logoPath);
+  const [heroFailed, setHeroFailed] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
+  useEffect(() => {
+    setHeroFailed(false);
+  }, [heroArtUrl]);
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [logoUrl]);
 
   async function handleAddManual(e: React.FormEvent) {
     e.preventDefault();
@@ -477,12 +496,13 @@ export function LibraryView({
           aria-label={focusedGame.title}
           className="relative overflow-hidden rounded-md border border-white/[0.1] bg-[#111318]"
         >
-          {heroArtUrl ? (
+          {heroArtUrl && !heroFailed ? (
             <img
               src={heroArtUrl}
               alt=""
               aria-hidden="true"
               decoding="async"
+              onError={() => setHeroFailed(true)}
               className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-35"
             />
           ) : (
@@ -518,11 +538,12 @@ export function LibraryView({
                 </span>
               </div>
 
-              {logoUrl ? (
+              {logoUrl && !logoFailed ? (
                 <img
                   src={logoUrl}
                   alt={focusedGame.title}
                   decoding="async"
+                  onError={() => setLogoFailed(true)}
                   className="max-h-16 max-w-xs object-contain"
                 />
               ) : (
@@ -557,6 +578,14 @@ export function LibraryView({
                   className="rounded-sm border border-sky-400/25 bg-sky-500/10 px-4 py-2 text-xs text-sky-200/80"
                 >
                   {t("views.library.archiveNotSupportedStoreHint")}
+                </button>
+              ) : focusedGame.archivalBlockedReason === "protected_xbox_package" ? (
+                <button
+                  type="button"
+                  disabled
+                  className="rounded-sm border border-amber-400/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200/85"
+                >
+                  {t("views.library.protectedXboxPackageHint")}
                 </button>
               ) : focusedGame.installedGame ? (
                 <button
@@ -604,6 +633,15 @@ export function LibraryView({
               >
                 <Printer className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
                 {t("views.shelf.printArtAction")}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setFixMatchGame(focusedGame)}
+                className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22]/90 px-3 py-2 text-xs font-medium text-zinc-200 hover:border-emerald-400"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                {t("views.library.fixMatchButton")}
               </button>
             </div>
           </div>
@@ -822,6 +860,16 @@ export function LibraryView({
             );
           })}
         </div>
+      )}
+
+      {fixMatchGame && (
+        <FixMetadataModal
+          game={fixMatchGame}
+          onClose={() => setFixMatchGame(null)}
+          onApplied={(meta) => {
+            onMetadataMatched?.(meta);
+          }}
+        />
       )}
     </div>
   );

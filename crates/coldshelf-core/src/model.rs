@@ -55,11 +55,14 @@ impl StoreKind {
     }
 
     /// Returns whether ColdShelf permits archiving, vault packing, and sync-back for this store.
-    /// Xbox and PlayStation Store are catalog-only for now to avoid platform/container issues.
+    /// PlayStation Store is always catalog-only; Xbox eligibility depends on per-package protection.
     pub const fn is_archivable(self) -> bool {
-        !matches!(self, Self::Xbox | Self::Playstation)
+        !matches!(self, Self::Playstation)
     }
 }
+
+/// Current metadata schema version; incrementing invalidates stale unlocked SQLite metadata rows.
+pub const CURRENT_METADATA_SCHEMA_VERSION: u32 = 2;
 
 /// Target operating system of the archived game installation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -147,6 +150,23 @@ pub struct GameEntry {
     pub platform: Platform,
 }
 
+impl GameEntry {
+    /// Returns whether this specific installed game can be archived to Cold Storage.
+    /// PlayStation is always catalog-only; Xbox packages inside protected `WindowsApps` or
+    /// encrypted containers are excluded while readable GDK folders remain archivable.
+    pub fn is_archivable(&self) -> bool {
+        if !self.store.is_archivable() {
+            return false;
+        }
+        if self.store == StoreKind::Xbox
+            && crate::stores::xbox::is_xbox_install_protected(&self.install_path)
+        {
+            return false;
+        }
+        true
+    }
+}
+
 /// Compact summary of a detected `coldshelf.toml` on a mounted storage device.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -226,8 +246,8 @@ pub struct GameLibraryStatus {
     pub owned_cloud_only: bool,
 }
 
-/// Rich game metadata and local artwork paths resolved by the 3-tier keyless engine.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Rich game metadata and local artwork paths resolved by the multi-source keyless engine.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct GameRichMetadata {
@@ -247,11 +267,38 @@ pub struct GameRichMetadata {
     pub logo_path: Option<PathBuf>,
     pub icon_path: Option<PathBuf>,
     pub source: String,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub match_confidence: Option<f64>,
+    #[serde(default)]
+    pub user_locked: bool,
+    #[serde(default)]
+    pub schema_version: u32,
     pub updated_at: DateTime<Utc>,
 }
 
+/// Scored candidate returned by multi-source metadata search for interactive Fix Match selection.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct MetadataSearchCandidate {
+    pub provider: String,
+    pub provider_id: String,
+    pub title: String,
+    pub release_year: Option<String>,
+    pub developer: Option<String>,
+    pub publisher: Option<String>,
+    pub description: Option<String>,
+    #[serde(default)]
+    pub genres: Vec<String>,
+    pub cover_url: Option<String>,
+    pub hero_url: Option<String>,
+    pub logo_url: Option<String>,
+    pub confidence: f64,
+}
+
 /// Unified game entry merging local installs, physical ColdShelf archives, and linked cloud ownership.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct UnifiedGameEntry {
@@ -271,6 +318,9 @@ pub struct UnifiedGameEntry {
     #[serde(default)]
     #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub metadata: Option<GameRichMetadata>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub archival_blocked_reason: Option<String>,
 }
 
 /// `[game]` table inside `coldshelf.toml`.
@@ -419,6 +469,9 @@ mod tests {
             logo_path: Some(PathBuf::from("cache/logo.png")),
             icon_path: None,
             source: "local_steam_cache".to_owned(),
+            match_confidence: Some(1.0),
+            user_locked: false,
+            schema_version: CURRENT_METADATA_SCHEMA_VERSION,
             updated_at: Utc::now(),
         };
         let meta_json = serde_json::to_value(&meta).unwrap();

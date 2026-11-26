@@ -62,14 +62,16 @@ pub use error::{ColdShelfError, Result};
 pub use manifest::{ArchiveManifest, ManifestExtensions, SPEC_VERSION};
 pub use model::{
     ArchiveManifestSummary, ArchiveSummary, CatalogStats, ChunkEntry, ExtraFileEntry, GameEntry,
-    GameLibraryStatus, GameMetadata, GameRichMetadata, MediaPreset, OwnedCloudGame, Platform,
-    ProgressReporter, ShelfArchiveRecord, StoreKind, StoreManifestFormat, StoreManifestRef,
-    UnifiedGameEntry, VolumeInfo, MAX_CHUNK_BYTES,
+    GameLibraryStatus, GameMetadata, GameRichMetadata, MediaPreset, MetadataSearchCandidate,
+    OwnedCloudGame, Platform, ProgressReporter, ShelfArchiveRecord, StoreKind, StoreManifestFormat,
+    StoreManifestRef, UnifiedGameEntry, VolumeInfo, CURRENT_METADATA_SCHEMA_VERSION,
+    MAX_CHUNK_BYTES,
 };
 pub use metadata::{
-    metadata_game_key, normalize_title_for_search, parse_gog_catalog_json,
-    parse_steam_appdetails_json, parse_steam_storesearch_appid, resolve_game_metadata,
-    GogCatalogMatch, MetadataResolveInput, SteamAppDetails,
+    apply_metadata_candidate, metadata_game_key, normalize_title_for_search,
+    parse_gog_catalog_json, parse_steam_appdetails_json, parse_steam_storesearch_appid,
+    resolve_game_metadata, search_metadata_candidates, GogCatalogMatch, MetadataResolveInput,
+    SteamAppDetails,
 };
 pub use restore::{
     encode_base64, inspect_volume, list_archive_extras, read_archive_extra_bytes, restore_archive,

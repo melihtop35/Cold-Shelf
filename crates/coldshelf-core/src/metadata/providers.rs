@@ -3,9 +3,9 @@
 
 use crate::accounts::keyring_store::{delete_secret, load_secret, store_secret};
 use crate::error::Result;
-use crate::model::StoreKind;
+use crate::metadata::matcher::{score_candidate, MIN_MATCH_CONFIDENCE};
+use crate::model::{MetadataSearchCandidate, StoreKind};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -41,16 +41,21 @@ pub struct MetadataResolveInput {
 /// Parsed fields from Steam's public `store/api/appdetails` JSON endpoint.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SteamAppDetails {
+    pub title: Option<String>,
     pub description: Option<String>,
     pub developer: Option<String>,
     pub publisher: Option<String>,
     pub release_year: Option<String>,
     pub genres: Vec<String>,
+    pub header_image: Option<String>,
+    pub capsule_image: Option<String>,
+    pub background_raw: Option<String>,
 }
 
 /// Parsed match from GOG's public `catalog.gog.com/v1/catalog` JSON endpoint.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GogCatalogMatch {
+    pub id: String,
     pub title: String,
     pub cover_vertical: Option<String>,
     pub cover_horizontal: Option<String>,
@@ -175,28 +180,19 @@ pub fn normalize_title_for_search(title: &str) -> String {
         .to_owned()
 }
 
-fn normalized_tokens(input: &str) -> HashSet<String> {
-    normalize_title_for_search(input)
-        .to_ascii_lowercase()
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .map(ToOwned::to_owned)
-        .collect()
-}
-
-/// Parses Steam's keyless `storesearch` JSON response and picks the closest AppID for `query_title`.
-pub fn parse_steam_storesearch_appid(json_str: &str, query_title: &str) -> Option<String> {
-    let parsed: serde_json::Value = serde_json::from_str(json_str).ok()?;
-    let items = parsed.get("items")?.as_array()?;
-    if items.is_empty() {
-        return None;
-    }
-
-    let query_norm = normalize_title_for_search(query_title).to_ascii_lowercase();
-    let query_tokens = normalized_tokens(query_title);
-
-    let mut best: Option<(usize, String)> = None;
-    for (idx, item) in items.iter().enumerate() {
+/// Parses Steam's keyless `storesearch` JSON response into scored candidates.
+pub fn parse_steam_storesearch_candidates(
+    json_str: &str,
+    query_title: &str,
+) -> Vec<MetadataSearchCandidate> {
+    let Ok(parsed) = serde_json::from_str::<serde_json::Value>(json_str) else {
+        return Vec::new();
+    };
+    let Some(items) = parsed.get("items").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in items {
         let id = item.get("id").and_then(|v| {
             v.as_u64()
                 .map(|n| n.to_string())
@@ -205,23 +201,45 @@ pub fn parse_steam_storesearch_appid(json_str: &str, query_title: &str) -> Optio
         let Some(id_str) = id else {
             continue;
         };
-        let name = item.get("name").and_then(|v| v.as_str()).unwrap_or("");
-        let name_norm = normalize_title_for_search(name).to_ascii_lowercase();
-
-        if !query_norm.is_empty() && name_norm == query_norm {
-            return Some(id_str);
+        let name = item.get("name").and_then(|v| v.as_str()).unwrap_or("").trim();
+        if name.is_empty() {
+            continue;
         }
-
-        let item_tokens = normalized_tokens(name);
-        let overlap = query_tokens.intersection(&item_tokens).count();
-        let score = overlap * 100 + usize::from(idx == 0) * 10;
-        match &best {
-            Some((best_score, _)) if score <= *best_score => {}
-            _ => best = Some((score, id_str)),
-        }
+        let confidence = score_candidate(query_title, name);
+        let cover_url = Some(format!(
+            "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id_str}/library_600x900.jpg"
+        ));
+        let hero_url = Some(format!(
+            "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id_str}/library_hero.jpg"
+        ));
+        let logo_url = Some(format!(
+            "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id_str}/logo.png"
+        ));
+        out.push(MetadataSearchCandidate {
+            provider: "steam".to_owned(),
+            provider_id: id_str,
+            title: name.to_owned(),
+            release_year: None,
+            developer: None,
+            publisher: None,
+            description: None,
+            genres: Vec::new(),
+            cover_url,
+            hero_url,
+            logo_url,
+            confidence,
+        });
     }
+    out.sort_by(|a, b| b.confidence.total_cmp(&a.confidence));
+    out
+}
 
-    best.map(|(_, id)| id)
+/// Parses Steam's keyless `storesearch` JSON response and picks the highest-scoring AppID >= `MIN_MATCH_CONFIDENCE`.
+pub fn parse_steam_storesearch_appid(json_str: &str, query_title: &str) -> Option<String> {
+    parse_steam_storesearch_candidates(json_str, query_title)
+        .into_iter()
+        .find(|c| c.confidence >= MIN_MATCH_CONFIDENCE)
+        .map(|c| c.provider_id)
 }
 
 fn strip_html_tags(raw: &str) -> String {
@@ -271,6 +289,12 @@ pub fn parse_steam_appdetails_json(json_str: &str, app_id: &str) -> Option<Steam
     }
     let data = entry.get("data")?;
 
+    let title = data
+        .get("name")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
     let description = data
         .get("short_description")
         .and_then(|v| v.as_str())
@@ -309,21 +333,48 @@ pub fn parse_steam_appdetails_json(json_str: &str, app_id: &str) -> Option<Steam
                 .collect()
         })
         .unwrap_or_default();
+    let header_image = data
+        .get("header_image")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+    let capsule_image = data
+        .get("capsule_image")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+    let background_raw = data
+        .get("background_raw")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
 
     Some(SteamAppDetails {
+        title,
         description,
         developer,
         publisher,
         release_year,
         genres,
+        header_image,
+        capsule_image,
+        background_raw,
     })
 }
 
-/// Parses GOG's public `catalog.gog.com/v1/catalog` JSON search response.
-pub fn parse_gog_catalog_json(json_str: &str) -> Option<GogCatalogMatch> {
-    let parsed: serde_json::Value = serde_json::from_str(json_str).ok()?;
-    let product = parsed.get("products")?.as_array()?.first()?;
+fn parse_gog_product_obj(product: &serde_json::Value) -> Option<GogCatalogMatch> {
     let title = product.get("title")?.as_str()?.trim().to_owned();
+    let id = product
+        .get("id")
+        .and_then(|v| {
+            v.as_str()
+                .map(ToOwned::to_owned)
+                .or_else(|| v.as_u64().map(|n| n.to_string()))
+        })
+        .unwrap_or_else(|| title.clone());
 
     let cover_vertical = product
         .get("coverVertical")
@@ -367,6 +418,7 @@ pub fn parse_gog_catalog_json(json_str: &str) -> Option<GogCatalogMatch> {
         .unwrap_or_default();
 
     Some(GogCatalogMatch {
+        id,
         title,
         cover_vertical,
         cover_horizontal,
@@ -377,18 +429,76 @@ pub fn parse_gog_catalog_json(json_str: &str) -> Option<GogCatalogMatch> {
     })
 }
 
-/// Extracts the first SteamGridDB game ID from `/search/autocomplete/{term}` JSON.
-pub fn parse_steamgriddb_search_first_id(json: &str) -> Option<u64> {
+/// Parses GOG's public `catalog.gog.com/v1/catalog` JSON search response into scored candidates.
+pub fn parse_gog_catalog_candidates(
+    json_str: &str,
+    query_title: &str,
+) -> Vec<MetadataSearchCandidate> {
+    let Ok(parsed) = serde_json::from_str::<serde_json::Value>(json_str) else {
+        return Vec::new();
+    };
+    let Some(products) = parsed.get("products").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let mut out: Vec<MetadataSearchCandidate> = products
+        .iter()
+        .filter_map(parse_gog_product_obj)
+        .map(|m| MetadataSearchCandidate {
+            provider: "gog".to_owned(),
+            provider_id: m.id,
+            confidence: score_candidate(query_title, &m.title),
+            title: m.title,
+            release_year: m.release_year,
+            developer: m.developer,
+            publisher: m.publisher,
+            description: None,
+            genres: m.genres,
+            cover_url: m.cover_vertical,
+            hero_url: m.cover_horizontal,
+            logo_url: None,
+        })
+        .collect();
+    out.sort_by(|a, b| b.confidence.total_cmp(&a.confidence));
+    out
+}
+
+/// Parses GOG's public `catalog.gog.com/v1/catalog` JSON search response (first entry for legacy callers).
+pub fn parse_gog_catalog_json(json_str: &str) -> Option<GogCatalogMatch> {
+    let parsed: serde_json::Value = serde_json::from_str(json_str).ok()?;
+    let product = parsed.get("products")?.as_array()?.first()?;
+    parse_gog_product_obj(product)
+}
+
+/// Extracts the highest-scoring SteamGridDB game ID >= `MIN_MATCH_CONFIDENCE` from `/search/autocomplete/{term}`.
+pub fn parse_steamgriddb_search_best_id(json: &str, query_title: Option<&str>) -> Option<u64> {
     let parsed: serde_json::Value = serde_json::from_str(json).ok()?;
     if parsed.get("success").and_then(|v| v.as_bool()) == Some(false) {
         return None;
     }
-    parsed
-        .get("data")?
-        .as_array()?
-        .first()?
-        .get("id")?
-        .as_u64()
+    let arr = parsed.get("data")?.as_array()?;
+    let Some(q) = query_title else {
+        return arr.first()?.get("id")?.as_u64();
+    };
+    let mut best: Option<(f64, u64)> = None;
+    for item in arr {
+        let Some(id) = item.get("id").and_then(|v| v.as_u64()) else {
+            continue;
+        };
+        let name = item.get("name").and_then(|v| v.as_str()).unwrap_or("");
+        let score = score_candidate(q, name);
+        if score >= MIN_MATCH_CONFIDENCE {
+            match best {
+                Some((b_score, _)) if score <= b_score => {}
+                _ => best = Some((score, id)),
+            }
+        }
+    }
+    best.map(|(_, id)| id)
+}
+
+/// Extracts the first SteamGridDB game ID from `/search/autocomplete/{term}` JSON.
+pub fn parse_steamgriddb_search_first_id(json: &str) -> Option<u64> {
+    parse_steamgriddb_search_best_id(json, None)
 }
 
 /// Extracts the best downloadable asset URL from a SteamGridDB `/grids|heroes|logos/game/{id}` JSON response.
@@ -431,7 +541,30 @@ fn copy_cached_asset(src: &Path, dest_dir: &Path, base_name: &str) -> Option<Pat
     }
 }
 
-/// Tier 1 offline resolver that scans known local Steam `appcache/librarycache` roots and install dirs.
+fn find_in_steam_appid_dir(appid_dir: &Path, filenames: &[&str]) -> Option<PathBuf> {
+    for name in filenames {
+        let direct = appid_dir.join(name);
+        if direct.is_file() {
+            return Some(direct);
+        }
+    }
+    // Modern Steam clients store hashed subdirectories inside `librarycache/<appid>/<hash>/<file>`.
+    let entries = fs::read_dir(appid_dir).ok()?;
+    for entry in entries.flatten() {
+        let sub = entry.path();
+        if sub.is_dir() {
+            for name in filenames {
+                let nested = sub.join(name);
+                if nested.is_file() {
+                    return Some(nested);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Tier 1 offline resolver that scans known local Steam `appcache/librarycache` roots (flat + hashed subdirs) and install dirs.
 pub fn resolve_local_store_cache_with_roots(
     input: &MetadataResolveInput,
     steam_roots: &[PathBuf],
@@ -454,42 +587,53 @@ pub fn resolve_local_store_cache_with_roots(
             if !lib_cache.is_dir() {
                 continue;
             }
+            let appid_dir = lib_cache.join(appid);
             if cover.is_none() {
-                let candidates = [
+                let flat = [
                     lib_cache.join(format!("{appid}_library_600x900.jpg")),
-                    lib_cache.join(appid).join("library_600x900.jpg"),
                     lib_cache.join(format!("{appid}_library_capsule.jpg")),
+                    lib_cache.join(format!("{appid}_header.jpg")),
                 ];
-                cover = candidates
+                cover = flat
                     .iter()
-                    .find_map(|p| copy_cached_asset(p, dest_dir, "cover"));
+                    .find_map(|p| copy_cached_asset(p, dest_dir, "cover"))
+                    .or_else(|| {
+                        find_in_steam_appid_dir(
+                            &appid_dir,
+                            &["library_600x900.jpg", "library_capsule.jpg", "header.jpg"],
+                        )
+                        .and_then(|p| copy_cached_asset(&p, dest_dir, "cover"))
+                    });
             }
             if hero.is_none() {
-                let candidates = [
-                    lib_cache.join(format!("{appid}_library_hero.jpg")),
-                    lib_cache.join(appid).join("library_hero.jpg"),
-                ];
-                hero = candidates
+                let flat = [lib_cache.join(format!("{appid}_library_hero.jpg"))];
+                hero = flat
                     .iter()
-                    .find_map(|p| copy_cached_asset(p, dest_dir, "hero"));
+                    .find_map(|p| copy_cached_asset(p, dest_dir, "hero"))
+                    .or_else(|| {
+                        find_in_steam_appid_dir(&appid_dir, &["library_hero.jpg"])
+                            .and_then(|p| copy_cached_asset(&p, dest_dir, "hero"))
+                    });
             }
             if logo.is_none() {
-                let candidates = [
-                    lib_cache.join(format!("{appid}_logo.png")),
-                    lib_cache.join(appid).join("logo.png"),
-                ];
-                logo = candidates
+                let flat = [lib_cache.join(format!("{appid}_logo.png"))];
+                logo = flat
                     .iter()
-                    .find_map(|p| copy_cached_asset(p, dest_dir, "logo"));
+                    .find_map(|p| copy_cached_asset(p, dest_dir, "logo"))
+                    .or_else(|| {
+                        find_in_steam_appid_dir(&appid_dir, &["logo.png"])
+                            .and_then(|p| copy_cached_asset(&p, dest_dir, "logo"))
+                    });
             }
             if icon.is_none() {
-                let candidates = [
-                    lib_cache.join(format!("{appid}_icon.jpg")),
-                    lib_cache.join(appid).join("icon.jpg"),
-                ];
-                icon = candidates
+                let flat = [lib_cache.join(format!("{appid}_icon.jpg"))];
+                icon = flat
                     .iter()
-                    .find_map(|p| copy_cached_asset(p, dest_dir, "icon"));
+                    .find_map(|p| copy_cached_asset(p, dest_dir, "icon"))
+                    .or_else(|| {
+                        find_in_steam_appid_dir(&appid_dir, &["icon.jpg"])
+                            .and_then(|p| copy_cached_asset(&p, dest_dir, "icon"))
+                    });
             }
         }
     }
@@ -606,8 +750,8 @@ pub(crate) fn fetch_steamgriddb_assets(
         }
     };
 
-    let Some(game_id) = parse_steamgriddb_search_first_id(&body) else {
-        notes.push(format!("No SteamGridDB title match found for '{title}'."));
+    let Some(game_id) = parse_steamgriddb_search_best_id(&body, Some(title)) else {
+        notes.push(format!("No confident SteamGridDB title match found for '{title}'."));
         return None;
     };
 

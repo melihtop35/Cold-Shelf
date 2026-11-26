@@ -76,6 +76,19 @@
     "errorPrefix": "Error",
     "unknown": "Unknown"
   },
+  "errorBoundary": {
+    "title": "{{view}} encountered an unexpected error",
+    "body": "ColdShelf isolated this error so the rest of the studio remains responsive.",
+    "reloadView": "Reload View",
+    "detailsToggle": "Technical Error Details"
+  },
+  "fixMatch": {
+    "modalTitle": "Fix Metadata Match",
+    "searchPlaceholder": "Search Steam, Epic, GOG, Xbox, or PCGamingWiki...",
+    "searchButton": "Search",
+    "applyButton": "Apply & Lock Match",
+    "noCandidates": "No metadata candidates found for this query."
+  },
   "stats": {
     "gamesOnShelf": "Games on Physical Shelf",
     "compressionSavings": "Compression Savings",
@@ -135,6 +148,8 @@
       "openArchiveWizard": "Archive / Vault Wizard",
       "archiveDisabledHint": "Install game locally to archive",
       "archiveNotSupportedStoreHint": "Archiving disabled for this store (Catalog only)",
+      "protectedXboxPackageHint": "Protected WindowsApps / OS-Encrypted Package (Catalog only)",
+      "fixMatchButton": "Fix Match",
       "emptyTitle": "No Matching Games Found",
       "emptyDescription": "Configure custom store directories or link store accounts in Settings & Accounts.",
       "buildLabel": "Build {{version}}",

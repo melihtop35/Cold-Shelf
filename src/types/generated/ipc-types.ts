@@ -45,11 +45,13 @@ export type ShelfArchiveRecord = { archiveId: string, store: StoreKind, storeApp
 
 export type GameLibraryStatus = { installed: boolean, archivedOnShelf: boolean, ownedCloudOnly: boolean, };
 
-export type GameRichMetadata = { gameKey: string, title: string, description: string | null, developer: string | null, publisher: string | null, franchise?: string | null, releaseYear: string | null, genres: Array<string>, coverPath: string | null, heroPath: string | null, logoPath: string | null, iconPath: string | null, source: string, updatedAt: string, };
+export type GameRichMetadata = { gameKey: string, title: string, description: string | null, developer: string | null, publisher: string | null, franchise?: string | null, releaseYear: string | null, genres: Array<string>, coverPath: string | null, heroPath: string | null, logoPath: string | null, iconPath: string | null, source: string, matchConfidence?: number | null, userLocked: boolean, schemaVersion: number, updatedAt: string, };
+
+export type MetadataSearchCandidate = { provider: string, providerId: string, title: string, releaseYear: string | null, developer: string | null, publisher: string | null, description: string | null, genres: Array<string>, coverUrl: string | null, heroUrl: string | null, logoUrl: string | null, confidence: number, };
 
 export type MetadataUpdatedPayload = { gameKey: string, metadata: GameRichMetadata, completed: number, total: number, };
 
-export type UnifiedGameEntry = { title: string, store: StoreKind, storeAppId: string, buildVersion: string, installPath: string | null, installDirName: string | null, executableRelPath: string | null, sizeBytes: number, platform: Platform, status: GameLibraryStatus, shelfArchives: Array<ShelfArchiveRecord>, installedGame: GameEntry | null, metadata?: GameRichMetadata | null, };
+export type UnifiedGameEntry = { title: string, store: StoreKind, storeAppId: string, buildVersion: string, installPath: string | null, installDirName: string | null, executableRelPath: string | null, sizeBytes: number, platform: Platform, status: GameLibraryStatus, shelfArchives: Array<ShelfArchiveRecord>, installedGame: GameEntry | null, metadata?: GameRichMetadata | null, archivalBlockedReason?: string | null, };
 
 export type MediaRecommendation = { preset: MediaPreset, label: string, unitsRequired: number, fitsComfortably: boolean, isOptical: boolean, };
 

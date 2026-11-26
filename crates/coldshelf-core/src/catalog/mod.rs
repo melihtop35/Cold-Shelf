@@ -3,7 +3,7 @@
 use crate::error::Result;
 use crate::model::{
     CatalogStats, GameEntry, GameLibraryStatus, GameRichMetadata, OwnedCloudGame, Platform,
-    ShelfArchiveRecord, StoreKind, UnifiedGameEntry,
+    ShelfArchiveRecord, StoreKind, UnifiedGameEntry, CURRENT_METADATA_SCHEMA_VERSION,
 };
 use crate::print_studio::{BoxArtTemplate, SavedPrintDesign};
 use chrono::{DateTime, Utc};
@@ -11,6 +11,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// Persistent SQLite catalog storing physical shelf archive records and cloud ownership caches.
 pub struct ColdShelfCatalog {
@@ -52,8 +53,11 @@ impl ColdShelfCatalog {
             fs::create_dir_all(parent)?;
         }
         let conn = Connection::open(db_path)?;
+        conn.busy_timeout(Duration::from_millis(5000))?;
         conn.execute_batch(
             "
+            PRAGMA journal_mode = WAL;
+            PRAGMA synchronous = NORMAL;
             CREATE TABLE IF NOT EXISTS shelf_archives (
                 archive_id TEXT PRIMARY KEY,
                 store TEXT NOT NULL,
@@ -110,6 +114,20 @@ impl ColdShelfCatalog {
         let _ = conn.execute("ALTER TABLE shelf_archives ADD COLUMN vault_id TEXT", []);
         let _ = conn.execute("ALTER TABLE shelf_archives ADD COLUMN vault_label TEXT", []);
         let _ = conn.execute("ALTER TABLE game_metadata ADD COLUMN franchise TEXT", []);
+        let _ = conn.execute("ALTER TABLE game_metadata ADD COLUMN match_confidence REAL", []);
+        let _ = conn.execute(
+            "ALTER TABLE game_metadata ADD COLUMN schema_version INTEGER NOT NULL DEFAULT 1",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE game_metadata ADD COLUMN user_locked INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        // Invalidate stale unlocked metadata from older schema versions so mis-matched covers re-resolve cleanly.
+        conn.execute(
+            "DELETE FROM game_metadata WHERE user_locked = 0 AND schema_version < ?1",
+            params![CURRENT_METADATA_SCHEMA_VERSION],
+        )?;
         Ok(Self { conn })
     }
 
@@ -247,30 +265,84 @@ impl ColdShelfCatalog {
     }
 
     /// Inserts or updates cached rich metadata and local artwork paths for a game key.
+    /// Respects `user_locked` rows so background sync never overwrites manual Fix Match locks.
     pub fn upsert_game_metadata(&self, meta: &GameRichMetadata) -> Result<()> {
+        if !meta.user_locked {
+            let locked: Option<i64> = self
+                .conn
+                .query_row(
+                    "SELECT user_locked FROM game_metadata WHERE game_key = ?1",
+                    params![meta.game_key],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if locked == Some(1) {
+                return Ok(());
+            }
+        }
+
         let genres_json =
             serde_json::to_string(&meta.genres).unwrap_or_else(|_| "[]".to_owned());
+        let schema_version = if meta.schema_version == 0 {
+            CURRENT_METADATA_SCHEMA_VERSION
+        } else {
+            meta.schema_version
+        };
+        let user_locked_int: i64 = if meta.user_locked { 1 } else { 0 };
+
         self.conn.execute(
             "INSERT INTO game_metadata (
                 game_key, title, description, developer, publisher, franchise, release_year,
-                genres_json, cover_path, hero_path, logo_path, icon_path, source, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                genres_json, cover_path, hero_path, logo_path, icon_path, source,
+                match_confidence, schema_version, user_locked, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
              ON CONFLICT(game_key) DO UPDATE SET
                 title = excluded.title,
-                description = COALESCE(excluded.description, game_metadata.description),
-                developer = COALESCE(excluded.developer, game_metadata.developer),
-                publisher = COALESCE(excluded.publisher, game_metadata.publisher),
-                franchise = COALESCE(excluded.franchise, game_metadata.franchise),
-                release_year = COALESCE(excluded.release_year, game_metadata.release_year),
+                description = CASE
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.description
+                    ELSE COALESCE(excluded.description, game_metadata.description)
+                END,
+                developer = CASE
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.developer
+                    ELSE COALESCE(excluded.developer, game_metadata.developer)
+                END,
+                publisher = CASE
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.publisher
+                    ELSE COALESCE(excluded.publisher, game_metadata.publisher)
+                END,
+                franchise = CASE
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.franchise
+                    ELSE COALESCE(excluded.franchise, game_metadata.franchise)
+                END,
+                release_year = CASE
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.release_year
+                    ELSE COALESCE(excluded.release_year, game_metadata.release_year)
+                END,
                 genres_json = CASE
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.genres_json
                     WHEN excluded.genres_json != '[]' THEN excluded.genres_json
                     ELSE game_metadata.genres_json
                 END,
-                cover_path = COALESCE(excluded.cover_path, game_metadata.cover_path),
-                hero_path = COALESCE(excluded.hero_path, game_metadata.hero_path),
-                logo_path = COALESCE(excluded.logo_path, game_metadata.logo_path),
-                icon_path = COALESCE(excluded.icon_path, game_metadata.icon_path),
+                cover_path = CASE
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.cover_path
+                    ELSE COALESCE(excluded.cover_path, game_metadata.cover_path)
+                END,
+                hero_path = CASE
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.hero_path
+                    ELSE COALESCE(excluded.hero_path, game_metadata.hero_path)
+                END,
+                logo_path = CASE
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.logo_path
+                    ELSE COALESCE(excluded.logo_path, game_metadata.logo_path)
+                END,
+                icon_path = CASE
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.icon_path
+                    ELSE COALESCE(excluded.icon_path, game_metadata.icon_path)
+                END,
                 source = excluded.source,
+                match_confidence = excluded.match_confidence,
+                schema_version = excluded.schema_version,
+                user_locked = excluded.user_locked,
                 updated_at = excluded.updated_at",
             params![
                 meta.game_key,
@@ -294,6 +366,9 @@ impl ColdShelfCatalog {
                     .as_ref()
                     .map(|p| p.to_string_lossy().into_owned()),
                 meta.source,
+                meta.match_confidence,
+                schema_version,
+                user_locked_int,
                 meta.updated_at.to_rfc3339(),
             ],
         )?;
@@ -307,7 +382,10 @@ impl ColdShelfCatalog {
         let hero_s: Option<String> = row.get(9)?;
         let logo_s: Option<String> = row.get(10)?;
         let icon_s: Option<String> = row.get(11)?;
-        let ts_s: String = row.get(13)?;
+        let match_confidence: Option<f64> = row.get(13)?;
+        let schema_version: u32 = row.get::<_, Option<u32>>(14)?.unwrap_or(1);
+        let user_locked: bool = row.get::<_, Option<i64>>(15)?.unwrap_or(0) != 0;
+        let ts_s: String = row.get(16)?;
         let updated_at = DateTime::parse_from_rfc3339(&ts_s)
             .map(|dt| dt.with_timezone(&Utc))
             .unwrap_or_else(|_| Utc::now());
@@ -326,6 +404,9 @@ impl ColdShelfCatalog {
             logo_path: logo_s.map(PathBuf::from),
             icon_path: icon_s.map(PathBuf::from),
             source: row.get(12)?,
+            match_confidence,
+            user_locked,
+            schema_version,
             updated_at,
         })
     }
@@ -334,7 +415,8 @@ impl ColdShelfCatalog {
     pub fn get_game_metadata(&self, game_key: &str) -> Result<Option<GameRichMetadata>> {
         let mut stmt = self.conn.prepare(
             "SELECT game_key, title, description, developer, publisher, franchise, release_year,
-                    genres_json, cover_path, hero_path, logo_path, icon_path, source, updated_at
+                    genres_json, cover_path, hero_path, logo_path, icon_path, source,
+                    match_confidence, schema_version, user_locked, updated_at
              FROM game_metadata WHERE game_key = ?1",
         )?;
         let item = stmt
@@ -347,7 +429,8 @@ impl ColdShelfCatalog {
     pub fn list_all_game_metadata(&self) -> Result<HashMap<String, GameRichMetadata>> {
         let mut stmt = self.conn.prepare(
             "SELECT game_key, title, description, developer, publisher, franchise, release_year,
-                    genres_json, cover_path, hero_path, logo_path, icon_path, source, updated_at
+                    genres_json, cover_path, hero_path, logo_path, icon_path, source,
+                    match_confidence, schema_version, user_locked, updated_at
              FROM game_metadata",
         )?;
         let rows = stmt.query_map([], Self::row_to_game_metadata)?;
@@ -390,6 +473,15 @@ impl ColdShelfCatalog {
                     shelf_archives: Vec::new(),
                     installed_game: Some(g.clone()),
                     metadata: None,
+                    archival_blocked_reason: if g.store == StoreKind::Playstation {
+                        Some("catalog_only_store".to_owned())
+                    } else if g.store == StoreKind::Xbox
+                        && crate::stores::xbox::is_xbox_install_protected(&g.install_path)
+                    {
+                        Some("protected_xbox_package".to_owned())
+                    } else {
+                        None
+                    },
                 },
             );
         }
@@ -414,6 +506,11 @@ impl ColdShelfCatalog {
                 shelf_archives: Vec::new(),
                 installed_game: None,
                 metadata: None,
+                archival_blocked_reason: if arch.store == StoreKind::Playstation {
+                    Some("catalog_only_store".to_owned())
+                } else {
+                    None
+                },
             });
             entry.status.archived_on_shelf = true;
             entry.shelf_archives.push(arch);
@@ -421,9 +518,10 @@ impl ColdShelfCatalog {
 
         for cloud in owned {
             let key = (store_to_str(cloud.store).to_owned(), cloud.store_app_id.clone());
+            let store_val = cloud.store;
             map.entry(key).or_insert_with(|| UnifiedGameEntry {
                 title: cloud.title,
-                store: cloud.store,
+                store: store_val,
                 store_app_id: cloud.store_app_id,
                 build_version: "cloud".to_owned(),
                 install_path: None,
@@ -439,6 +537,11 @@ impl ColdShelfCatalog {
                 shelf_archives: Vec::new(),
                 installed_game: None,
                 metadata: None,
+                archival_blocked_reason: if store_val == StoreKind::Playstation {
+                    Some("catalog_only_store".to_owned())
+                } else {
+                    None
+                },
             });
         }
 
@@ -735,6 +838,9 @@ mod tests {
             logo_path: Some(PathBuf::from("cache/logo.png")),
             icon_path: None,
             source: "steam_keyless".to_owned(),
+            match_confidence: Some(1.0),
+            user_locked: false,
+            schema_version: CURRENT_METADATA_SCHEMA_VERSION,
             updated_at: Utc::now(),
         };
         catalog.upsert_game_metadata(&meta).unwrap();
@@ -793,5 +899,72 @@ mod tests {
 
         assert!(catalog.delete_print_design("design-1").unwrap());
         assert!(catalog.list_print_designs().unwrap().is_empty());
+    }
+
+    #[test]
+    fn enables_wal_mode_and_invalidates_stale_unlocked_metadata_schema() {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("catalog.sqlite");
+        {
+            let catalog = ColdShelfCatalog::open(&db_path).unwrap();
+            let mode: String = catalog
+                .conn
+                .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(mode.to_ascii_lowercase(), "wal");
+
+            // Insert a v1 unlocked record and a v1 user_locked record.
+            catalog
+                .upsert_game_metadata(&GameRichMetadata {
+                    game_key: "epic:stale".to_owned(),
+                    title: "Stale Game".to_owned(),
+                    description: None,
+                    developer: None,
+                    publisher: None,
+                    franchise: None,
+                    release_year: None,
+                    genres: vec![],
+                    cover_path: Some(PathBuf::from("stale/cover.jpg")),
+                    hero_path: None,
+                    logo_path: None,
+                    icon_path: None,
+                    source: "steam_keyless".to_owned(),
+                    match_confidence: Some(0.4),
+                    user_locked: false,
+                    schema_version: 1,
+                    updated_at: Utc::now(),
+                })
+                .unwrap();
+            catalog
+                .upsert_game_metadata(&GameRichMetadata {
+                    game_key: "epic:locked".to_owned(),
+                    title: "Locked Game".to_owned(),
+                    description: None,
+                    developer: None,
+                    publisher: None,
+                    franchise: None,
+                    release_year: None,
+                    genres: vec![],
+                    cover_path: Some(PathBuf::from("locked/cover.jpg")),
+                    hero_path: None,
+                    logo_path: None,
+                    icon_path: None,
+                    source: "user_locked:steam".to_owned(),
+                    match_confidence: Some(1.0),
+                    user_locked: true,
+                    schema_version: 1,
+                    updated_at: Utc::now(),
+                })
+                .unwrap();
+        }
+
+        // Reopen triggers schema_version < CURRENT_METADATA_SCHEMA_VERSION invalidation.
+        let reopened = ColdShelfCatalog::open(&db_path).unwrap();
+        assert!(reopened.get_game_metadata("epic:stale").unwrap().is_none());
+        let locked = reopened
+            .get_game_metadata("epic:locked")
+            .unwrap()
+            .expect("user_locked metadata must survive schema bump");
+        assert!(locked.user_locked);
     }
 }

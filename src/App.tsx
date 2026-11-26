@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArchiveWizard } from "./components/archive-wizard";
 import { ConsoleHudFooter } from "./components/ConsoleHudFooter";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { LibraryView } from "./components/LibraryView";
 import { MediaRitualOverlay } from "./components/MediaRitualOverlay";
 import { MediaView } from "./components/MediaView";
@@ -19,6 +20,7 @@ import {
   getCatalogStats,
   getSettings,
   getUnifiedLibrary,
+  isGameArchivable,
   isStoreArchivable,
   isTauriRuntime,
   listStorageDevices,
@@ -28,6 +30,7 @@ import {
   type AppSettings,
   type CatalogStats,
   type GameEntry,
+  type GameRichMetadata,
   type MetadataUpdatedPayload,
   type StorageDeviceDto,
   type StoreKind,
@@ -99,12 +102,17 @@ export function App() {
   const dynamicAmbientRef = useRef(settings.dynamicAmbientLighting);
   const lastFocusRef = useRef<FocusGameTarget | null>(null);
   const ambientSeqRef = useRef(0);
+  const focusDebounceRef = useRef<number | null>(null);
+  const pendingMetaRef = useRef<Map<string, GameRichMetadata>>(new Map());
+  const pendingSyncRef = useRef<{ syncing: boolean; completed: number; total: number } | null>(null);
+  const metaFlushTimerRef = useRef<number | null>(null);
   const artworkLookupCacheRef = useRef(new Map<string, string | null>());
   const inputMode = useInputMode();
 
   const installedGames = useMemo(
     () =>
       unifiedGames
+        .filter((u) => isGameArchivable(u))
         .map((u) => u.installedGame)
         .filter((g): g is GameEntry => g !== null),
     [unifiedGames],
@@ -216,10 +224,24 @@ export function App() {
     (title: string, store: StoreKind, appId: string, imagePath?: string | null) => {
       const nextFocus: FocusGameTarget = { title, store, appId, imagePath };
       lastFocusRef.current = nextFocus;
-      void applyFocusAmbient(nextFocus);
+      if (focusDebounceRef.current !== null) {
+        window.clearTimeout(focusDebounceRef.current);
+      }
+      focusDebounceRef.current = window.setTimeout(() => {
+        focusDebounceRef.current = null;
+        void applyFocusAmbient(nextFocus);
+      }, 90);
     },
     [applyFocusAmbient],
   );
+
+  useEffect(() => {
+    return () => {
+      if (focusDebounceRef.current !== null) {
+        window.clearTimeout(focusDebounceRef.current);
+      }
+    };
+  }, []);
 
   const gamepad = useGamepad((action) => {
     if (ritualDevice) return;
@@ -298,48 +320,77 @@ export function App() {
       }
     })();
 
-    let unMountedEv: (() => void) | undefined;
-    let unRemovedEv: (() => void) | undefined;
-    let unMetaEv: (() => void) | undefined;
-    void (async () => {
-      unMountedEv = await subscribeEvent<StorageDeviceDto>(
-        "coldshelf://media-mounted",
-        (dev) => {
-          void refreshDevices();
-          if (dev && (dev.manifest || (dev.vault && dev.vault.games.length > 0))) {
-            setRitualDevice(dev);
-          }
-        },
-      );
-      unRemovedEv = await subscribeEvent("coldshelf://media-removed", () => {
-        void refreshDevices();
+    let disposed = false;
+    const unlisteners: Array<() => void> = [];
+
+    const flushPendingMetadata = () => {
+      metaFlushTimerRef.current = null;
+      if (disposed) return;
+      const syncState = pendingSyncRef.current;
+      if (syncState) {
+        pendingSyncRef.current = null;
+        setMetadataSync(syncState);
+      }
+      if (pendingMetaRef.current.size > 0) {
+        const batch = new Map(pendingMetaRef.current);
+        pendingMetaRef.current.clear();
+        setUnifiedGames((prev) =>
+          prev.map((item) => {
+            const itemKey = `${item.store}:${item.storeAppId}`;
+            const nextMeta = batch.get(itemKey);
+            return nextMeta ? { ...item, metadata: nextMeta } : item;
+          }),
+        );
+      }
+    };
+
+    const register = async <T,>(event: string, cb: (payload: T) => void) => {
+      const un = await subscribeEvent<T>(event, (payload) => {
+        if (!disposed) cb(payload);
       });
-      unMetaEv = await subscribeEvent<MetadataUpdatedPayload>(
-        "coldshelf://metadata-updated",
-        (ev) => {
-          setMetadataSync({
-            syncing: ev.completed < ev.total,
-            completed: ev.completed,
-            total: ev.total,
-          });
-          setUnifiedGames((prev) =>
-            prev.map((item) => {
-              const itemKey = `${item.store}:${item.storeAppId}`;
-              if (itemKey === ev.gameKey) {
-                return { ...item, metadata: ev.metadata };
-              }
-              return item;
-            }),
-          );
-        },
-      );
-    })();
+      if (disposed) {
+        un();
+      } else {
+        unlisteners.push(un);
+      }
+    };
+
+    void register<StorageDeviceDto>("coldshelf://media-mounted", (dev) => {
+      void refreshDevices();
+      if (dev && (dev.manifest || (dev.vault && dev.vault.games.length > 0))) {
+        setRitualDevice(dev);
+      }
+    });
+    void register("coldshelf://media-removed", () => {
+      void refreshDevices();
+    });
+    void register<MetadataUpdatedPayload>("coldshelf://metadata-updated", (ev) => {
+      pendingMetaRef.current.set(ev.gameKey, ev.metadata);
+      pendingSyncRef.current = {
+        syncing: ev.completed < ev.total,
+        completed: ev.completed,
+        total: ev.total,
+      };
+      if (ev.completed >= ev.total) {
+        if (metaFlushTimerRef.current !== null) {
+          window.clearTimeout(metaFlushTimerRef.current);
+        }
+        flushPendingMetadata();
+      } else if (metaFlushTimerRef.current === null) {
+        metaFlushTimerRef.current = window.setTimeout(flushPendingMetadata, 200);
+      }
+    });
 
     return () => {
       mounted = false;
-      unMountedEv?.();
-      unRemovedEv?.();
-      unMetaEv?.();
+      disposed = true;
+      if (metaFlushTimerRef.current !== null) {
+        window.clearTimeout(metaFlushTimerRef.current);
+        metaFlushTimerRef.current = null;
+      }
+      for (const un of unlisteners) {
+        un();
+      }
     };
   }, [refreshDevices, refreshLibrary, triggerMetadataSync]);
 
@@ -370,6 +421,16 @@ export function App() {
     setDrawerMode("restore");
   }, []);
 
+  const handleMetadataUpdated = useCallback((meta: GameRichMetadata) => {
+    setUnifiedGames((prev) =>
+      prev.map((item) =>
+        `${item.store}:${item.storeAppId}` === meta.gameKey
+          ? { ...item, metadata: meta }
+          : item,
+      ),
+    );
+  }, []);
+
   const handlePrintBoxArt = useCallback((game: UnifiedGameEntry) => {
     setSelectedPrintGame(game);
     setActiveSection("print");
@@ -398,83 +459,86 @@ export function App() {
         </div>
 
         {activeSection === "library" && (
-          <LibraryView
-            games={unifiedGames}
-            stats={catalogStats}
-            loading={loadingGames}
-            soundEnabled={settings.uiSoundEffects}
-            dynamicAmbientLighting={settings.dynamicAmbientLighting}
-            metadataSyncing={metadataSync.syncing}
-            linkedAccountsCount={settings.linkedAccounts.filter((a) => a.linked).length}
-            onOpenAccountsSettings={() => {
-              setSettingsTab("accounts");
-              setActiveSection("settings");
-            }}
-            onRefresh={handleRefreshLibrary}
-            onSyncMetadata={handleSyncMetadata}
-            onArchiveGame={handleArchiveGame}
-            onOpenArchiveDrawer={handleOpenArchiveDrawer}
-            onFocusGame={handleFocusGame}
-            onRestoreArchivePath={handleRestoreArchivePath}
-            onPrintBoxArt={handlePrintBoxArt}
-          />
+          <ErrorBoundary key="library" viewName="Library">
+            <LibraryView
+              games={unifiedGames}
+              stats={catalogStats}
+              loading={loadingGames}
+              soundEnabled={settings.uiSoundEffects}
+              dynamicAmbientLighting={settings.dynamicAmbientLighting}
+              metadataSyncing={metadataSync.syncing}
+              linkedAccountsCount={settings.linkedAccounts.filter((a) => a.linked).length}
+              onOpenAccountsSettings={() => {
+                setSettingsTab("accounts");
+                setActiveSection("settings");
+              }}
+              onRefresh={handleRefreshLibrary}
+              onSyncMetadata={handleSyncMetadata}
+              onArchiveGame={handleArchiveGame}
+              onOpenArchiveDrawer={handleOpenArchiveDrawer}
+              onFocusGame={handleFocusGame}
+              onRestoreArchivePath={handleRestoreArchivePath}
+              onPrintBoxArt={handlePrintBoxArt}
+              onMetadataMatched={handleMetadataUpdated}
+            />
+          </ErrorBoundary>
         )}
 
         {activeSection === "shelf" && (
-          <ShelfView
-            games={unifiedGames}
-            soundEnabled={settings.uiSoundEffects}
-            dynamicAmbientLighting={settings.dynamicAmbientLighting}
-            onFocusGame={handleFocusGame}
-            onRestoreArchivePath={handleRestoreArchivePath}
-            onPrintBoxArt={handlePrintBoxArt}
-            onInspectMediaPath={(path) => {
-              setInitialInspectPath(path);
-              setActiveSection("media");
-            }}
-          />
+          <ErrorBoundary key="shelf" viewName="Physical Shelf">
+            <ShelfView
+              games={unifiedGames}
+              soundEnabled={settings.uiSoundEffects}
+              dynamicAmbientLighting={settings.dynamicAmbientLighting}
+              onFocusGame={handleFocusGame}
+              onRestoreArchivePath={handleRestoreArchivePath}
+              onPrintBoxArt={handlePrintBoxArt}
+              onInspectMediaPath={(path) => {
+                setInitialInspectPath(path);
+                setActiveSection("media");
+              }}
+            />
+          </ErrorBoundary>
         )}
 
         {activeSection === "media" && (
-          <MediaView
-            devices={devices}
-            installedGames={archivableInstalledGames}
-            defaultCompressionLevel={settings.defaultCompressionLevel}
-            initialInspectPath={initialInspectPath}
-            onRefresh={() => void refreshDevices()}
-            onRestorePath={handleRestoreArchivePath}
-            onPreviewRitual={(dev) => setRitualDevice(dev)}
-          />
+          <ErrorBoundary key="media" viewName="Storage & Media">
+            <MediaView
+              devices={devices}
+              installedGames={archivableInstalledGames}
+              defaultCompressionLevel={settings.defaultCompressionLevel}
+              initialInspectPath={initialInspectPath}
+              onRefresh={() => void refreshDevices()}
+              onRestorePath={handleRestoreArchivePath}
+              onPreviewRitual={(dev) => setRitualDevice(dev)}
+            />
+          </ErrorBoundary>
         )}
 
         {activeSection === "print" && (
-          <PrintStudioView
-            games={unifiedGames}
-            defaultOutputDir={settings.printOutputDir ?? ""}
-            initialGame={selectedPrintGame}
-            onGameMetadataResolved={(meta) => {
-              setUnifiedGames((prev) =>
-                prev.map((item) =>
-                  `${item.store}:${item.storeAppId}` === meta.gameKey
-                    ? { ...item, metadata: meta }
-                    : item,
-                ),
-              );
-            }}
-          />
+          <ErrorBoundary key="print" viewName="Print Studio">
+            <PrintStudioView
+              games={unifiedGames}
+              defaultOutputDir={settings.printOutputDir ?? ""}
+              initialGame={selectedPrintGame}
+              onGameMetadataResolved={handleMetadataUpdated}
+            />
+          </ErrorBoundary>
         )}
 
         {activeSection === "settings" && (
-          <SettingsView
-            settings={settings}
-            initialTab={settingsTab}
-            onSettingsSaved={(updated) => {
-              setSettings(updated);
-              void refreshLibrary();
-            }}
-            onLibraryChanged={() => void refreshLibrary()}
-            onRefreshMetadata={() => void triggerMetadataSync(true)}
-          />
+          <ErrorBoundary key="settings" viewName="Settings">
+            <SettingsView
+              settings={settings}
+              initialTab={settingsTab}
+              onSettingsSaved={(updated) => {
+                setSettings(updated);
+                void refreshLibrary();
+              }}
+              onLibraryChanged={() => void refreshLibrary()}
+              onRefreshMetadata={() => void triggerMetadataSync(true)}
+            />
+          </ErrorBoundary>
         )}
       </main>
 
@@ -513,25 +577,27 @@ export function App() {
             </div>
 
             <div className="flex-1 overflow-y-auto p-6 pb-16">
-              {drawerMode === "archive" ? (
-                <ArchiveWizard
-                  games={archivableInstalledGames}
-                  devices={devices}
-                  selectedGame={selectedGameForArchive}
-                  defaultCompressionLevel={settings.defaultCompressionLevel}
-                  onSelectGame={(game) => {
-                    setSelectedGameForArchive(game);
-                    if (game) handleFocusGame(game.title, game.store, game.storeAppId);
-                  }}
-                  onBackToLibrary={() => {
-                    setDrawerMode(null);
-                    setActiveSection("library");
-                  }}
-                  onArchivedSuccess={() => void refreshLibrary()}
-                />
-              ) : (
-                <RestoreWizard initialSourcePath={selectedSourceForRestore} />
-              )}
+              <ErrorBoundary key={drawerMode} viewName={drawerMode === "archive" ? "Archive Wizard" : "Restore Wizard"}>
+                {drawerMode === "archive" ? (
+                  <ArchiveWizard
+                    games={archivableInstalledGames}
+                    devices={devices}
+                    selectedGame={selectedGameForArchive}
+                    defaultCompressionLevel={settings.defaultCompressionLevel}
+                    onSelectGame={(game) => {
+                      setSelectedGameForArchive(game);
+                      if (game) handleFocusGame(game.title, game.store, game.storeAppId);
+                    }}
+                    onBackToLibrary={() => {
+                      setDrawerMode(null);
+                      setActiveSection("library");
+                    }}
+                    onArchivedSuccess={() => void refreshLibrary()}
+                  />
+                ) : (
+                  <RestoreWizard initialSourcePath={selectedSourceForRestore} />
+                )}
+              </ErrorBoundary>
             </div>
           </div>
         </div>

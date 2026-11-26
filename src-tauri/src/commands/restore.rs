@@ -85,8 +85,12 @@ impl VolumeProvider for TauriVolumeSwapProvider {
 }
 
 #[tauri::command]
-pub fn verify_archive_cmd(path: PathBuf) -> Result<VerifyReport, String> {
-    verify_archive(&path, &SiblingOnlyVolumeProvider, None, None).map_err(|e| e.to_string())
+pub async fn verify_archive_cmd(path: PathBuf) -> Result<VerifyReport, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        verify_archive(&path, &SiblingOnlyVolumeProvider, None, None).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -155,35 +159,45 @@ pub fn confirm_volume_swap(job_id: String, volume_path: PathBuf) -> Result<(), S
 }
 
 #[tauri::command]
-pub fn list_archive_extras_cmd(volume_one_path: PathBuf) -> Result<Vec<ExtraFileEntry>, String> {
-    list_archive_extras(&volume_one_path).map_err(|e| e.to_string())
+pub async fn list_archive_extras_cmd(
+    volume_one_path: PathBuf,
+) -> Result<Vec<ExtraFileEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        list_archive_extras(&volume_one_path).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn read_archive_extra_preview_cmd(
+pub async fn read_archive_extra_preview_cmd(
     volume_one_path: PathBuf,
     relative_path: String,
 ) -> Result<ExtraPreviewDto, String> {
-    let (mime_type, bytes) =
-        read_archive_extra_bytes(&volume_one_path, &relative_path).map_err(|e| e.to_string())?;
-    let size_bytes = bytes.len();
-    let is_text = mime_type.starts_with("text/") || mime_type == "application/json";
-    let text_content = if is_text {
-        Some(String::from_utf8_lossy(&bytes).into_owned())
-    } else {
-        None
-    };
-    let data_url = if mime_type.starts_with("image/") || mime_type == "application/pdf" {
-        Some(format!("data:{mime_type};base64,{}", encode_base64(&bytes)))
-    } else {
-        None
-    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let (mime_type, bytes) =
+            read_archive_extra_bytes(&volume_one_path, &relative_path).map_err(|e| e.to_string())?;
+        let size_bytes = bytes.len();
+        let is_text = mime_type.starts_with("text/") || mime_type == "application/json";
+        let text_content = if is_text {
+            Some(String::from_utf8_lossy(&bytes).into_owned())
+        } else {
+            None
+        };
+        let data_url = if mime_type.starts_with("image/") || mime_type == "application/pdf" {
+            Some(format!("data:{mime_type};base64,{}", encode_base64(&bytes)))
+        } else {
+            None
+        };
 
-    Ok(ExtraPreviewDto {
-        relative_path,
-        mime_type,
-        size_bytes,
-        text_content,
-        data_url,
+        Ok(ExtraPreviewDto {
+            relative_path,
+            mime_type,
+            size_bytes,
+            text_content,
+            data_url,
+        })
     })
+    .await
+    .map_err(|e| e.to_string())?
 }

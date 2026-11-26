@@ -90,7 +90,7 @@ pub fn plan_vault_bundles_from_candidates(
     let anchor = anchor_game_key.and_then(|key| {
         candidates
             .iter()
-            .filter(|c| c.game.store.is_archivable())
+            .filter(|c| c.game.is_archivable())
             .find(|c| game_key(&c.game).eq_ignore_ascii_case(key))
     });
 
@@ -102,7 +102,7 @@ pub fn plan_vault_bundles_from_candidates(
 
     let pool: Vec<&SizedGameCandidate> = candidates
         .iter()
-        .filter(|c| c.game.store.is_archivable())
+        .filter(|c| c.game.is_archivable())
         .filter(|c| anchor.is_none_or(|a| game_key(&c.game) != game_key(&a.game)))
         .filter(|c| c.required_bytes_with_margin <= remaining_budget)
         .collect();
@@ -394,7 +394,7 @@ pub fn plan_vault_bundles(
 ) -> VaultBundlePlan {
     let archivable: Vec<GameEntry> = installed_games
         .iter()
-        .filter(|g| g.store.is_archivable())
+        .filter(|g| g.is_archivable())
         .cloned()
         .collect();
     let sized = prepare_sized_candidates(&archivable, metadata_map, compression_level);
@@ -442,7 +442,7 @@ mod tests {
                     store: StoreKind::Xbox,
                     store_app_id: "2".to_owned(),
                     build_version: "1.0".to_owned(),
-                    install_path: PathBuf::from("games/xbox"),
+                    install_path: PathBuf::from("C:/Program Files/WindowsApps/Blocked.Xbox_1.0"),
                     install_dir_name: "xbox".to_owned(),
                     executable_rel_path: None,
                     size_bytes: 50 * 1024 * 1024,

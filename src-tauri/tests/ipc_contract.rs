@@ -12,13 +12,14 @@ use coldshelf_core::{
     BundleScenario, BundleScenarioKind, CaseTemplate, CatalogStats, ChunkEntry,
     ClassifiedStorageVolume, DeviceCandidateEvaluation, ExtraFileEntry, FrontCoverStyle, GameEntry,
     GameLibraryStatus, GameMetadata, GameRichMetadata, LinkedAccountInfo, ManualGameSpec,
-    MediaAdvisorReport, MediaPreset, MediaRecommendation, OAuthConfigUrls, OsDriveType, PackResult,
-    PaletteMode, PartitionClass, PlannedGameItem, Platform, PrintCaseRequest, PrintCaseResult,
-    QrMatrixDto, RestorePostAction, RestoreResult, SavedPrintDesign, ShelfArchiveRecord,
-    ShelfHealthReport, ShelfHealthStatus, ShelfRepairReport, SpineAlignment, StorageBusType,
-    StorageEligibility, StoreKind, StoreManifestFormat, StoreManifestRef, SyncBackPlan,
-    SyncBackResult, TemplateGeometry, UnifiedGameEntry, VaultBundlePlan, VaultGameSummary,
-    VaultPackResult, VaultSummary, VerifyReport, VolumeInfo,
+    MediaAdvisorReport, MediaPreset, MediaRecommendation, MetadataSearchCandidate, OAuthConfigUrls,
+    OsDriveType, PackResult, PaletteMode, PartitionClass, PlannedGameItem, Platform,
+    PrintCaseRequest, PrintCaseResult, QrMatrixDto, RestorePostAction, RestoreResult,
+    SavedPrintDesign, ShelfArchiveRecord, ShelfHealthReport, ShelfHealthStatus,
+    ShelfRepairReport, SpineAlignment, StorageBusType, StorageEligibility, StoreKind,
+    StoreManifestFormat, StoreManifestRef, SyncBackPlan, SyncBackResult, TemplateGeometry,
+    UnifiedGameEntry, VaultBundlePlan, VaultGameSummary, VaultPackResult, VaultSummary,
+    VerifyReport, VolumeInfo, CURRENT_METADATA_SCHEMA_VERSION,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -50,6 +51,7 @@ fn render_ipc_ts_file() -> String {
         ShelfArchiveRecord::decl(),
         GameLibraryStatus::decl(),
         GameRichMetadata::decl(),
+        MetadataSearchCandidate::decl(),
         MetadataUpdatedPayload::decl(),
         UnifiedGameEntry::decl(),
         MediaRecommendation::decl(),
@@ -341,6 +343,9 @@ fn serde_json_contract_round_trip_matches_camel_case_and_manifest_schemas() {
         logo_path: None,
         icon_path: None,
         source: "local".to_owned(),
+        match_confidence: Some(1.0),
+        user_locked: false,
+        schema_version: CURRENT_METADATA_SCHEMA_VERSION,
         updated_at: Utc::now(),
     };
     let meta_json = serde_json::to_value(&meta).unwrap();

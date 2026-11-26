@@ -3,7 +3,10 @@
 use crate::error::Result;
 use crate::manifest::ArchiveManifest;
 use crate::model::{GameEntry, Platform, StoreKind, StoreManifestFormat, StoreManifestRef};
-use crate::stores::{calculate_dir_size, find_candidate_executable, RestorePostAction, StoreAdapter};
+use crate::stores::{
+    calculate_dir_size, find_candidate_executable, join_drive_root, mounted_fixed_drive_roots,
+    RestorePostAction, StoreAdapter,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -139,14 +142,25 @@ impl EaAdapter {
                     }
                 }
             }
+            if let Ok(ea_desktop) = hklm.open_subkey(r"SOFTWARE\Electronic Arts\EA Desktop") {
+                if let Ok(loc) = ea_desktop.get_value::<String, _>("InstallLocation") {
+                    if !loc.trim().is_empty() {
+                        roots.push(PathBuf::from(loc.trim()));
+                    }
+                }
+            }
             if let Some(pf) = std::env::var_os("ProgramFiles") {
                 roots.push(PathBuf::from(pf).join("EA Games"));
             }
             if let Some(pf86) = std::env::var_os("ProgramFiles(x86)") {
                 roots.push(PathBuf::from(pf86).join("Origin Games"));
             }
+            for drive in mounted_fixed_drive_roots() {
+                roots.push(drive.join("EA Games"));
+                roots.push(drive.join("Origin Games"));
+            }
             if let Some(sys_drive) = std::env::var_os("SystemDrive") {
-                roots.push(PathBuf::from(sys_drive).join("EA Games"));
+                roots.push(join_drive_root(&sys_drive, "EA Games"));
             }
         }
         if let Some(home) = dirs::home_dir() {
@@ -168,6 +182,17 @@ impl EaAdapter {
     }
 
     fn scan_game_dir(dir: &Path) -> Option<GameEntry> {
+        let lower_dir = dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default();
+        if matches!(
+            lower_dir.as_str(),
+            "ea desktop" | "origin" | "eacoreserver" | "directx" | "vcredist" | "__installer"
+        ) {
+            return None;
+        }
         let xml_path = Self::installer_xml_path(dir)?;
         let xml = fs::read_to_string(&xml_path).ok()?;
         let dir_name = dir
