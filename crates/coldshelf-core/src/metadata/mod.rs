@@ -247,6 +247,15 @@ fn apply_candidate_fields(
     if meta.genres.is_empty() && !cand.genres.is_empty() {
         meta.genres = cand.genres.clone();
     }
+    if meta.canonical_id.is_none() {
+        if cand.provider == "steam" {
+            meta.canonical_id = Some(format!("steam:{}", cand.provider_id));
+        } else if cand.provider == "pcgamingwiki"
+            && (cand.provider_id.starts_with("steam:") || cand.provider_id.starts_with("gog:"))
+        {
+            meta.canonical_id = Some(cand.provider_id.clone());
+        }
+    }
 }
 
 fn enrich_steam_appid_exact(
@@ -255,7 +264,11 @@ fn enrich_steam_appid_exact(
     meta: &mut GameRichMetadata,
     asset_dir: &Path,
     banner_fallback: &mut Option<DownloadedCoverCandidate>,
-) {
+) -> Option<String> {
+    let mut resolved_title = None;
+    if meta.canonical_id.is_none() {
+        meta.canonical_id = Some(format!("steam:{appid}"));
+    }
     if meta.cover_aspect != Some(CoverAspect::Portrait) {
         let portrait_urls = steam_exact_id_portrait_cover_urls(appid);
         try_download_cover_urls(client, &portrait_urls, meta, asset_dir, banner_fallback, false);
@@ -275,6 +288,7 @@ fn enrich_steam_appid_exact(
 
     if meta.description.is_none()
         || meta.developer.is_none()
+        || meta.publisher.is_none()
         || meta.release_year.is_none()
         || meta.genres.is_empty()
         || meta.cover_aspect != Some(CoverAspect::Portrait)
@@ -289,6 +303,7 @@ fn enrich_steam_appid_exact(
             .and_then(|r| r.text().ok())
         {
             if let Some(details) = parse_steam_appdetails_json(&details_json, appid) {
+                resolved_title = details.title;
                 if meta.description.is_none() {
                     meta.description = details.description;
                 }
@@ -332,6 +347,7 @@ fn enrich_steam_appid_exact(
             }
         }
     }
+    resolved_title
 }
 
 fn resolve_via_unified_pipeline(
@@ -452,15 +468,11 @@ fn resolve_via_unified_pipeline(
         }
     }
 
-    let needs_network = meta.cover_aspect != Some(CoverAspect::Portrait)
-        || meta.hero_path.is_none()
-        || meta.logo_path.is_none()
-        || meta.description.is_none()
-        || meta.developer.is_none();
+    let needs_network = !is_metadata_complete(&meta);
 
     if needs_network {
         if let Some(client) = build_http_client(15) {
-            // Identity-First Branch 1: Steam Exact-ID Lock (NEVER fuzzy-falls back to other games!)
+            // Identity-First Branch 1: Steam Exact-ID Lock (keeps verified Steam title/ID, then fills missing logo/art gaps cross-library)
             let is_steam_exact = input.store == StoreKind::Steam
                 && !input.store_app_id.trim().is_empty()
                 && input.store_app_id.trim().chars().all(|c| c.is_ascii_digit());
@@ -468,13 +480,27 @@ fn resolve_via_unified_pipeline(
             if is_steam_exact {
                 let steam_id = input.store_app_id.trim();
                 meta.canonical_id = Some(format!("steam:{steam_id}"));
-                enrich_steam_appid_exact(
+                if let Some(steam_title) = enrich_steam_appid_exact(
                     &client,
                     steam_id,
                     &mut meta,
                     asset_dir,
                     &mut banner_fallback,
-                );
+                ) {
+                    effective_title = steam_title;
+                }
+                if !is_metadata_complete(&meta) {
+                    let _ = enrich_missing_fields_cross_library(
+                        &client,
+                        &effective_title,
+                        0.88,
+                        false,
+                        &mut meta,
+                        asset_dir,
+                        &mut banner_fallback,
+                        notes,
+                    );
+                }
                 commit_banner_fallback_if_needed(&mut meta, banner_fallback, asset_dir);
                 if meta.cover_path.is_some()
                     || meta.hero_path.is_some()
@@ -486,6 +512,8 @@ fn resolve_via_unified_pipeline(
                 meta.updated_at = Utc::now();
                 return Ok(meta);
             }
+
+            let mut native_matched = false;
 
             // Identity-First Branch 2: Xbox StoreId DisplayCatalog lookup
             if input.store == StoreKind::Xbox {
@@ -501,6 +529,7 @@ fn resolve_via_unified_pipeline(
                     );
                     meta.source = "microsoft_displaycatalog".to_owned();
                     meta.match_confidence = Some(1.0);
+                    native_matched = true;
                 }
             }
 
@@ -529,6 +558,7 @@ fn resolve_via_unified_pipeline(
                     );
                     meta.source = "epic_graphql".to_owned();
                     meta.match_confidence = Some(best.confidence);
+                    native_matched = true;
                 }
             }
 
@@ -550,99 +580,27 @@ fn resolve_via_unified_pipeline(
                     );
                     meta.source = "gog_exact_id".to_owned();
                     meta.match_confidence = Some(1.0);
+                    native_matched = true;
                 }
             }
 
-            // Cross-Store Multi-Source Scored Pipeline (strictly gated by MIN_MATCH_CONFIDENCE = 0.65)
-            let still_needs = meta.cover_aspect != Some(CoverAspect::Portrait)
-                || meta.hero_path.is_none()
-                || meta.description.is_none()
-                || meta.developer.is_none();
-
-            if still_needs {
-                let clean = normalize_title_for_search(&effective_title);
-                let search_title = if clean.is_empty() {
-                    effective_title.as_str()
+            // Cross-Library Completeness Gap-Filling Pipeline (fills missing transparent logo, genres, hero, portrait cover, dates)
+            if !is_metadata_complete(&meta) {
+                let min_conf = if native_matched || input.store == StoreKind::Amazon {
+                    0.80
                 } else {
-                    clean.as_str()
+                    MIN_MATCH_CONFIDENCE
                 };
-
-                let mut scored_candidates = collect_provider_candidates(&client, search_title);
-                scored_candidates.retain(|c| c.confidence >= MIN_MATCH_CONFIDENCE);
-                scored_candidates.sort_by(|a, b| {
-                    b.confidence
-                        .total_cmp(&a.confidence)
-                        .then_with(|| b.cover_url.is_some().cmp(&a.cover_url.is_some()))
-                });
-
-                if !scored_candidates.is_empty() {
-                    let best_conf = scored_candidates[0].confidence;
-                    let best_prov = scored_candidates[0].provider.clone();
-                    for cand in scored_candidates.iter().take(6) {
-                        if cand.provider == "steam" {
-                            if meta.canonical_id.is_none() {
-                                meta.canonical_id = Some(format!("steam:{}", cand.provider_id));
-                            }
-                            enrich_steam_appid_exact(
-                                &client,
-                                &cand.provider_id,
-                                &mut meta,
-                                asset_dir,
-                                &mut banner_fallback,
-                            );
-                        } else if cand.provider == "pcgamingwiki" {
-                            if meta.canonical_id.is_none()
-                                && (cand.provider_id.starts_with("steam:")
-                                    || cand.provider_id.starts_with("gog:"))
-                            {
-                                meta.canonical_id = Some(cand.provider_id.clone());
-                            }
-                            if let Some(steam_id) = cand.provider_id.strip_prefix("steam:") {
-                                enrich_steam_appid_exact(
-                                    &client,
-                                    steam_id,
-                                    &mut meta,
-                                    asset_dir,
-                                    &mut banner_fallback,
-                                );
-                            } else if let Some(gog_id) = cand.provider_id.strip_prefix("gog:") {
-                                if let Some(gog_cand) = fetch_gog_product_by_id(&client, gog_id) {
-                                    apply_candidate_fields(
-                                        &mut meta,
-                                        &gog_cand,
-                                        Some(&client),
-                                        asset_dir,
-                                        &mut banner_fallback,
-                                        false,
-                                    );
-                                }
-                            }
-                            apply_candidate_fields(
-                                &mut meta,
-                                cand,
-                                Some(&client),
-                                asset_dir,
-                                &mut banner_fallback,
-                                false,
-                            );
-                        } else {
-                            apply_candidate_fields(
-                                &mut meta,
-                                cand,
-                                Some(&client),
-                                asset_dir,
-                                &mut banner_fallback,
-                                false,
-                            );
-                        }
-                        if meta.cover_aspect == Some(CoverAspect::Portrait)
-                            && meta.hero_path.is_some()
-                            && meta.description.is_some()
-                            && meta.developer.is_some()
-                        {
-                            break;
-                        }
-                    }
+                if let Some((best_prov, best_conf)) = enrich_missing_fields_cross_library(
+                    &client,
+                    &effective_title,
+                    min_conf,
+                    true,
+                    &mut meta,
+                    asset_dir,
+                    &mut banner_fallback,
+                    notes,
+                ) {
                     if meta.source == "local_heuristic" || meta.source == "no_confident_match" {
                         meta.source = best_prov;
                     }
@@ -651,27 +609,9 @@ fn resolve_via_unified_pipeline(
                             .map(|c| c.max(best_conf))
                             .unwrap_or(best_conf),
                     );
-                } else {
-                    // Optional Wikipedia fallback for canonical description only
-                    if meta.description.is_none() {
-                        if let Some(wiki) = search_wikipedia_fallback(&client, search_title) {
-                            apply_candidate_fields(
-                                &mut meta,
-                                &wiki,
-                                None,
-                                asset_dir,
-                                &mut banner_fallback,
-                                false,
-                            );
-                        }
-                    }
-                    if meta.cover_path.is_none() && banner_fallback.is_none() {
-                        meta.source = "no_confident_match".to_owned();
-                        meta.match_confidence = Some(0.0);
-                        notes.push(format!(
-                            "No candidate met confidence threshold ({MIN_MATCH_CONFIDENCE}) for '{search_title}'."
-                        ));
-                    }
+                } else if meta.cover_path.is_none() && banner_fallback.is_none() {
+                    meta.source = "no_confident_match".to_owned();
+                    meta.match_confidence = Some(0.0);
                 }
             }
 
@@ -717,22 +657,23 @@ fn resolve_via_unified_pipeline(
 fn collect_provider_candidates(
     client: &reqwest::blocking::Client,
     search_title: &str,
+    include_steam: bool,
+    skip_ms_when_exact_found: bool,
 ) -> Vec<MetadataSearchCandidate> {
     let mut all = Vec::new();
 
-    // 1. Steam Store Search
-    let steam_url = format!(
-        "https://store.steampowered.com/api/storesearch/?term={}&l=english&cc=US",
-        percent_encode(search_title)
-    );
-    if let Some(body) = client.get(&steam_url).send().ok().and_then(|r| r.text().ok()) {
-        all.extend(parse_steam_storesearch_candidates(&body, search_title));
+    if include_steam {
+        let steam_url = format!(
+            "https://store.steampowered.com/api/storesearch/?term={}&l=english&cc=US",
+            percent_encode(search_title)
+        );
+        if let Some(body) = client.get(&steam_url).send().ok().and_then(|r| r.text().ok()) {
+            all.extend(parse_steam_storesearch_candidates(&body, search_title));
+        }
     }
 
-    // 2. Epic GraphQL Search (Tall vertical box art)
     all.extend(search_epic_store_catalog(client, search_title, None));
 
-    // 3. GOG Catalog Search (vertical boxArtImage/coverVertical)
     let gog_url = format!(
         "https://catalog.gog.com/v1/catalog?query=like:{}",
         percent_encode(search_title)
@@ -741,17 +682,231 @@ fn collect_provider_candidates(
         all.extend(parse_gog_catalog_candidates(&body, search_title));
     }
 
-    // 4. Lutris Public Keyless API (vertical coverart)
     all.extend(search_lutris(client, search_title));
+    all.extend(search_pcgamingwiki(client, search_title));
 
-    // 5. Microsoft Store Autosuggest + DisplayCatalog & PCGamingWiki cross-store IDs
-    let has_exact_already = all.iter().any(|c| c.confidence >= 0.92 && c.cover_url.is_some());
+    let has_exact_already = skip_ms_when_exact_found
+        && all
+            .iter()
+            .any(|c| c.confidence >= 0.92 && (c.cover_url.is_some() || c.logo_url.is_some()));
     if !has_exact_already {
         all.extend(search_microsoft_store(client, search_title));
     }
-    all.extend(search_pcgamingwiki(client, search_title));
 
     all
+}
+
+/// Returns `true` only when all 8 core artwork and metadata pillars are populated.
+pub fn is_metadata_complete(meta: &GameRichMetadata) -> bool {
+    meta.cover_aspect == Some(CoverAspect::Portrait)
+        && meta.hero_path.is_some()
+        && meta.logo_path.is_some()
+        && meta.description.is_some()
+        && meta.developer.is_some()
+        && meta.publisher.is_some()
+        && meta.release_year.is_some()
+        && !meta.genres.is_empty()
+}
+
+/// Counts how many of the 8 core metadata & artwork pillars remain missing.
+pub fn metadata_missing_fields_count(meta: &GameRichMetadata) -> usize {
+    usize::from(meta.cover_aspect != Some(CoverAspect::Portrait))
+        + usize::from(meta.hero_path.is_none())
+        + usize::from(meta.logo_path.is_none())
+        + usize::from(meta.description.is_none())
+        + usize::from(meta.developer.is_none())
+        + usize::from(meta.publisher.is_none())
+        + usize::from(meta.release_year.is_none())
+        + usize::from(meta.genres.is_empty())
+}
+
+fn candidate_gap_fill_score(meta: &GameRichMetadata, cand: &MetadataSearchCandidate) -> i32 {
+    let mut pts = 0i32;
+    if meta.logo_path.is_none() && cand.logo_url.is_some() {
+        pts += 5;
+    }
+    if meta.cover_aspect != Some(CoverAspect::Portrait) && cand.cover_url.is_some() {
+        pts += 4;
+    }
+    if meta.hero_path.is_none() && cand.hero_url.is_some() {
+        pts += 3;
+    }
+    if meta.description.is_none() && cand.description.is_some() {
+        pts += 2;
+    }
+    if meta.developer.is_none() && cand.developer.is_some() {
+        pts += 1;
+    }
+    if meta.publisher.is_none() && cand.publisher.is_some() {
+        pts += 1;
+    }
+    if meta.release_year.is_none() && cand.release_year.is_some() {
+        pts += 1;
+    }
+    if meta.genres.is_empty() && !cand.genres.is_empty() {
+        pts += 1;
+    }
+    if matches!(
+        cand.provider.as_str(),
+        "steam" | "pcgamingwiki" | "epic_graphql"
+    ) {
+        pts += 1;
+    }
+    pts
+}
+
+/// Ranks metadata candidates by confidence (3% tolerance) while prioritizing providers
+/// that supply fields currently missing from `meta` (especially transparent logos).
+pub fn rank_candidates_for_gaps(
+    meta: &GameRichMetadata,
+    cands: &mut [MetadataSearchCandidate],
+) {
+    cands.sort_by(|a, b| {
+        let conf_diff = (a.confidence - b.confidence).abs();
+        if conf_diff <= 0.03 {
+            let gap_a = candidate_gap_fill_score(meta, a);
+            let gap_b = candidate_gap_fill_score(meta, b);
+            if gap_a != gap_b {
+                return gap_b.cmp(&gap_a);
+            }
+        }
+        b.confidence
+            .total_cmp(&a.confidence)
+            .then_with(|| candidate_gap_fill_score(meta, b).cmp(&candidate_gap_fill_score(meta, a)))
+            .then_with(|| b.cover_url.is_some().cmp(&a.cover_url.is_some()))
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn enrich_missing_fields_cross_library(
+    client: &reqwest::blocking::Client,
+    raw_title: &str,
+    min_confidence: f64,
+    include_steam: bool,
+    meta: &mut GameRichMetadata,
+    asset_dir: &Path,
+    banner_fallback: &mut Option<DownloadedCoverCandidate>,
+    notes: &mut Vec<String>,
+) -> Option<(String, f64)> {
+    if is_metadata_complete(meta) {
+        return None;
+    }
+    let clean = normalize_title_for_search(raw_title);
+    let search_title = if clean.is_empty() {
+        raw_title.trim()
+    } else {
+        clean.as_str()
+    };
+    if search_title.is_empty() {
+        return None;
+    }
+
+    let mut best_source: Option<(String, f64)> = None;
+
+    // Fast Stage 1: Single Steam storesearch call fills transparent logo.png, hero, 600x900, genres & canonical_id
+    if include_steam {
+        let steam_url = format!(
+            "https://store.steampowered.com/api/storesearch/?term={}&l=english&cc=US",
+            percent_encode(search_title)
+        );
+        if let Some(body) = client.get(&steam_url).send().ok().and_then(|r| r.text().ok()) {
+            let mut steam_cands = parse_steam_storesearch_candidates(&body, search_title);
+            steam_cands.retain(|c| c.confidence >= min_confidence);
+            rank_candidates_for_gaps(meta, &mut steam_cands);
+            if let Some(top_steam) = steam_cands.first() {
+                best_source = Some(("steam".to_owned(), top_steam.confidence));
+                if meta.canonical_id.is_none() {
+                    meta.canonical_id = Some(format!("steam:{}", top_steam.provider_id));
+                }
+                enrich_steam_appid_exact(
+                    client,
+                    &top_steam.provider_id,
+                    meta,
+                    asset_dir,
+                    banner_fallback,
+                );
+            }
+        }
+    }
+
+    // Stage 2: Query remaining keyless libraries for any fields still missing
+    if !is_metadata_complete(meta) {
+        let mut candidates = collect_provider_candidates(client, search_title, false, true);
+
+        candidates.retain(|c| c.confidence >= min_confidence);
+        rank_candidates_for_gaps(meta, &mut candidates);
+
+        if let Some(first) = candidates.first() {
+            if best_source
+                .as_ref()
+                .is_none_or(|(_, conf)| first.confidence > *conf)
+            {
+                best_source = Some((first.provider.clone(), first.confidence));
+            }
+        }
+
+        for cand in candidates.iter().take(6) {
+            if cand.provider == "pcgamingwiki" {
+                if meta.canonical_id.is_none()
+                    && (cand.provider_id.starts_with("steam:")
+                        || cand.provider_id.starts_with("gog:"))
+                {
+                    meta.canonical_id = Some(cand.provider_id.clone());
+                }
+                if let Some(steam_id) = cand.provider_id.strip_prefix("steam:") {
+                    enrich_steam_appid_exact(client, steam_id, meta, asset_dir, banner_fallback);
+                } else if let Some(gog_id) = cand.provider_id.strip_prefix("gog:") {
+                    if let Some(gog_cand) = fetch_gog_product_by_id(client, gog_id) {
+                        apply_candidate_fields(
+                            meta,
+                            &gog_cand,
+                            Some(client),
+                            asset_dir,
+                            banner_fallback,
+                            false,
+                        );
+                    }
+                }
+                apply_candidate_fields(
+                    meta,
+                    cand,
+                    Some(client),
+                    asset_dir,
+                    banner_fallback,
+                    false,
+                );
+            } else {
+                apply_candidate_fields(
+                    meta,
+                    cand,
+                    Some(client),
+                    asset_dir,
+                    banner_fallback,
+                    false,
+                );
+            }
+            if is_metadata_complete(meta) {
+                break;
+            }
+        }
+    }
+
+    // Stage 3: Wikipedia fallback strictly for missing description text
+    if meta.description.is_none() {
+        if let Some(wiki) = search_wikipedia_fallback(client, search_title) {
+            if best_source.is_none() {
+                best_source = Some(("wikipedia".to_owned(), wiki.confidence));
+            }
+            apply_candidate_fields(meta, &wiki, None, asset_dir, banner_fallback, false);
+        }
+    }
+
+    if best_source.is_none() && meta.cover_path.is_none() && banner_fallback.is_none() {
+        notes.push(format!(
+            "No candidate met confidence threshold ({min_confidence}) for '{search_title}'."
+        ));
+    }
+    best_source
 }
 
 /// Filters, deduplicates, and ranks interactive Fix Match candidates.
@@ -794,25 +949,7 @@ pub fn search_metadata_candidates(
         clean.as_str()
     };
 
-    let mut cands = Vec::new();
-    let steam_url = format!(
-        "https://store.steampowered.com/api/storesearch/?term={}&l=english&cc=US",
-        percent_encode(search_q)
-    );
-    if let Some(body) = client.get(&steam_url).send().ok().and_then(|r| r.text().ok()) {
-        cands.extend(parse_steam_storesearch_candidates(&body, search_q));
-    }
-    let gog_url = format!(
-        "https://catalog.gog.com/v1/catalog?query=like:{}",
-        percent_encode(search_q)
-    );
-    if let Some(body) = client.get(&gog_url).send().ok().and_then(|r| r.text().ok()) {
-        cands.extend(parse_gog_catalog_candidates(&body, search_q));
-    }
-    cands.extend(search_epic_store_catalog(&client, search_q, None));
-    cands.extend(search_lutris(&client, search_q));
-    cands.extend(search_pcgamingwiki(&client, search_q));
-    cands.extend(search_microsoft_store(&client, search_q));
+    let cands = collect_provider_candidates(&client, search_q, true, false);
 
     Ok(filter_search_candidates(cands))
 }
@@ -889,6 +1026,19 @@ pub fn apply_metadata_candidate(
                 &asset_dir,
                 &mut banner_fallback,
                 true,
+            );
+        }
+        if !is_metadata_complete(&meta) {
+            let mut notes = Vec::new();
+            let _ = enrich_missing_fields_cross_library(
+                &client,
+                &meta.title.clone(),
+                0.85,
+                candidate.provider != "steam",
+                &mut meta,
+                &asset_dir,
+                &mut banner_fallback,
+                &mut notes,
             );
         }
         commit_banner_fallback_if_needed(&mut meta, banner_fallback, &asset_dir);
@@ -1384,5 +1534,106 @@ mod tests {
         // When ZERO candidates pass 25%, keep top results so user can still pick manually.
         let low_only = filter_search_candidates(vec![noise]);
         assert_eq!(low_only.len(), 1);
+    }
+
+    #[test]
+    fn is_metadata_complete_requires_logo_portrait_hero_and_core_specs() {
+        let mut meta = GameRichMetadata {
+            game_key: "xbox:9PH9X0760B0T".to_owned(),
+            title: "Sample Title".to_owned(),
+            description: Some("Action campaign.".to_owned()),
+            developer: Some("Studio".to_owned()),
+            publisher: None,
+            franchise: None,
+            canonical_id: None,
+            release_year: None,
+            genres: vec![],
+            cover_path: Some(PathBuf::from("cover.jpg")),
+            cover_aspect: Some(CoverAspect::Portrait),
+            cover_width: Some(600),
+            cover_height: Some(900),
+            hero_path: Some(PathBuf::from("hero.jpg")),
+            logo_path: None,
+            icon_path: None,
+            source: "microsoft_displaycatalog".to_owned(),
+            match_confidence: Some(1.0),
+            user_locked: false,
+            schema_version: CURRENT_METADATA_SCHEMA_VERSION,
+            updated_at: Utc::now(),
+        };
+
+        // Missing logo_path / publisher / release_year / genres must NOT count as complete.
+        assert!(!is_metadata_complete(&meta));
+        assert_eq!(metadata_missing_fields_count(&meta), 4);
+
+        meta.logo_path = Some(PathBuf::from("logo.png"));
+        meta.publisher = Some("Publisher".to_owned());
+        meta.release_year = Some("2025".to_owned());
+        meta.genres = vec!["Action".to_owned()];
+
+        assert!(is_metadata_complete(&meta));
+        assert_eq!(metadata_missing_fields_count(&meta), 0);
+    }
+
+    #[test]
+    fn rank_candidates_for_gaps_prioritizes_logo_provider_when_logo_missing() {
+        let meta = GameRichMetadata {
+            game_key: "xbox:123".to_owned(),
+            title: "Sample".to_owned(),
+            description: Some("Desc".to_owned()),
+            developer: Some("Dev".to_owned()),
+            publisher: Some("Pub".to_owned()),
+            franchise: None,
+            canonical_id: None,
+            release_year: Some("2025".to_owned()),
+            genres: vec!["Action".to_owned()],
+            cover_path: Some(PathBuf::from("cover.jpg")),
+            cover_aspect: Some(CoverAspect::Portrait),
+            cover_width: Some(600),
+            cover_height: Some(900),
+            hero_path: Some(PathBuf::from("hero.jpg")),
+            logo_path: None,
+            icon_path: None,
+            source: "microsoft_displaycatalog".to_owned(),
+            match_confidence: Some(1.0),
+            user_locked: false,
+            schema_version: CURRENT_METADATA_SCHEMA_VERSION,
+            updated_at: Utc::now(),
+        };
+
+        let gog_no_logo = MetadataSearchCandidate {
+            provider: "gog".to_owned(),
+            provider_id: "1".to_owned(),
+            title: "Sample".to_owned(),
+            release_year: Some("2025".to_owned()),
+            developer: Some("Dev".to_owned()),
+            publisher: Some("Pub".to_owned()),
+            description: Some("Desc".to_owned()),
+            genres: vec!["Action".to_owned()],
+            cover_url: Some("https://cdn.example/gog_cover.jpg".to_owned()),
+            preview_url: None,
+            hero_url: None,
+            logo_url: None,
+            confidence: 1.0,
+        };
+        let steam_with_logo = MetadataSearchCandidate {
+            provider: "steam".to_owned(),
+            provider_id: "55".to_owned(),
+            title: "Sample".to_owned(),
+            release_year: Some("2025".to_owned()),
+            developer: Some("Dev".to_owned()),
+            publisher: Some("Pub".to_owned()),
+            description: Some("Desc".to_owned()),
+            genres: vec!["Action".to_owned()],
+            cover_url: Some("https://cdn.example/steam_cover.jpg".to_owned()),
+            preview_url: None,
+            hero_url: Some("https://cdn.example/steam_hero.jpg".to_owned()),
+            logo_url: Some("https://cdn.example/steam_logo.png".to_owned()),
+            confidence: 1.0,
+        };
+
+        let mut cands = vec![gog_no_logo, steam_with_logo];
+        rank_candidates_for_gaps(&meta, &mut cands);
+        assert_eq!(cands[0].provider, "steam");
     }
 }

@@ -62,6 +62,45 @@ export function isGameArchivable(game: UnifiedGameEntry): boolean {
   return !game.archivalBlockedReason;
 }
 
+/** Merges per-field metadata across all store copies in a Duplicate Hider group, preferring the active copy. */
+export function mergeGroupMetadata(
+  activeCopy: UnifiedGameEntry,
+  copies: UnifiedGameEntry[],
+): GameRichMetadata | null {
+  const primary = activeCopy.metadata ?? null;
+  if (copies.length <= 1) return primary;
+
+  const others = copies
+    .filter((c) => !(c.store === activeCopy.store && c.storeAppId === activeCopy.storeAppId))
+    .map((c) => c.metadata)
+    .filter((m): m is GameRichMetadata => Boolean(m));
+
+  if (others.length === 0) return primary;
+  const base = primary ?? others[0];
+  const coverSource = [primary, ...others].find((m): m is GameRichMetadata => Boolean(m?.coverPath));
+
+  return {
+    ...base,
+    description: primary?.description ?? others.find((m) => m.description)?.description ?? null,
+    developer: primary?.developer ?? others.find((m) => m.developer)?.developer ?? null,
+    publisher: primary?.publisher ?? others.find((m) => m.publisher)?.publisher ?? null,
+    franchise: primary?.franchise ?? others.find((m) => m.franchise)?.franchise ?? null,
+    canonicalId: primary?.canonicalId ?? others.find((m) => m.canonicalId)?.canonicalId ?? null,
+    releaseYear: primary?.releaseYear ?? others.find((m) => m.releaseYear)?.releaseYear ?? null,
+    genres:
+      primary?.genres && primary.genres.length > 0
+        ? primary.genres
+        : (others.find((m) => m.genres && m.genres.length > 0)?.genres ?? []),
+    coverPath: coverSource?.coverPath ?? null,
+    coverAspect: coverSource?.coverAspect ?? base.coverAspect ?? null,
+    coverWidth: coverSource?.coverWidth ?? base.coverWidth ?? null,
+    coverHeight: coverSource?.coverHeight ?? base.coverHeight ?? null,
+    heroPath: primary?.heroPath ?? others.find((m) => m.heroPath)?.heroPath ?? null,
+    logoPath: primary?.logoPath ?? others.find((m) => m.logoPath)?.logoPath ?? null,
+    iconPath: primary?.iconPath ?? others.find((m) => m.iconPath)?.iconPath ?? null,
+  };
+}
+
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
   const units = ["B", "KiB", "MiB", "GiB", "TiB"];

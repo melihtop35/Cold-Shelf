@@ -281,7 +281,12 @@ fn prepare_enrichment_targets(
             .metadata
             .as_ref()
             .and_then(|m| m.cover_path.as_ref())
-            .is_none_or(|p| !p.is_file());
+            .is_none_or(|p| !p.is_file())
+            || entry
+                .metadata
+                .as_ref()
+                .and_then(|m| m.hero_path.as_ref())
+                .is_none_or(|p| !p.is_file());
         let missing_info = entry
             .metadata
             .as_ref()
@@ -292,6 +297,7 @@ fn prepare_enrichment_targets(
             .is_some_and(|m| m.schema_version < coldshelf_core::CURRENT_METADATA_SCHEMA_VERSION);
         if force || stale_schema || entry.metadata.is_none() || missing_art || missing_info {
             targets.push((
+                entry.status.installed,
                 MetadataResolveInput {
                     title: entry.title,
                     store: entry.store,
@@ -302,7 +308,12 @@ fn prepare_enrichment_targets(
             ));
         }
     }
-    Ok(targets)
+    // Enrich installed games before cloud-only titles so active home/library games get full logos & art first.
+    targets.sort_by_key(|(installed, input, _)| (!*installed, input.title.to_lowercase()));
+    Ok(targets
+        .into_iter()
+        .map(|(_, input, meta)| (input, meta))
+        .collect())
 }
 
 /// Spawns non-blocking background metadata enrichment for games missing cached artwork or info.

@@ -17,6 +17,7 @@ import {
   formatBytes,
   isGameArchivable,
   isStoreArchivable,
+  mergeGroupMetadata,
   type CatalogStats,
   type GameEntry,
   type GameRichMetadata,
@@ -637,10 +638,17 @@ export function LibraryView({
     soundEnabled,
   ]);
 
-  const heroArtUrl = useCachedImageDataUrl(
-    focusedGame?.metadata?.heroPath ?? focusedGame?.metadata?.coverPath,
+  const focusedMergedMeta = useMemo(
+    () =>
+      focusedItem
+        ? mergeGroupMetadata(focusedItem.displayCopy, focusedItem.group.copies)
+        : null,
+    [focusedItem],
   );
-  const logoUrl = useCachedImageDataUrl(focusedGame?.metadata?.logoPath);
+  const heroArtUrl = useCachedImageDataUrl(
+    focusedMergedMeta?.heroPath ?? focusedMergedMeta?.coverPath,
+  );
+  const logoUrl = useCachedImageDataUrl(focusedMergedMeta?.logoPath);
   const [heroFailed, setHeroFailed] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
   useEffect(() => {
@@ -719,11 +727,11 @@ export function LibraryView({
                 <span className="rounded-sm border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-bold text-amber-300">
                   {t(`stores.${focusedGame.store}`)}
                 </span>
-                {focusedGame.metadata?.releaseYear && (
-                  <span className="text-zinc-300">{focusedGame.metadata.releaseYear}</span>
+                {focusedMergedMeta?.releaseYear && (
+                  <span className="text-zinc-300">{focusedMergedMeta.releaseYear}</span>
                 )}
-                {focusedGame.metadata?.developer && (
-                  <span className="text-zinc-400">· {focusedGame.metadata.developer}</span>
+                {focusedMergedMeta?.developer && (
+                  <span className="text-zinc-400">· {focusedMergedMeta.developer}</span>
                 )}
                 {focusedGame.sizeBytes > 0 && (
                   <span className="text-emerald-400">
@@ -749,9 +757,9 @@ export function LibraryView({
                 </h2>
               )}
 
-              {focusedGame.metadata?.genres && focusedGame.metadata.genres.length > 0 && (
+              {focusedMergedMeta?.genres && focusedMergedMeta.genres.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
-                  {focusedGame.metadata.genres.slice(0, 3).map((genre) => (
+                  {focusedMergedMeta.genres.slice(0, 3).map((genre) => (
                     <span
                       key={genre}
                       className="rounded-sm border border-white/10 bg-[#181B22]/90 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-zinc-300"
@@ -763,7 +771,7 @@ export function LibraryView({
               )}
 
               <p className="line-clamp-2 max-w-2xl text-xs leading-relaxed text-zinc-300">
-                {focusedGame.metadata?.description || t("views.library.noHeroDescription")}
+                {focusedMergedMeta?.description || t("views.library.noHeroDescription")}
               </p>
             </div>
 

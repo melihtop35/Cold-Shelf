@@ -17,6 +17,7 @@ import {
   formatBytes,
   isGameArchivable,
   isStoreArchivable,
+  mergeGroupMetadata,
   type GroupedGameEntry,
   openPathInOs,
   type UnifiedGameEntry,
@@ -62,20 +63,13 @@ export function GameDetailModal({
   const game =
     group.copies.find((c) => makeCopyKey(c) === selectedCopyKey) ?? group.primary;
 
-  const displayMeta =
-    game.metadata?.coverPath || game.metadata?.description || game.metadata?.heroPath
-      ? game.metadata
-      : group.copies.find((c) => c.metadata?.coverPath || c.metadata?.description)?.metadata ??
-        game.metadata;
+  const displayMeta = mergeGroupMetadata(game, group.copies);
 
-  const coverUrl = useCachedImageDataUrl(game.metadata?.coverPath ?? displayMeta?.coverPath);
+  const coverUrl = useCachedImageDataUrl(displayMeta?.coverPath);
   const heroUrl = useCachedImageDataUrl(
-    game.metadata?.heroPath ??
-      displayMeta?.heroPath ??
-      game.metadata?.coverPath ??
-      displayMeta?.coverPath,
+    displayMeta?.heroPath ?? displayMeta?.coverPath,
   );
-  const logoUrl = useCachedImageDataUrl(game.metadata?.logoPath ?? displayMeta?.logoPath);
+  const logoUrl = useCachedImageDataUrl(displayMeta?.logoPath);
 
   const [coverFailed, setCoverFailed] = useState(false);
   const [heroFailed, setHeroFailed] = useState(false);
