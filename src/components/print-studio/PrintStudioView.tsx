@@ -334,7 +334,7 @@ export function PrintStudioView({
                   setDesign({
                     ...parsed,
                     designId: null,
-                    title: `${parsed.title} (Copy)`,
+                    title: t("views.print.copyTitleFormat", { title: parsed.title }),
                   });
                 }
               }}

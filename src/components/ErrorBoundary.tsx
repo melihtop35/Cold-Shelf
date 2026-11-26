@@ -13,6 +13,7 @@ interface ErrorBoundaryState {
   errorMessage: string;
   errorStack: string;
   showDetails: boolean;
+  language: string;
 }
 
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
@@ -21,7 +22,20 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     errorMessage: "",
     errorStack: "",
     showDetails: false,
+    language: i18n.language,
   };
+
+  private handleLanguageChanged = (lng: string) => {
+    this.setState({ language: lng });
+  };
+
+  public componentDidMount(): void {
+    i18n.on("languageChanged", this.handleLanguageChanged);
+  }
+
+  public componentWillUnmount(): void {
+    i18n.off("languageChanged", this.handleLanguageChanged);
+  }
 
   public static getDerivedStateFromError(error: Error): Partial<ErrorBoundaryState> {
     return {

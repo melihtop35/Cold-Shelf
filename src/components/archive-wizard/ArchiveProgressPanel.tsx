@@ -6,6 +6,7 @@ import {
   type PackResult,
   type VaultPackResult,
 } from "../../types/ipc";
+import { localizeJobPhase } from "../../utils/i18nFormat";
 
 interface ArchiveProgressPanelProps {
   activeJobId: string | null;
@@ -34,7 +35,9 @@ export function ArchiveProgressPanel({
       {progress && activeJobId && (
         <div className="space-y-2 rounded-md border border-white/10 bg-[#111318] p-4 font-mono">
           <div className="flex justify-between text-xs text-zinc-300">
-            <span>{t("views.archive.progressPhase", { phase: progress.phase })}</span>
+            <span>
+              {t("views.archive.progressPhase", { phase: localizeJobPhase(t, progress.phase) })}
+            </span>
             <span>{pct}%</span>
           </div>
           <div className="h-2 w-full overflow-hidden rounded-sm bg-[#181B22]">

@@ -8,6 +8,11 @@ import {
   type MediaPreset,
   type VaultBundlePlan,
 } from "../../types/ipc";
+import {
+  localizeBestFitFallback,
+  localizeEligibilityReason,
+  localizeMediaRecommendationLabel,
+} from "../../utils/i18nFormat";
 import { ExtrasSelector } from "./ExtrasSelector";
 import { joinArchiveSubdir, PRESET_ORDER } from "./types";
 import { CompanionBundleSuggestions } from "./VaultPlannerPanel";
@@ -217,7 +222,7 @@ export function DriveAndIsoSelector({
           ) : (
             bestFit.fallbackReason && (
               <div className="rounded-sm border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
-                {bestFit.fallbackReason}
+                {localizeBestFitFallback(t, bestFit)}
               </div>
             )
           )}
@@ -276,7 +281,7 @@ export function DriveAndIsoSelector({
                             : t("views.archive.tooSmallDrive")
                           : cand.volume.eligibility === "blocked_internal_fixed"
                             ? t("views.archive.lockedDriveReason")
-                            : cand.volume.eligibilityReason}
+                            : localizeEligibilityReason(t, cand.volume)}
                       </p>
                     </div>
                     {eligible && selectedGame && (
@@ -315,7 +320,7 @@ export function DriveAndIsoSelector({
                     : "border-white/15 bg-[#090A0D] text-zinc-300"
                 }`}
               >
-                {rec.unitsRequired}x {rec.label}
+                {rec.unitsRequired}x {localizeMediaRecommendationLabel(t, rec)}
               </button>
             ))}
           </div>

@@ -24,6 +24,7 @@ import {
   type UnifiedGameEntry,
 } from "../types/ipc";
 import { useCachedImageDataUrl } from "../utils/artworkCache";
+import { localizeBuildVersion, localizeMediaLabel } from "../utils/i18nFormat";
 import { StoreIcon } from "./StoreIcon";
 
 interface GameDetailModalProps {
@@ -109,7 +110,9 @@ export function GameDetailModal({
 
   const statusLabel =
     game.status.archivedOnShelf && firstShelf
-      ? t("views.library.statusBadges.onShelf", { media: firstShelf.mediaLabel })
+      ? t("views.library.statusBadges.onShelf", {
+          media: localizeMediaLabel(t, firstShelf.mediaLabel),
+        })
       : game.status.installed
         ? t("views.library.statusBadges.installed")
         : t("views.library.statusBadges.notInstalled");
@@ -220,7 +223,9 @@ export function GameDetailModal({
                   </span>
                   <span className="line-clamp-4 text-xs font-bold text-white">{game.title}</span>
                   <span className="font-mono text-[9px] text-zinc-500">
-                    {game.sizeBytes > 0 ? formatBytes(game.sizeBytes) : "CLOUD"}
+                    {game.sizeBytes > 0
+                      ? formatBytes(game.sizeBytes)
+                      : t("views.library.copyStatusCloud")}
                   </span>
                 </div>
               )}
@@ -372,7 +377,7 @@ export function GameDetailModal({
               <span className="block text-[10px] uppercase tracking-wider text-zinc-500">
                 {t("gameDetail.buildLabel")}
               </span>
-              <span className="text-zinc-200">{game.buildVersion}</span>
+              <span className="text-zinc-200">{localizeBuildVersion(t, game.buildVersion)}</span>
             </div>
             {firstShelf && (
               <div>
@@ -380,7 +385,7 @@ export function GameDetailModal({
                   {t("gameDetail.shelfVaultLabel")}
                 </span>
                 <span className="text-amber-300">
-                  {firstShelf.vaultLabel ?? firstShelf.shelfId ?? firstShelf.mediaLabel}
+                  {firstShelf.vaultLabel ?? firstShelf.shelfId ?? localizeMediaLabel(t, firstShelf.mediaLabel)}
                 </span>
               </div>
             )}

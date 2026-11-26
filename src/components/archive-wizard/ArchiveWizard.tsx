@@ -17,6 +17,7 @@ import {
   type VaultBundlePlan,
   type VaultPackResult,
 } from "../../types/ipc";
+import { localizeBundleScenario } from "../../utils/i18nFormat";
 import { ArchiveProgressPanel } from "./ArchiveProgressPanel";
 import { DriveAndIsoSelector } from "./DriveAndIsoSelector";
 import {
@@ -61,7 +62,7 @@ export function ArchiveWizard({
     [devices],
   );
   const [vaultDriveMount, setVaultDriveMount] = useState("");
-  const [vaultLabel, setVaultLabel] = useState("ColdShelf Vault #01");
+  const [vaultLabel, setVaultLabel] = useState(() => t("views.archive.vaultNamePlaceholder"));
   const [companionPlan, setCompanionPlan] = useState<VaultBundlePlan | null>(null);
   const [vaultPlan, setVaultPlan] = useState<VaultBundlePlan | null>(null);
   const [planningBundles, setPlanningBundles] = useState(false);
@@ -131,8 +132,9 @@ export function ArchiveWizard({
         setVaultPlan(bp);
         if (bp.scenarios.length > 0 && selectedVaultKeys.length === 0) {
           const top = bp.scenarios[0];
+          const localized = localizeBundleScenario(t, top, bp.targetLabel);
           setSelectedVaultKeys(top.games.map((g) => gameKeyStr(g.game)));
-          setVaultLabel(top.suggestedVaultLabel);
+          setVaultLabel(localized.suggestedVaultLabel);
         }
       })
       .catch(() => {})
@@ -143,7 +145,7 @@ export function ArchiveWizard({
     return () => {
       cancelled = true;
     };
-  }, [wizardMode, vaultDriveMount, compressionLevel, selectedVaultKeys.length]);
+  }, [wizardMode, vaultDriveMount, compressionLevel, selectedVaultKeys.length, t]);
 
   useEffect(() => {
     if (!activeJobId) return;
@@ -219,7 +221,8 @@ export function ArchiveWizard({
     if (targetMount) {
       setVaultDriveMount(targetMount);
     }
-    setVaultLabel(scenario.suggestedVaultLabel);
+    const localized = localizeBundleScenario(t, scenario, vaultPlan?.targetLabel);
+    setVaultLabel(localized.suggestedVaultLabel);
     setSelectedVaultKeys(scenario.games.map((g) => gameKeyStr(g.game)));
     setVaultResult(null);
   }
@@ -265,7 +268,7 @@ export function ArchiveWizard({
     try {
       const started = await startVaultArchiveJob({
         vaultRoot: joinVaultRoot(vaultDriveMount, vaultLabel),
-        vaultLabel: vaultLabel.trim() || "ColdShelf Vault",
+        vaultLabel: vaultLabel.trim() || t("views.archive.defaultVaultLabel"),
         games: chosenGames,
         compressionLevel,
         parityRedundancyPct: enableParity ? parityPct : undefined,

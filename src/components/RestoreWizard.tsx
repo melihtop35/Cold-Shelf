@@ -15,6 +15,7 @@ import {
   type RestoreResult,
   type VolumeSwapEvent,
 } from "../types/ipc";
+import { localizeJobPhase, localizeRestorePostAction } from "../utils/i18nFormat";
 import { ExtrasViewer } from "./ExtrasViewer";
 
 interface RestoreWizardProps {
@@ -247,7 +248,9 @@ export function RestoreWizard({ initialSourcePath }: RestoreWizardProps) {
       {progress && activeJobId && (
         <div className="space-y-2 rounded-md border border-white/10 bg-[#111318] p-4 font-mono">
           <div className="flex justify-between text-xs text-zinc-300">
-            <span>{t("views.archive.progressPhase", { phase: progress.phase })}</span>
+            <span>
+              {t("views.archive.progressPhase", { phase: localizeJobPhase(t, progress.phase) })}
+            </span>
             <span>{pct}%</span>
           </div>
           <div className="h-2 w-full overflow-hidden rounded-sm bg-[#181B22]">
@@ -316,7 +319,11 @@ export function RestoreWizard({ initialSourcePath }: RestoreWizardProps) {
               dest: result.destinationDir,
             })}
           </p>
-          {result.postAction && <p className="text-emerald-100">{result.postAction.message}</p>}
+          {result.postAction && (
+            <p className="text-emerald-100">
+              {localizeRestorePostAction(t, result, manifest?.game.store)}
+            </p>
+          )}
           {result.postAction?.launchUri && (
             <a
               href={result.postAction.launchUri}

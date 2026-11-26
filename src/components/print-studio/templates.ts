@@ -1,3 +1,4 @@
+import i18n from "../../i18n";
 import type {
   BoxArtDesign,
   BoxArtPalette,
@@ -178,7 +179,7 @@ export function buildAutoDesign(
     showBleedAndCropMarks: true,
     showFoldGuides: true,
     showCalibrationRuler: true,
-    title: game?.title ?? "Untitled Physical Release",
+    title: game?.title ?? i18n.t("views.print.untitledRelease"),
     subtitle: meta?.franchise ?? null,
     store: game?.store ?? "manual",
     catalogNumber: resolvedCatalog,
@@ -189,7 +190,7 @@ export function buildAutoDesign(
     description: meta?.description ?? null,
     buildVersion: firstShelf?.buildVersion ?? game?.buildVersion ?? "1.0",
     archiveId: firstShelf?.archiveId ?? null,
-    mediaLabel: firstShelf?.mediaLabel ?? "ColdShelf Archive",
+    mediaLabel: firstShelf?.mediaLabel ?? i18n.t("views.print.defaultMediaLabel"),
     volumeIndex: 1,
     totalVolumes: firstShelf?.volumeCount ?? 1,
     originalSizeBytes: firstShelf?.originalSizeBytes ?? game?.sizeBytes ?? 0,

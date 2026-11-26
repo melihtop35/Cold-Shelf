@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import "./i18n";
+import i18n from "./i18n";
 import "./index.css";
 import App from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -24,7 +24,7 @@ if (typeof window !== "undefined") {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <ErrorBoundary viewName="root">
+    <ErrorBoundary viewName={i18n.t("app.name")}>
       <App />
     </ErrorBoundary>
   </StrictMode>,

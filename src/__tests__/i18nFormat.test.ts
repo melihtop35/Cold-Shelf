@@ -1,0 +1,167 @@
+import { afterEach, describe, expect, it } from "vitest";
+import i18n from "../i18n";
+import type {
+  BundleScenario,
+  RestoreResult,
+  ShelfHealthReport,
+  ShelfRepairReport,
+} from "../types/ipc";
+import {
+  formatLocaleDate,
+  localizeAccountLabel,
+  localizeAuthMode,
+  localizeBestFitFallback,
+  localizeBuildVersion,
+  localizeBundleScenario,
+  localizeBusType,
+  localizeEligibilityReason,
+  localizeHealthMessage,
+  localizeJobPhase,
+  localizeMediaLabel,
+  localizeMediaRecommendationLabel,
+  localizeMetadataProvider,
+  localizePlatform,
+  localizeRepairMessage,
+  localizeRestorePostAction,
+} from "../utils/i18nFormat";
+
+describe("i18nFormat helpers (EN/TR)", () => {
+  afterEach(async () => {
+    await i18n.changeLanguage("en");
+  });
+
+  it("localizes platforms, bus types, eligibility reasons, job phases, providers, and build versions in TR", async () => {
+    await i18n.changeLanguage("tr");
+    const t = i18n.t.bind(i18n);
+
+    expect(localizePlatform(t, "windows")).toBe("Windows");
+    expect(localizePlatform(t, "linux")).toBe("Linux / Steam Deck");
+    expect(localizeBusType(t, "file_backed_virtual")).toBe("Sanal Disk");
+    expect(localizeBusType(t, "unknown")).toBe("Bilinmiyor");
+
+    expect(
+      localizeEligibilityReason(t, {
+        eligibility: "blocked_internal_fixed",
+        busType: "nvme",
+        eligibilityReason: "Internal fixed drive",
+      }),
+    ).toContain("Dahili sabit disk (NVMe)");
+
+    expect(localizeJobPhase(t, "archiving")).toBe("Arşivleniyor");
+    expect(localizeJobPhase(t, "building_iso")).toBe("ISO Oluşturuluyor");
+    expect(localizeJobPhase(t, "vault_packing")).toBe("Kasa Paketleniyor");
+    expect(localizeJobPhase(t, "restoring")).toBe("Geri Yükleniyor");
+    expect(localizeJobPhase(t, "verifying")).toBe("BLAKE3 Doğrulanıyor");
+
+    expect(localizeMetadataProvider(t, "wikipedia")).toBe("Vikipedi");
+    expect(localizeMetadataProvider(t, "epic_graphql")).toBe("Epic Games");
+    expect(localizeBuildVersion(t, "unknown")).toBe("Bilinmiyor");
+    expect(localizeBuildVersion(t, "cloud")).toBe("Bulutta");
+    expect(localizeBuildVersion(t, "1.4.2")).toBe("1.4.2");
+
+    expect(localizeAuthMode(t, "webview_session")).toBe("Uygulama İçi Oturum");
+    expect(localizeAccountLabel(t, "gog", "GOG Account")).toBe("GOG Hesabı");
+    expect(localizeAccountLabel(t, "gog", "alice_gog")).toBe("alice_gog");
+    expect(localizeMediaLabel(t, "ISO (Dvd5)")).toBe("ISO (DVD-5)");
+    expect(
+      localizeBestFitFallback(t, {
+        candidates: [],
+        fallbackReason: "No eligible removable drives",
+      }),
+    ).toContain("çıkarılabilir");
+    expect(
+      localizeMediaRecommendationLabel(t, {
+        preset: "single_drive",
+        label: "512 GB External SSD / SD",
+        isOptical: false,
+      }),
+    ).toBe("512 GB Harici SSD / SD");
+    expect(formatLocaleDate("2026-11-26T12:00:00Z", "tr")).toBe("26.11.2026");
+  });
+
+  it("localizes vault planner scenarios, health reports, and store post-restore notices in TR", async () => {
+    await i18n.changeLanguage("tr");
+    const t = i18n.t.bind(i18n);
+
+    const sameStore: BundleScenario = {
+      id: "auto-same-store-steam",
+      kind: "same_store",
+      reasonBadge: "same_store",
+      title: "Steam Library Vault",
+      description: "Packs 3 installed Steam titles together cleanly.",
+      suggestedVaultLabel: "Vault - Steam",
+      games: [
+        {
+          game: {
+            title: "Alpha",
+            store: "steam",
+            storeAppId: "1",
+            buildVersion: "1.0",
+            installPath: "C:\\Games\\Alpha",
+            installDirName: "Alpha",
+            sizeBytes: 1000,
+            platform: "windows",
+          },
+          estimatedBytes: 800,
+          isAnchor: false,
+          affinityTag: "steam",
+        },
+      ],
+      totalEstimatedBytes: 800,
+      remainingFreeBytes: 200,
+      utilizationPct: 80,
+    };
+
+    const locSameStore = localizeBundleScenario(t, sameStore);
+    expect(locSameStore.title).toBe("Steam Kütüphane Kasası");
+    expect(locSameStore.description).toContain("Steam oyununu");
+    expect(locSameStore.suggestedVaultLabel).toBe("Kasa - Steam");
+
+    const bestFit: BundleScenario = {
+      ...sameStore,
+      id: "auto-best-fit",
+      kind: "best_fit",
+      title: "Space Maximizer (Optimal Fit)",
+      description: "Uses 0/1 knapsack",
+      suggestedVaultLabel: "Vault - USB-128 Max Fit",
+    };
+    expect(localizeBundleScenario(t, bestFit, "USB-128").title).toBe(
+      "Alan Maksimizasyonu (En İyi Dolum)",
+    );
+
+    const health: ShelfHealthReport = {
+      volumeDir: "E:\\Vault",
+      status: "healthy",
+      redundancyPct: 10,
+      totalDataShards: 10,
+      totalParityShards: 2,
+      damagedDataShards: [],
+      damagedParityShards: [],
+      damagedFiles: [],
+      message: "All 10 data shards and 2 parity shards passed BLAKE3 verification.",
+    };
+    expect(localizeHealthMessage(t, health)).toContain("10 veri parçası");
+
+    const repair: ShelfRepairReport = {
+      volumeDir: "E:\\Vault",
+      repaired: true,
+      repairedDataShards: 1,
+      repairedParityShards: 0,
+      finalStatus: "healthy",
+      message: "Repaired",
+    };
+    expect(localizeRepairMessage(t, repair)).toContain("1 veri parçası");
+
+    const restore: RestoreResult = {
+      archiveId: "a1",
+      gameTitle: "Demo Game",
+      destinationDir: "D:\\Games\\Demo",
+      restoredFiles: 12,
+      postAction: {
+        message: "Restored Steam manifest...",
+        launchUri: "steam://validate/10",
+      },
+    };
+    expect(localizeRestorePostAction(t, restore, "steam")).toContain("Steam bildirimi");
+  });
+});

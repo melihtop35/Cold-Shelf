@@ -1,6 +1,7 @@
 import { Copy, ExternalLink, FolderOpen, Pencil, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { BoxArtDesign, SavedPrintDesign } from "../../types/ipc";
+import { formatLocaleDateTime } from "../../utils/i18nFormat";
 
 interface SavedDesignsGalleryProps {
   designs: SavedPrintDesign[];
@@ -27,7 +28,7 @@ export function SavedDesignsGallery({
   onDuplicateDesign,
   onDeleteDesign,
 }: SavedDesignsGalleryProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
   if (designs.length === 0) {
     return (
@@ -53,7 +54,7 @@ export function SavedDesignsGallery({
                   {t(`views.print.templates.${item.templateKind}`)}
                 </p>
                 <p className="font-mono text-[10px] text-zinc-500">
-                  {new Date(item.updatedAt).toLocaleString()}
+                  {formatLocaleDateTime(item.updatedAt, i18n.language)}
                 </p>
               </div>
               {parsed && (

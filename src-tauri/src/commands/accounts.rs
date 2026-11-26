@@ -29,7 +29,12 @@ pub async fn start_store_webview_login_cmd(
     store: StoreKind,
 ) -> Result<(), String> {
     let base_dir = state.base_dir();
-    auth_webview::open_store_login_webview(app, base_dir, store).await
+    let language = state
+        .settings
+        .lock()
+        .map(|s| s.language.clone())
+        .unwrap_or_else(|_| "en".to_owned());
+    auth_webview::open_store_login_webview(app, base_dir, store, &language).await
 }
 
 #[tauri::command]

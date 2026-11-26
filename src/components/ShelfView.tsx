@@ -20,6 +20,7 @@ import {
   type AmbientPalette,
 } from "../utils/ambientPalette";
 import { resolveCachedImageDataUrl, useCachedImageDataUrl } from "../utils/artworkCache";
+import { formatLocaleDate, localizeMediaLabel } from "../utils/i18nFormat";
 import { playConsoleSelectSound } from "../utils/soundFx";
 
 interface ShelfViewProps {
@@ -67,6 +68,7 @@ const ShelfSpine = memo(function ShelfSpine({
   dynamicAmbientLighting,
   onSelect,
 }: ShelfSpineProps) {
+  const { t } = useTranslation();
   const rec = game.shelfArchives[0];
   const mediaTag = inferMediaTypeTag(rec.mediaLabel, rec.archivePath);
   const stripe = SPINE_STRIPES[idx % SPINE_STRIPES.length];
@@ -126,7 +128,9 @@ const ShelfSpine = memo(function ShelfSpine({
       className="shelf-spine-card group relative flex h-64 w-14 shrink-0 flex-col justify-between overflow-hidden rounded-t-sm rounded-b-xs border bg-[#151820] text-left"
     >
       <div className={`w-full px-1 py-1.5 text-center ${stripe}`}>
-        <p className="font-mono text-[8px] font-black tracking-widest">CS-VAULT</p>
+        <p className="font-mono text-[8px] font-black tracking-widest">
+          {t("views.shelf.spineVaultTag")}
+        </p>
         <p className="font-mono text-[8px] font-bold">{catNum}</p>
       </div>
 
@@ -138,7 +142,7 @@ const ShelfSpine = memo(function ShelfSpine({
 
       <div className="border-t border-white/10 bg-[#090A0D] px-1 py-1.5 text-center font-mono">
         <p className="truncate text-[9px] font-bold uppercase text-amber-400">
-          {game.store}
+          {t(`stores.${game.store}`)}
         </p>
         <p className="truncate text-[8px] text-zinc-400">
           {rec.vaultLabel ? `V:${mediaTag}` : mediaTag}
@@ -157,7 +161,7 @@ export function ShelfView({
   onPrintBoxArt,
   onInspectMediaPath,
 }: ShelfViewProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const shelfGames = useMemo(
     () => games.filter((g) => g.status.archivedOnShelf && g.shelfArchives.length > 0),
     [games],
@@ -311,7 +315,7 @@ export function ShelfView({
                     />
                   )}
                   <div className="relative z-10 flex items-center justify-between border-b border-white/15 bg-black/75 px-3 py-2 font-mono text-[10px] font-bold tracking-widest text-amber-300">
-                    <span>COLDSHELF PHYSICAL</span>
+                    <span>{t("views.shelf.caseHeaderBadge")}</span>
                     <span>{catalogIdText}</span>
                   </div>
                   <div className="relative z-10 my-auto space-y-2 px-4 text-center">
@@ -323,7 +327,7 @@ export function ShelfView({
                     </h3>
                   </div>
                   <div className="relative z-10 flex items-center justify-between border-t border-white/15 bg-black/80 px-3 py-2 font-mono text-[10px] text-zinc-200">
-                    <span>{activeArchive.mediaLabel}</span>
+                    <span>{localizeMediaLabel(t, activeArchive.mediaLabel)}</span>
                     <span>
                       {t("views.shelf.volumeTag", { count: activeArchive.volumeCount })}
                     </span>
@@ -347,11 +351,12 @@ export function ShelfView({
                         {t("views.shelf.compressionRatio")}: {ratioPct}%
                       </p>
                       <p>
-                        {t("views.shelf.mediaType")}: {activeArchive.mediaLabel}
+                        {t("views.shelf.mediaType")}:{" "}
+                        {localizeMediaLabel(t, activeArchive.mediaLabel)}
                       </p>
                       <p>
                         {t("views.shelf.archivedDate")}:{" "}
-                        {new Date(activeArchive.archivedAt).toLocaleDateString()}
+                        {formatLocaleDate(activeArchive.archivedAt, i18n.language)}
                       </p>
                     </div>
                   </div>
@@ -377,7 +382,7 @@ export function ShelfView({
               <div>
                 <div className="flex flex-wrap items-center gap-2 font-mono">
                   <span className="text-xs font-bold text-amber-400">
-                    {catalogIdText} · {activeArchive.mediaLabel}
+                    {catalogIdText} · {localizeMediaLabel(t, activeArchive.mediaLabel)}
                   </span>
                   {activeArchive.vaultLabel && (
                     <span className="rounded-sm border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
@@ -415,7 +420,7 @@ export function ShelfView({
               <div className="rounded-sm border border-white/10 bg-[#090A0D] p-3 text-xs">
                 <p className="text-zinc-500">{t("views.shelf.archivedDate")}</p>
                 <p className="mt-1 font-semibold text-white">
-                  {new Date(activeArchive.archivedAt).toLocaleDateString()}
+                  {formatLocaleDate(activeArchive.archivedAt, i18n.language)}
                 </p>
               </div>
             </div>

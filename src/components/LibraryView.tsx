@@ -33,6 +33,7 @@ import {
   type AmbientPalette,
 } from "../utils/ambientPalette";
 import { resolveCachedImageDataUrl, useCachedImageDataUrl } from "../utils/artworkCache";
+import { localizeBuildVersion, localizeMediaLabel } from "../utils/i18nFormat";
 import { playConsoleSelectSound } from "../utils/soundFx";
 import { FixMetadataModal } from "./FixMetadataModal";
 import { GameDetailModal } from "./GameDetailModal";
@@ -370,7 +371,9 @@ const PosterCard = memo(function PosterCard({
           {game.status.archivedOnShelf && firstShelf ? (
             <span className="inline-flex items-center gap-1 rounded-sm border border-amber-500/45 bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-amber-300">
               <Disc3 className="h-2.5 w-2.5" aria-hidden="true" />
-              {t("views.library.statusBadges.onShelf", { media: firstShelf.mediaLabel })}
+              {t("views.library.statusBadges.onShelf", {
+                media: localizeMediaLabel(t, firstShelf.mediaLabel),
+              })}
             </span>
           ) : game.status.installed ? (
             <span className="inline-flex items-center gap-1 rounded-sm border border-emerald-500/45 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-emerald-300">
@@ -451,7 +454,7 @@ export function LibraryView({
   gamepadBackSeq,
   onDetailOpenChange,
 }: LibraryViewProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [storeFilter, setStoreFilter] = useState<"all" | StoreKind>("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [search, setSearch] = useState("");
@@ -513,9 +516,9 @@ export function LibraryView({
     return items.sort((a, b) =>
       sortBy === "size"
         ? b.displayCopy.sizeBytes - a.displayCopy.sizeBytes
-        : a.displayCopy.title.localeCompare(b.displayCopy.title),
+        : a.displayCopy.title.localeCompare(b.displayCopy.title, i18n.language),
     );
-  }, [groupedGames, storeFilter, statusFilter, search, sortBy]);
+  }, [groupedGames, storeFilter, statusFilter, search, sortBy, i18n.language]);
 
   const focusedItem = useMemo(
     () =>
@@ -724,7 +727,9 @@ export function LibraryView({
                   </span>
                 )}
                 <span className="text-zinc-500">
-                  · {t("views.library.buildLabel", { version: focusedGame.buildVersion })}
+                  · {t("views.library.buildLabel", {
+                    version: localizeBuildVersion(t, focusedGame.buildVersion),
+                  })}
                 </span>
               </div>
 

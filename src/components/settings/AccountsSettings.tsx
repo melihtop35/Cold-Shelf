@@ -28,6 +28,11 @@ import {
   type OAuthConfigUrls,
   type StoreKind,
 } from "../../types/ipc";
+import {
+  formatLocaleDateTime,
+  localizeAccountLabel,
+  localizeAuthMode,
+} from "../../utils/i18nFormat";
 
 interface AccountsSettingsProps {
   settings: AppSettings;
@@ -68,7 +73,7 @@ export function AccountsSettings({
   onLibraryChanged,
   extraSlot,
 }: AccountsSettingsProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [steamId64, setSteamId64] = useState("");
   const [steamApiKey, setSteamApiKey] = useState("");
   const [gogCode, setGogCode] = useState("");
@@ -135,11 +140,7 @@ export function AccountsSettings({
 
   function formatSyncTimestamp(iso: string | null): string {
     if (!iso) return t("views.settings.accounts.neverSynced");
-    try {
-      return new Date(iso).toLocaleString();
-    } catch {
-      return iso;
-    }
+    return formatLocaleDateTime(iso, i18n.language);
   }
 
   return (
@@ -248,7 +249,7 @@ export function AccountsSettings({
                   <div className="space-y-1 rounded-sm border border-white/[0.06] bg-[#090A0D] px-3 py-2 font-mono text-[11px] text-zinc-300">
                     <div>
                       {t("views.settings.accounts.accountNameLabel", {
-                        name: info.accountLabel ?? storeLabel,
+                        name: localizeAccountLabel(t, store, info.accountLabel),
                       })}
                     </div>
                     <div className="text-zinc-400">
@@ -258,7 +259,9 @@ export function AccountsSettings({
                     </div>
                     {info.authMode && (
                       <div className="text-zinc-500">
-                        {t("views.settings.accounts.authModeLabel", { mode: info.authMode })}
+                        {t("views.settings.accounts.authModeLabel", {
+                          mode: localizeAuthMode(t, info.authMode),
+                        })}
                       </div>
                     )}
                     {info.statusNote && (

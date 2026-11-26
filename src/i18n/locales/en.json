@@ -47,7 +47,8 @@
     "backGamepad": "B: Back / Close",
     "switchTabGamepad": "LB / RB: Switch Tab",
     "searchGamepad": "Y: Search",
-    "navGamepad": "D-Pad: Browse"
+    "navGamepad": "D-Pad: Browse",
+    "ariaLabel": "Console Controls HUD"
   },
   "language": {
     "label": "Language",
@@ -91,7 +92,18 @@
     "searchPlaceholder": "Search Steam, Epic, GOG, Xbox, or PCGamingWiki...",
     "searchButton": "Search",
     "applyButton": "Apply & Lock Match",
-    "noCandidates": "No metadata candidates found for this query."
+    "noCandidates": "No metadata candidates found for this query.",
+    "providers": {
+      "steam": "Steam",
+      "gog": "GOG",
+      "gog_product": "GOG",
+      "microsoft_store": "Microsoft Store",
+      "epic_graphql": "Epic Games",
+      "pcgamingwiki": "PCGamingWiki",
+      "lutris": "Lutris",
+      "wikipedia": "Wikipedia",
+      "steamgriddb": "SteamGridDB"
+    }
   },
   "gameDetail": {
     "storeLabel": "Store",
@@ -200,7 +212,9 @@
       "closeInspector": "Close 3D Inspector",
       "keyboardHint": "Use Left/Right arrows or D-pad to browse spines, Enter/A to inspect",
       "vaultSharedBadge": "Vault: {{label}}",
-      "vaultSiblingsLabel": "Games Sharing This Vault"
+      "vaultSiblingsLabel": "Games Sharing This Vault",
+      "spineVaultTag": "CS-VAULT",
+      "caseHeaderBadge": "COLDSHELF PHYSICAL"
     },
     "media": {
       "title": "Storage Devices & ColdShelf Media",
@@ -217,7 +231,30 @@
         "blocked_network_or_virtual": "Blocked: Virtual / Network",
         "filtered_system_boot_or_small": "Filtered: System / <256 MiB"
       },
+      "eligibilityReasons": {
+        "eligible_removable": "Eligible external removable storage ({{bus}})",
+        "blocked_internal_fixed": "Internal fixed drive ({{bus}}) — cannot be used for Cold Storage",
+        "blocked_optical_read_only": "Optical read-only drive — use Split ISO mode instead",
+        "blocked_network_or_virtual": "Network or virtual drive — cannot be used for physical Cold Storage",
+        "filtered_system_boot_or_small": "Filtered system, boot, or small (<256 MiB) partition"
+      },
       "busLabel": "Bus: {{bus}}",
+      "busTypes": {
+        "usb": "USB",
+        "sd": "SD",
+        "mmc": "MMC",
+        "fire_wire1394": "FireWire",
+        "nvme": "NVMe",
+        "sata": "SATA",
+        "ata": "ATA",
+        "scsi": "SCSI",
+        "sas": "SAS",
+        "raid": "RAID",
+        "virtual": "Virtual",
+        "file_backed_virtual": "Virtual Disk",
+        "spaces": "Storage Spaces",
+        "unknown": "Unknown"
+      },
       "volumeBadge": "Vol {{index}} / {{total}}",
       "freeSpace": "{{free}} free of {{total}}",
       "verifiedOk": "Verified OK: {{files}} files across {{volumes}} volume(s), stream BLAKE3 valid.",
@@ -231,8 +268,17 @@
         "damaged_unrepairable": "Unrepairable Damage",
         "no_parity_data": "No Parity Data"
       },
+      "healthMessages": {
+        "no_parity_data": "No ColdShelf Reed-Solomon parity data found on this volume.",
+        "healthy": "All {{data}} data shards and {{parity}} parity shards passed BLAKE3 verification.",
+        "damaged_repairable": "Detected {{damagedData}} damaged data shard(s) and {{damagedParity}} damaged parity shard(s). Recoverable via GF(2^8) Reed-Solomon ({{healthy}}/{{required}} healthy shards).",
+        "damaged_unrepairable": "Damage exceeds parity budget: only {{healthy}} healthy shards available, {{required}} required.",
+        "repairAlreadyHealthy": "Volume is already healthy; no repair needed.",
+        "repairSuccess": "Repair completed: restored {{data}} data shard(s) and {{parity}} parity shard(s)."
+      },
       "syncBackTitle": "Writable Media Sync-Back (Patch & DLC Update)",
       "syncGameSelect": "Installed PC Game to Sync From",
+      "syncGamePlaceholder": "-- Select installed game --",
       "previewSyncButton": "Preview Sync Diff",
       "applySyncButton": "Apply Sync-Back",
       "syncSummary": "Diff vs Archive ({{oldVer}} -> {{newVer}}): +{{added}} added, ~{{modified}} modified, -{{deleted}} deleted ({{unchanged}} unchanged)",
@@ -313,6 +359,43 @@
         "best_fit": "Space Maximizer",
         "max_count": "Max Game Count",
         "same_store": "Same Store"
+      },
+      "defaultVaultLabel": "ColdShelf Vault",
+      "removeExtraAria": "Remove {{file}}",
+      "fallbackNoDrives": "No eligible removable USB/SD/external drives are currently connected. Connect a removable medium or use Split ISO mode.",
+      "fallbackTooSmall": "No single connected removable medium has enough free space for this archive. Use a larger removable drive or Split ISO mode.",
+      "phases": {
+        "archiving": "Archiving",
+        "building_iso": "Building ISO",
+        "vault_packing": "Packing Vault",
+        "restoring": "Restoring",
+        "verifying": "Verifying BLAKE3"
+      },
+      "mediaLabels": {
+        "externalSsdSd": "{{size}} External SSD / SD",
+        "externalHddSsd": "{{size}} External HDD / SSD",
+        "externalHddSsd2Tb": "2 TB+ External HDD / SSD"
+      },
+      "scenarios": {
+        "autoFranchiseTitle": "{{label}} Vault",
+        "autoFranchiseDesc": "Keeps related series, studio, or genre titles preserved together on one drive.",
+        "autoBestFitTitle": "Space Maximizer (Optimal Fit)",
+        "autoBestFitDesc": "Uses 0/1 knapsack optimization to maximize physical drive space utilization.",
+        "autoMaxCountTitle": "Max Game Count ({{count}} Titles)",
+        "autoMaxCountDesc": "Archives the highest number of smaller & compact games onto this medium.",
+        "autoSameStoreTitle": "{{store}} Library Vault",
+        "autoSameStoreDesc": "Packs {{count}} installed {{store}} titles together cleanly.",
+        "companionFranchiseTitle": "{{label}} Collection Bundle",
+        "companionFranchiseDesc": "Bundles {{anchor}} with {{count}} related series, studio, or genre title(s) into remaining drive space.",
+        "companionBestFitTitle": "Space Maximizer Companion Pack",
+        "companionBestFitDesc": "Maximizes remaining physical storage utilization using 0/1 best-fit packing.",
+        "companionMaxCountTitle": "Multi-Pack ({{count}} Games Total)",
+        "companionMaxCountDesc": "Fits the highest number of compact titles alongside your selected game.",
+        "companionSameStoreTitle": "{{store}} Store Bundle",
+        "companionSameStoreDesc": "Groups installed {{store}} titles onto one physical drive.",
+        "vaultLabelPrefix": "Vault - {{name}}",
+        "vaultLabelMaxFit": "Vault - {{target}} Max Fit",
+        "vaultLabelCount": "Vault - {{count}} Games"
       }
     },
     "restore": {
@@ -337,7 +420,19 @@
       "extrasEmpty": "No manuals, maps, or artwork found inside this volume.",
       "prevExtra": "Previous extra",
       "nextExtra": "Next extra",
-      "pdfPreviewHint": "Embedded PDF manual preview loaded from physical volume."
+      "pdfPreviewHint": "Embedded PDF manual preview loaded from physical volume.",
+      "extraFallback": "Extra",
+      "pdfManualFallback": "PDF Manual",
+      "postActions": {
+        "steam": "Restored Steam manifest at {{dest}}. Launch or restart Steam to verify files.",
+        "gog": "GOG DRM-free game '{{title}}' restored at {{dest}}. No DRM login required.",
+        "epic": "Epic game '{{title}}' restored at {{dest}}. Start the Epic Games install to this folder and resume/verify to reuse files without re-downloading.",
+        "amazon": "Amazon Games title '{{title}}' restored cleanly at {{dest}}.",
+        "ea": "EA game '{{title}}' restored at {{dest}}. In EA App, choose Download and point it to this folder to verify files.",
+        "ubisoft": "Ubisoft Connect title '{{title}}' restored at {{dest}}. Click 'Locate installed game' in Ubisoft Connect and select this folder.",
+        "xbox": "Xbox / GDK game '{{title}}' restored at {{dest}}. Verify or repair in the Xbox App if prompted.",
+        "manual": "Manual game '{{title}}' restored cleanly to {{dest}}."
+      }
     },
     "print": {
       "title": "A4 Print & Box Art Studio",
@@ -455,7 +550,41 @@
       },
       "savedEmpty": "No saved print designs yet. Export or save a box art design to see it here.",
       "designSavedOk": "Design saved to Print Studio catalog.",
-      "exportedTo": "Saved PDF: {{path}}"
+      "exportedTo": "Saved PDF: {{path}}",
+      "untitledRelease": "Untitled Physical Release",
+      "defaultMediaLabel": "ColdShelf Archive",
+      "copyTitleFormat": "{{title}} (Copy)",
+      "canvas": {
+        "headerBand": "COLDSHELF PHYSICAL ARCHIVE",
+        "defaultSynopsis": "Offline self-contained ColdShelf preservation edition verified with BLAKE3 and Reed-Solomon parity.",
+        "pendingArchive": "pending-archive",
+        "verifyManifest": "VERIFY / MANIFEST",
+        "calibrationRuler": "mm · 100% Scale Calibration · ColdShelf",
+        "framingStatus": "Zoom {{zoom}}x · Pan ({{x}}, {{y}} mm)",
+        "specs": {
+          "catalog": "CATALOG",
+          "store": "STORE",
+          "build": "BUILD",
+          "volume": "VOLUME",
+          "payload": "PAYLOAD",
+          "archive": "ARCHIVE"
+        },
+        "papercraft": {
+          "title": "PHYSICAL HOLDER TRAY",
+          "instruction": "Cut dashed slots for USB/MicroSD",
+          "microsd": "MICROSD",
+          "usbVault": "USB VAULT"
+        },
+        "stickers": {
+          "usbSpineA": "USB SPINE LABEL A",
+          "usbSpineB": "USB SPINE LABEL B",
+          "microsdA": "MICROSD ADAPTER A",
+          "microsdB": "MICROSD ADAPTER B",
+          "discSealA": "DISC / CASE SEAL A",
+          "discSealB": "DISC / CASE SEAL B",
+          "sheetTitle": "ColdShelf Label Sheet — {{title}} ({{catalog}})"
+        }
+      }
     },
     "settings": {
       "title": "Settings & Linked Accounts",
@@ -529,7 +658,15 @@
         "saveSteamGridButton": "Save API Key",
         "steamGridSaved": "Configured in OS Keyring",
         "steamGridMissing": "Not Configured",
-        "refreshMetadataButton": "Refresh Metadata & Artwork Cache"
+        "refreshMetadataButton": "Refresh Metadata & Artwork Cache",
+        "defaultAccountLabel": "{{store}} Account",
+        "authModes": {
+          "webview_session": "In-App Session",
+          "api_key": "API Key",
+          "oauth2": "OAuth 2.0",
+          "oauth2_device": "OAuth Device",
+          "oauth2_xsts": "Xbox XSTS"
+        }
       }
     }
   }

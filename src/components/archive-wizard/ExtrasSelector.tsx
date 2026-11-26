@@ -53,7 +53,7 @@ export function ExtrasSelector({ extraFiles, onAddExtra, onRemoveExtra }: Extras
               <button
                 type="button"
                 onClick={() => onRemoveExtra(file)}
-                aria-label={file}
+                aria-label={t("views.archive.removeExtraAria", { file })}
                 className="text-amber-300 hover:text-white"
               >
                 <X className="h-3 w-3" aria-hidden="true" />

@@ -9,6 +9,7 @@ import {
   type MetadataSearchCandidate,
   type UnifiedGameEntry,
 } from "../types/ipc";
+import { localizeMetadataProvider } from "../utils/i18nFormat";
 
 interface FixMetadataModalProps {
   game: UnifiedGameEntry;
@@ -181,7 +182,7 @@ export function FixMetadataModal({ game, onClose, onApplied }: FixMetadataModalP
                       />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center font-mono text-[9px] uppercase text-zinc-500">
-                        {cand.provider.slice(0, 4)}
+                        {localizeMetadataProvider(t, cand.provider).slice(0, 4)}
                       </div>
                     )}
                   </div>
@@ -189,7 +190,7 @@ export function FixMetadataModal({ game, onClose, onApplied }: FixMetadataModalP
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="truncate text-xs font-bold text-white">{cand.title}</span>
                       <span className="rounded-sm border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[9px] uppercase text-amber-300">
-                        {cand.provider}
+                        {localizeMetadataProvider(t, cand.provider)}
                       </span>
                       <span className="font-mono text-[10px] text-emerald-400">
                         {Math.round(cand.confidence * 100)}%

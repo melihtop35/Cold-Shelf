@@ -20,6 +20,13 @@ import {
   type VaultSummary,
   type VerifyReport,
 } from "../types/ipc";
+import {
+  localizeBuildVersion,
+  localizeBusType,
+  localizeEligibilityReason,
+  localizeHealthMessage,
+  localizeRepairMessage,
+} from "../utils/i18nFormat";
 
 interface MediaViewProps {
   devices: StorageDeviceDto[];
@@ -271,7 +278,7 @@ export function MediaView({
                   {t(`views.media.healthStatus.${healthReport.status}`)}
                 </span>
               </div>
-              <p className="text-zinc-300">{healthReport.message}</p>
+              <p className="text-zinc-300">{localizeHealthMessage(t, healthReport)}</p>
               {healthReport.status === "damaged_repairable" && (
                 <button
                   type="button"
@@ -283,7 +290,9 @@ export function MediaView({
                   {t("views.media.repairBitRotButton")}
                 </button>
               )}
-              {repairReport && <p className="text-emerald-400">{repairReport.message}</p>}
+              {repairReport && (
+                <p className="text-emerald-400">{localizeRepairMessage(t, repairReport)}</p>
+              )}
             </div>
           )}
 
@@ -298,7 +307,7 @@ export function MediaView({
                     onChange={(e) => setSyncGameKey(e.target.value)}
                     className="w-full rounded-sm border border-white/15 bg-[#111318] px-2.5 py-1.5 text-xs text-white"
                   >
-                    <option value="">--</option>
+                    <option value="">{t("views.media.syncGamePlaceholder")}</option>
                     {installedGames.map((g) => {
                       const k = `${g.store}:${g.storeAppId}`;
                       return (
@@ -329,8 +338,8 @@ export function MediaView({
               {syncPlan && (
                 <p className="font-mono text-amber-300">
                   {t("views.media.syncSummary", {
-                    oldVer: syncPlan.archiveBuildVersion,
-                    newVer: syncPlan.liveBuildVersion,
+                    oldVer: localizeBuildVersion(t, syncPlan.archiveBuildVersion),
+                    newVer: localizeBuildVersion(t, syncPlan.liveBuildVersion),
                     added: syncPlan.addedFiles.length,
                     modified: syncPlan.modifiedFiles.length,
                     deleted: syncPlan.deletedFiles.length,
@@ -433,7 +442,7 @@ export function MediaView({
                         <h3 className="text-sm font-semibold text-white">{dev.label}</h3>
                         <p className="font-mono text-xs text-zinc-400">
                           {dev.mountPath} · {dev.fileSystem || t("common.unknown")} ·{" "}
-                          {t("views.media.busLabel", { bus: dev.busType.toUpperCase() })}
+                          {t("views.media.busLabel", { bus: localizeBusType(t, dev.busType) })}
                         </p>
                       </div>
                     </div>
@@ -461,7 +470,9 @@ export function MediaView({
                         total: formatBytes(dev.totalBytes),
                       })}
                     </p>
-                    <p className="mt-0.5 text-[11px] text-zinc-500">{dev.eligibilityReason}</p>
+                    <p className="mt-0.5 text-[11px] text-zinc-500">
+                      {localizeEligibilityReason(t, dev)}
+                    </p>
                   </div>
 
                   {dev.manifest && (

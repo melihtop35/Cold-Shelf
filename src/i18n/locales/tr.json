@@ -47,7 +47,8 @@
     "backGamepad": "B: Geri / Kapat",
     "switchTabGamepad": "LB / RB: Sekme Değiştir",
     "searchGamepad": "Y: Ara",
-    "navGamepad": "D-Pad: Gezin"
+    "navGamepad": "D-Pad: Gezin",
+    "ariaLabel": "Konsol Kontrol Çubuğu"
   },
   "language": {
     "label": "Dil",
@@ -91,7 +92,18 @@
     "searchPlaceholder": "Steam, Epic, GOG, Xbox veya PCGamingWiki'de ara...",
     "searchButton": "Ara",
     "applyButton": "Uygula ve Kilitle",
-    "noCandidates": "Bu arama için metadata adayı bulunamadı."
+    "noCandidates": "Bu arama için metadata adayı bulunamadı.",
+    "providers": {
+      "steam": "Steam",
+      "gog": "GOG",
+      "gog_product": "GOG",
+      "microsoft_store": "Microsoft Store",
+      "epic_graphql": "Epic Games",
+      "pcgamingwiki": "PCGamingWiki",
+      "lutris": "Lutris",
+      "wikipedia": "Vikipedi",
+      "steamgriddb": "SteamGridDB"
+    }
   },
   "gameDetail": {
     "storeLabel": "Mağaza",
@@ -200,7 +212,9 @@
       "closeInspector": "3B İncelemeyi Kapat",
       "keyboardHint": "Sırtlar arasında Sol/Sağ ok veya D-pad ile gezinin, incelemek için Enter/A tuşuna basın",
       "vaultSharedBadge": "Kasa: {{label}}",
-      "vaultSiblingsLabel": "Bu Kasayı Paylaşan Oyunlar"
+      "vaultSiblingsLabel": "Bu Kasayı Paylaşan Oyunlar",
+      "spineVaultTag": "CS-KASA",
+      "caseHeaderBadge": "COLDSHELF FİZİKSEL"
     },
     "media": {
       "title": "Depolama Aygıtları ve Soğuk Medya",
@@ -217,7 +231,30 @@
         "blocked_network_or_virtual": "Engelli: Ağ / Sanal Disk",
         "filtered_system_boot_or_small": "Filtreli: Sistem / <256 MiB"
       },
+      "eligibilityReasons": {
+        "eligible_removable": "Uygun harici çıkarılabilir depolama ({{bus}})",
+        "blocked_internal_fixed": "Dahili sabit disk ({{bus}}) — Soğuk Depolama için kullanılamaz",
+        "blocked_optical_read_only": "Salt okunur optik sürücü — bunun yerine Bölünmüş ISO modunu kullanın",
+        "blocked_network_or_virtual": "Ağ veya sanal sürücü — fiziksel Soğuk Depolama için kullanılamaz",
+        "filtered_system_boot_or_small": "Filtrelenmiş sistem, önyükleme veya küçük (<256 MiB) bölüm"
+      },
       "busLabel": "Veri Yolu: {{bus}}",
+      "busTypes": {
+        "usb": "USB",
+        "sd": "SD",
+        "mmc": "MMC",
+        "fire_wire1394": "FireWire",
+        "nvme": "NVMe",
+        "sata": "SATA",
+        "ata": "ATA",
+        "scsi": "SCSI",
+        "sas": "SAS",
+        "raid": "RAID",
+        "virtual": "Sanal",
+        "file_backed_virtual": "Sanal Disk",
+        "spaces": "Depolama Alanları",
+        "unknown": "Bilinmiyor"
+      },
       "volumeBadge": "Birim {{index}} / {{total}}",
       "freeSpace": "{{total}} içinde {{free}} boş",
       "verifiedOk": "Doğrulama Başarılı: {{volumes}} birimde {{files}} dosya ve akış BLAKE3 geçerli.",
@@ -231,8 +268,17 @@
         "damaged_unrepairable": "Onarılamaz Hasar",
         "no_parity_data": "Eşlik Verisi Yok"
       },
+      "healthMessages": {
+        "no_parity_data": "Bu birimde ColdShelf Reed-Solomon eşlik verisi bulunamadı.",
+        "healthy": "Tüm {{data}} veri parçası ve {{parity}} eşlik parçası BLAKE3 doğrulamasından geçti.",
+        "damaged_repairable": "{{damagedData}} hasarlı veri parçası ve {{damagedParity}} hasarlı eşlik parçası algılandı. GF(2^8) Reed-Solomon ile onarılabilir ({{healthy}}/{{required}} sağlıklı parça).",
+        "damaged_unrepairable": "Hasar eşlik bütçesini aşıyor: yalnızca {{healthy}} sağlıklı parça mevcut, {{required}} gerekli.",
+        "repairAlreadyHealthy": "Birim zaten sağlıklı; onarım gerekmiyor.",
+        "repairSuccess": "Onarım tamamlandı: {{data}} veri parçası ve {{parity}} eşlik parçası kurtarıldı."
+      },
       "syncBackTitle": "Yazılabilir Medya Sync-Back (Yama / DLC Güncellemesi)",
       "syncGameSelect": "Eşitlenecek Kurulu PC Oyunu",
+      "syncGamePlaceholder": "-- Kurulu oyun seçin --",
       "previewSyncButton": "Farkları Önizle",
       "applySyncButton": "Sync-Back Uygula",
       "syncSummary": "Arşiv ile Fark ({{oldVer}} -> {{newVer}}): +{{added}} eklenen, ~{{modified}} değişen, -{{deleted}} silinen ({{unchanged}} değişmedi)",
@@ -313,6 +359,43 @@
         "best_fit": "Alan Maksimizasyonu",
         "max_count": "Maksimum Oyun",
         "same_store": "Aynı Mağaza"
+      },
+      "defaultVaultLabel": "ColdShelf Kasası",
+      "removeExtraAria": "{{file}} dosyasını kaldır",
+      "fallbackNoDrives": "Şu anda bağlı uygun bir çıkarılabilir USB/SD/harici sürücü yok. Çıkarılabilir medya bağlayın veya Bölünmüş ISO modunu kullanın.",
+      "fallbackTooSmall": "Bağlı tek bir çıkarılabilir medyada bu arşiv için yeterli boş alan yok. Daha büyük bir çıkarılabilir disk kullanın veya Bölünmüş ISO moduna geçin.",
+      "phases": {
+        "archiving": "Arşivleniyor",
+        "building_iso": "ISO Oluşturuluyor",
+        "vault_packing": "Kasa Paketleniyor",
+        "restoring": "Geri Yükleniyor",
+        "verifying": "BLAKE3 Doğrulanıyor"
+      },
+      "mediaLabels": {
+        "externalSsdSd": "{{size}} Harici SSD / SD",
+        "externalHddSsd": "{{size}} Harici HDD / SSD",
+        "externalHddSsd2Tb": "2 TB+ Harici HDD / SSD"
+      },
+      "scenarios": {
+        "autoFranchiseTitle": "{{label}} Kasası",
+        "autoFranchiseDesc": "İlgili seri, stüdyo veya tür oyunlarını aynı sürücüde bir arada korur.",
+        "autoBestFitTitle": "Alan Maksimizasyonu (En İyi Dolum)",
+        "autoBestFitDesc": "Fiziksel disk kullanımını en üst düzeye çıkarmak için 0/1 en iyi yerleşim algoritmasını kullanır.",
+        "autoMaxCountTitle": "Maksimum Oyun ({{count}} Oyun)",
+        "autoMaxCountDesc": "Bu medyaya en fazla sayıda kompakt ve küçük boyutlu oyunu arşivler.",
+        "autoSameStoreTitle": "{{store}} Kütüphane Kasası",
+        "autoSameStoreDesc": "{{count}} kurulu {{store}} oyununu tek kasada düzenli biçimde paketler.",
+        "companionFranchiseTitle": "{{label}} Koleksiyon Paketi",
+        "companionFranchiseDesc": "{{anchor}} ile ilgili {{count}} seri, stüdyo veya tür oyununu kalan disk alanına paketler.",
+        "companionBestFitTitle": "Alan Maksimizasyonu Eşlik Paketi",
+        "companionBestFitDesc": "Kalan fiziksel disk alanını 0/1 en iyi yerleşimle en verimli şekilde doldurur.",
+        "companionMaxCountTitle": "Çoklu Paket (Toplam {{count}} Oyun)",
+        "companionMaxCountDesc": "Seçili oyununuzun yanına en fazla sayıda kompakt oyunu sığdırır.",
+        "companionSameStoreTitle": "{{store}} Mağaza Paketi",
+        "companionSameStoreDesc": "Kurulu {{store}} oyunlarını tek bir fiziksel sürücüde toplar.",
+        "vaultLabelPrefix": "Kasa - {{name}}",
+        "vaultLabelMaxFit": "Kasa - {{target}} En İyi Dolum",
+        "vaultLabelCount": "Kasa - {{count}} Oyun"
       }
     },
     "restore": {
@@ -337,7 +420,19 @@
       "extrasEmpty": "Bu birimin içinde kılavuz, harita veya kapak görseli bulunamadı.",
       "prevExtra": "Önceki ekstra",
       "nextExtra": "Sonraki ekstra",
-      "pdfPreviewHint": "Fiziksel birimden yüklenen gömülü PDF kılavuz önizlemesi."
+      "pdfPreviewHint": "Fiziksel birimden yüklenen gömülü PDF kılavuz önizlemesi.",
+      "extraFallback": "Ekstra",
+      "pdfManualFallback": "PDF Kılavuz",
+      "postActions": {
+        "steam": "Steam bildirimi {{dest}} konumuna geri yüklendi. Dosyaları doğrulamak için Steam'i başlatın veya yeniden başlatın.",
+        "gog": "DRM'siz GOG oyunu '{{title}}' {{dest}} konumuna geri yüklendi. DRM girişi gerekmez.",
+        "epic": "Epic oyunu '{{title}}' {{dest}} konumuna geri yüklendi. Tekrar indirmemek için Epic Games kurulumunu bu klasöre başlatıp doğrulama yapın.",
+        "amazon": "Amazon Games oyunu '{{title}}' {{dest}} konumuna sorunsuzca geri yüklendi.",
+        "ea": "EA oyunu '{{title}}' {{dest}} konumuna geri yüklendi. Dosyaları doğrulamak için EA App'te İndir deyip bu klasörü seçin.",
+        "ubisoft": "Ubisoft Connect oyunu '{{title}}' {{dest}} konumuna geri yüklendi. Ubisoft Connect'te 'Kurulu oyunu bul' seçeneğiyle bu klasörü gösterin.",
+        "xbox": "Xbox / GDK oyunu '{{title}}' {{dest}} konumuna geri yüklendi. Gerekirse Xbox uygulamasından doğrulama veya onarım yapın.",
+        "manual": "Manuel oyun '{{title}}' {{dest}} konumuna sorunsuzca geri yüklendi."
+      }
     },
     "print": {
       "title": "A4 Baskı ve Kutu Tasarım Stüdyosu",
@@ -455,7 +550,41 @@
       },
       "savedEmpty": "Henüz kayıtlı kutu tasarımı yok. Buradan erişmek için bir tasarım kaydedin veya PDF üretin.",
       "designSavedOk": "Tasarım Baskı Stüdyosu kataloğuna kaydedildi.",
-      "exportedTo": "Kaydedilen PDF: {{path}}"
+      "exportedTo": "Kaydedilen PDF: {{path}}",
+      "untitledRelease": "Adsız Fiziksel Sürüm",
+      "defaultMediaLabel": "ColdShelf Arşivi",
+      "copyTitleFormat": "{{title}} (Kopya)",
+      "canvas": {
+        "headerBand": "COLDSHELF FİZİKSEL ARŞİV",
+        "defaultSynopsis": "BLAKE3 ve Reed-Solomon eşlik korumasıyla doğrulanmış, çevrimdışı bağımsız ColdShelf koruma sürümü.",
+        "pendingArchive": "arşiv-bekleniyor",
+        "verifyManifest": "DOĞRULA / BİLDİRİM",
+        "calibrationRuler": "mm · %100 Ölçek Kalibrasyonu · ColdShelf",
+        "framingStatus": "Yakınlaştırma {{zoom}}x · Kaydırma ({{x}}, {{y}} mm)",
+        "specs": {
+          "catalog": "KATALOG",
+          "store": "MAĞAZA",
+          "build": "SÜRÜM",
+          "volume": "BİRİM",
+          "payload": "BOYUT",
+          "archive": "ARŞİV"
+        },
+        "papercraft": {
+          "title": "FİZİKSEL MEDYA YUVASI",
+          "instruction": "USB/MicroSD için kesikli yuvaları kesin",
+          "microsd": "MICROSD",
+          "usbVault": "USB KASA"
+        },
+        "stickers": {
+          "usbSpineA": "USB SIRT ETİKETİ A",
+          "usbSpineB": "USB SIRT ETİKETİ B",
+          "microsdA": "MICROSD ADAPTÖR A",
+          "microsdB": "MICROSD ADAPTÖR B",
+          "discSealA": "DİSK / KUTU MÜHRÜ A",
+          "discSealB": "DİSK / KUTU MÜHRÜ B",
+          "sheetTitle": "ColdShelf Etiket Sayfası — {{title}} ({{catalog}})"
+        }
+      }
     },
     "settings": {
       "title": "Ayarlar ve Bağlı Hesaplar",
@@ -529,7 +658,15 @@
         "saveSteamGridButton": "Anahtarı Kaydet",
         "steamGridSaved": "İşletim Sistemi Kasasında Kayıtlı",
         "steamGridMissing": "Yapılandırılmadı",
-        "refreshMetadataButton": "Metadata ve Görsel Önbelleğini Yenile"
+        "refreshMetadataButton": "Metadata ve Görsel Önbelleğini Yenile",
+        "defaultAccountLabel": "{{store}} Hesabı",
+        "authModes": {
+          "webview_session": "Uygulama İçi Oturum",
+          "api_key": "API Anahtarı",
+          "oauth2": "OAuth 2.0",
+          "oauth2_device": "OAuth Cihaz",
+          "oauth2_xsts": "Xbox XSTS"
+        }
       }
     }
   }

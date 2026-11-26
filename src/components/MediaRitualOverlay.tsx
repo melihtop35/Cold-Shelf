@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useGamepad } from "../hooks/useGamepad";
 import { useScrollLock } from "../hooks/useScrollLock";
 import { formatBytes, type StorageDeviceDto } from "../types/ipc";
+import { localizeBusType } from "../utils/i18nFormat";
 import { playConsoleSelectSound, playMediaLockInSound } from "../utils/soundFx";
 
 interface MediaRitualOverlayProps {
@@ -122,7 +123,7 @@ export function MediaRitualOverlay({
               <span className="inline-block rounded-sm border border-amber-500/40 bg-amber-500/15 px-3 py-0.5 font-mono text-[11px] font-semibold uppercase text-amber-200">
                 {isVault
                   ? t("ritual.vaultGameCount", { count: vault!.gameCount })
-                  : manifest!.store}
+                  : t(`stores.${manifest!.store}`, { defaultValue: manifest!.store })}
               </span>
             </div>
 
@@ -155,7 +156,7 @@ export function MediaRitualOverlay({
                 {isVault ? vault!.vaultLabel : manifest!.gameTitle}
               </h2>
               <p className="mt-1 font-mono text-xs text-zinc-400">
-                {device.mountPath} · {device.label} · {device.busType.toUpperCase()}
+                {device.mountPath} · {device.label} · {localizeBusType(t, device.busType)}
               </p>
             </div>
             <button

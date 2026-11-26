@@ -100,13 +100,13 @@ export function ExtrasViewer({ volumeOnePath, extras }: ExtrasViewerProps) {
       ) : preview?.mimeType.startsWith("image/") && preview.dataUrl ? (
         <img
           src={preview.dataUrl}
-          alt={active?.fileName ?? "Extra"}
+          alt={active?.fileName ?? t("views.restore.extraFallback")}
           className="max-h-80 w-full rounded-sm border border-white/10 bg-[#090A0D] object-contain"
         />
       ) : preview?.mimeType === "application/pdf" && preview.dataUrl ? (
         <div className="space-y-1.5">
           <iframe
-            title={active?.fileName ?? "PDF Manual"}
+            title={active?.fileName ?? t("views.restore.pdfManualFallback")}
             src={preview.dataUrl}
             className="h-80 w-full rounded-sm border border-white/10 bg-white"
           />

@@ -638,6 +638,7 @@ pub async fn open_store_login_webview(
     app: AppHandle,
     base_dir: PathBuf,
     store: StoreKind,
+    language: &str,
 ) -> Result<(), String> {
     if store == StoreKind::Manual {
         return Err("Manual store does not use webview login".to_owned());
@@ -665,47 +666,39 @@ pub async fn open_store_login_webview(
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
 
-    let (title, start_url_str, init_script) = match store {
+    let is_tr = language.trim().eq_ignore_ascii_case("tr");
+    let store_title = match store {
+        StoreKind::Playstation => "PlayStation Store",
+        _ => store.display_name(),
+    };
+    let title = if is_tr {
+        format!("ColdShelf — {store_title} ile Giriş Yap")
+    } else {
+        format!("ColdShelf — Sign in with {store_title}")
+    };
+
+    let (start_url_str, init_script) = match store {
         StoreKind::Steam => (
-            "ColdShelf — Sign in with Steam",
             "https://store.steampowered.com/login/?redir=account%2F".to_owned(),
             Some(steam_init_script()),
         ),
-        StoreKind::Gog => (
-            "ColdShelf — Sign in with GOG",
-            gog::authorization_url(),
-            None,
-        ),
-        StoreKind::Epic => (
-            "ColdShelf — Sign in with Epic Games",
-            epic::authorization_url().to_owned(),
-            Some(epic_init_script()),
-        ),
+        StoreKind::Gog => (gog::authorization_url(), None),
+        StoreKind::Epic => (epic::authorization_url().to_owned(), Some(epic_init_script())),
         StoreKind::Amazon => {
             let pkce = amazon::build_pkce_challenge();
             let url = pkce.auth_url.clone();
             if let Ok(mut guard) = amazon_pkce_slot().lock() {
                 *guard = Some(pkce);
             }
-            ("ColdShelf — Sign in with Amazon Games", url, None)
+            (url, None)
         }
-        StoreKind::Ea => (
-            "ColdShelf — Sign in with EA Games",
-            ea::login_url().to_owned(),
-            Some(ea_init_script()),
-        ),
+        StoreKind::Ea => (ea::login_url().to_owned(), Some(ea_init_script())),
         StoreKind::Ubisoft => (
-            "ColdShelf — Sign in with Ubisoft Connect",
             ubisoft::login_url().to_owned(),
             Some(ubisoft_init_script()),
         ),
-        StoreKind::Xbox => (
-            "ColdShelf — Sign in with Xbox",
-            xbox::login_url(),
-            Some(xbox_init_script()),
-        ),
+        StoreKind::Xbox => (xbox::login_url(), Some(xbox_init_script())),
         StoreKind::Playstation => (
-            "ColdShelf — Sign in with PlayStation Store",
             playstation::login_url().to_owned(),
             Some(playstation_init_script()),
         ),

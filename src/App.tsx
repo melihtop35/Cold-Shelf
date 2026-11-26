@@ -569,7 +569,7 @@ export function App() {
         </div>
 
         {activeSection === "library" && (
-          <ErrorBoundary key="library" viewName="Library">
+          <ErrorBoundary key="library" viewName={t("nav.library")}>
             <LibraryView
               groupedGames={groupedGames}
               stats={catalogStats}
@@ -599,7 +599,7 @@ export function App() {
         )}
 
         {activeSection === "shelf" && (
-          <ErrorBoundary key="shelf" viewName="Physical Shelf">
+          <ErrorBoundary key="shelf" viewName={t("nav.shelf")}>
             <ShelfView
               games={unifiedGames}
               soundEnabled={settings.uiSoundEffects}
@@ -616,7 +616,7 @@ export function App() {
         )}
 
         {activeSection === "media" && (
-          <ErrorBoundary key="media" viewName="Storage & Media">
+          <ErrorBoundary key="media" viewName={t("nav.media")}>
             <MediaView
               devices={devices}
               installedGames={archivableInstalledGames}
@@ -630,7 +630,7 @@ export function App() {
         )}
 
         {activeSection === "print" && (
-          <ErrorBoundary key="print" viewName="Print Studio">
+          <ErrorBoundary key="print" viewName={t("nav.print")}>
             <PrintStudioView
               games={unifiedGames}
               defaultOutputDir={settings.printOutputDir ?? ""}
@@ -641,7 +641,7 @@ export function App() {
         )}
 
         {activeSection === "settings" && (
-          <ErrorBoundary key="settings" viewName="Settings">
+          <ErrorBoundary key="settings" viewName={t("nav.settings")}>
             <SettingsView
               settings={settings}
               initialTab={settingsTab}
@@ -692,7 +692,10 @@ export function App() {
             </div>
 
             <div className="flex-1 overflow-y-auto overscroll-contain p-6 pb-16">
-              <ErrorBoundary key={drawerMode} viewName={drawerMode === "archive" ? "Archive Wizard" : "Restore Wizard"}>
+              <ErrorBoundary
+                key={drawerMode}
+                viewName={drawerMode === "archive" ? t("views.archive.title") : t("views.restore.title")}
+              >
                 {drawerMode === "archive" ? (
                   <ArchiveWizard
                     games={archivableInstalledGames}

@@ -8,6 +8,7 @@ import {
   type VaultBundlePlan,
 } from "../../types/ipc";
 import { StoreIcon } from "../StoreIcon";
+import { localizeBundleScenario } from "../../utils/i18nFormat";
 import { gameKeyStr } from "./types";
 
 interface CompanionBundleSuggestionsProps {
@@ -34,43 +35,46 @@ export function CompanionBundleSuggestions({
         </p>
       </div>
       <div className="grid gap-2.5 md:grid-cols-2">
-        {companionScenarios.map((sc) => (
-          <div
-            key={sc.id}
-            className="flex flex-col justify-between space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-3 text-xs"
-          >
-            <div className="space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 font-semibold text-white">
-                  {sc.kind === "same_store" && sc.games.length > 0 && (
-                    <StoreIcon store={sc.games[0].game.store} size={14} className="text-amber-300" />
-                  )}
-                  {sc.title}
-                </span>
-                <span className="rounded-sm border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
-                  {t(`views.archive.scenarioBadges.${sc.kind}`)}
-                </span>
-              </div>
-              <p className="text-[11px] text-zinc-400">
-                {sc.games.map((g) => g.game.title).join(" + ")}
-              </p>
-              <p className="font-mono text-[11px] text-emerald-400">
-                {t("views.archive.utilizationLabel", {
-                  pct: sc.utilizationPct.toFixed(1),
-                  used: formatBytes(sc.totalEstimatedBytes),
-                  free: formatBytes(companionPlan.availableFreeBytes),
-                })}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onApplyScenario(sc, companionPlan.targetMountPath)}
-              className="rounded-sm bg-amber-500 px-3 py-1.5 text-xs font-bold text-zinc-950 hover:bg-amber-400"
+        {companionScenarios.map((sc) => {
+          const localized = localizeBundleScenario(t, sc, companionPlan.targetLabel);
+          return (
+            <div
+              key={sc.id}
+              className="flex flex-col justify-between space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-3 text-xs"
             >
-              {t("views.archive.applyBundleButton")} ({sc.games.length})
-            </button>
-          </div>
-        ))}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-white">
+                    {sc.kind === "same_store" && sc.games.length > 0 && (
+                      <StoreIcon store={sc.games[0].game.store} size={14} className="text-amber-300" />
+                    )}
+                    {localized.title}
+                  </span>
+                  <span className="rounded-sm border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
+                    {t(`views.archive.scenarioBadges.${sc.kind}`)}
+                  </span>
+                </div>
+                <p className="text-[11px] text-zinc-400">
+                  {sc.games.map((g) => g.game.title).join(" + ")}
+                </p>
+                <p className="font-mono text-[11px] text-emerald-400">
+                  {t("views.archive.utilizationLabel", {
+                    pct: sc.utilizationPct.toFixed(1),
+                    used: formatBytes(sc.totalEstimatedBytes),
+                    free: formatBytes(companionPlan.availableFreeBytes),
+                  })}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onApplyScenario(sc, companionPlan.targetMountPath)}
+                className="rounded-sm bg-amber-500 px-3 py-1.5 text-xs font-bold text-zinc-950 hover:bg-amber-400"
+              >
+                {t("views.archive.applyBundleButton")} ({sc.games.length})
+              </button>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -161,45 +165,48 @@ export function VaultPlannerPanel({
 
         {vaultPlan && vaultPlan.scenarios.length > 0 ? (
           <div className="grid gap-3 md:grid-cols-2">
-            {vaultPlan.scenarios.map((scenario) => (
-              <div
-                key={scenario.id}
-                className="flex flex-col justify-between space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-3.5 text-xs"
-              >
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-white">
-                      {scenario.kind === "same_store" && scenario.games.length > 0 && (
-                        <StoreIcon
-                          store={scenario.games[0].game.store}
-                          size={14}
-                          className="text-amber-300"
-                        />
-                      )}
-                      {scenario.title}
-                    </span>
-                    <span className="rounded-sm border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-300">
-                      {t(`views.archive.scenarioBadges.${scenario.kind}`)}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-zinc-400">{scenario.description}</p>
-                  <p className="font-mono text-[11px] text-emerald-400">
-                    {t("views.archive.utilizationLabel", {
-                      pct: scenario.utilizationPct.toFixed(1),
-                      used: formatBytes(scenario.totalEstimatedBytes),
-                      free: formatBytes(vaultPlan.availableFreeBytes),
-                    })}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onApplyScenario(scenario, vaultPlan.targetMountPath)}
-                  className="rounded-sm border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500 hover:text-zinc-950"
+            {vaultPlan.scenarios.map((scenario) => {
+              const localized = localizeBundleScenario(t, scenario, vaultPlan.targetLabel);
+              return (
+                <div
+                  key={scenario.id}
+                  className="flex flex-col justify-between space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-3.5 text-xs"
                 >
-                  {t("views.archive.applyBundleButton")} ({scenario.games.length})
-                </button>
-              </div>
-            ))}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-white">
+                        {scenario.kind === "same_store" && scenario.games.length > 0 && (
+                          <StoreIcon
+                            store={scenario.games[0].game.store}
+                            size={14}
+                            className="text-amber-300"
+                          />
+                        )}
+                        {localized.title}
+                      </span>
+                      <span className="rounded-sm border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-300">
+                        {t(`views.archive.scenarioBadges.${scenario.kind}`)}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-zinc-400">{localized.description}</p>
+                    <p className="font-mono text-[11px] text-emerald-400">
+                      {t("views.archive.utilizationLabel", {
+                        pct: scenario.utilizationPct.toFixed(1),
+                        used: formatBytes(scenario.totalEstimatedBytes),
+                        free: formatBytes(vaultPlan.availableFreeBytes),
+                      })}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onApplyScenario(scenario, vaultPlan.targetMountPath)}
+                    className="rounded-sm border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500 hover:text-zinc-950"
+                  >
+                    {t("views.archive.applyBundleButton")} ({scenario.games.length})
+                  </button>
+                </div>
+              );
+            })}
           </div>
         ) : (
           !planningBundles && (

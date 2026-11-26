@@ -5,8 +5,8 @@ import {
   formatBytes,
   type BoxArtDesign,
   type QrMatrixDto,
-  type StoreKind,
 } from "../../types/ipc";
+import { localizeBuildVersion, localizeMediaLabel } from "../../utils/i18nFormat";
 import { getTemplateGeometry } from "./templates";
 
 interface BoxArtSvgCanvasProps {
@@ -17,29 +17,6 @@ interface BoxArtSvgCanvasProps {
   isLandscapeCover?: boolean;
   qrMatrix: QrMatrixDto | null;
   onChangeDesign: (patch: Partial<BoxArtDesign>) => void;
-}
-
-function storeBadgeLabel(store: StoreKind): string {
-  switch (store) {
-    case "steam":
-      return "STEAM";
-    case "gog":
-      return "GOG.COM";
-    case "epic":
-      return "EPIC GAMES";
-    case "amazon":
-      return "AMAZON GAMES";
-    case "ea":
-      return "EA GAMES";
-    case "ubisoft":
-      return "UBISOFT";
-    case "xbox":
-      return "XBOX";
-    case "playstation":
-      return "PLAYSTATION";
-    default:
-      return "DRM-FREE";
-  }
 }
 
 function QrSvgBlock({
@@ -159,11 +136,11 @@ export function BoxArtSvgCanvas({
             <rect x={x} y={y} width={w} height={headerH} fill={pal.surfaceAlt} />
             <rect x={x} y={y + headerH - 0.8} width={w} height={0.8} fill={pal.accent} />
             <text x={x + 5} y={y + 7.4} fill={pal.accent} fontSize={3.1} fontWeight="bold" fontFamily="sans-serif">
-              COLDSHELF PHYSICAL ARCHIVE
+              {t("views.print.canvas.headerBand")}
             </text>
             {design.showStoreBadge && (
               <text x={x + w - 28} y={y + 7.4} fill={pal.textPrimary} fontSize={2.6} fontFamily="monospace">
-                {storeBadgeLabel(design.store)}
+                {t(`stores.${design.store}`).toUpperCase()}
               </text>
             )}
           </g>
@@ -243,7 +220,7 @@ export function BoxArtSvgCanvas({
           <g>
             <rect x={x + 5} y={y + h - 16} width={24} height={5.5} fill={pal.badgeBg} />
             <text x={x + 6.8} y={y + h - 12.2} fill={pal.badgeText} fontSize={2.3} fontWeight="bold" fontFamily="sans-serif">
-              {storeBadgeLabel(design.store)}
+              {t(`stores.${design.store}`).toUpperCase()}
             </text>
           </g>
         )}
@@ -308,7 +285,7 @@ export function BoxArtSvgCanvas({
           <g>
             <rect x={x + 2} y={y + h - 14} width={w - 4} height={5} fill={pal.badgeBg} />
             <text x={x + 2.6} y={y + h - 10.4} fill={pal.badgeText} fontSize={1.8} fontWeight="bold" fontFamily="sans-serif">
-              {storeBadgeLabel(design.store).slice(0, 6)}
+              {t(`stores.${design.store}`).toUpperCase().slice(0, 6)}
             </text>
           </g>
         )}
@@ -333,20 +310,32 @@ export function BoxArtSvgCanvas({
     const afterHeroY = design.showHeroStrip ? cursorY + heroH + 5 : cursorY + 12;
     const afterMetaY = metaParts.length > 0 ? afterHeroY + 7.5 : afterHeroY;
     const synopsisText =
-      design.description?.trim() ||
-      "Offline self-contained ColdShelf preservation edition verified with BLAKE3 and Reed-Solomon parity.";
+      design.description?.trim() || t("views.print.canvas.defaultSynopsis");
     const bottomBlockY = y + h - pad - 42;
     const tableY = Math.min(bottomBlockY, Math.max(bottomBlockY - 16, afterMetaY + (design.showDescription ? 24 : 2)));
     const qrSize = design.showQrCode ? 24 : 0;
     const tableW = design.showQrCode ? innerW - qrSize - 4 : innerW;
     const tableH = y + h - pad - tableY;
     const rows: Array<[string, string]> = [
-      ["CATALOG", design.catalogNumber],
-      ["STORE", storeBadgeLabel(design.store)],
-      ["BUILD", design.buildVersion],
-      ["VOLUME", `${design.volumeIndex}/${design.totalVolumes} (${design.mediaLabel ?? "ColdShelf"})`],
-      ["PAYLOAD", `${formatBytes(design.originalSizeBytes)} / ${formatBytes(design.compressedSizeBytes)}`],
-      ["ARCHIVE", design.archiveId ?? "pending-archive"],
+      [t("views.print.canvas.specs.catalog"), design.catalogNumber],
+      [t("views.print.canvas.specs.store"), t(`stores.${design.store}`).toUpperCase()],
+      [t("views.print.canvas.specs.build"), localizeBuildVersion(t, design.buildVersion)],
+      [
+        t("views.print.canvas.specs.volume"),
+        `${design.volumeIndex}/${design.totalVolumes} (${
+          design.mediaLabel
+            ? localizeMediaLabel(t, design.mediaLabel)
+            : t("app.name")
+        })`,
+      ],
+      [
+        t("views.print.canvas.specs.payload"),
+        `${formatBytes(design.originalSizeBytes)} / ${formatBytes(design.compressedSizeBytes)}`,
+      ],
+      [
+        t("views.print.canvas.specs.archive"),
+        design.archiveId ?? t("views.print.canvas.pendingArchive"),
+      ],
     ];
 
     return (
@@ -448,7 +437,7 @@ export function BoxArtSvgCanvas({
           <g>
             <QrSvgBlock qrMatrix={qrMatrix} x={x + innerW + pad - qrSize} y={y + h - pad - qrSize - 4} size={qrSize} />
             <text x={x + innerW + pad - qrSize} y={y + h - pad - 0.6} fill={pal.textMuted} fontSize={1.8} fontFamily="monospace">
-              VERIFY / MANIFEST
+              {t("views.print.canvas.verifyManifest")}
             </text>
           </g>
         )}
@@ -553,10 +542,10 @@ export function BoxArtSvgCanvas({
           {renderFrontGroup(x0, y0, geom.frontWidthMm, geom.trimHeightMm, `${uid}-pcfront`)}
           <rect x={cx} y={y0} width={cw} height={geom.trimHeightMm} fill={pal.surfaceAlt} />
           <text x={cx + 6} y={y0 + 12} fill={pal.accent} fontSize={3} fontWeight="bold" fontFamily="sans-serif">
-            PHYSICAL HOLDER TRAY
+            {t("views.print.canvas.papercraft.title")}
           </text>
           <text x={cx + 6} y={y0 + 18} fill={pal.textMuted} fontSize={2.1} fontFamily="monospace">
-            Cut dashed slots for USB/MicroSD
+            {t("views.print.canvas.papercraft.instruction")}
           </text>
           <rect
             x={cx + (cw - 22) * 0.5}
@@ -569,7 +558,7 @@ export function BoxArtSvgCanvas({
             strokeDasharray="1.5 1.2"
           />
           <text x={cx + (cw - 22) * 0.5 + 3} y={y0 + 40} fill={pal.textPrimary} fontSize={2.3} fontFamily="monospace">
-            MICROSD
+            {t("views.print.canvas.papercraft.microsd")}
           </text>
           <rect
             x={cx + (cw - 20) * 0.5}
@@ -582,7 +571,7 @@ export function BoxArtSvgCanvas({
             strokeDasharray="1.5 1.2"
           />
           <text x={cx + (cw - 20) * 0.5 + 2.5} y={y0 + 91} fill={pal.textPrimary} fontSize={2.3} fontFamily="monospace">
-            USB VAULT
+            {t("views.print.canvas.papercraft.usbVault")}
           </text>
           {renderBackGroup(cx + cw, y0, geom.backWidthMm, geom.trimHeightMm, `${uid}-pcback`)}
           {design.showFoldGuides && (
@@ -597,17 +586,20 @@ export function BoxArtSvgCanvas({
     }
 
     const labels = [
-      { kind: "USB SPINE LABEL A", x: x0, y: y0 + 4, w: 82, h: 34 },
-      { kind: "USB SPINE LABEL B", x: x0 + 92, y: y0 + 4, w: 82, h: 34 },
-      { kind: "MICROSD ADAPTER A", x: x0, y: y0 + 48, w: 52, h: 34 },
-      { kind: "MICROSD ADAPTER B", x: x0 + 60, y: y0 + 48, w: 52, h: 34 },
-      { kind: "DISC / CASE SEAL A", x: x0, y: y0 + 92, w: 174, h: 60 },
-      { kind: "DISC / CASE SEAL B", x: x0, y: y0 + 162, w: 174, h: 60 },
+      { kind: t("views.print.canvas.stickers.usbSpineA"), x: x0, y: y0 + 4, w: 82, h: 34 },
+      { kind: t("views.print.canvas.stickers.usbSpineB"), x: x0 + 92, y: y0 + 4, w: 82, h: 34 },
+      { kind: t("views.print.canvas.stickers.microsdA"), x: x0, y: y0 + 48, w: 52, h: 34 },
+      { kind: t("views.print.canvas.stickers.microsdB"), x: x0 + 60, y: y0 + 48, w: 52, h: 34 },
+      { kind: t("views.print.canvas.stickers.discSealA"), x: x0, y: y0 + 92, w: 174, h: 60 },
+      { kind: t("views.print.canvas.stickers.discSealB"), x: x0, y: y0 + 162, w: 174, h: 60 },
     ];
     return (
       <g>
         <text x={x0} y={y0 - 4} fill="#181B22" fontSize={3.6} fontWeight="bold" fontFamily="sans-serif">
-          ColdShelf Label Sheet — {design.title} ({design.catalogNumber})
+          {t("views.print.canvas.stickers.sheetTitle", {
+            title: design.title,
+            catalog: design.catalogNumber,
+          })}
         </text>
         {labels.map((lb) => (
           <g key={lb.kind}>
@@ -620,7 +612,7 @@ export function BoxArtSvgCanvas({
               {design.title.slice(0, lb.w < 70 ? 16 : 32)}
             </text>
             <text x={lb.x + 6} y={lb.y + 22} fill={pal.textMuted} fontSize={2.2} fontFamily="monospace">
-              {design.catalogNumber} · {storeBadgeLabel(design.store)} · v{design.buildVersion}
+              {design.catalogNumber} · {t(`stores.${design.store}`).toUpperCase()} · v{localizeBuildVersion(t, design.buildVersion)}
             </text>
             {lb.w >= 80 && design.showQrCode && (
               <QrSvgBlock qrMatrix={qrMatrix} x={lb.x + lb.w - 28} y={lb.y + 4} size={24} />
@@ -775,7 +767,7 @@ export function BoxArtSvgCanvas({
                 ) : (
                   <div className="flex h-full flex-col justify-between p-5">
                     <span className="font-mono text-[10px] font-bold" style={{ color: pal.accent }}>
-                      {storeBadgeLabel(design.store)}
+                      {t(`stores.${design.store}`).toUpperCase()}
                     </span>
                     <div className="text-lg font-extrabold" style={{ color: pal.textPrimary }}>
                       {design.title}
@@ -788,7 +780,7 @@ export function BoxArtSvgCanvas({
                 <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/45 to-transparent p-3">
                   <div className="text-sm font-bold text-white">{design.title}</div>
                   <div className="font-mono text-[10px]" style={{ color: pal.accent }}>
-                    {design.catalogNumber} · {storeBadgeLabel(design.store)}
+                    {design.catalogNumber} · {t(`stores.${design.store}`).toUpperCase()}
                   </div>
                 </div>
               </div>
@@ -859,7 +851,7 @@ export function BoxArtSvgCanvas({
                   </g>
                 ))}
                 <text x={65} y={geom.pageHeightMm - 8} fill="#323844" fontSize={2.1} fontFamily="monospace">
-                  mm · 100% Scale Calibration · ColdShelf ({design.catalogNumber})
+                  {t("views.print.canvas.calibrationRuler")} ({design.catalogNumber})
                 </text>
               </g>
             )}
@@ -873,7 +865,11 @@ export function BoxArtSvgCanvas({
           {t("views.print.dragToPanHint")}
         </span>
         <span>
-          Zoom {design.coverZoom.toFixed(2)}x · Pan ({design.coverOffsetX}, {design.coverOffsetY} mm)
+          {t("views.print.canvas.framingStatus", {
+            zoom: design.coverZoom.toFixed(2),
+            x: design.coverOffsetX,
+            y: design.coverOffsetY,
+          })}
         </span>
       </div>
     </div>
