@@ -3,9 +3,12 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type SupportedLanguage } from "../../i18n";
 import {
+  DEFAULT_STORE_PRIORITY_ORDER,
   defaultPrintOutputDir,
   getOAuthUrls,
   hasSteamGridDbKey,
+  listDedupExclusions,
+  resetDedupExclusions,
   saveSettings,
   type AccountSyncProgress,
   type AppSettings,
@@ -61,6 +64,8 @@ export function SettingsView({
   const [steamGridConfigured, setSteamGridConfigured] = useState(false);
   const [accountBusy, setAccountBusy] = useState(false);
   const [accountError, setAccountError] = useState<string | null>(null);
+  const [splitOverrideCount, setSplitOverrideCount] = useState(0);
+  const [resetNotice, setResetNotice] = useState<string | null>(null);
 
   useEffect(() => {
     setSteamText(settings.steamPaths.join("\n"));
@@ -83,7 +88,41 @@ export function SettingsView({
   useEffect(() => {
     void getOAuthUrls().then(setOauthUrls);
     void hasSteamGridDbKey().then(setSteamGridConfigured);
+    void listDedupExclusions()
+      .then((list) => setSplitOverrideCount(list.length))
+      .catch(() => setSplitOverrideCount(0));
   }, []);
+
+  async function persistDedupUpdate(patch: Partial<AppSettings>) {
+    const updated = await saveSettings({
+      ...settings,
+      ...patch,
+    });
+    onSettingsSaved(updated);
+  }
+
+  function handleMoveStorePriority(store: StoreKind, direction: -1 | 1) {
+    const current = [
+      ...(settings.storePriorityOrder ?? DEFAULT_STORE_PRIORITY_ORDER),
+      ...DEFAULT_STORE_PRIORITY_ORDER.filter(
+        (s) => !(settings.storePriorityOrder ?? DEFAULT_STORE_PRIORITY_ORDER).includes(s),
+      ),
+    ];
+    const idx = current.indexOf(store);
+    const nextIdx = idx + direction;
+    if (idx < 0 || nextIdx < 0 || nextIdx >= current.length) return;
+    const reordered = [...current];
+    const [moved] = reordered.splice(idx, 1);
+    reordered.splice(nextIdx, 0, moved);
+    void persistDedupUpdate({ storePriorityOrder: reordered });
+  }
+
+  async function handleResetSplitOverrides() {
+    const cleared = await resetDedupExclusions();
+    setSplitOverrideCount(0);
+    setResetNotice(t("views.settings.resetSplitOverridesDone", { count: cleared }));
+    onLibraryChanged();
+  }
 
   const splitLines = (raw: string) =>
     raw
@@ -168,7 +207,22 @@ export function SettingsView({
 
       {tab === "general" ? (
         <div className="grid gap-6 lg:grid-cols-2">
-          <GeneralSettings currentLang={currentLang} />
+          <GeneralSettings
+            currentLang={currentLang}
+            hideDuplicates={settings.hideDuplicates ?? true}
+            fuzzyDuplicateMatching={settings.fuzzyDuplicateMatching ?? true}
+            storePriorityOrder={settings.storePriorityOrder ?? DEFAULT_STORE_PRIORITY_ORDER}
+            splitOverrideCount={splitOverrideCount}
+            resetNotice={resetNotice}
+            onToggleHideDuplicates={(value) => {
+              void persistDedupUpdate({ hideDuplicates: value });
+            }}
+            onToggleFuzzyMatching={(value) => {
+              void persistDedupUpdate({ fuzzyDuplicateMatching: value });
+            }}
+            onMoveStorePriority={handleMoveStorePriority}
+            onResetSplitOverrides={() => void handleResetSplitOverrides()}
+          />
           <StorePathsSettings
             steamText={steamText}
             setSteamText={setSteamText}

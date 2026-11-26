@@ -8,6 +8,7 @@ pub mod advisor;
 pub mod archive;
 pub mod artwork;
 pub mod catalog;
+pub mod dedup;
 pub mod error;
 pub mod iso;
 pub mod manifest;
@@ -58,14 +59,17 @@ pub use advisor::{
 };
 pub use archive::{pack_archive, ArchiveJobOptions, PackResult};
 pub use catalog::ColdShelfCatalog;
+pub use dedup::{
+    default_store_priority_order, group_library_entries, normalize_store_priority_order, DedupConfig,
+};
 pub use error::{ColdShelfError, Result};
 pub use manifest::{ArchiveManifest, ManifestExtensions, SPEC_VERSION};
 pub use model::{
     ArchiveManifestSummary, ArchiveSummary, CatalogStats, ChunkEntry, CoverAspect, ExtraFileEntry,
-    GameEntry, GameLibraryStatus, GameMetadata, GameRichMetadata, MediaPreset,
+    GameEntry, GameLibraryStatus, GameMetadata, GameRichMetadata, GroupedGameEntry, MediaPreset,
     MetadataSearchCandidate, OwnedCloudGame, Platform, ProgressReporter, ShelfArchiveRecord,
-    StoreKind, StoreManifestFormat, StoreManifestRef, UnifiedGameEntry, VolumeInfo,
-    CURRENT_METADATA_SCHEMA_VERSION, MAX_CHUNK_BYTES,
+    StoreBadgeInfo, StoreCopyStatus, StoreKind, StoreManifestFormat, StoreManifestRef,
+    UnifiedGameEntry, VolumeInfo, CURRENT_METADATA_SCHEMA_VERSION, MAX_CHUNK_BYTES,
 };
 pub use metadata::{
     apply_metadata_candidate, metadata_game_key, normalize_title_for_search,

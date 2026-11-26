@@ -188,6 +188,21 @@
 - [x] **2.11.D Verification Gates:**
   - [x] Pass Rust unit tests (incompressible ceiling, aspect classifier/Lutris/Fix-Match filter, Epic pagination, Xbox dedup, Steam/Amazon/EA/Ubisoft parsers inside `tempfile::tempdir()`), Vitest UI tests, `ipc_contract` TypeScript sync, `npm run typecheck`, `npm test`, `npm run build`, `cargo test --workspace -j 1`, and `cargo clippy --workspace --all-targets -- -D warnings`.
 
+### Phase 2.12 — Built-In Duplicate Hider (Multi-Store Game Grouping & Top-Right Store Emblem Badges)
+- [x] **2.12.A Multi-Tier Deduplication Engine & SQLite Exclusions (`coldshelf-core::dedup`, `catalog`):**
+  - [x] Implement pure-Rust 3-tier matching (`canonical_id` / Tier 1, strict normalized base title + edition stripping / Tier 2, guarded Jaro-Winkler + token Jaccard `>= 0.90` / Tier 3) with strict Sequel & Variant Guard (`numerals` + `demo`/`vr`/`soundtrack`/`beta`/`remake` tokens).
+  - [x] Implement deterministic primary copy selection (`Installed` > `ArchivedOnShelf` > `OwnedCloudOnly`, breaking ties by configurable `storePriorityOrder`) and aggregate group badges/status flags without mutating underlying `(store, store_app_id)` SQLite catalog keys.
+  - [x] Persist `dedup_exclusions` table and `canonical_id` metadata column in SQLite (`ColdShelfCatalog`).
+- [x] **2.12.B Tauri Settings, IPC Commands & TypeScript Sync (`src-tauri`, `ipc_contract`):**
+  - [x] Persist `hideDuplicates`, `fuzzyDuplicateMatching`, and `storePriorityOrder` in `AppSettings`.
+  - [x] Expose async `get_grouped_library_cmd`, `unmerge_duplicate_copy_cmd`, `reset_dedup_exclusions_cmd`, and `list_dedup_exclusions_cmd` handlers and synchronize `src/types/generated/ipc-types.ts` via `ts-rs`.
+- [x] **2.12.C Vector Store Icons, Multi-Store Card Badges, Copy Switcher & Settings UI (`src/`):**
+  - [x] Add crisp inline vector `<StoreIcon />` SVG component for all 9 `StoreKind` values and render top-right multi-store badge pills on every `LibraryView` poster card with installed/cloud status styling and tooltips.
+  - [x] Upgrade `GameDetailModal` with interactive "Available Copies (N Stores)" copy switcher and "Split Duplicate (Show Separately)" button.
+  - [x] Ensure group-aware Library store/status/search filters auto-focus matching store copies, add Duplicate Hider & priority reorder controls in `GeneralSettings`, and maintain 100% EN/TR i18n parity.
+- [x] **2.12.D Verification Gates & Progress Log:**
+  - [x] Pass Rust dedup/sequel-guard/exclusion tests (`tempfile::tempdir()` only), Vitest UI tests, `npm run typecheck`, `npm test`, `npm run build`, `cargo test --workspace -j 1`, and `cargo clippy --workspace --all-targets -- -D warnings`, then log results in `PROGRESS.md`.
+
 ---
 
 ## Phase 3 — Hardware Ecosystem & Direct Optical Burning *(DO NOT IMPLEMENT YET)*

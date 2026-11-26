@@ -95,6 +95,25 @@ const SAMPLE_UNIFIED_GAMES = [
   },
 ];
 
+function wrapSingletonGroups(entries: typeof SAMPLE_UNIFIED_GAMES) {
+  return entries.map((entry) => {
+    const key = `${entry.store}:${entry.storeAppId}`;
+    const status = entry.status.installed
+      ? "installed"
+      : entry.status.archivedOnShelf
+        ? "archived_on_shelf"
+        : "owned_cloud_only";
+    return {
+      groupId: key,
+      primary: entry,
+      copies: [entry],
+      storeBadges: [{ store: entry.store, gameKey: key, status, isPrimary: true }],
+      hasInstalledCopy: entry.status.installed,
+      hasArchivedCopy: entry.status.archivedOnShelf,
+    };
+  });
+}
+
 describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
   beforeEach(async () => {
     eventHandlers.clear();
@@ -129,11 +148,22 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
             dynamicAmbientLighting: true,
             uiSoundEffects: true,
             printOutputDir: null,
+            hideDuplicates: true,
+            fuzzyDuplicateMatching: true,
+            storePriorityOrder: ["gog", "steam", "epic", "amazon", "ea", "ubisoft", "xbox", "playstation", "manual"],
           };
         case "save_settings":
           return args.settings;
         case "get_unified_library":
           return SAMPLE_UNIFIED_GAMES;
+        case "get_grouped_library_cmd":
+          return wrapSingletonGroups(SAMPLE_UNIFIED_GAMES);
+        case "list_dedup_exclusions_cmd":
+          return [];
+        case "unmerge_duplicate_copy_cmd":
+          return [String(args.gameKey ?? "")];
+        case "reset_dedup_exclusions_cmd":
+          return 0;
         case "start_metadata_enrichment_cmd":
           return 2;
         case "get_game_metadata_cmd":
@@ -718,8 +748,8 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
   it("Flow 9b: Protected WindowsApps Xbox and PlayStation games disable archiving while readable GDK Xbox games remain archivable", async () => {
     const baseImpl = mockInvoke.getMockImplementation()!;
     mockInvoke.mockImplementation(async (cmd: string, args: Record<string, unknown> = {}) => {
-      if (cmd === "get_unified_library") {
-        return [
+      if (cmd === "get_grouped_library_cmd" || cmd === "get_unified_library") {
+        const list = [
           {
             title: "Protected Xbox Title",
             store: "xbox",
@@ -789,6 +819,9 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
             archivalBlockedReason: "catalog_only_store",
           },
         ];
+        return cmd === "get_grouped_library_cmd"
+          ? wrapSingletonGroups(list as unknown as typeof SAMPLE_UNIFIED_GAMES)
+          : list;
       }
       return baseImpl(cmd, args);
     });

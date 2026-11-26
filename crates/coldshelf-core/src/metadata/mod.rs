@@ -359,6 +359,7 @@ fn resolve_via_unified_pipeline(
         developer: valid_existing.and_then(|e| e.developer.clone()),
         publisher: valid_existing.and_then(|e| e.publisher.clone()),
         franchise: valid_existing.and_then(|e| e.franchise.clone()),
+        canonical_id: valid_existing.and_then(|e| e.canonical_id.clone()),
         release_year: valid_existing.and_then(|e| e.release_year.clone()),
         genres: valid_existing.map(|e| e.genres.clone()).unwrap_or_default(),
         cover_path: existing_valid_path(valid_existing.and_then(|e| e.cover_path.as_ref())),
@@ -465,9 +466,11 @@ fn resolve_via_unified_pipeline(
                 && input.store_app_id.trim().chars().all(|c| c.is_ascii_digit());
 
             if is_steam_exact {
+                let steam_id = input.store_app_id.trim();
+                meta.canonical_id = Some(format!("steam:{steam_id}"));
                 enrich_steam_appid_exact(
                     &client,
-                    input.store_app_id.trim(),
+                    steam_id,
                     &mut meta,
                     asset_dir,
                     &mut banner_fallback,
@@ -531,6 +534,10 @@ fn resolve_via_unified_pipeline(
 
             // Identity-First Branch 4: GOG Exact-ID Product lookup
             if input.store == StoreKind::Gog {
+                let trimmed_id = input.store_app_id.trim();
+                if !trimmed_id.is_empty() && trimmed_id.chars().all(|c| c.is_ascii_digit()) {
+                    meta.canonical_id = Some(format!("gog:{trimmed_id}"));
+                }
                 if let Some(gog_exact) = fetch_gog_product_by_id(&client, &input.store_app_id) {
                     effective_title = gog_exact.title.clone();
                     apply_candidate_fields(
@@ -573,6 +580,9 @@ fn resolve_via_unified_pipeline(
                     let best_prov = scored_candidates[0].provider.clone();
                     for cand in scored_candidates.iter().take(6) {
                         if cand.provider == "steam" {
+                            if meta.canonical_id.is_none() {
+                                meta.canonical_id = Some(format!("steam:{}", cand.provider_id));
+                            }
                             enrich_steam_appid_exact(
                                 &client,
                                 &cand.provider_id,
@@ -581,6 +591,12 @@ fn resolve_via_unified_pipeline(
                                 &mut banner_fallback,
                             );
                         } else if cand.provider == "pcgamingwiki" {
+                            if meta.canonical_id.is_none()
+                                && (cand.provider_id.starts_with("steam:")
+                                    || cand.provider_id.starts_with("gog:"))
+                            {
+                                meta.canonical_id = Some(cand.provider_id.clone());
+                            }
                             if let Some(steam_id) = cand.provider_id.strip_prefix("steam:") {
                                 enrich_steam_appid_exact(
                                     &client,
@@ -819,6 +835,7 @@ pub fn apply_metadata_candidate(
         developer: candidate.developer.clone(),
         publisher: candidate.publisher.clone(),
         franchise: None,
+        canonical_id: Some(format!("{}:{}", candidate.provider, candidate.provider_id)),
         release_year: candidate.release_year.clone(),
         genres: candidate.genres.clone(),
         cover_path: None,
@@ -1257,6 +1274,7 @@ mod tests {
             developer: None,
             publisher: None,
             franchise: None,
+            canonical_id: None,
             release_year: None,
             genres: vec![],
             cover_path: None,

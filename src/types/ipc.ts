@@ -18,6 +18,7 @@ import type {
   ExtraPreviewDto,
   GameEntry,
   GameRichMetadata,
+  GroupedGameEntry,
   LinkedAccountInfo,
   ManualGameSpec,
   MetadataSearchCandidate,
@@ -69,6 +70,18 @@ export function formatBytes(bytes: number): string {
   return `${val >= 100 || exp === 0 ? val.toFixed(0) : val.toFixed(2)} ${units[exp]}`;
 }
 
+export const DEFAULT_STORE_PRIORITY_ORDER: StoreKind[] = [
+  "gog",
+  "steam",
+  "epic",
+  "amazon",
+  "ea",
+  "ubisoft",
+  "xbox",
+  "playstation",
+  "manual",
+];
+
 let mockSettings: AppSettings = {
   language: "en",
   steamPaths: [],
@@ -84,6 +97,9 @@ let mockSettings: AppSettings = {
   dynamicAmbientLighting: true,
   uiSoundEffects: true,
   printOutputDir: null,
+  hideDuplicates: true,
+  fuzzyDuplicateMatching: true,
+  storePriorityOrder: DEFAULT_STORE_PRIORITY_ORDER,
 };
 
 const MOCK_UNIFIED_GAMES: UnifiedGameEntry[] = [
@@ -214,11 +230,61 @@ export async function saveSettings(settings: AppSettings): Promise<AppSettings> 
   return settings;
 }
 
+let mockDedupExclusions: string[] = [];
+
 export async function getUnifiedLibrary(): Promise<UnifiedGameEntry[]> {
   if (isTauriRuntime()) {
     return invoke<UnifiedGameEntry[]>("get_unified_library");
   }
   return MOCK_UNIFIED_GAMES;
+}
+
+export async function getGroupedLibrary(): Promise<GroupedGameEntry[]> {
+  if (isTauriRuntime()) {
+    return invoke<GroupedGameEntry[]>("get_grouped_library_cmd");
+  }
+  return MOCK_UNIFIED_GAMES.map((entry) => {
+    const key = `${entry.store}:${entry.storeAppId}`;
+    const status = entry.status.installed
+      ? "installed"
+      : entry.status.archivedOnShelf
+        ? "archived_on_shelf"
+        : "owned_cloud_only";
+    return {
+      groupId: key,
+      primary: entry,
+      copies: [entry],
+      storeBadges: [{ store: entry.store, gameKey: key, status, isPrimary: true }],
+      hasInstalledCopy: entry.status.installed,
+      hasArchivedCopy: entry.status.archivedOnShelf,
+    };
+  });
+}
+
+export async function unmergeDuplicateCopy(gameKey: string): Promise<string[]> {
+  if (isTauriRuntime()) {
+    return invoke<string[]>("unmerge_duplicate_copy_cmd", { gameKey });
+  }
+  if (!mockDedupExclusions.includes(gameKey)) {
+    mockDedupExclusions = [...mockDedupExclusions, gameKey].sort();
+  }
+  return mockDedupExclusions;
+}
+
+export async function resetDedupExclusions(): Promise<number> {
+  if (isTauriRuntime()) {
+    return invoke<number>("reset_dedup_exclusions_cmd");
+  }
+  const count = mockDedupExclusions.length;
+  mockDedupExclusions = [];
+  return count;
+}
+
+export async function listDedupExclusions(): Promise<string[]> {
+  if (isTauriRuntime()) {
+    return invoke<string[]>("list_dedup_exclusions_cmd");
+  }
+  return mockDedupExclusions;
 }
 
 export async function addManualGame(spec: ManualGameSpec): Promise<GameEntry> {

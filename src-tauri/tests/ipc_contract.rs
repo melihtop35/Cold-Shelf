@@ -12,14 +12,15 @@ use coldshelf_core::{
     BoxArtTemplate, BundleScenario, BundleScenarioKind, CaseTemplate, CatalogStats, ChunkEntry,
     ClassifiedStorageVolume, CoverAspect, DeviceCandidateEvaluation, ExtraFileEntry,
     FrontCoverStyle, GameEntry, GameLibraryStatus, GameMetadata, GameRichMetadata,
-    LinkedAccountInfo, ManualGameSpec, MediaAdvisorReport, MediaPreset, MediaRecommendation,
-    MetadataSearchCandidate, OAuthConfigUrls, OsDriveType, PackResult, PaletteMode, PartitionClass,
-    PlannedGameItem, Platform, PrintCaseRequest, PrintCaseResult, QrMatrixDto, RestorePostAction,
-    RestoreResult, SavedPrintDesign, ShelfArchiveRecord, ShelfHealthReport, ShelfHealthStatus,
-    ShelfRepairReport, SpineAlignment, StorageBusType, StorageEligibility, StoreKind,
-    StoreManifestFormat, StoreManifestRef, SyncBackPlan, SyncBackResult, TemplateGeometry,
-    UnifiedGameEntry, VaultBundlePlan, VaultGameSummary, VaultPackResult, VaultSummary,
-    VerifyReport, VolumeInfo, CURRENT_METADATA_SCHEMA_VERSION,
+    GroupedGameEntry, LinkedAccountInfo, ManualGameSpec, MediaAdvisorReport, MediaPreset,
+    MediaRecommendation, MetadataSearchCandidate, OAuthConfigUrls, OsDriveType, PackResult,
+    PaletteMode, PartitionClass, PlannedGameItem, Platform, PrintCaseRequest, PrintCaseResult,
+    QrMatrixDto, RestorePostAction, RestoreResult, SavedPrintDesign, ShelfArchiveRecord,
+    ShelfHealthReport, ShelfHealthStatus, ShelfRepairReport, SpineAlignment, StoreBadgeInfo,
+    StorageBusType, StorageEligibility, StoreCopyStatus, StoreKind, StoreManifestFormat,
+    StoreManifestRef, SyncBackPlan, SyncBackResult, TemplateGeometry, UnifiedGameEntry,
+    VaultBundlePlan, VaultGameSummary, VaultPackResult, VaultSummary, VerifyReport, VolumeInfo,
+    CURRENT_METADATA_SCHEMA_VERSION,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -55,6 +56,9 @@ fn render_ipc_ts_file() -> String {
         MetadataSearchCandidate::decl(),
         MetadataUpdatedPayload::decl(),
         UnifiedGameEntry::decl(),
+        StoreCopyStatus::decl(),
+        StoreBadgeInfo::decl(),
+        GroupedGameEntry::decl(),
         MediaRecommendation::decl(),
         MediaAdvisorReport::decl(),
         ArchiveManifestSummary::decl(),
@@ -338,6 +342,7 @@ fn serde_json_contract_round_trip_matches_camel_case_and_manifest_schemas() {
         developer: None,
         publisher: None,
         franchise: None,
+        canonical_id: None,
         release_year: None,
         genres: vec![],
         cover_path: None,
@@ -355,4 +360,57 @@ fn serde_json_contract_round_trip_matches_camel_case_and_manifest_schemas() {
     };
     let meta_json = serde_json::to_value(&meta).unwrap();
     assert_eq!(meta_json["gameKey"], "steam:100");
+    assert!(meta_json.get("canonicalId").is_some());
+
+    let settings_json = serde_json::to_value(AppSettings::default()).unwrap();
+    assert_eq!(settings_json["hideDuplicates"], true);
+    assert_eq!(settings_json["fuzzyDuplicateMatching"], true);
+    assert!(settings_json["storePriorityOrder"].is_array());
+
+    let grouped = GroupedGameEntry {
+        group_id: "steam:100".to_owned(),
+        primary: UnifiedGameEntry {
+            title: game.title.clone(),
+            store: game.store,
+            store_app_id: game.store_app_id.clone(),
+            build_version: game.build_version.clone(),
+            install_path: Some(game.install_path.clone()),
+            install_dir_name: Some(game.install_dir_name.clone()),
+            executable_rel_path: game.executable_rel_path.clone(),
+            size_bytes: game.size_bytes,
+            platform: game.platform,
+            status: GameLibraryStatus {
+                installed: true,
+                archived_on_shelf: false,
+                owned_cloud_only: false,
+            },
+            shelf_archives: vec![],
+            installed_game: Some(game),
+            metadata: Some(meta),
+            archival_blocked_reason: None,
+        },
+        copies: vec![],
+        store_badges: vec![StoreBadgeInfo {
+            store: StoreKind::Steam,
+            game_key: "steam:100".to_owned(),
+            status: StoreCopyStatus::Installed,
+            is_primary: true,
+        }],
+        has_installed_copy: true,
+        has_archived_copy: false,
+    };
+    let grouped_json = serde_json::to_value(&grouped).unwrap();
+    for key in [
+        "groupId",
+        "primary",
+        "copies",
+        "storeBadges",
+        "hasInstalledCopy",
+        "hasArchivedCopy",
+    ] {
+        assert!(
+            grouped_json.get(key).is_some(),
+            "GroupedGameEntry missing '{key}'"
+        );
+    }
 }

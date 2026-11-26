@@ -20,6 +20,8 @@ import {
   type CatalogStats,
   type GameEntry,
   type GameRichMetadata,
+  type GroupedGameEntry,
+  type StoreBadgeInfo,
   type StoreKind,
   type UnifiedGameEntry,
 } from "../types/ipc";
@@ -34,11 +36,12 @@ import { playConsoleSelectSound } from "../utils/soundFx";
 import { FixMetadataModal } from "./FixMetadataModal";
 import { GameDetailModal } from "./GameDetailModal";
 import { StatsHeroStrip } from "./StatsHeroStrip";
+import { StoreIcon } from "./StoreIcon";
 
 type StatusFilter = "all" | "installed" | "shelf" | "cloud";
 
 interface LibraryViewProps {
-  games: UnifiedGameEntry[];
+  groupedGames: GroupedGameEntry[];
   stats: CatalogStats;
   loading: boolean;
   soundEnabled: boolean;
@@ -59,13 +62,28 @@ interface LibraryViewProps {
   onRestoreArchivePath: (path: string) => void;
   onPrintBoxArt: (game: UnifiedGameEntry) => void;
   onMetadataMatched?: (metadata: GameRichMetadata) => void;
+  onSplitDuplicateCopy?: (gameKey: string) => Promise<void> | void;
   gamepadTriggerSeq?: number;
   gamepadBackSeq?: number;
   onDetailOpenChange?: (open: boolean) => void;
 }
 
+interface DisplayGroupItem {
+  group: GroupedGameEntry;
+  displayCopy: UnifiedGameEntry;
+}
+
 function gameKey(g: UnifiedGameEntry): string {
   return `${g.store}:${g.storeAppId}:${g.installPath ?? "cloud"}`;
+}
+
+function badgeStatusLabel(
+  badge: StoreBadgeInfo,
+  t: (key: string) => string,
+): string {
+  if (badge.status === "installed") return t("views.library.copyStatusInstalled");
+  if (badge.status === "archived_on_shelf") return t("views.library.copyStatusOnShelf");
+  return t("views.library.copyStatusCloud");
 }
 
 function scheduleIdleWork(fn: () => void): () => void {
@@ -79,18 +97,20 @@ function scheduleIdleWork(fn: () => void): () => void {
 
 interface PosterCardProps {
   cardKey: string;
+  group: GroupedGameEntry;
   game: UnifiedGameEntry;
   focused: boolean;
   dynamicAmbientLighting: boolean;
   onHoverKey: (key: string) => void;
   onSelectKey: (key: string) => void;
-  onOpenDetail: (game: UnifiedGameEntry) => void;
+  onOpenDetail: (item: DisplayGroupItem) => void;
   onArchiveGame: (game: GameEntry) => void;
   onRestoreArchivePath: (path: string) => void;
 }
 
 const PosterCard = memo(function PosterCard({
   cardKey,
+  group,
   game,
   focused,
   dynamicAmbientLighting,
@@ -109,9 +129,16 @@ const PosterCard = memo(function PosterCard({
     () => typeof IntersectionObserver === "undefined",
   );
 
-  const coverPath = game.metadata?.coverPath ?? null;
+  const coverSourceMeta = game.metadata?.coverPath
+    ? game.metadata
+    : group.copies.find((c) => c.metadata?.coverPath)?.metadata ?? game.metadata;
+  const coverPath = coverSourceMeta?.coverPath ?? null;
   const artPath =
-    game.metadata?.coverPath ?? game.metadata?.heroPath ?? game.metadata?.iconPath ?? null;
+    coverPath ??
+    game.metadata?.heroPath ??
+    game.metadata?.iconPath ??
+    group.copies.find((c) => c.metadata?.heroPath || c.metadata?.iconPath)?.metadata?.heroPath ??
+    null;
 
   const [cardPalette, setCardPalette] = useState<AmbientPalette | null>(() =>
     getCachedAmbientPalette(artPath),
@@ -154,8 +181,26 @@ const PosterCard = memo(function PosterCard({
   }, [coverUrl]);
   const firstShelf = game.shelfArchives[0];
   const isLandscapeCover =
-    game.metadata?.coverAspect === "landscape" ||
-    (game.metadata?.coverAspect !== "portrait" && detectedLandscape);
+    coverSourceMeta?.coverAspect === "landscape" ||
+    (coverSourceMeta?.coverAspect !== "portrait" && detectedLandscape);
+  const badges =
+    group.storeBadges.length > 0
+      ? group.storeBadges
+      : [
+          {
+            store: game.store,
+            gameKey: `${game.store}:${game.storeAppId}`,
+            status: game.status.installed
+              ? ("installed" as const)
+              : game.status.archivedOnShelf
+                ? ("archived_on_shelf" as const)
+                : ("owned_cloud_only" as const),
+            isPrimary: true,
+          },
+        ];
+  const storeTooltip = badges
+    .map((b) => `${t(`stores.${b.store}`)} (${badgeStatusLabel(b, t)})`)
+    .join(t("views.library.storeBadgeTooltipSep"));
 
   // Fallback extraction when coverPath is absent but hero/icon artwork exists
   useEffect(() => {
@@ -234,10 +279,43 @@ const PosterCard = memo(function PosterCard({
         onClick={() => {
           ensurePaletteOnInteract();
           onSelectKey(cardKey);
-          onOpenDetail(game);
+          onOpenDetail({ group, displayCopy: game });
         }}
         className="relative aspect-[2/3] w-full overflow-hidden bg-[#181B22] text-left focus:outline-none"
       >
+        {/* Top-right vector store emblem badge pill (single & multi-store) */}
+        <div
+          data-testid="card-store-badges"
+          title={storeTooltip}
+          aria-label={storeTooltip}
+          className="pointer-events-none absolute right-2 top-2 z-20 flex items-center gap-1 rounded-sm border border-white/10 bg-[#090A0D]/85 px-1.5 py-1 backdrop-blur-sm"
+        >
+          {badges.map((badge) => {
+            const isActiveCopy = badge.store === game.store;
+            const tone =
+              badge.status === "installed"
+                ? isActiveCopy
+                  ? "bg-amber-500/15 text-amber-300 ring-1 ring-amber-400/70"
+                  : "text-emerald-300"
+                : badge.status === "archived_on_shelf"
+                  ? isActiveCopy
+                    ? "text-amber-300 ring-1 ring-amber-400/60"
+                    : "text-amber-300/85"
+                  : isActiveCopy
+                    ? "text-zinc-100 ring-1 ring-white/30"
+                    : "text-zinc-400/75 opacity-75";
+            return (
+              <span
+                key={badge.gameKey}
+                data-badge-store={badge.store}
+                data-badge-status={badge.status}
+                className={`inline-flex items-center justify-center rounded-[3px] p-0.5 ${tone}`}
+              >
+                <StoreIcon store={badge.store} size={13} />
+              </span>
+            );
+          })}
+        </div>
         {coverUrl && !imgFailed ? (
           isLandscapeCover ? (
             <>
@@ -313,6 +391,7 @@ const PosterCard = memo(function PosterCard({
           <h3 className="truncate text-xs font-semibold text-white">{game.title}</h3>
           <p className="truncate font-mono text-[10px] text-zinc-500">
             {t(`stores.${game.store}`)}
+            {group.copies.length > 1 ? ` (+${group.copies.length - 1})` : ""}
             {game.sizeBytes > 0 ? ` · ${formatBytes(game.sizeBytes)}` : ""}
           </p>
         </div>
@@ -350,7 +429,7 @@ const PosterCard = memo(function PosterCard({
 });
 
 export function LibraryView({
-  games,
+  groupedGames,
   stats,
   loading,
   soundEnabled,
@@ -366,6 +445,7 @@ export function LibraryView({
   onRestoreArchivePath,
   onPrintBoxArt,
   onMetadataMatched,
+  onSplitDuplicateCopy,
   gamepadTriggerSeq,
   gamepadBackSeq,
   onDetailOpenChange,
@@ -377,7 +457,7 @@ export function LibraryView({
   const [sortBy, setSortBy] = useState<"title" | "size">("title");
   const [showManualForm, setShowManualForm] = useState(false);
   const [focusedKey, setFocusedKey] = useState<string>("");
-  const [detailGame, setDetailGame] = useState<UnifiedGameEntry | null>(null);
+  const [detailState, setDetailState] = useState<DisplayGroupItem | null>(null);
   const [fixMatchGame, setFixMatchGame] = useState<UnifiedGameEntry | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const hoverTimerRef = useRef<number | null>(null);
@@ -390,43 +470,75 @@ export function LibraryView({
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return games
-      .filter((g) => (storeFilter === "all" ? true : g.store === storeFilter))
-      .filter((g) => {
-        if (statusFilter === "installed") return g.status.installed;
-        if (statusFilter === "shelf") return g.status.archivedOnShelf;
-        if (statusFilter === "cloud") return g.status.ownedCloudOnly;
-        return true;
-      })
-      .filter((g) =>
-        q
-          ? g.title.toLowerCase().includes(q) || g.storeAppId.toLowerCase().includes(q)
-          : true,
-      )
-      .sort((a, b) =>
-        sortBy === "size" ? b.sizeBytes - a.sizeBytes : a.title.localeCompare(b.title),
-      );
-  }, [games, storeFilter, statusFilter, search, sortBy]);
+    const items: DisplayGroupItem[] = [];
+    for (const group of groupedGames) {
+      const displayCopy =
+        storeFilter === "all"
+          ? group.primary
+          : group.copies.find((c) => c.store === storeFilter);
+      if (!displayCopy) continue;
 
-  const focusedGame = useMemo(
-    () => filtered.find((g) => gameKey(g) === focusedKey) ?? filtered[0] ?? null,
+      if (statusFilter !== "all") {
+        if (storeFilter !== "all") {
+          if (statusFilter === "installed" && !displayCopy.status.installed) continue;
+          if (statusFilter === "shelf" && !displayCopy.status.archivedOnShelf) continue;
+          if (statusFilter === "cloud" && !displayCopy.status.ownedCloudOnly) continue;
+        } else {
+          if (statusFilter === "installed" && !group.hasInstalledCopy) continue;
+          if (statusFilter === "shelf" && !group.hasArchivedCopy) continue;
+          if (
+            statusFilter === "cloud" &&
+            (group.hasInstalledCopy ||
+              group.hasArchivedCopy ||
+              !group.copies.some((c) => c.status.ownedCloudOnly))
+          ) {
+            continue;
+          }
+        }
+      }
+
+      if (
+        q &&
+        !group.copies.some(
+          (c) =>
+            c.title.toLowerCase().includes(q) || c.storeAppId.toLowerCase().includes(q),
+        )
+      ) {
+        continue;
+      }
+
+      items.push({ group, displayCopy });
+    }
+
+    return items.sort((a, b) =>
+      sortBy === "size"
+        ? b.displayCopy.sizeBytes - a.displayCopy.sizeBytes
+        : a.displayCopy.title.localeCompare(b.displayCopy.title),
+    );
+  }, [groupedGames, storeFilter, statusFilter, search, sortBy]);
+
+  const focusedItem = useMemo(
+    () =>
+      filtered.find((item) => gameKey(item.displayCopy) === focusedKey) ??
+      filtered[0] ??
+      null,
     [filtered, focusedKey],
   );
-
+  const focusedGame = focusedItem?.displayCopy ?? null;
   const focusedGameKey = focusedGame ? gameKey(focusedGame) : "";
 
   useEffect(() => {
-    if (!focusedGame) return;
-    onFocusGame(
-      focusedGame.title,
-      focusedGame.store,
-      focusedGame.storeAppId,
-      focusedGame.metadata?.coverPath ??
-        focusedGame.metadata?.heroPath ??
-        focusedGame.metadata?.iconPath ??
-        null,
-    );
-  }, [focusedGame, onFocusGame]);
+    if (!focusedItem) return;
+    const g = focusedItem.displayCopy;
+    const art =
+      g.metadata?.coverPath ??
+      g.metadata?.heroPath ??
+      g.metadata?.iconPath ??
+      focusedItem.group.copies.find((c) => c.metadata?.coverPath || c.metadata?.heroPath)
+        ?.metadata?.coverPath ??
+      null;
+    onFocusGame(g.title, g.store, g.storeAppId, art);
+  }, [focusedItem, onFocusGame]);
 
   useEffect(() => {
     return () => {
@@ -455,12 +567,18 @@ export function LibraryView({
   }, []);
 
   useEffect(() => {
-    onDetailOpenChange?.(Boolean(detailGame || fixMatchGame));
-  }, [detailGame, fixMatchGame, onDetailOpenChange]);
+    onDetailOpenChange?.(Boolean(detailState || fixMatchGame));
+  }, [detailState, fixMatchGame, onDetailOpenChange]);
 
   useEffect(() => {
-    if (gamepadTriggerSeq && gamepadTriggerSeq > 0 && focusedGame && !detailGame && !fixMatchGame) {
-      setDetailGame(focusedGame);
+    if (
+      gamepadTriggerSeq &&
+      gamepadTriggerSeq > 0 &&
+      focusedItem &&
+      !detailState &&
+      !fixMatchGame
+    ) {
+      setDetailState(focusedItem);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gamepadTriggerSeq]);
@@ -468,7 +586,7 @@ export function LibraryView({
   useEffect(() => {
     if (gamepadBackSeq && gamepadBackSeq > 0) {
       if (fixMatchGame) setFixMatchGame(null);
-      else if (detailGame) setDetailGame(null);
+      else if (detailState) setDetailState(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gamepadBackSeq]);
@@ -485,31 +603,39 @@ export function LibraryView({
         searchInputRef.current?.focus();
         return;
       }
-      if (isTyping || filtered.length === 0 || detailGame || fixMatchGame) return;
+      if (isTyping || filtered.length === 0 || detailState || fixMatchGame) return;
 
       const idx = Math.max(
         0,
-        filtered.findIndex((g) => gameKey(g) === focusedGameKey),
+        filtered.findIndex((item) => gameKey(item.displayCopy) === focusedGameKey),
       );
       if (e.key === "ArrowRight") {
         e.preventDefault();
         const next = filtered[(idx + 1) % filtered.length];
-        handleSelectKey(gameKey(next));
+        handleSelectKey(gameKey(next.displayCopy));
         playConsoleSelectSound(soundEnabled);
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
         const prev = filtered[(idx - 1 + filtered.length) % filtered.length];
-        handleSelectKey(gameKey(prev));
+        handleSelectKey(gameKey(prev.displayCopy));
         playConsoleSelectSound(soundEnabled);
-      } else if (e.key === "Enter" && focusedGame && target === document.body) {
+      } else if (e.key === "Enter" && focusedItem && target === document.body) {
         e.preventDefault();
-        setDetailGame(focusedGame);
+        setDetailState(focusedItem);
         playConsoleSelectSound(soundEnabled);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [filtered, focusedGame, focusedGameKey, detailGame, fixMatchGame, handleSelectKey, soundEnabled]);
+  }, [
+    filtered,
+    focusedItem,
+    focusedGameKey,
+    detailState,
+    fixMatchGame,
+    handleSelectKey,
+    soundEnabled,
+  ]);
 
   const heroArtUrl = useCachedImageDataUrl(
     focusedGame?.metadata?.heroPath ?? focusedGame?.metadata?.coverPath,
@@ -914,18 +1040,19 @@ export function LibraryView({
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-          {filtered.map((game) => {
-            const k = gameKey(game);
+          {filtered.map((item) => {
+            const k = gameKey(item.displayCopy);
             return (
               <PosterCard
-                key={k}
+                key={`${item.group.groupId}:${k}`}
                 cardKey={k}
-                game={game}
+                group={item.group}
+                game={item.displayCopy}
                 focused={focusedGameKey === k}
                 dynamicAmbientLighting={dynamicAmbientLighting}
                 onHoverKey={handleHoverKey}
                 onSelectKey={handleSelectKey}
-                onOpenDetail={setDetailGame}
+                onOpenDetail={setDetailState}
                 onArchiveGame={onArchiveGame}
                 onRestoreArchivePath={onRestoreArchivePath}
               />
@@ -934,14 +1061,19 @@ export function LibraryView({
         </div>
       )}
 
-      {detailGame && (
+      {detailState && (
         <GameDetailModal
-          game={detailGame}
-          onClose={() => setDetailGame(null)}
+          group={
+            groupedGames.find((g) => g.groupId === detailState.group.groupId) ??
+            detailState.group
+          }
+          initialCopyKey={`${detailState.displayCopy.store}:${detailState.displayCopy.storeAppId}`}
+          onClose={() => setDetailState(null)}
           onArchiveGame={onArchiveGame}
           onRestoreArchivePath={onRestoreArchivePath}
           onPrintBoxArt={onPrintBoxArt}
           onFixMatch={(g) => setFixMatchGame(g)}
+          onSplitCopy={onSplitDuplicateCopy}
         />
       )}
 

@@ -1,43 +1,180 @@
+import { ArrowDown, ArrowUp, RotateCcw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { setAppLanguage, type SupportedLanguage } from "../../i18n";
+import { DEFAULT_STORE_PRIORITY_ORDER, type StoreKind } from "../../types/ipc";
+import { StoreIcon } from "../StoreIcon";
 
 interface GeneralSettingsProps {
   currentLang: SupportedLanguage;
+  hideDuplicates: boolean;
+  fuzzyDuplicateMatching: boolean;
+  storePriorityOrder: StoreKind[];
+  splitOverrideCount: number;
+  resetNotice: string | null;
+  onToggleHideDuplicates: (value: boolean) => void;
+  onToggleFuzzyMatching: (value: boolean) => void;
+  onMoveStorePriority: (store: StoreKind, direction: -1 | 1) => void;
+  onResetSplitOverrides: () => void;
 }
 
-export function GeneralSettings({ currentLang }: GeneralSettingsProps) {
+export function GeneralSettings({
+  currentLang,
+  hideDuplicates,
+  fuzzyDuplicateMatching,
+  storePriorityOrder,
+  splitOverrideCount,
+  resetNotice,
+  onToggleHideDuplicates,
+  onToggleFuzzyMatching,
+  onMoveStorePriority,
+  onResetSplitOverrides,
+}: GeneralSettingsProps) {
   const { t } = useTranslation();
 
+  const orderedStores: StoreKind[] = [
+    ...storePriorityOrder,
+    ...DEFAULT_STORE_PRIORITY_ORDER.filter((s) => !storePriorityOrder.includes(s)),
+  ];
+
   return (
-    <section className="rounded-md border border-white/[0.08] bg-[#111318] p-5">
-      <h2 className="text-base font-semibold text-white">
-        {t("views.settings.languageSection")}
-      </h2>
-      <p className="mt-1 text-sm text-zinc-400">{t("views.settings.languageHint")}</p>
-      <div className="mt-4 flex gap-3">
-        <button
-          type="button"
-          onClick={() => setAppLanguage("en")}
-          className={`rounded-sm border px-4 py-2 text-sm font-medium transition-colors ${
-            currentLang === "en"
-              ? "border-amber-500 bg-amber-500/15 text-amber-200"
-              : "border-white/15 bg-[#181B22] text-zinc-300 hover:text-white"
-          }`}
-        >
-          {t("language.englishFull")}
-        </button>
-        <button
-          type="button"
-          onClick={() => setAppLanguage("tr")}
-          className={`rounded-sm border px-4 py-2 text-sm font-medium transition-colors ${
-            currentLang === "tr"
-              ? "border-amber-500 bg-amber-500/15 text-amber-200"
-              : "border-white/15 bg-[#181B22] text-zinc-300 hover:text-white"
-          }`}
-        >
-          {t("language.turkishFull")}
-        </button>
-      </div>
-    </section>
+    <div className="space-y-6">
+      <section className="rounded-md border border-white/[0.08] bg-[#111318] p-5">
+        <h2 className="text-base font-semibold text-white">
+          {t("views.settings.languageSection")}
+        </h2>
+        <p className="mt-1 text-sm text-zinc-400">{t("views.settings.languageHint")}</p>
+        <div className="mt-4 flex gap-3">
+          <button
+            type="button"
+            onClick={() => setAppLanguage("en")}
+            className={`rounded-sm border px-4 py-2 text-sm font-medium transition-colors ${
+              currentLang === "en"
+                ? "border-amber-500 bg-amber-500/15 text-amber-200"
+                : "border-white/15 bg-[#181B22] text-zinc-300 hover:text-white"
+            }`}
+          >
+            {t("language.englishFull")}
+          </button>
+          <button
+            type="button"
+            onClick={() => setAppLanguage("tr")}
+            className={`rounded-sm border px-4 py-2 text-sm font-medium transition-colors ${
+              currentLang === "tr"
+                ? "border-amber-500 bg-amber-500/15 text-amber-200"
+                : "border-white/15 bg-[#181B22] text-zinc-300 hover:text-white"
+            }`}
+          >
+            {t("language.turkishFull")}
+          </button>
+        </div>
+      </section>
+
+      <section className="space-y-4 rounded-md border border-white/[0.08] bg-[#111318] p-5">
+        <div>
+          <h2 className="text-base font-semibold text-white">
+            {t("views.settings.dedupSection")}
+          </h2>
+          <p className="mt-1 text-xs text-zinc-400">{t("views.settings.dedupHint")}</p>
+        </div>
+
+        <label className="flex items-start justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#090A0D] p-3">
+          <div>
+            <span className="block text-sm font-medium text-white">
+              {t("views.settings.hideDuplicatesLabel")}
+            </span>
+            <span className="text-xs text-zinc-400">
+              {t("views.settings.hideDuplicatesHint")}
+            </span>
+          </div>
+          <input
+            type="checkbox"
+            role="switch"
+            aria-label={t("views.settings.hideDuplicatesLabel")}
+            checked={hideDuplicates}
+            onChange={(e) => onToggleHideDuplicates(e.target.checked)}
+            className="mt-1 h-4 w-4 accent-amber-500"
+          />
+        </label>
+
+        <label className="flex items-start justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#090A0D] p-3">
+          <div>
+            <span className="block text-sm font-medium text-white">
+              {t("views.settings.fuzzyMatchingLabel")}
+            </span>
+            <span className="text-xs text-zinc-400">
+              {t("views.settings.fuzzyMatchingHint")}
+            </span>
+          </div>
+          <input
+            type="checkbox"
+            role="switch"
+            aria-label={t("views.settings.fuzzyMatchingLabel")}
+            checked={fuzzyDuplicateMatching}
+            disabled={!hideDuplicates}
+            onChange={(e) => onToggleFuzzyMatching(e.target.checked)}
+            className="mt-1 h-4 w-4 accent-amber-500 disabled:opacity-40"
+          />
+        </label>
+
+        <div className="space-y-2 rounded-sm border border-white/[0.06] bg-[#090A0D] p-3">
+          <div>
+            <span className="block text-sm font-medium text-white">
+              {t("views.settings.storePriorityLabel")}
+            </span>
+            <span className="text-xs text-zinc-400">
+              {t("views.settings.storePriorityHint")}
+            </span>
+          </div>
+          <ul className="space-y-1.5 pt-1">
+            {orderedStores.map((store, idx) => (
+              <li
+                key={store}
+                className="flex items-center justify-between rounded-sm border border-white/[0.06] bg-[#111318] px-2.5 py-1.5 text-xs"
+              >
+                <div className="flex items-center gap-2 text-zinc-200">
+                  <span className="w-4 font-mono text-[10px] text-zinc-500">{idx + 1}.</span>
+                  <StoreIcon store={store} size={14} className="text-amber-300" />
+                  <span>{t(`stores.${store}`)}</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={idx === 0}
+                    onClick={() => onMoveStorePriority(store, -1)}
+                    aria-label={`${t("views.settings.moveUp")}: ${t(`stores.${store}`)}`}
+                    className="rounded-sm border border-white/10 p-1 text-zinc-300 hover:border-amber-400 hover:text-white disabled:opacity-30"
+                  >
+                    <ArrowUp className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={idx === orderedStores.length - 1}
+                    onClick={() => onMoveStorePriority(store, 1)}
+                    aria-label={`${t("views.settings.moveDown")}: ${t(`stores.${store}`)}`}
+                    className="rounded-sm border border-white/10 p-1 text-zinc-300 hover:border-amber-400 hover:text-white disabled:opacity-30"
+                  >
+                    <ArrowDown className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div className="text-xs text-zinc-400">
+            {resetNotice ?? t("views.settings.splitOverridesCount", { count: splitOverrideCount })}
+          </div>
+          <button
+            type="button"
+            onClick={onResetSplitOverrides}
+            className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-amber-400 hover:text-white"
+          >
+            <RotateCcw className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+            {t("views.settings.resetSplitOverridesButton")}
+          </button>
+        </div>
+      </section>
+    </div>
   );
 }

@@ -355,3 +355,28 @@ Chronological log of architectural decisions, implementation milestones, verific
 - `cargo clippy --workspace --all-targets -- -D warnings`: exit 0 (`0 errors, 0 warnings`).
 - Non-test `.unwrap()` / `.expect()` audit across `crates/coldshelf-core/src` and `src-tauri/src`: **0 occurrences**.
 - Host safety verified: zero writes outside workspace / `tempfile::tempdir()`.
+
+
+---
+
+## Phase 2.12 — Built-In Duplicate Hider (Multi-Store Game Grouping & Top-Right Store Emblem Badges)
+
+### 1. Multi-Tier Deduplication Engine & SQLite Exclusions (`crates/coldshelf-core/src/dedup/mod.rs`, `catalog/mod.rs`)
+- **Non-Destructive Grouping:** Underlying SQLite `shelf_archives`, `owned_games`, and `game_metadata` remain keyed strictly by `(store, store_app_id)`. Grouping runs algorithmically at read/presentation time without hardcoding any game titles or franchise exceptions.
+- **Sequel & Variant Guard + 3-Tier Matching:**
+  - Extracts normalized title tokens, variant markers (`demo`, `soundtrack`/`ost`, `vr`, `remake`, `artbook`, `playtest`/trailing `beta`, `sdk`/`dedicated server`), and Arabic/Roman numeral sequences (ignoring parenthesized `(YYYY)` release years) so distinct sequels and variants never merge.
+  - Matches cross-store entries via **Tier 1** (`canonical_id` resolved in `coldshelf-core::metadata` or matching locked/high-confidence `metadata.title + release_year`), **Tier 2** (strict normalized base title after trademark cleanup & generic trailing edition suffix removal), and **Tier 3** (guarded `0.5 * Jaro-Winkler + 0.5 * token Jaccard >= 0.90` with `<= 2` year delta when known), enforced inside a disjoint-store Union-Find structure.
+- **Deterministic Primary Selection & Exclusions:** Prefers archivable `Installed` -> blocked `Installed` -> `ArchivedOnShelf` -> `OwnedCloudOnly`, breaking ties by configurable `storePriorityOrder` (`GOG -> Steam -> Epic -> Amazon -> EA -> Ubisoft -> Xbox -> PlayStation -> Manual`). Persists `dedup_exclusions` and `canonical_id` in SQLite (`ColdShelfCatalog`).
+
+### 2. Tauri IPC, Vector Store Icons, Multi-Store Badges, Copy Switcher & Settings UI
+- **Tauri Settings & Async Commands (`src-tauri/src/{state.rs, commands/library.rs, lib.rs}`):** Added `hideDuplicates`, `fuzzyDuplicateMatching`, and `storePriorityOrder` to `AppSettings`; registered `get_grouped_library_cmd`, `unmerge_duplicate_copy_cmd`, `reset_dedup_exclusions_cmd`, and `list_dedup_exclusions_cmd`; exported `StoreCopyStatus`, `StoreBadgeInfo`, and `GroupedGameEntry` in `src/types/generated/ipc-types.ts`.
+- **UI & i18n (`src/`):** Added crisp inline vector `<StoreIcon />` SVGs for all 9 stores, rendered top-right multi-store badge pills (`data-testid="card-store-badges"`) on every `LibraryView` poster card with installed/shelf/cloud visual distinction and tooltips, upgraded `GameDetailModal` with an interactive **"Available Copies (N Stores)"** switcher + **"Split Duplicate (Show Separately)"** override button, made store/status/search filters group-aware, and added Duplicate Hider & store priority controls in `GeneralSettings` with 100% EN/TR i18n parity.
+
+### 3. Verification Gates (PASSED — 2026-11-26)
+- `npm run typecheck` (`tsc --noEmit`): exit 0 (`0 errors`).
+- `npm test` (Vitest): **4 test files, 25 tests passed, 0 failed** (`ambientPalette.test.ts` 7, `i18n.parity.test.ts` 1, `stability.and.fixmatch.test.tsx` 7, `app.userflow.test.tsx` 10).
+- `npm run build` (`vite build`): exit 0 (`dist/` built in `2.57s`).
+- `cargo test --workspace -j 1`: **86 Rust tests passed, 0 failed** (`79` `coldshelf-core` unit tests including dedup priority, sequel/variant guard, canonical ID, fuzzy toggle, year-mismatch remake protection, and SQLite `dedup_exclusions` inside `tempfile::tempdir()`, + `5` `roundtrip` integration tests + `2` `ipc_contract` tests).
+- `cargo clippy --workspace --all-targets -- -D warnings`: exit 0 (`0 errors, 0 warnings`).
+- Non-test `.unwrap()` / `.expect()` audit across `crates/coldshelf-core/src` and `src-tauri/src`: **0 occurrences**.
+- Host safety verified: zero writes outside workspace / `tempfile::tempdir()`.

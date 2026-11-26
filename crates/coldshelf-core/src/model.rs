@@ -288,6 +288,9 @@ pub struct GameRichMetadata {
     #[serde(default)]
     #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub franchise: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub canonical_id: Option<String>,
     pub release_year: Option<String>,
     #[serde(default)]
     pub genres: Vec<String>,
@@ -362,6 +365,40 @@ pub struct UnifiedGameEntry {
     #[serde(default)]
     #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub archival_blocked_reason: Option<String>,
+}
+
+/// Installation/ownership state for an individual store copy badge inside a grouped card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum StoreCopyStatus {
+    Installed,
+    ArchivedOnShelf,
+    OwnedCloudOnly,
+}
+
+/// Top-right store emblem badge summary for a copy within a Duplicate Hider group.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct StoreBadgeInfo {
+    pub store: StoreKind,
+    pub game_key: String,
+    pub status: StoreCopyStatus,
+    pub is_primary: bool,
+}
+
+/// Non-destructively grouped library presentation DTO produced by `coldshelf-core::dedup`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct GroupedGameEntry {
+    pub group_id: String,
+    pub primary: UnifiedGameEntry,
+    pub copies: Vec<UnifiedGameEntry>,
+    pub store_badges: Vec<StoreBadgeInfo>,
+    pub has_installed_copy: bool,
+    pub has_archived_copy: bool,
 }
 
 /// `[game]` table inside `coldshelf.toml`.
@@ -503,6 +540,7 @@ mod tests {
             developer: Some("Valve".to_owned()),
             publisher: Some("Valve".to_owned()),
             franchise: Some("Portal".to_owned()),
+            canonical_id: None,
             release_year: Some("2011".to_owned()),
             genres: vec!["Action".to_owned(), "Adventure".to_owned()],
             cover_path: Some(PathBuf::from("cache/cover.jpg")),

@@ -1,7 +1,7 @@
 # ColdShelf System Architecture (`ARCHITECTURE.md`)
 
-**Architecture Version:** `1.4`  
-**Status:** Phase 2.11 Active  
+**Architecture Version:** `1.5`  
+**Status:** Phase 2.12 Active  
 
 ---
 
@@ -59,7 +59,8 @@ crates/coldshelf-core/src/
 │   ├── playstation.rs# Cloud/console catalog-only PlayStation Store adapter
 │   └── manual.rs     # Arbitrary DRM-free folder adapter
 ├── storage/          # Strict dynamic OS-level removable vs fixed media classifier (Phase 2.1)
-├── catalog/          # Local SQLite (WAL + 5s busy_timeout) ColdShelf Catalog: shelf_archives, owned_games, game_metadata (v3 schema + cover aspect), print_designs
+├── catalog/          # Local SQLite (WAL + 5s busy_timeout) ColdShelf Catalog: shelf_archives, owned_games, game_metadata (v3 schema + canonical_id + cover aspect), dedup_exclusions, print_designs
+├── dedup/            # Multi-tier algorithmic Duplicate Hider (canonical_id / normalized title / guarded fuzzy >= 0.90 + Sequel & Variant Guard + store priority selection) (Phase 2.12)
 ├── accounts/         # OS-keyring credentials, Steam/EA/Ubisoft/PSN sessions, GOG/Epic/Amazon/Xbox Live OAuth/Device flows & paginated syncs
 ├── metadata/
 │   ├── mod.rs        # Identity-first multi-source keyless metadata & aspect-aware artwork pipeline + interactive search/lock
@@ -144,7 +145,13 @@ Each store adapter implements:
 - **Identity-First Aspect-Aware Metadata Engine:** Known store IDs (`Steam` numeric AppID, `Xbox` 12-char `StoreId`, `Epic` namespace/item, `GOG` product ID, `Amazon` local `ProductDetails.sqlite`) resolve natively first without cross-store drift. Downloaded covers undergo header dimension inspection via `image`, strictly preferring vertical portrait box art (`0.50..=0.88`) across Steam CDN, Epic GraphQL, Microsoft DisplayCatalog, GOG Catalog, Lutris API, PCGamingWiki Cargo (including cross-store Steam/GOG IDs), and optional SteamGridDB, storing `cover_aspect` (`portrait | landscape | square`) + pixel dimensions so landscape fallbacks render uncropped with blurred ambient backdrops. `CURRENT_METADATA_SCHEMA_VERSION = 3` invalidates stale unlocked records, while **Fix Match** locks overrides (`user_locked = true`).
 - **Paginated Store Account Syncs:** Epic (`nextCursor`), Amazon (`NextToken` + Device Registration PKCE S256), Xbox (`maxItems=1000` TitleHub + `collections.mp.microsoft.com`), Steam (`ajaxgetasyncconfig` `webapi_token` + `skip_unvetted_apps=0` + community fallback), EA (`ORIGIN_JS_SDK` + Juno GraphQL / consolidated entitlements), and Ubisoft (`public-ubiservices.ubi.com` with `Ubi-AppId` & `Ubi-RequestedPlatformType`) stream live `coldshelf://account-sync-progress` updates.
 
-### 3.3 Strict Dynamic Removable Media Policy (Phase 2.1)
+### 3.4 Multi-Tier Built-In Duplicate Hider & Store Priority (Phase 2.12)
+- **Non-Destructive Grouping:** Underlying SQLite `shelf_archives`, `owned_games`, and `game_metadata` remain strictly keyed by `(store, store_app_id)`. `coldshelf-core::dedup` groups entries algorithmically at read/presentation time without mutating archive manifests or vault plans.
+- **Sequel & Variant Guard:** All matching tiers enforce identical extracted Arabic/Roman numeral sequences (ignoring parenthesized release years) and identical variant tokens (`demo`, `soundtrack`/`ost`, `vr`, `remake`, `playtest`/trailing `beta`), preventing false merges such as `"Title 1"` vs `"Title 2"` or `"Title"` vs `"Title Demo"`.
+- **3-Tier Matching:** (1) Identical resolved `canonical_id` or high-confidence `(normalized meta title + release_year)`; (2) exact normalized base title after trademark/punctuation cleanup & trailing edition stripping; (3) guarded fuzzy matching (`0.5 * Jaro-Winkler + 0.5 * token Jaccard >= 0.90` with `<= 2` year delta when known), plus Union-Find disjoint-store enforcement and persistent SQLite `dedup_exclusions` unmerge overrides.
+- **Deterministic Primary Selection:** Prefers archivable `Installed` copies -> `ArchivedOnShelf` -> `OwnedCloudOnly`, breaking ties via configurable `storePriorityOrder` (default: `GOG -> Steam -> Epic -> Amazon -> EA -> Ubisoft -> Xbox -> PlayStation -> Manual`).
+
+### 3.5 Strict Dynamic Removable Media Policy (Phase 2.1)
 - ColdShelf NEVER hardcodes drive letters, mount paths, or volume labels.
 - Storage volumes are classified dynamically via OS hardware & partition APIs (`GetDriveTypeW` + `IOCTL_STORAGE_QUERY_PROPERTY` + `IOCTL_DISK_GET_PARTITION_INFO_EX` on Windows; `/sys/block/*` transport & mount flags on Linux).
 - Only `EligibleRemovable` volumes (`BusType::Usb`, `Sd`, `Mmc`, `FireWire1394`, or hardware-flagged removable non-fixed media >= `256 MiB` and non-ESP/non-Recovery) may be targeted for Cold Storage archiving. Internal fixed drives, EFI System Partitions, Recovery partitions, optical read-only drives, and tiny `< 256 MiB` partitions are automatically blocked/filtered.
@@ -190,6 +197,8 @@ Each store adapter implements:
 | **2.9** | `export_box_art_pdf_cmd` / `open_path_in_os_cmd` / `reveal_path_in_folder_cmd` | `BoxArtExportRequest` / `{ path }` | `BoxArtExportResult` / `void` | Exports UTF-8 300 DPI vector PDF to persistent folder, records design, and opens PDF or OS file explorer. |
 | **2.10** | `search_metadata_candidates_cmd` / `apply_metadata_match_cmd` | `{ query, store? }` / `{ gameKey, candidate }` | `MetadataSearchCandidate[]` / `GameRichMetadata` | Searches scored multi-source metadata providers and locks user-chosen match (`user_locked = true`). |
 | **2.10** | `log_frontend_error_cmd` | `{ source, message, stack? }` | `void` | Appends frontend ErrorBoundary / unhandled exceptions to rotating `coldshelf.log`. |
+| **2.12** | `get_grouped_library_cmd` | *(none)* | `GroupedGameEntry[]` | Groups `UnifiedGameEntry` items via multi-tier Duplicate Hider & configured store priority order. |
+| **2.12** | `unmerge_duplicate_copy_cmd` / `reset_dedup_exclusions_cmd` / `list_dedup_exclusions_cmd` | `{ gameKey }` / *(none)* | `string[]` / `number` / `string[]` | Persists or clears user "Split Duplicate" overrides in SQLite `dedup_exclusions`. |
 
 ### 4.2 Event Streams (`listen`)
 
@@ -225,7 +234,7 @@ Each store adapter implements:
 - **Console-Inspired Navigation & Visual Polish (`Phase 2.5`–`2.7`):**
   - Keyboard-first focus rings (`focus-visible`) and top console navigation (`Library`, `Cold Storage`, `Physical Shelf`, `Print Box Art`, `Settings`) with slide-over `ArchiveWizard` / `RestoreWizard` hardware drawers.
   - Interactive `useGamepad` + `useInputMode` hooks polling `navigator.getGamepads()` and rendering the adaptive `ConsoleHudFooter.tsx`.
-  - Visual/Audio modules: `src/utils/ambientPalette.ts` (HTML5 Canvas RGB sampler driving `--ambient-*` CSS variables), `src/utils/soundFx.ts` (Web Audio API lock-in chime), `src/components/StatsHeroStrip.tsx`, `src/components/ShelfView.tsx` (CSS 3D `rotateY` case inspector), `src/components/GameDetailModal.tsx` (interactive game detail drawer), `src/components/FixMetadataModal.tsx`, `src/components/MediaRitualOverlay.tsx`, and `src/components/ExtrasViewer.tsx`.
+  - Visual/Audio modules: `src/utils/ambientPalette.ts` (HTML5 Canvas RGB sampler driving `--ambient-*` CSS variables), `src/utils/soundFx.ts` (Web Audio API lock-in chime), `src/components/StoreIcon.tsx` (crisp inline vector store SVG emblems & top-right card badge pills), `src/components/StatsHeroStrip.tsx`, `src/components/ShelfView.tsx` (CSS 3D `rotateY` case inspector), `src/components/GameDetailModal.tsx` (interactive game detail drawer with multi-store copy switcher & split duplicate override), `src/components/FixMetadataModal.tsx`, `src/components/MediaRitualOverlay.tsx`, and `src/components/ExtrasViewer.tsx`.
 
 ---
 

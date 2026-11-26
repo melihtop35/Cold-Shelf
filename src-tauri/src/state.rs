@@ -36,6 +36,12 @@ pub struct AppSettings {
     pub ui_sound_effects: bool,
     #[serde(default)]
     pub print_output_dir: Option<PathBuf>,
+    #[serde(default = "default_true")]
+    pub hide_duplicates: bool,
+    #[serde(default = "default_true")]
+    pub fuzzy_duplicate_matching: bool,
+    #[serde(default = "coldshelf_core::default_store_priority_order")]
+    pub store_priority_order: Vec<StoreKind>,
 }
 
 impl Default for AppSettings {
@@ -55,6 +61,9 @@ impl Default for AppSettings {
             dynamic_ambient_lighting: true,
             ui_sound_effects: true,
             print_output_dir: Some(coldshelf_core::default_print_output_dir()),
+            hide_duplicates: true,
+            fuzzy_duplicate_matching: true,
+            store_priority_order: coldshelf_core::default_store_priority_order(),
         }
     }
 }

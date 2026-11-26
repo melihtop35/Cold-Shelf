@@ -19,7 +19,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 import App from "../App";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { LibraryView } from "../components/LibraryView";
-import type { UnifiedGameEntry } from "../types/ipc";
+import type { GroupedGameEntry, UnifiedGameEntry } from "../types/ipc";
 
 function ThrowingChild({ shouldThrow }: { shouldThrow: boolean }) {
   if (shouldThrow) {
@@ -53,6 +53,22 @@ const SAMPLE_GAME: UnifiedGameEntry = {
   },
   metadata: null,
   archivalBlockedReason: null,
+};
+
+const SAMPLE_GROUP: GroupedGameEntry = {
+  groupId: "epic:nebula-app",
+  primary: SAMPLE_GAME,
+  copies: [SAMPLE_GAME],
+  storeBadges: [
+    {
+      store: "epic",
+      gameKey: "epic:nebula-app",
+      status: "installed",
+      isPrimary: true,
+    },
+  ],
+  hasInstalledCopy: true,
+  hasArchivedCopy: false,
 };
 
 describe("Phase 2.10 Stability, StrictMode Cleanup & Fix Match Flows", () => {
@@ -140,8 +156,13 @@ describe("Phase 2.10 Stability, StrictMode Cleanup & Fix Match Flows", () => {
             dynamicAmbientLighting: false,
             uiSoundEffects: false,
             printOutputDir: null,
+            hideDuplicates: true,
+            fuzzyDuplicateMatching: true,
+            storePriorityOrder: ["gog", "steam", "epic", "amazon", "ea", "ubisoft", "xbox", "playstation", "manual"],
           };
         case "get_unified_library":
+        case "get_grouped_library_cmd":
+        case "list_dedup_exclusions_cmd":
           return [];
         case "get_catalog_stats_cmd":
           return {
@@ -225,7 +246,7 @@ describe("Phase 2.10 Stability, StrictMode Cleanup & Fix Match Flows", () => {
 
     render(
       <LibraryView
-        games={[SAMPLE_GAME]}
+        groupedGames={[SAMPLE_GROUP]}
         stats={{
           archivedCount: 0,
           totalOriginalBytes: 0,
@@ -291,7 +312,7 @@ describe("Phase 2.10 Stability, StrictMode Cleanup & Fix Match Flows", () => {
   it("clicking a game card opens GameDetailModal with telemetry & actions and closes on Escape", async () => {
     render(
       <LibraryView
-        games={[SAMPLE_GAME]}
+        groupedGames={[SAMPLE_GROUP]}
         stats={{
           archivedCount: 0,
           totalOriginalBytes: 0,
@@ -367,8 +388,13 @@ describe("Phase 2.10 Stability, StrictMode Cleanup & Fix Match Flows", () => {
             dynamicAmbientLighting: false,
             uiSoundEffects: false,
             printOutputDir: null,
+            hideDuplicates: true,
+            fuzzyDuplicateMatching: true,
+            storePriorityOrder: ["gog", "steam", "epic", "amazon", "ea", "ubisoft", "xbox", "playstation", "manual"],
           };
         case "get_unified_library":
+        case "get_grouped_library_cmd":
+        case "list_dedup_exclusions_cmd":
           return [];
         case "get_catalog_stats_cmd":
           return {
@@ -439,5 +465,269 @@ describe("Phase 2.10 Stability, StrictMode Cleanup & Fix Match Flows", () => {
     const statusBox = warningBanner.closest("[data-tone]");
     expect(statusBox).toHaveAttribute("data-tone", "warning");
     expect(statusBox?.className).toContain("amber");
+  });
+
+  it("renders single & multi-store top-right badges, switches copies and splits duplicates in GameDetailModal, and auto-focuses filtered stores", async () => {
+    const steamCopy: UnifiedGameEntry = {
+      title: "Horizon Odyssey",
+      store: "steam",
+      storeAppId: "9001",
+      buildVersion: "1.4",
+      installPath: "C:\\Steam\\HorizonOdyssey",
+      installDirName: "HorizonOdyssey",
+      executableRelPath: "Horizon.exe",
+      sizeBytes: 8_000_000_000,
+      platform: "windows",
+      status: { installed: true, archivedOnShelf: false, ownedCloudOnly: false },
+      shelfArchives: [],
+      installedGame: {
+        title: "Horizon Odyssey",
+        store: "steam",
+        storeAppId: "9001",
+        buildVersion: "1.4",
+        installPath: "C:\\Steam\\HorizonOdyssey",
+        installDirName: "HorizonOdyssey",
+        executableRelPath: "Horizon.exe",
+        sizeBytes: 8_000_000_000,
+        platform: "windows",
+      },
+      metadata: null,
+      archivalBlockedReason: null,
+    };
+
+    const gogCopy: UnifiedGameEntry = {
+      title: "Horizon Odyssey: Definitive Edition",
+      store: "gog",
+      storeAppId: "1455200",
+      buildVersion: "cloud",
+      installPath: null,
+      installDirName: null,
+      executableRelPath: null,
+      sizeBytes: 0,
+      platform: "windows",
+      status: { installed: false, archivedOnShelf: false, ownedCloudOnly: true },
+      shelfArchives: [],
+      installedGame: null,
+      metadata: null,
+      archivalBlockedReason: null,
+    };
+
+    const epicCopy: UnifiedGameEntry = {
+      title: "Horizon Odyssey",
+      store: "epic",
+      storeAppId: "epic-horizon",
+      buildVersion: "cloud",
+      installPath: null,
+      installDirName: null,
+      executableRelPath: null,
+      sizeBytes: 0,
+      platform: "windows",
+      status: { installed: false, archivedOnShelf: false, ownedCloudOnly: true },
+      shelfArchives: [],
+      installedGame: null,
+      metadata: null,
+      archivalBlockedReason: null,
+    };
+
+    const multiGroup: GroupedGameEntry = {
+      groupId: "steam:9001",
+      primary: steamCopy,
+      copies: [steamCopy, gogCopy, epicCopy],
+      storeBadges: [
+        { store: "steam", gameKey: "steam:9001", status: "installed", isPrimary: true },
+        { store: "gog", gameKey: "gog:1455200", status: "owned_cloud_only", isPrimary: false },
+        { store: "epic", gameKey: "epic:epic-horizon", status: "owned_cloud_only", isPrimary: false },
+      ],
+      hasInstalledCopy: true,
+      hasArchivedCopy: false,
+    };
+
+    const onSplitDuplicateCopy = vi.fn();
+
+    render(
+      <LibraryView
+        groupedGames={[SAMPLE_GROUP, multiGroup]}
+        stats={{
+          archivedCount: 0,
+          totalOriginalBytes: 0,
+          totalCompressedBytes: 0,
+          totalSavedBytes: 0,
+          verifiedOrParityCount: 0,
+          healthPct: 100,
+        }}
+        loading={false}
+        soundEnabled={false}
+        dynamicAmbientLighting={false}
+        metadataSyncing={false}
+        linkedAccountsCount={3}
+        onOpenAccountsSettings={vi.fn()}
+        onRefresh={vi.fn()}
+        onSyncMetadata={vi.fn()}
+        onArchiveGame={vi.fn()}
+        onOpenArchiveDrawer={vi.fn()}
+        onFocusGame={vi.fn()}
+        onRestoreArchivePath={vi.fn()}
+        onPrintBoxArt={vi.fn()}
+        onSplitDuplicateCopy={onSplitDuplicateCopy}
+      />,
+    );
+
+    const badgeBars = screen.getAllByTestId("card-store-badges");
+    expect(badgeBars).toHaveLength(2);
+    expect(badgeBars[0].querySelectorAll("[data-badge-store]")).toHaveLength(3);
+    expect(badgeBars[0]).toHaveAttribute(
+      "title",
+      "Steam (Installed) • GOG (Cloud) • Epic Games (Cloud)",
+    );
+    expect(badgeBars[1].querySelectorAll("[data-badge-store]")).toHaveLength(1);
+
+    const user = userEvent.setup();
+    // Filter by GOG -> Horizon Odyssey remains visible with GOG focused
+    await user.click(screen.getByRole("button", { name: /^GOG$/i }));
+    const visibleBadgesAfterFilter = screen.getAllByTestId("card-store-badges");
+    expect(visibleBadgesAfterFilter).toHaveLength(1);
+
+    // Click the filtered card: GameDetailModal opens with Available Copies switcher & GOG active
+    await user.click(screen.getByRole("button", { name: /Horizon Odyssey: Definitive Edition/i }));
+    const modal = await screen.findByRole("dialog", { name: /Horizon Odyssey: Definitive Edition/i });
+    expect(within(modal).getByText("1455200")).toBeInTheDocument();
+
+    const gogTab = within(modal).getByRole("tab", { name: /GOG/i });
+    const steamTab = within(modal).getByRole("tab", { name: /Steam/i });
+    expect(gogTab).toHaveAttribute("aria-selected", "true");
+
+    // Switch to Steam copy tab -> updates install path & archive action
+    await user.click(steamTab);
+    expect(within(modal).getByText("9001")).toBeInTheDocument();
+    expect(within(modal).getByText("C:\\Steam\\HorizonOdyssey")).toBeInTheDocument();
+    expect(within(modal).getByRole("button", { name: /Archive to Cold Storage/i })).toBeInTheDocument();
+
+    // Split Duplicate invokes callback with active copy key
+    await user.click(within(modal).getByRole("button", { name: /Split Duplicate \(Show Separately\)/i }));
+    expect(onSplitDuplicateCopy).toHaveBeenCalledWith("steam:9001");
+  });
+
+  it("toggling Hide Duplicate Games Across Stores persists setting and expands/collapses library entries", async () => {
+    const steamCopy: UnifiedGameEntry = {
+      ...SAMPLE_GAME,
+      title: "Nebula Runner",
+      store: "steam",
+      storeAppId: "1001",
+    };
+    const groupedOn: GroupedGameEntry[] = [
+      {
+        groupId: "steam:1001",
+        primary: steamCopy,
+        copies: [steamCopy, SAMPLE_GAME],
+        storeBadges: [
+          { store: "steam", gameKey: "steam:1001", status: "installed", isPrimary: true },
+          { store: "epic", gameKey: "epic:nebula-app", status: "installed", isPrimary: false },
+        ],
+        hasInstalledCopy: true,
+        hasArchivedCopy: false,
+      },
+    ];
+    const groupedOff: GroupedGameEntry[] = [
+      {
+        groupId: "steam:1001",
+        primary: steamCopy,
+        copies: [steamCopy],
+        storeBadges: [{ store: "steam", gameKey: "steam:1001", status: "installed", isPrimary: true }],
+        hasInstalledCopy: true,
+        hasArchivedCopy: false,
+      },
+      SAMPLE_GROUP,
+    ];
+
+    let hideDupFlag = true;
+
+    mockListen.mockImplementation(async () => () => {});
+    mockInvoke.mockImplementation(async (cmd: string, args: Record<string, unknown> = {}) => {
+      switch (cmd) {
+        case "get_app_info":
+          return {
+            name: "ColdShelf",
+            version: "0.1.0",
+            coreVersion: "0.1.0",
+            specVersion: "1.2",
+            platform: "windows",
+          };
+        case "get_settings":
+          return {
+            language: "en",
+            steamPaths: [],
+            gogPaths: [],
+            epicPaths: [],
+            amazonPaths: [],
+            eaPaths: [],
+            ubisoftPaths: [],
+            manualGames: [],
+            tempDir: "C:\\Temp",
+            defaultCompressionLevel: 6,
+            linkedAccounts: [],
+            dynamicAmbientLighting: false,
+            uiSoundEffects: false,
+            printOutputDir: null,
+            hideDuplicates: hideDupFlag,
+            fuzzyDuplicateMatching: true,
+            storePriorityOrder: ["gog", "steam", "epic", "amazon", "ea", "ubisoft", "xbox", "playstation", "manual"],
+          };
+        case "save_settings": {
+          const next = args.settings as { hideDuplicates: boolean };
+          hideDupFlag = next.hideDuplicates;
+          return next;
+        }
+        case "get_grouped_library_cmd":
+          return hideDupFlag ? groupedOn : groupedOff;
+        case "list_dedup_exclusions_cmd":
+          return [];
+        case "get_catalog_stats_cmd":
+          return {
+            archivedCount: 0,
+            totalOriginalBytes: 0,
+            totalCompressedBytes: 0,
+            totalSavedBytes: 0,
+            verifiedOrParityCount: 0,
+            healthPct: 100,
+          };
+        case "list_storage_devices":
+          return [];
+        case "get_oauth_urls":
+          return { gogAuthUrl: "https://auth.gog.com/", epicAuthUrl: "https://epic.com/" };
+        case "has_steamgriddb_key_cmd":
+          return false;
+        case "default_print_output_dir_cmd":
+          return "C:\\Docs\\ColdShelf\\PrintStudio";
+        default:
+          return 0;
+      }
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+    expect(await screen.findAllByTestId("card-store-badges")).toHaveLength(1);
+
+    const nav = screen.getByRole("navigation", { name: /Primary navigation/i });
+    await user.click(within(nav).getByRole("button", { name: /Settings & Accounts/i }));
+
+    const hideSwitch = await screen.findByRole("switch", {
+      name: /Hide Duplicate Games Across Stores/i,
+    });
+    expect(hideSwitch).toBeChecked();
+    await user.click(hideSwitch);
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "save_settings",
+        expect.objectContaining({
+          settings: expect.objectContaining({ hideDuplicates: false }),
+        }),
+      );
+    });
+
+    await user.click(within(nav).getByRole("button", { name: /Unified Library/i }));
+    await waitFor(() => {
+      expect(screen.getAllByTestId("card-store-badges")).toHaveLength(2);
+    });
   });
 });

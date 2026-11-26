@@ -33,7 +33,7 @@ export type LinkedAccountInfo = { store: StoreKind, linked: boolean, accountLabe
 
 export type OAuthConfigUrls = { gogAuthUrl: string, epicAuthUrl: string, };
 
-export type AppSettings = { language: string, steamPaths: Array<string>, gogPaths: Array<string>, epicPaths: Array<string>, amazonPaths: Array<string>, eaPaths: Array<string>, ubisoftPaths: Array<string>, manualGames: Array<ManualGameSpec>, tempDir: string, defaultCompressionLevel: number, linkedAccounts: Array<LinkedAccountInfo>, dynamicAmbientLighting: boolean, uiSoundEffects: boolean, printOutputDir: string | null, };
+export type AppSettings = { language: string, steamPaths: Array<string>, gogPaths: Array<string>, epicPaths: Array<string>, amazonPaths: Array<string>, eaPaths: Array<string>, ubisoftPaths: Array<string>, manualGames: Array<ManualGameSpec>, tempDir: string, defaultCompressionLevel: number, linkedAccounts: Array<LinkedAccountInfo>, dynamicAmbientLighting: boolean, uiSoundEffects: boolean, printOutputDir: string | null, hideDuplicates: boolean, fuzzyDuplicateMatching: boolean, storePriorityOrder: Array<StoreKind>, };
 
 export type ExtraFileEntry = { relativePath: string, fileName: string, sizeBytes: number, mimeType: string, blake3: string, };
 
@@ -47,13 +47,19 @@ export type ShelfArchiveRecord = { archiveId: string, store: StoreKind, storeApp
 
 export type GameLibraryStatus = { installed: boolean, archivedOnShelf: boolean, ownedCloudOnly: boolean, };
 
-export type GameRichMetadata = { gameKey: string, title: string, description: string | null, developer: string | null, publisher: string | null, franchise?: string | null, releaseYear: string | null, genres: Array<string>, coverPath: string | null, coverAspect?: CoverAspect | null, coverWidth?: number | null, coverHeight?: number | null, heroPath: string | null, logoPath: string | null, iconPath: string | null, source: string, matchConfidence?: number | null, userLocked: boolean, schemaVersion: number, updatedAt: string, };
+export type GameRichMetadata = { gameKey: string, title: string, description: string | null, developer: string | null, publisher: string | null, franchise?: string | null, canonicalId?: string | null, releaseYear: string | null, genres: Array<string>, coverPath: string | null, coverAspect?: CoverAspect | null, coverWidth?: number | null, coverHeight?: number | null, heroPath: string | null, logoPath: string | null, iconPath: string | null, source: string, matchConfidence?: number | null, userLocked: boolean, schemaVersion: number, updatedAt: string, };
 
 export type MetadataSearchCandidate = { provider: string, providerId: string, title: string, releaseYear: string | null, developer: string | null, publisher: string | null, description: string | null, genres: Array<string>, coverUrl: string | null, previewUrl?: string | null, heroUrl: string | null, logoUrl: string | null, confidence: number, };
 
 export type MetadataUpdatedPayload = { gameKey: string, metadata: GameRichMetadata, completed: number, total: number, };
 
 export type UnifiedGameEntry = { title: string, store: StoreKind, storeAppId: string, buildVersion: string, installPath: string | null, installDirName: string | null, executableRelPath: string | null, sizeBytes: number, platform: Platform, status: GameLibraryStatus, shelfArchives: Array<ShelfArchiveRecord>, installedGame: GameEntry | null, metadata?: GameRichMetadata | null, archivalBlockedReason?: string | null, };
+
+export type StoreCopyStatus = "installed" | "archived_on_shelf" | "owned_cloud_only";
+
+export type StoreBadgeInfo = { store: StoreKind, gameKey: string, status: StoreCopyStatus, isPrimary: boolean, };
+
+export type GroupedGameEntry = { groupId: string, primary: UnifiedGameEntry, copies: Array<UnifiedGameEntry>, storeBadges: Array<StoreBadgeInfo>, hasInstalledCopy: boolean, hasArchivedCopy: boolean, };
 
 export type MediaRecommendation = { preset: MediaPreset, label: string, unitsRequired: number, fitsComfortably: boolean, isOptical: boolean, };
 

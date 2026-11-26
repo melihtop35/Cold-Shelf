@@ -99,7 +99,10 @@
     "buildLabel": "Build Version",
     "shelfVaultLabel": "Physical Shelf / Vault",
     "installPathLabel": "Install Path",
-    "openFolderButton": "Open Install Folder"
+    "openFolderButton": "Open Install Folder",
+    "availableCopies": "Available Copies ({{count}} Stores)",
+    "splitDuplicateButton": "Split Duplicate (Show Separately)",
+    "splittingLabel": "Splitting..."
   },
   "stats": {
     "gamesOnShelf": "Games on Physical Shelf",
@@ -169,7 +172,11 @@
       "modeShelf": "3D Physical Shelf",
       "syncMetadataButton": "Sync Art & Info",
       "noHeroDescription": "Ready for local archival & physical preservation on optical discs or removable ColdShelf vaults.",
-      "posterCount": "{{count}} titles"
+      "posterCount": "{{count}} titles",
+      "storeBadgeTooltipSep": " • ",
+      "copyStatusInstalled": "Installed",
+      "copyStatusOnShelf": "On Shelf",
+      "copyStatusCloud": "Cloud"
     },
     "shelf": {
       "title": "Physical Shelf",
@@ -455,6 +462,19 @@
       "tabAccounts": "Store Accounts",
       "languageSection": "Display Language",
       "languageHint": "Switch instantly between English and Turkish across the entire studio.",
+      "dedupSection": "Duplicate Hider (Cross-Store Grouping)",
+      "dedupHint": "Algorithmically merges identical titles owned across multiple stores without altering archive records.",
+      "hideDuplicatesLabel": "Hide Duplicate Games Across Stores",
+      "hideDuplicatesHint": "Groups multi-store copies into one library card while keeping all stores visible in the top-right badge.",
+      "fuzzyMatchingLabel": "Fuzzy Title Matching",
+      "fuzzyMatchingHint": "Allows minor subtitle, edition, and punctuation drift matching while strictly blocking sequel and demo merges.",
+      "storePriorityLabel": "Store Priority Order",
+      "storePriorityHint": "Breaks ties when choosing a group's primary card if copies share the same install status.",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
+      "resetSplitOverridesButton": "Reset Split Overrides",
+      "resetSplitOverridesDone": "Reset {{count}} split override(s).",
+      "splitOverridesCount": "{{count}} active split override(s)",
       "pathsSection": "Custom Store Library & Print Paths",
       "steamPathsLabel": "Steam Library Roots (one path per line)",
       "gogPathsLabel": "GOG Library Roots (one path per line)",

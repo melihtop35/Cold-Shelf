@@ -15,23 +15,26 @@ import { NAV_ORDER, TopConsoleBar, type NavSection } from "./components/TopConso
 import { useGamepad } from "./hooks/useGamepad";
 import { useInputMode } from "./hooks/useInputMode";
 import {
+  DEFAULT_STORE_PRIORITY_ORDER,
   fetchGameArtwork,
   getAppInfo,
   getCatalogStats,
+  getGroupedLibrary,
   getSettings,
-  getUnifiedLibrary,
   isGameArchivable,
   isStoreArchivable,
   isTauriRuntime,
   listStorageDevices,
   startMetadataEnrichment,
   subscribeEvent,
+  unmergeDuplicateCopy,
   type AccountSyncProgress,
   type AppInfo,
   type AppSettings,
   type CatalogStats,
   type GameEntry,
   type GameRichMetadata,
+  type GroupedGameEntry,
   type MetadataUpdatedPayload,
   type StorageDeviceDto,
   type StoreKind,
@@ -60,6 +63,9 @@ const DEFAULT_SETTINGS: AppSettings = {
   dynamicAmbientLighting: true,
   uiSoundEffects: true,
   printOutputDir: null,
+  hideDuplicates: true,
+  fuzzyDuplicateMatching: true,
+  storePriorityOrder: DEFAULT_STORE_PRIORITY_ORDER,
 };
 
 const EMPTY_STATS: CatalogStats = {
@@ -86,7 +92,7 @@ export function App() {
   const [drawerMode, setDrawerMode] = useState<DrawerMode>(null);
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
-  const [unifiedGames, setUnifiedGames] = useState<UnifiedGameEntry[]>([]);
+  const [groupedGames, setGroupedGames] = useState<GroupedGameEntry[]>([]);
   const [catalogStats, setCatalogStats] = useState<CatalogStats>(EMPTY_STATS);
   const [loadingGames, setLoadingGames] = useState(false);
   const [devices, setDevices] = useState<StorageDeviceDto[]>([]);
@@ -116,6 +122,11 @@ export function App() {
   const artworkLookupCacheRef = useRef(new Map<string, string | null>());
   const inputMode = useInputMode();
 
+  const unifiedGames = useMemo(
+    () => groupedGames.flatMap((g) => g.copies),
+    [groupedGames],
+  );
+
   const installedGames = useMemo(
     () =>
       unifiedGames
@@ -138,8 +149,8 @@ export function App() {
   const refreshLibrary = useCallback(async () => {
     setLoadingGames(true);
     try {
-      const [list, stats] = await Promise.all([getUnifiedLibrary(), getCatalogStats()]);
-      setUnifiedGames(list);
+      const [list, stats] = await Promise.all([getGroupedLibrary(), getCatalogStats()]);
+      setGroupedGames(list);
       setCatalogStats(stats);
     } finally {
       setLoadingGames(false);
@@ -351,12 +362,17 @@ export function App() {
       if (pendingMetaRef.current.size > 0) {
         const batch = new Map(pendingMetaRef.current);
         pendingMetaRef.current.clear();
-        setUnifiedGames((prev) =>
-          prev.map((item) => {
-            const itemKey = `${item.store}:${item.storeAppId}`;
-            const nextMeta = batch.get(itemKey);
-            return nextMeta ? { ...item, metadata: nextMeta } : item;
-          }),
+        const patchCopy = (entry: UnifiedGameEntry): UnifiedGameEntry => {
+          const itemKey = `${entry.store}:${entry.storeAppId}`;
+          const nextMeta = batch.get(itemKey);
+          return nextMeta ? { ...entry, metadata: nextMeta } : entry;
+        };
+        setGroupedGames((prev) =>
+          prev.map((group) => ({
+            ...group,
+            primary: patchCopy(group.primary),
+            copies: group.copies.map(patchCopy),
+          })),
         );
       }
     };
@@ -449,14 +465,26 @@ export function App() {
   }, []);
 
   const handleMetadataUpdated = useCallback((meta: GameRichMetadata) => {
-    setUnifiedGames((prev) =>
-      prev.map((item) =>
-        `${item.store}:${item.storeAppId}` === meta.gameKey
-          ? { ...item, metadata: meta }
-          : item,
-      ),
+    const patchCopy = (entry: UnifiedGameEntry): UnifiedGameEntry =>
+      `${entry.store}:${entry.storeAppId}` === meta.gameKey
+        ? { ...entry, metadata: meta }
+        : entry;
+    setGroupedGames((prev) =>
+      prev.map((group) => ({
+        ...group,
+        primary: patchCopy(group.primary),
+        copies: group.copies.map(patchCopy),
+      })),
     );
   }, []);
+
+  const handleSplitDuplicateCopy = useCallback(
+    async (gameKey: string) => {
+      await unmergeDuplicateCopy(gameKey);
+      await refreshLibrary();
+    },
+    [refreshLibrary],
+  );
 
   const handlePrintBoxArt = useCallback((game: UnifiedGameEntry) => {
     setSelectedPrintGame(game);
@@ -496,7 +524,7 @@ export function App() {
         {activeSection === "library" && (
           <ErrorBoundary key="library" viewName="Library">
             <LibraryView
-              games={unifiedGames}
+              groupedGames={groupedGames}
               stats={catalogStats}
               loading={loadingGames}
               soundEnabled={settings.uiSoundEffects}
@@ -515,6 +543,7 @@ export function App() {
               onRestoreArchivePath={handleRestoreArchivePath}
               onPrintBoxArt={handlePrintBoxArt}
               onMetadataMatched={handleMetadataUpdated}
+              onSplitDuplicateCopy={handleSplitDuplicateCopy}
               gamepadTriggerSeq={gamepadTriggerSeq}
               gamepadBackSeq={gamepadBackSeq}
               onDetailOpenChange={setLibraryOverlayOpen}

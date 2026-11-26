@@ -1,9 +1,10 @@
 use super::scan_config_from_settings;
 use crate::state::AppState;
 use coldshelf_core::{
-    apply_metadata_candidate, resolve_game_metadata, scan_all_games, search_metadata_candidates,
-    CatalogStats, ColdShelfCatalog, GameEntry, GameRichMetadata, ManualAdapter, ManualGameSpec,
-    MetadataResolveInput, MetadataSearchCandidate, StoreKind, UnifiedGameEntry,
+    apply_metadata_candidate, group_library_entries, resolve_game_metadata, scan_all_games,
+    search_metadata_candidates, CatalogStats, ColdShelfCatalog, DedupConfig, GameEntry,
+    GameRichMetadata, GroupedGameEntry, ManualAdapter, ManualGameSpec, MetadataResolveInput,
+    MetadataSearchCandidate, StoreKind, UnifiedGameEntry,
 };
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -62,6 +63,81 @@ pub async fn get_unified_library(
         catalog
             .build_unified_library(&installed)
             .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn get_grouped_library_cmd(
+    state: State<'_, AppState>,
+) -> Result<Vec<GroupedGameEntry>, String> {
+    let settings = state
+        .settings
+        .lock()
+        .map(|s| s.clone())
+        .map_err(|e| e.to_string())?;
+    let cfg = scan_config_from_settings(&settings);
+    let dedup_cfg = DedupConfig {
+        hide_duplicates: settings.hide_duplicates,
+        fuzzy_matching: settings.fuzzy_duplicate_matching,
+        store_priority_order: settings.store_priority_order.clone(),
+    };
+    let catalog_path = state.catalog_path.clone();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let installed = scan_all_games(&cfg);
+        let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        let unified = catalog
+            .build_unified_library(&installed)
+            .map_err(|e| e.to_string())?;
+        let exclusions: std::collections::HashSet<String> = catalog
+            .list_dedup_exclusions()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .collect();
+        Ok(group_library_entries(&unified, &exclusions, &dedup_cfg))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn unmerge_duplicate_copy_cmd(
+    state: State<'_, AppState>,
+    game_key: String,
+) -> Result<Vec<String>, String> {
+    let catalog_path = state.catalog_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        catalog
+            .add_dedup_exclusion(&game_key)
+            .map_err(|e| e.to_string())?;
+        catalog.list_dedup_exclusions().map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn reset_dedup_exclusions_cmd(state: State<'_, AppState>) -> Result<usize, String> {
+    let catalog_path = state.catalog_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        catalog
+            .clear_dedup_exclusions()
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn list_dedup_exclusions_cmd(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let catalog_path = state.catalog_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        catalog.list_dedup_exclusions().map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?

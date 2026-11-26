@@ -7,6 +7,7 @@ import {
   HardDriveDownload,
   Lock,
   Printer,
+  Scissors,
   Sparkles,
   X,
 } from "lucide-react";
@@ -16,32 +17,65 @@ import {
   formatBytes,
   isGameArchivable,
   isStoreArchivable,
+  type GroupedGameEntry,
   openPathInOs,
   type UnifiedGameEntry,
 } from "../types/ipc";
 import { useCachedImageDataUrl } from "../utils/artworkCache";
+import { StoreIcon } from "./StoreIcon";
 
 interface GameDetailModalProps {
-  game: UnifiedGameEntry;
+  group: GroupedGameEntry;
+  initialCopyKey?: string;
   onClose: () => void;
   onArchiveGame: (game: NonNullable<UnifiedGameEntry["installedGame"]>) => void;
   onRestoreArchivePath: (path: string) => void;
   onPrintBoxArt: (game: UnifiedGameEntry) => void;
   onFixMatch: (game: UnifiedGameEntry) => void;
+  onSplitCopy?: (gameKey: string) => Promise<void> | void;
+}
+
+function makeCopyKey(entry: UnifiedGameEntry): string {
+  return `${entry.store}:${entry.storeAppId}`;
 }
 
 export function GameDetailModal({
-  game,
+  group,
+  initialCopyKey,
   onClose,
   onArchiveGame,
   onRestoreArchivePath,
   onPrintBoxArt,
   onFixMatch,
+  onSplitCopy,
 }: GameDetailModalProps) {
   const { t } = useTranslation();
-  const coverUrl = useCachedImageDataUrl(game.metadata?.coverPath);
-  const heroUrl = useCachedImageDataUrl(game.metadata?.heroPath ?? game.metadata?.coverPath);
-  const logoUrl = useCachedImageDataUrl(game.metadata?.logoPath);
+  const [selectedCopyKey, setSelectedCopyKey] = useState<string>(
+    () => initialCopyKey || makeCopyKey(group.primary),
+  );
+  const [splitting, setSplitting] = useState(false);
+
+  useEffect(() => {
+    setSelectedCopyKey(initialCopyKey || makeCopyKey(group.primary));
+  }, [group.groupId, group.primary, initialCopyKey]);
+
+  const game =
+    group.copies.find((c) => makeCopyKey(c) === selectedCopyKey) ?? group.primary;
+
+  const displayMeta =
+    game.metadata?.coverPath || game.metadata?.description || game.metadata?.heroPath
+      ? game.metadata
+      : group.copies.find((c) => c.metadata?.coverPath || c.metadata?.description)?.metadata ??
+        game.metadata;
+
+  const coverUrl = useCachedImageDataUrl(game.metadata?.coverPath ?? displayMeta?.coverPath);
+  const heroUrl = useCachedImageDataUrl(
+    game.metadata?.heroPath ??
+      displayMeta?.heroPath ??
+      game.metadata?.coverPath ??
+      displayMeta?.coverPath,
+  );
+  const logoUrl = useCachedImageDataUrl(game.metadata?.logoPath ?? displayMeta?.logoPath);
 
   const [coverFailed, setCoverFailed] = useState(false);
   const [heroFailed, setHeroFailed] = useState(false);
@@ -72,15 +106,17 @@ export function GameDetailModal({
   }, [onClose]);
 
   const firstShelf = game.shelfArchives[0] ?? null;
+  const activeAspect = game.metadata?.coverAspect ?? displayMeta?.coverAspect;
   const isLandscapeCover =
-    game.metadata?.coverAspect === "landscape" ||
-    (game.metadata?.coverAspect !== "portrait" && detectedLandscape);
+    activeAspect === "landscape" ||
+    (activeAspect !== "portrait" && detectedLandscape);
 
-  const statusLabel = game.status.archivedOnShelf && firstShelf
-    ? t("views.library.statusBadges.onShelf", { media: firstShelf.mediaLabel })
-    : game.status.installed
-      ? t("views.library.statusBadges.installed")
-      : t("views.library.statusBadges.notInstalled");
+  const statusLabel =
+    game.status.archivedOnShelf && firstShelf
+      ? t("views.library.statusBadges.onShelf", { media: firstShelf.mediaLabel })
+      : game.status.installed
+        ? t("views.library.statusBadges.installed")
+        : t("views.library.statusBadges.notInstalled");
 
   async function handleOpenInstallFolder() {
     if (!game.installPath) return;
@@ -89,6 +125,17 @@ export function GameDetailModal({
       await openPathInOs(game.installPath);
     } catch (err) {
       setFolderError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handleSplitDuplicate() {
+    if (!onSplitCopy || splitting) return;
+    setSplitting(true);
+    try {
+      await onSplitCopy(makeCopyKey(game));
+      onClose();
+    } finally {
+      setSplitting(false);
     }
   }
 
@@ -185,18 +232,19 @@ export function GameDetailModal({
 
             <div className="min-w-0 flex-1 space-y-2.5">
               <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-wider">
-                <span className="rounded-sm border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-bold text-amber-300">
+                <span className="inline-flex items-center gap-1.5 rounded-sm border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-bold text-amber-300">
+                  <StoreIcon store={game.store} size={13} />
                   {t(`stores.${game.store}`)}
                 </span>
-                {game.metadata?.releaseYear && (
-                  <span className="text-zinc-300">{game.metadata.releaseYear}</span>
+                {displayMeta?.releaseYear && (
+                  <span className="text-zinc-300">{displayMeta.releaseYear}</span>
                 )}
-                {game.metadata?.developer && (
-                  <span className="text-zinc-300">· {game.metadata.developer}</span>
+                {displayMeta?.developer && (
+                  <span className="text-zinc-300">· {displayMeta.developer}</span>
                 )}
-                {game.metadata?.publisher &&
-                  game.metadata.publisher !== game.metadata.developer && (
-                    <span className="text-zinc-400">/ {game.metadata.publisher}</span>
+                {displayMeta?.publisher &&
+                  displayMeta.publisher !== displayMeta.developer && (
+                    <span className="text-zinc-400">/ {displayMeta.publisher}</span>
                   )}
               </div>
 
@@ -211,9 +259,9 @@ export function GameDetailModal({
                 <h2 className="text-2xl font-extrabold tracking-tight text-white">{game.title}</h2>
               )}
 
-              {game.metadata?.genres && game.metadata.genres.length > 0 && (
+              {displayMeta?.genres && displayMeta.genres.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
-                  {game.metadata.genres.map((genre) => (
+                  {displayMeta.genres.map((genre) => (
                     <span
                       key={genre}
                       className="rounded-sm border border-white/10 bg-[#181B22]/90 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-zinc-300"
@@ -229,8 +277,54 @@ export function GameDetailModal({
 
         {/* Scrollable Details & Telemetry Body */}
         <div className="flex-1 space-y-5 overflow-y-auto p-6">
+          {group.copies.length > 1 && (
+            <div className="space-y-2">
+              <span className="block font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+                {t("gameDetail.availableCopies", { count: group.copies.length })}
+              </span>
+              <div className="flex flex-wrap gap-2" role="tablist" aria-label={t("gameDetail.availableCopies", { count: group.copies.length })}>
+                {group.copies.map((copy) => {
+                  const key = makeCopyKey(copy);
+                  const active = key === makeCopyKey(game);
+                  const copyBadgeText = copy.status.installed
+                    ? t("views.library.copyStatusInstalled")
+                    : copy.status.archivedOnShelf
+                      ? t("views.library.copyStatusOnShelf")
+                      : t("views.library.copyStatusCloud");
+                  const pillTone = copy.status.installed
+                    ? "text-emerald-300 border-emerald-500/40 bg-emerald-500/10"
+                    : copy.status.archivedOnShelf
+                      ? "text-amber-300 border-amber-500/40 bg-amber-500/10"
+                      : "text-zinc-400 border-white/10 bg-[#090A0D]";
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setSelectedCopyKey(key)}
+                      className={`inline-flex items-center gap-2 rounded-sm border px-3 py-1.5 text-xs font-medium transition-colors ${
+                        active
+                          ? "border-amber-500 bg-amber-500/15 text-amber-100"
+                          : "border-white/10 bg-[#111318] text-zinc-300 hover:border-white/25 hover:text-white"
+                      }`}
+                    >
+                      <StoreIcon store={copy.store} size={14} />
+                      <span>{t(`stores.${copy.store}`)}</span>
+                      <span
+                        className={`rounded-sm border px-1.5 py-0.5 font-mono text-[10px] uppercase ${pillTone}`}
+                      >
+                        {copyBadgeText}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <p className="text-sm leading-relaxed text-zinc-300">
-            {game.metadata?.description || t("views.library.noHeroDescription")}
+            {displayMeta?.description || t("views.library.noHeroDescription")}
           </p>
 
           {/* Hardware & Store Telemetry Grid */}
@@ -390,6 +484,18 @@ export function GameDetailModal({
               </button>
             )}
           </div>
+
+          {group.copies.length > 1 && onSplitCopy && (
+            <button
+              type="button"
+              disabled={splitting}
+              onClick={() => void handleSplitDuplicate()}
+              className="inline-flex items-center gap-1.5 rounded-sm border border-white/10 bg-[#111318] px-3 py-2 text-xs text-zinc-300 hover:border-amber-400/50 hover:text-amber-200 disabled:opacity-50"
+            >
+              <Scissors className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
+              {splitting ? t("gameDetail.splittingLabel") : t("gameDetail.splitDuplicateButton")}
+            </button>
+          )}
         </div>
       </div>
     </div>
