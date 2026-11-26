@@ -35,7 +35,11 @@ pub use parity::{
     ShelfHealthReport, ShelfHealthStatus, ShelfRepairReport,
 };
 pub use print_studio::{
-    default_pdf_filename, generate_case_pdf, CaseTemplate, PrintCaseRequest, PrintCaseResult,
+    default_pdf_filename, default_print_output_dir, extract_palette_from_image,
+    format_box_art_filename, generate_box_art_pdf, generate_case_pdf, generate_qr_matrix,
+    preset_palette, template_geometry, BoxArtDesign, BoxArtExportRequest, BoxArtExportResult,
+    BoxArtPalette, BoxArtTemplate, CaseTemplate, FrontCoverStyle, PaletteMode, PrintCaseRequest,
+    PrintCaseResult, QrMatrixDto, SavedPrintDesign, SpineAlignment, TemplateGeometry,
 };
 pub use syncback::{apply_sync_back, compute_sync_diff, SyncBackPlan, SyncBackResult};
 pub use vault::{

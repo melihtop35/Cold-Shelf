@@ -88,10 +88,40 @@ pub fn get_game_metadata_cmd(
 }
 
 #[tauri::command]
-pub fn start_metadata_enrichment_cmd(
-    app: AppHandle,
+pub fn resolve_single_game_metadata_cmd(
     state: State<'_, AppState>,
-    force_refresh: Option<bool>,
+    title: String,
+    store: coldshelf_core::StoreKind,
+    store_app_id: String,
+    install_path: Option<std::path::PathBuf>,
+) -> Result<GameRichMetadata, String> {
+    let key = coldshelf_core::metadata_game_key(store, &store_app_id);
+    let existing = ColdShelfCatalog::open(&state.catalog_path)
+        .ok()
+        .and_then(|c| c.get_game_metadata(&key).ok().flatten());
+    let resolved = resolve_game_metadata(
+        &MetadataResolveInput {
+            title,
+            store,
+            store_app_id,
+            install_path,
+        },
+        &state.cache_dir,
+        existing.as_ref(),
+    )
+    .map_err(|e| e.to_string())?;
+
+    if let Ok(cat) = ColdShelfCatalog::open(&state.catalog_path) {
+        let _ = cat.upsert_game_metadata(&resolved);
+    }
+    Ok(resolved)
+}
+
+/// Spawns non-blocking background metadata enrichment for games missing cached artwork or info.
+pub fn trigger_background_metadata_enrichment(
+    app: &AppHandle,
+    state: &AppState,
+    force: bool,
 ) -> Result<usize, String> {
     if state
         .metadata_enrichment_running
@@ -113,7 +143,6 @@ pub fn start_metadata_enrichment_cmd(
         .build_unified_library(&installed)
         .map_err(|e| e.to_string())?;
 
-    let force = force_refresh.unwrap_or(false);
     let mut targets: Vec<(MetadataResolveInput, Option<GameRichMetadata>)> = Vec::new();
     for entry in unified {
         let missing_art = entry
@@ -146,6 +175,7 @@ pub fn start_metadata_enrichment_cmd(
 
     let catalog_path = state.catalog_path.clone();
     let cache_dir = state.cache_dir.clone();
+    let app_handle = app.clone();
     thread::spawn(move || {
         let _guard = reset_guard;
         let catalog = ColdShelfCatalog::open(&catalog_path).ok();
@@ -154,7 +184,7 @@ pub fn start_metadata_enrichment_cmd(
                 if let Some(cat) = catalog.as_ref() {
                     let _ = cat.upsert_game_metadata(&meta);
                 }
-                let _ = app.emit(
+                let _ = app_handle.emit(
                     "coldshelf://metadata-updated",
                     MetadataUpdatedPayload {
                         game_key: meta.game_key.clone(),
@@ -169,4 +199,13 @@ pub fn start_metadata_enrichment_cmd(
     });
 
     Ok(total)
+}
+
+#[tauri::command]
+pub fn start_metadata_enrichment_cmd(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    force_refresh: Option<bool>,
+) -> Result<usize, String> {
+    trigger_background_metadata_enrichment(&app, &state, force_refresh.unwrap_or(false))
 }

@@ -37,3 +37,11 @@ pub fn delete_secret(account_key: &str) -> Result<()> {
         ))),
     }
 }
+
+/// Deletes multiple OS keyring secrets, ignoring entries that are not stored.
+pub fn delete_secrets(account_keys: &[&str]) -> Result<()> {
+    for key in account_keys {
+        delete_secret(key)?;
+    }
+    Ok(())
+}

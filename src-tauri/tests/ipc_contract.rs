@@ -1,4 +1,5 @@
 use chrono::Utc;
+use coldshelf_app_lib::auth_webview::AccountAuthEventPayload;
 use coldshelf_app_lib::commands::archive::ArchiveJobRequest;
 use coldshelf_app_lib::commands::library::MetadataUpdatedPayload;
 use coldshelf_app_lib::commands::restore::{ExtraPreviewDto, RestoreJobRequest};
@@ -7,15 +8,17 @@ use coldshelf_app_lib::commands::{AppInfo, JobProgressPayload, VolumeSwapRequire
 use coldshelf_app_lib::state::AppSettings;
 use coldshelf_core::{
     ArchiveManifest, ArchiveManifestSummary, ArchiveSummary, ArtworkBundle, BestFitRecommendation,
+    BoxArtDesign, BoxArtExportRequest, BoxArtExportResult, BoxArtPalette, BoxArtTemplate,
     BundleScenario, BundleScenarioKind, CaseTemplate, CatalogStats, ChunkEntry,
-    ClassifiedStorageVolume, DeviceCandidateEvaluation, ExtraFileEntry, GameEntry,
+    ClassifiedStorageVolume, DeviceCandidateEvaluation, ExtraFileEntry, FrontCoverStyle, GameEntry,
     GameLibraryStatus, GameMetadata, GameRichMetadata, LinkedAccountInfo, ManualGameSpec,
     MediaAdvisorReport, MediaPreset, MediaRecommendation, OAuthConfigUrls, OsDriveType, PackResult,
-    PartitionClass, PlannedGameItem, Platform, PrintCaseRequest, PrintCaseResult,
-    RestorePostAction, RestoreResult, ShelfArchiveRecord, ShelfHealthReport, ShelfHealthStatus,
-    ShelfRepairReport, StorageBusType, StorageEligibility, StoreKind, StoreManifestFormat,
-    StoreManifestRef, SyncBackPlan, SyncBackResult, UnifiedGameEntry, VaultBundlePlan,
-    VaultGameSummary, VaultPackResult, VaultSummary, VerifyReport, VolumeInfo,
+    PaletteMode, PartitionClass, PlannedGameItem, Platform, PrintCaseRequest, PrintCaseResult,
+    QrMatrixDto, RestorePostAction, RestoreResult, SavedPrintDesign, ShelfArchiveRecord,
+    ShelfHealthReport, ShelfHealthStatus, ShelfRepairReport, SpineAlignment, StorageBusType,
+    StorageEligibility, StoreKind, StoreManifestFormat, StoreManifestRef, SyncBackPlan,
+    SyncBackResult, TemplateGeometry, UnifiedGameEntry, VaultBundlePlan, VaultGameSummary,
+    VaultPackResult, VaultSummary, VerifyReport, VolumeInfo,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -79,6 +82,18 @@ fn render_ipc_ts_file() -> String {
         ArtworkBundle::decl(),
         PrintCaseRequest::decl(),
         PrintCaseResult::decl(),
+        BoxArtTemplate::decl(),
+        PaletteMode::decl(),
+        FrontCoverStyle::decl(),
+        SpineAlignment::decl(),
+        BoxArtPalette::decl(),
+        TemplateGeometry::decl(),
+        BoxArtDesign::decl(),
+        BoxArtExportRequest::decl(),
+        BoxArtExportResult::decl(),
+        SavedPrintDesign::decl(),
+        QrMatrixDto::decl(),
+        AccountAuthEventPayload::decl(),
         SyncBackPlan::decl(),
         SyncBackResult::decl(),
         ShelfHealthReport::decl(),

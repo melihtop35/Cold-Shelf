@@ -126,6 +126,7 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
             linkedAccounts: [],
             dynamicAmbientLighting: true,
             uiSoundEffects: true,
+            printOutputDir: null,
           };
         case "save_settings":
           return args.settings;
@@ -310,6 +311,70 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
             gogAuthUrl: "https://auth.gog.com/",
             epicAuthUrl: "https://www.epicgames.com/id/login",
           };
+        case "default_print_output_dir_cmd":
+          return "C:\\Users\\Demo\\Documents\\ColdShelf\\PrintStudio";
+        case "next_catalog_number_cmd":
+          return "#003";
+        case "list_saved_print_designs_cmd":
+          return [];
+        case "generate_qr_matrix_cmd":
+          return { side: 5, modules: Array(25).fill(true) };
+        case "extract_box_art_palette_cmd":
+          return {
+            surface: "#090A0D",
+            surfaceAlt: "#12151C",
+            accent: "#F59E0B",
+            textPrimary: "#F3F5F8",
+            textMuted: "#9CA3AF",
+            badgeBg: "#F59E0B",
+            badgeText: "#090A0D",
+          };
+        case "resolve_single_game_metadata_cmd":
+          return {
+            gameKey: `${String(args.store)}:${String(args.storeAppId)}`,
+            title: String(args.title),
+            description: "Hydrated studio description",
+            developer: "ColdShelf Test Studio",
+            publisher: "ColdShelf Pub",
+            franchise: null,
+            releaseYear: "2025",
+            genres: ["Puzzle"],
+            coverPath: null,
+            heroPath: null,
+            logoPath: null,
+            iconPath: null,
+            source: "steam_keyless",
+            updatedAt: "2026-11-26T15:00:00Z",
+          };
+        case "export_box_art_pdf_cmd":
+          return {
+            designId: "design-pdf-1",
+            outputPdfPath:
+              "C:\\Users\\Demo\\Documents\\ColdShelf\\PrintStudio\\ColdShelf_003_Portal_2_Bluray_A4.pdf",
+            template: "bluray_case",
+            pageWidthMm: 297,
+            pageHeightMm: 210,
+            bytesWritten: 24576,
+            embeddedCoverImage: false,
+            embeddedHeroImage: false,
+            embeddedLogoImage: false,
+          };
+        case "save_print_design_cmd":
+          return {
+            designId: "design-pdf-1",
+            gameKey: "steam:620",
+            gameTitle: "Portal 2",
+            templateKind: "bluray_case",
+            designJson: "{}",
+            pdfPath: null,
+            previewThumbPath: null,
+            createdAt: "2026-11-26T15:00:00Z",
+            updatedAt: "2026-11-26T15:00:00Z",
+          };
+        case "open_path_in_os_cmd":
+        case "reveal_path_in_folder_cmd":
+        case "start_store_webview_login_cmd":
+          return null;
         default:
           return null;
       }
@@ -607,5 +672,62 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
       fireEvent.keyDown(window, { key: "e" });
     });
     await screen.findByRole("heading", { name: "Physical Shelf" });
+  });
+
+  it("Flow 9: Settings Store Accounts shows one-click Sign in with Store buttons and triggers webview broker", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    const nav = screen.getByRole("navigation", { name: /Primary navigation/i });
+    await user.click(within(nav).getByRole("button", { name: /Settings & Accounts/i }));
+
+    await user.click(await screen.findByRole("button", { name: /Store Accounts/i }));
+
+    const steamSignIn = await screen.findByRole("button", { name: /Sign in with Steam/i });
+    await user.click(steamSignIn);
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("start_store_webview_login_cmd", {
+        store: "steam",
+      });
+    });
+
+    expect(screen.getByText(/Advanced \/ Manual Token Fallback/i)).toBeInTheDocument();
+  });
+
+  it("Flow 10: Interactive Print Studio exports persistent PDF and exposes Open PDF & Show in Folder actions", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    const nav = screen.getByRole("navigation", { name: /Primary navigation/i });
+    await user.click(within(nav).getByRole("button", { name: /Print Box Art/i }));
+
+    await screen.findByRole("heading", { name: "A4 Print & Box Art Studio" });
+    await user.click(await screen.findByRole("button", { name: /3D Folded Case/i }));
+    await user.click(screen.getByRole("button", { name: /2D Flat Sheet/i }));
+
+    await user.click(screen.getByRole("button", { name: /Export 300 DPI Vector PDF/i }));
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "export_box_art_pdf_cmd",
+        expect.anything(),
+      );
+    });
+
+    const openBtn = await screen.findByRole("button", { name: /Open PDF/i });
+    await user.click(openBtn);
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("open_path_in_os_cmd", {
+        path: "C:\\Users\\Demo\\Documents\\ColdShelf\\PrintStudio\\ColdShelf_003_Portal_2_Bluray_A4.pdf",
+      });
+    });
+
+    const revealBtn = screen.getByRole("button", { name: /Show in Folder/i });
+    await user.click(revealBtn);
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("reveal_path_in_folder_cmd", {
+        path: "C:\\Users\\Demo\\Documents\\ColdShelf\\PrintStudio\\ColdShelf_003_Portal_2_Bluray_A4.pdf",
+      });
+    });
   });
 });

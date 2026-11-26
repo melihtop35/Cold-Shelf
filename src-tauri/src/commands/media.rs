@@ -1,11 +1,16 @@
 use crate::state::AppState;
+use chrono::Utc;
 use coldshelf_core::{
-    encode_base64, fetch_game_artwork, generate_case_pdf, has_steamgriddb_api_key,
-    metadata_game_key, resolve_game_metadata, save_steamgriddb_api_key, ArtworkBundle,
-    ColdShelfCatalog, MetadataResolveInput, PrintCaseRequest, PrintCaseResult, StoreKind,
+    default_print_output_dir, encode_base64, extract_palette_from_image, fetch_game_artwork,
+    format_box_art_filename, generate_box_art_pdf, generate_case_pdf, generate_qr_matrix,
+    has_steamgriddb_api_key, metadata_game_key, resolve_game_metadata, save_steamgriddb_api_key,
+    ArtworkBundle, BoxArtDesign, BoxArtExportRequest, BoxArtExportResult, BoxArtPalette,
+    ColdShelfCatalog, MetadataResolveInput, PrintCaseRequest, PrintCaseResult, QrMatrixDto,
+    SavedPrintDesign, StoreKind,
 };
 use std::path::PathBuf;
 use tauri::State;
+use uuid::Uuid;
 
 #[tauri::command]
 pub fn save_steamgriddb_key(api_key: String) -> Result<bool, String> {
@@ -72,6 +77,214 @@ pub fn fetch_game_artwork_cmd(
 #[tauri::command]
 pub fn generate_case_pdf_cmd(request: PrintCaseRequest) -> Result<PrintCaseResult, String> {
     generate_case_pdf(&request).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn default_print_output_dir_cmd(state: State<'_, AppState>) -> Result<PathBuf, String> {
+    let configured = state
+        .settings
+        .lock()
+        .ok()
+        .and_then(|s| s.print_output_dir.clone())
+        .filter(|p| !p.as_os_str().is_empty());
+    Ok(configured.unwrap_or_else(default_print_output_dir))
+}
+
+#[tauri::command]
+pub fn next_catalog_number_cmd(state: State<'_, AppState>) -> Result<String, String> {
+    let catalog = ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
+    catalog.next_catalog_number().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn extract_box_art_palette_cmd(image_path: PathBuf) -> Result<BoxArtPalette, String> {
+    extract_palette_from_image(&image_path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn generate_qr_matrix_cmd(payload: String) -> Result<QrMatrixDto, String> {
+    generate_qr_matrix(&payload).map_err(|e| e.to_string())
+}
+
+fn persist_saved_design_record(
+    catalog_path: &std::path::Path,
+    mut design: BoxArtDesign,
+    pdf_path: Option<PathBuf>,
+) -> Result<SavedPrintDesign, String> {
+    let catalog = ColdShelfCatalog::open(catalog_path).map_err(|e| e.to_string())?;
+    let design_id = design
+        .design_id
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| Uuid::new_v4().to_string());
+    design.design_id = Some(design_id.clone());
+
+    let existing = catalog
+        .get_print_design(&design_id)
+        .map_err(|e| e.to_string())?;
+    let now = Utc::now();
+    let created_at = existing.map(|e| e.created_at).unwrap_or(now);
+    let design_json = serde_json::to_string(&design).map_err(|e| e.to_string())?;
+
+    let saved = SavedPrintDesign {
+        design_id,
+        game_key: design.game_key.clone(),
+        game_title: design.title.clone(),
+        template_kind: design.template,
+        design_json,
+        pdf_path,
+        preview_thumb_path: design.cover_image_path.clone(),
+        created_at,
+        updated_at: now,
+    };
+    catalog
+        .upsert_print_design(&saved)
+        .map_err(|e| e.to_string())?;
+    Ok(saved)
+}
+
+#[tauri::command]
+pub fn save_print_design_cmd(
+    state: State<'_, AppState>,
+    design: BoxArtDesign,
+    pdf_path: Option<PathBuf>,
+) -> Result<SavedPrintDesign, String> {
+    persist_saved_design_record(&state.catalog_path, design, pdf_path)
+}
+
+#[tauri::command]
+pub fn list_saved_print_designs_cmd(
+    state: State<'_, AppState>,
+) -> Result<Vec<SavedPrintDesign>, String> {
+    let catalog = ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
+    catalog.list_print_designs().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn delete_print_design_cmd(
+    state: State<'_, AppState>,
+    design_id: String,
+) -> Result<bool, String> {
+    let catalog = ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
+    catalog
+        .delete_print_design(&design_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn export_box_art_pdf_cmd(
+    state: State<'_, AppState>,
+    mut request: BoxArtExportRequest,
+) -> Result<BoxArtExportResult, String> {
+    let design_id = request
+        .design
+        .design_id
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| Uuid::new_v4().to_string());
+    request.design.design_id = Some(design_id);
+
+    let output_dir = request
+        .output_dir
+        .clone()
+        .filter(|p| !p.as_os_str().is_empty())
+        .or_else(|| {
+            state
+                .settings
+                .lock()
+                .ok()
+                .and_then(|s| s.print_output_dir.clone())
+                .filter(|p| !p.as_os_str().is_empty())
+        })
+        .unwrap_or_else(default_print_output_dir);
+
+    let out_path = match request
+        .output_pdf_path
+        .clone()
+        .filter(|p| !p.as_os_str().is_empty())
+    {
+        Some(p) => p,
+        None => output_dir.join(format_box_art_filename(
+            &request.design.catalog_number,
+            &request.design.title,
+            request.design.template,
+        )),
+    };
+
+    let res = generate_box_art_pdf(&request.design, &out_path).map_err(|e| e.to_string())?;
+    let _ = persist_saved_design_record(
+        &state.catalog_path,
+        request.design,
+        Some(res.output_pdf_path.clone()),
+    );
+    Ok(res)
+}
+
+#[tauri::command]
+pub fn open_path_in_os_cmd(path: PathBuf) -> Result<(), String> {
+    if !path.exists() {
+        return Err(format!("Path does not exist: {}", path.display()));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &path.to_string_lossy()])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("Failed to open path: {e}"))?;
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&path)
+            .spawn()
+            .map_err(|e| format!("Failed to open path: {e}"))?;
+        return Ok(());
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&path)
+            .spawn()
+            .map_err(|e| format!("Failed to open path: {e}"))?;
+        Ok(())
+    }
+}
+
+#[tauri::command]
+pub fn reveal_path_in_folder_cmd(path: PathBuf) -> Result<(), String> {
+    if !path.exists() {
+        return Err(format!("Path does not exist: {}", path.display()));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let select_arg = format!("/select,{}", path.display());
+        std::process::Command::new("explorer.exe")
+            .arg(select_arg)
+            .spawn()
+            .map_err(|e| format!("Failed to reveal file in Explorer: {e}"))?;
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .args(["-R", &path.to_string_lossy()])
+            .spawn()
+            .map_err(|e| format!("Failed to reveal file in Finder: {e}"))?;
+        return Ok(());
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let target = path.parent().unwrap_or(&path);
+        std::process::Command::new("xdg-open")
+            .arg(target)
+            .spawn()
+            .map_err(|e| format!("Failed to open containing folder: {e}"))?;
+        Ok(())
+    }
 }
 
 #[tauri::command]

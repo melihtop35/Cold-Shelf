@@ -27,11 +27,11 @@ export type AppInfo = { name: string, version: string, coreVersion: string, spec
 
 export type ManualGameSpec = { title: string, installPath: string, executableRelPath?: string, versionTag?: string, };
 
-export type LinkedAccountInfo = { store: StoreKind, linked: boolean, accountLabel: string | null, lastSyncedAt: string | null, ownedCount: number, };
+export type LinkedAccountInfo = { store: StoreKind, linked: boolean, accountLabel: string | null, lastSyncedAt: string | null, ownedCount: number, authMode: string | null, statusNote: string | null, };
 
 export type OAuthConfigUrls = { gogAuthUrl: string, epicAuthUrl: string, };
 
-export type AppSettings = { language: string, steamPaths: Array<string>, gogPaths: Array<string>, epicPaths: Array<string>, amazonPaths: Array<string>, manualGames: Array<ManualGameSpec>, tempDir: string, defaultCompressionLevel: number, linkedAccounts: Array<LinkedAccountInfo>, dynamicAmbientLighting: boolean, uiSoundEffects: boolean, };
+export type AppSettings = { language: string, steamPaths: Array<string>, gogPaths: Array<string>, epicPaths: Array<string>, amazonPaths: Array<string>, manualGames: Array<ManualGameSpec>, tempDir: string, defaultCompressionLevel: number, linkedAccounts: Array<LinkedAccountInfo>, dynamicAmbientLighting: boolean, uiSoundEffects: boolean, printOutputDir: string | null, };
 
 export type ExtraFileEntry = { relativePath: string, fileName: string, sizeBytes: number, mimeType: string, blake3: string, };
 
@@ -110,6 +110,30 @@ export type ArtworkBundle = { gameTitle: string, source: string, coverPath: stri
 export type PrintCaseRequest = { template: CaseTemplate, title: string, store: string, buildVersion: string, archiveId?: string | null, volumeIndex: number, totalVolumes: number, coverImagePath?: string | null, outputPdfPath: string, };
 
 export type PrintCaseResult = { outputPdfPath: string, template: CaseTemplate, pageWidthMm: number, pageHeightMm: number, bytesWritten: number, embeddedCoverImage: boolean, };
+
+export type BoxArtTemplate = "bluray_case" | "dvd_case" | "cd_jewel" | "game_card" | "papercraft_insert" | "sticker_sheet";
+
+export type PaletteMode = "auto_artwork" | "tactile_obsidian" | "archival_paper" | "custom";
+
+export type FrontCoverStyle = "full_bleed" | "header_band";
+
+export type SpineAlignment = "top" | "center";
+
+export type BoxArtPalette = { surface: string, surfaceAlt: string, accent: string, textPrimary: string, textMuted: string, badgeBg: string, badgeText: string, };
+
+export type TemplateGeometry = { template: BoxArtTemplate, pageWidthMm: number, pageHeightMm: number, trimWidthMm: number, trimHeightMm: number, bleedMm: number, spineWidthMm: number, frontWidthMm: number, backWidthMm: number, originXMm: number, originYMm: number, landscape: boolean, };
+
+export type BoxArtDesign = { schemaVersion: number, designId: string | null, gameKey: string, template: BoxArtTemplate, paletteMode: PaletteMode, palette: BoxArtPalette, frontStyle: FrontCoverStyle, coverImagePath: string | null, heroImagePath: string | null, logoImagePath: string | null, coverZoom: number, coverOffsetX: number, coverOffsetY: number, heroZoom: number, heroOffsetX: number, heroOffsetY: number, spineAlignment: SpineAlignment, spineTitleBold: boolean, showCatalogNumber: boolean, showStoreBadge: boolean, showHeroStrip: boolean, showDescription: boolean, showSpecsTable: boolean, showQrCode: boolean, showBleedAndCropMarks: boolean, showFoldGuides: boolean, showCalibrationRuler: boolean, title: string, subtitle: string | null, store: StoreKind, catalogNumber: string, developer: string | null, publisher: string | null, releaseYear: string | null, genres: Array<string>, description: string | null, buildVersion: string, archiveId: string | null, mediaLabel: string | null, volumeIndex: number, totalVolumes: number, originalSizeBytes: number, compressedSizeBytes: number, qrPayload: string, };
+
+export type BoxArtExportRequest = { design: BoxArtDesign, outputPdfPath: string | null, outputDir: string | null, };
+
+export type BoxArtExportResult = { designId: string, outputPdfPath: string, template: BoxArtTemplate, pageWidthMm: number, pageHeightMm: number, bytesWritten: number, embeddedCoverImage: boolean, embeddedHeroImage: boolean, embeddedLogoImage: boolean, };
+
+export type SavedPrintDesign = { designId: string, gameKey: string, gameTitle: string, templateKind: BoxArtTemplate, designJson: string, pdfPath: string | null, previewThumbPath: string | null, createdAt: string, updatedAt: string, };
+
+export type QrMatrixDto = { side: number, modules: Array<boolean>, };
+
+export type AccountAuthEventPayload = { store: StoreKind, status: string, account: LinkedAccountInfo | null, message: string | null, };
 
 export type SyncBackPlan = { archiveId: string, gameTitle: string, installedDir: string, archiveVol1Dir: string, addedFiles: Array<string>, modifiedFiles: Array<string>, deletedFiles: Array<string>, unchangedCount: number, archiveBuildVersion: string, liveBuildVersion: string, };
 

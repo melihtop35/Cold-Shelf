@@ -52,6 +52,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   linkedAccounts: [],
   dynamicAmbientLighting: true,
   uiSoundEffects: true,
+  printOutputDir: null,
 };
 
 const EMPTY_STATS: CatalogStats = {
@@ -87,6 +88,7 @@ export function App() {
   const [selectedGameForArchive, setSelectedGameForArchive] = useState<GameEntry | null>(null);
   const [selectedSourceForRestore, setSelectedSourceForRestore] = useState("");
   const [selectedPrintGame, setSelectedPrintGame] = useState<UnifiedGameEntry | null>(null);
+  const [settingsTab, setSettingsTab] = useState<"general" | "accounts">("general");
   const [initialInspectPath, setInitialInspectPath] = useState("");
   const [ritualDevice, setRitualDevice] = useState<StorageDeviceDto | null>(null);
 
@@ -394,6 +396,11 @@ export function App() {
             soundEnabled={settings.uiSoundEffects}
             dynamicAmbientLighting={settings.dynamicAmbientLighting}
             metadataSyncing={metadataSync.syncing}
+            linkedAccountsCount={settings.linkedAccounts.filter((a) => a.linked).length}
+            onOpenAccountsSettings={() => {
+              setSettingsTab("accounts");
+              setActiveSection("settings");
+            }}
             onRefresh={handleRefreshLibrary}
             onSyncMetadata={handleSyncMetadata}
             onArchiveGame={handleArchiveGame}
@@ -434,14 +441,24 @@ export function App() {
         {activeSection === "print" && (
           <PrintStudioView
             games={unifiedGames}
-            defaultTempDir={settings.tempDir}
+            defaultOutputDir={settings.printOutputDir ?? ""}
             initialGame={selectedPrintGame}
+            onGameMetadataResolved={(meta) => {
+              setUnifiedGames((prev) =>
+                prev.map((item) =>
+                  `${item.store}:${item.storeAppId}` === meta.gameKey
+                    ? { ...item, metadata: meta }
+                    : item,
+                ),
+              );
+            }}
           />
         )}
 
         {activeSection === "settings" && (
           <SettingsView
             settings={settings}
+            initialTab={settingsTab}
             onSettingsSaved={(updated) => {
               setSettings(updated);
               void refreshLibrary();

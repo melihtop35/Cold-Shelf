@@ -237,3 +237,30 @@ Chronological log of architectural decisions, implementation milestones, verific
   - `target/release/bundle/msi/ColdShelf_0.1.0_x64_en-US.msi` (`6,492,160` B / `6.19 MiB`)
   - `target/release/bundle/nsis/ColdShelf_0.1.0_x64-setup.exe` (`4,649,236` B / `4.43 MiB`)
 - Guardrail checks: `crates/coldshelf-core/src/accounts/amazon.rs` untouched (`git diff --quiet` exit 0); `%TEMP%\coldshelf-bench` completely deleted (`Test-Path` = `False`).
+
+---
+
+## 2026-11-26 — Phase 2.9: Direct In-App Store Login Overhaul & Interactive Vector Box Art Print Studio
+
+### 1. Part A — Direct In-App Store Login (`src-tauri/src/auth_webview.rs`, `coldshelf-core::accounts`, UI)
+- **Zero-Infostealer Isolated Auth Webview Broker:** Implemented [src-tauri/src/auth_webview.rs](./src-tauri/src/auth_webview.rs) opening secondary per-store `WebviewWindow` instances with dedicated `data_directory` storage (`<config_dir>/coldshelf/auth_sessions/<store>`). Never reads external browser or third-party launcher cookies/tokens on disk; signing out deletes OS keyring credentials AND wipes the isolated store webview session directory.
+- **Direct One-Click Store Flows:**
+  - **Steam:** First-party `steamcommunity.com/login/home/` flow automatically capturing `SteamID64`, persona name, and web session `webapi_token` (using `IPlayerService/GetOwnedGames/v1/?access_token=...` + `rgGames` JSON fallback for private profiles) with zero manual Steam Web API key.
+  - **GOG:** Automatic `on_navigation` interception of `embed.gog.com/on_login_success?code=...` and OAuth2 token persistence in OS keyring.
+  - **Epic Games:** Isolated webview script extracting `authorizationCode` from `/id/api/redirect` JSON cleanly into OS keyring.
+  - **Amazon Games:** PKCE S256 OAuth helper (`crates/coldshelf-core/src/accounts/amazon.rs`) plus resilient local SQLite catalog reconciliation fallback (`link_amazon_with_fallback`) so local owned titles always stay synced cleanly.
+- **UI & Library Discovery:** Overhauled `AccountsSettings.tsx` with one-click `"Sign in with [Store]"`, account status badge/username/count/timestamp, `Sync Now` / `Sign Out`, and a collapsible `"Advanced / Manual Token Fallback"` disclosure; added non-installed cloud badges & sign-in CTA in `LibraryView.tsx`.
+
+### 2. Part B — Interactive Vector Box Art & 300 DPI UTF-8 Print Studio (`coldshelf-core::print_studio`, `catalog`, `src/components/print-studio/`)
+- **Unified Metadata Hydration & WCAG Adaptive Palette:** Added `resolve_single_game_metadata_cmd` on-demand hydration when picking any installed, archived, or cloud game in Print Studio, plus `extract_palette_from_image` (`crates/coldshelf-core/src/print_studio/palette.rs`) enforcing `>= 4.5:1` WCAG 2.1 contrast.
+- **Parametric `BoxArtDesign` & 6 Exact-mm Templates:** Added versioned `BoxArtDesign` (`ts-rs`) across `bluray_case` (`273×161 mm`), `dvd_case` (`273×183 mm`), `cd_jewel` (`120×120` + `150×118 mm`), `game_card` (`63×88 mm` front/back), `papercraft_insert` (`240×150 mm` fold holder with USB/MicroSD cut guides), and `sticker_sheet` (6x A4 media labels).
+- **True UTF-8/Turkish Vector PDF Engine:** Replaced legacy Latin-only PDF generation with `krilla` + embedded `dejavu` TrueType fonts (`Sans`, `Sans Bold`, `Sans Mono`) rendering full Turkish Unicode (`ğ, Ğ, ş, Ş, ı, İ, ö, Ö, ü, Ü, ç, Ç`), pure-Rust vector QR matrices (`qrcode`), 300 DPI PNG/JPEG/WebP imagery, bleed/crop marks, dashed fold guides, and a `50 mm` calibration ruler (`crates/coldshelf-core/src/print_studio/pdf_vector.rs`).
+- **Persistent Output Folder, OS Open/Reveal & History Gallery:** Replaced `%TEMP%` defaults with persistent `Documents/ColdShelf/PrintStudio/` (configurable in `StorePathsSettings`), added `open_path_in_os_cmd` / `reveal_path_in_folder_cmd`, added SQLite `print_designs` CRUD + sequential `#001` catalog numbering in `ColdShelfCatalog`, and built modular `src/components/print-studio/` (`GamePickerSidebar`, live drag-to-pan 2D/3D `BoxArtSvgCanvas`, `CustomizationInspector` with Auto-Design Smart Reset, and `SavedDesignsGallery`).
+
+### 3. Verification Gates (PASSED — 2026-11-26)
+- `cargo clippy --workspace --all-targets -- -D warnings`: exit 0 (`0 errors, 0 warnings`).
+- `cargo test --workspace -j 1`: **54 Rust tests passed, 0 failed** (`47` `coldshelf-core` unit tests including UTF-8 Turkish vector PDF across all 6 templates, WCAG adaptive palette, QR matrix, `print_designs` SQLite CRUD inside `tempfile::tempdir()`, Steam/GOG/Epic/Amazon account parsers + `5` `roundtrip` integration tests + `2` `ipc_contract` tests verifying `src/types/generated/ipc-types.ts` parity).
+- `npm run typecheck`: exit 0 (`0 errors`).
+- `npm test` (Vitest): **3 test files, 17 tests passed** (`i18n.parity.test.ts` 100% EN/TR key parity, `ambientPalette.test.ts` 7 tests, `app.userflow.test.tsx` Flows 1–10).
+- `npm run build`: exit 0 (`dist/` built cleanly in `2.60s`).
+- Host safety verified: zero writes outside workspace / `tempfile::tempdir()`.

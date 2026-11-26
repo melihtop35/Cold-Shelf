@@ -26,6 +26,11 @@ rusqlite.workspace = true
 reqwest.workspace = true
 rayon.workspace = true
 ts-rs = { workspace = true, optional = true }
+krilla.workspace = true
+dejavu.workspace = true
+qrcode.workspace = true
+image.workspace = true
+sha2.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"

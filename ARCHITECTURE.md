@@ -1,7 +1,7 @@
 # ColdShelf System Architecture (`ARCHITECTURE.md`)
 
-**Architecture Version:** `1.1`  
-**Status:** Phase 2.8 Baseline  
+**Architecture Version:** `1.2`  
+**Status:** Phase 2.9 Complete  
 
 ---
 
@@ -55,14 +55,20 @@ crates/coldshelf-core/src/
 │   ├── amazon.rs     # Clean-room Amazon Games local SQLite scanner (Phase 2.1)
 │   └── manual.rs     # Arbitrary DRM-free folder adapter
 ├── storage/          # Strict dynamic OS-level removable vs fixed media classifier (Phase 2.1)
-├── catalog/          # Local SQLite ColdShelf Catalog & unified 3-state game status (Phase 2.1)
-├── accounts/         # OS-keyring credentials & optional Steam/GOG/Epic/Amazon sync (Phase 2.2)
+├── catalog/          # Local SQLite ColdShelf Catalog: shelf_archives, owned_games, game_metadata, print_designs
+├── accounts/         # OS-keyring credentials, Steam session webapi token, GOG/Epic/Amazon PKCE OAuth flows
 ├── metadata/
 │   ├── mod.rs        # Unified 3-tier keyless metadata & artwork pipeline + archive embedder
 │   └── providers.rs  # Shared HTTP/cache helpers, Tier 1 local cache, Steam/GOG parsers, pluggable SteamGridDB
 ├── artwork/
 │   └── mod.rs        # Thin compatibility facade re-exporting unified metadata/artwork APIs
-├── print_studio/     # Pure-Rust 300 DPI A4 PDF box art & sticker sheet generator (Phase 2.3)
+├── print_studio/
+│   ├── mod.rs        # Facade exports, legacy CLI compatibility & integration tests
+│   ├── model.rs      # Parametric BoxArtDesign, BoxArtPalette, 6 BoxArtTemplates, SavedPrintDesign (ts-rs)
+│   ├── templates.rs  # Exact-mm A4 geometries & persistent Documents/ColdShelf/PrintStudio paths
+│   ├── palette.rs    # Algorithmic image color quantization & WCAG 2.1 contrast verifier
+│   ├── qr.rs         # Deterministic pure-Rust QR matrix generator (PDF/SVG parity)
+│   └── pdf_vector.rs # UTF-8/Turkish krilla + embedded DejaVu TTF vector PDF & 300 DPI raster engine
 ├── parity/
 │   └── mod.rs        # Streaming bounded-memory GF(2^8) Reed-Solomon (64 KiB LUT + rayon 64 KiB sub-blocks)
 ├── syncback/         # Writable media diff & atomic patch sync-back updater (Phase 2.4)
@@ -91,8 +97,9 @@ crates/coldshelf-cli/src/
 
 src-tauri/src/
 ├── lib.rs            # Tauri v2 builder, protocol-asset & command registration
-├── state.rs          # Persisted AppSettings & thread-safe AppState
+├── state.rs          # Persisted AppSettings (including printOutputDir) & thread-safe AppState
 ├── watcher.rs        # Removable media & ISO polling watcher
+├── auth_webview.rs   # Isolated per-store secondary WebviewWindow OAuth/Session broker (coldshelf.internal callback)
 └── commands/         # Modular IPC command handlers (mod.rs, library.rs, archive.rs, restore.rs, vault.rs, storage.rs, accounts.rs, media.rs)
 ```
 
@@ -158,6 +165,13 @@ Each store adapter implements:
 | **2.6** | `inspect_coldshelf_vault_cmd` | `{ path }` | `VaultSummary` | Parses `coldshelf-vault.toml` and returns contained game entries. |
 | **2.7** | `start_metadata_enrichment_cmd` | `{ forceRefresh? }` | `number` | Starts background 3-tier keyless metadata & artwork resolution, emitting `coldshelf://metadata-updated` progressively. |
 | **2.7** | `get_game_metadata_cmd` | `{ gameKey }` | `GameRichMetadata \| null` | Reads cached rich metadata and local artwork paths for a game key from SQLite. |
+| **2.9** | `start_store_webview_login_cmd` | `{ store }` | `void` | Opens an isolated secondary `WebviewWindow` (`data_directory` scoped per store) for direct first-party login. |
+| **2.9** | `sync_single_account_cmd` | `{ store }` | `LinkedAccountInfo` | Refreshes owned titles for a single linked store account via OS keyring and triggers metadata enrichment. |
+| **2.9** | `resolve_single_game_metadata_cmd` | `{ title, store, storeAppId, installPath? }` | `GameRichMetadata` | Synchronously hydrates missing cover/hero/logo/description metadata for Print Studio game selection. |
+| **2.9** | `default_print_output_dir_cmd` / `next_catalog_number_cmd` | *(none)* | `string` | Returns persistent `Documents/ColdShelf/PrintStudio` path (or configured override) and next `#ID`. |
+| **2.9** | `extract_box_art_palette_cmd` / `generate_qr_matrix_cmd` | `{ imagePath }` / `{ payload }` | `BoxArtPalette` / `QrMatrixDto` | Computes WCAG-compliant artwork palette and shared SVG/PDF vector QR matrix. |
+| **2.9** | `save_print_design_cmd` / `list_saved_print_designs_cmd` / `delete_print_design_cmd` | `{ design, pdfPath? }` / `{ designId }` | `SavedPrintDesign` / `SavedPrintDesign[]` / `bool` | Full SQLite CRUD for Print Studio `print_designs` history gallery. |
+| **2.9** | `export_box_art_pdf_cmd` / `open_path_in_os_cmd` / `reveal_path_in_folder_cmd` | `BoxArtExportRequest` / `{ path }` | `BoxArtExportResult` / `void` | Exports UTF-8 300 DPI vector PDF to persistent folder, records design, and opens PDF or OS file explorer. |
 
 ### 4.2 Event Streams (`listen`)
 
@@ -169,6 +183,7 @@ Each store adapter implements:
 | `coldshelf://media-mounted` | `{ mountPath, label, freeBytes, totalBytes, manifest?: ArchiveManifestSummary, vault?: VaultSummary }` | Removable drive, single-game ISO, or Multi-Game Vault mounted (watcher). |
 | `coldshelf://media-removed` | `{ mountPath }` | Removable drive or ISO unmounted/ejected. |
 | `coldshelf://metadata-updated` | `{ gameKey, metadata, completed, total }` | Progressive background completion of keyless metadata/artwork enrichment. |
+| `coldshelf://account-auth-result` | `{ store, status, account?, message? }` | Direct Webview store login completion, cancellation, error, or Amazon local fallback. |
 
 ### 4.3 Rust <-> TypeScript IPC Type Contract Synchronization & Asset Protocol (Phase 2.8)
 - Shared IPC DTOs and enums in `coldshelf-core` and `src-tauri` derive `ts_rs::TS` behind the default `ts-bindings` feature (using explicit `number` mappings for `u64`/`usize` fields).
@@ -184,9 +199,10 @@ Each store adapter implements:
   - Default language: `en` (`src/i18n/locales/en.json`).
   - First-class secondary language: `tr` (`src/i18n/locales/tr.json`).
   - **Zero hardcoded UI strings** in React components; enforced across all views via `i18n.parity.test.ts`.
-- **Modular Wizard & Settings Components (`Phase 2.8`):**
+- **Modular Wizard, Print Studio & Settings Components (`Phase 2.8`–`2.9`):**
   - `src/components/archive-wizard/`: `ArchiveWizard.tsx`, `DriveAndIsoSelector.tsx`, `VaultPlannerPanel.tsx`, `ExtrasSelector.tsx`, `ArchiveProgressPanel.tsx`, `types.ts`, `index.ts`.
   - `src/components/settings/`: `SettingsView.tsx`, `GeneralSettings.tsx`, `StorePathsSettings.tsx`, `AccountsSettings.tsx`, `MetadataSettings.tsx`, `index.ts`.
+  - `src/components/print-studio/`: `PrintStudioView.tsx`, `GamePickerSidebar.tsx`, `BoxArtSvgCanvas.tsx`, `CustomizationInspector.tsx`, `SavedDesignsGallery.tsx`, `templates.ts`.
 - **Console-Inspired Navigation & Visual Polish (`Phase 2.5`–`2.7`):**
   - Keyboard-first focus rings (`focus-visible`) and top console navigation (`Library`, `Cold Storage`, `Physical Shelf`, `Print Box Art`, `Settings`) with slide-over `ArchiveWizard` / `RestoreWizard` hardware drawers.
   - Interactive `useGamepad` + `useInputMode` hooks polling `navigator.getGamepads()` and rendering the adaptive `ConsoleHudFooter.tsx`.

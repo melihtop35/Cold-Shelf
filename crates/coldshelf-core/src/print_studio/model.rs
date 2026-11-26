@@ -1,0 +1,262 @@
+use crate::model::StoreKind;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+/// Legacy Phase 2.3 templates kept for backward compatibility with `coldshelf-cli print-case`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum CaseTemplate {
+    Ps4Ps5Bluray,
+    StandardDvd,
+    CdJewel,
+    MediaStickerSheet,
+}
+
+impl CaseTemplate {
+    /// Returns `(page_width_mm, page_height_mm)` in A4 orientation for this template.
+    pub const fn page_dimensions_mm(self) -> (u32, u32) {
+        match self {
+            Self::Ps4Ps5Bluray | Self::StandardDvd => (297, 210),
+            Self::CdJewel | Self::MediaStickerSheet => (210, 297),
+        }
+    }
+
+    pub const fn into_box_art_template(self) -> BoxArtTemplate {
+        match self {
+            Self::Ps4Ps5Bluray => BoxArtTemplate::BlurayCase,
+            Self::StandardDvd => BoxArtTemplate::DvdCase,
+            Self::CdJewel => BoxArtTemplate::CdJewel,
+            Self::MediaStickerSheet => BoxArtTemplate::StickerSheet,
+        }
+    }
+}
+
+/// Legacy Phase 2.3 request payload kept for `coldshelf-cli print-case`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct PrintCaseRequest {
+    pub template: CaseTemplate,
+    pub title: String,
+    pub store: String,
+    pub build_version: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub archive_id: Option<String>,
+    pub volume_index: u32,
+    pub total_volumes: u32,
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub cover_image_path: Option<PathBuf>,
+    pub output_pdf_path: PathBuf,
+}
+
+/// Legacy Phase 2.3 PDF result summary.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct PrintCaseResult {
+    pub output_pdf_path: PathBuf,
+    pub template: CaseTemplate,
+    pub page_width_mm: u32,
+    pub page_height_mm: u32,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub bytes_written: u64,
+    pub embedded_cover_image: bool,
+}
+
+/// All 6 physical Print Studio templates rendered identically in live SVG and 300 DPI vector PDF.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum BoxArtTemplate {
+    BlurayCase,
+    DvdCase,
+    CdJewel,
+    GameCard,
+    PapercraftInsert,
+    StickerSheet,
+}
+
+impl BoxArtTemplate {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::BlurayCase => "bluray_case",
+            Self::DvdCase => "dvd_case",
+            Self::CdJewel => "cd_jewel",
+            Self::GameCard => "game_card",
+            Self::PapercraftInsert => "papercraft_insert",
+            Self::StickerSheet => "sticker_sheet",
+        }
+    }
+
+    pub fn from_str_slug(s: &str) -> Self {
+        match s {
+            "dvd_case" => Self::DvdCase,
+            "cd_jewel" => Self::CdJewel,
+            "game_card" => Self::GameCard,
+            "papercraft_insert" => Self::PapercraftInsert,
+            "sticker_sheet" => Self::StickerSheet,
+            _ => Self::BlurayCase,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum PaletteMode {
+    AutoArtwork,
+    TactileObsidian,
+    ArchivalPaper,
+    Custom,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum FrontCoverStyle {
+    FullBleed,
+    HeaderBand,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum SpineAlignment {
+    Top,
+    Center,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct BoxArtPalette {
+    pub surface: String,
+    pub surface_alt: String,
+    pub accent: String,
+    pub text_primary: String,
+    pub text_muted: String,
+    pub badge_bg: String,
+    pub badge_text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateGeometry {
+    pub template: BoxArtTemplate,
+    pub page_width_mm: f32,
+    pub page_height_mm: f32,
+    pub trim_width_mm: f32,
+    pub trim_height_mm: f32,
+    pub bleed_mm: f32,
+    pub spine_width_mm: f32,
+    pub front_width_mm: f32,
+    pub back_width_mm: f32,
+    pub origin_x_mm: f32,
+    pub origin_y_mm: f32,
+    pub landscape: bool,
+}
+
+/// Parametric vector print design model shared 1:1 between React SVG preview and Rust `krilla` PDF.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct BoxArtDesign {
+    pub schema_version: u32,
+    pub design_id: Option<String>,
+    pub game_key: String,
+    pub template: BoxArtTemplate,
+    pub palette_mode: PaletteMode,
+    pub palette: BoxArtPalette,
+    pub front_style: FrontCoverStyle,
+    pub cover_image_path: Option<PathBuf>,
+    pub hero_image_path: Option<PathBuf>,
+    pub logo_image_path: Option<PathBuf>,
+    pub cover_zoom: f32,
+    pub cover_offset_x: f32,
+    pub cover_offset_y: f32,
+    pub hero_zoom: f32,
+    pub hero_offset_x: f32,
+    pub hero_offset_y: f32,
+    pub spine_alignment: SpineAlignment,
+    pub spine_title_bold: bool,
+    pub show_catalog_number: bool,
+    pub show_store_badge: bool,
+    pub show_hero_strip: bool,
+    pub show_description: bool,
+    pub show_specs_table: bool,
+    pub show_qr_code: bool,
+    pub show_bleed_and_crop_marks: bool,
+    pub show_fold_guides: bool,
+    pub show_calibration_ruler: bool,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub store: StoreKind,
+    pub catalog_number: String,
+    pub developer: Option<String>,
+    pub publisher: Option<String>,
+    pub release_year: Option<String>,
+    pub genres: Vec<String>,
+    pub description: Option<String>,
+    pub build_version: String,
+    pub archive_id: Option<String>,
+    pub media_label: Option<String>,
+    pub volume_index: u32,
+    pub total_volumes: u32,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub original_size_bytes: u64,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub compressed_size_bytes: u64,
+    pub qr_payload: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct BoxArtExportRequest {
+    pub design: BoxArtDesign,
+    pub output_pdf_path: Option<PathBuf>,
+    pub output_dir: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct BoxArtExportResult {
+    pub design_id: String,
+    pub output_pdf_path: PathBuf,
+    pub template: BoxArtTemplate,
+    pub page_width_mm: f32,
+    pub page_height_mm: f32,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub bytes_written: u64,
+    pub embedded_cover_image: bool,
+    pub embedded_hero_image: bool,
+    pub embedded_logo_image: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SavedPrintDesign {
+    pub design_id: String,
+    pub game_key: String,
+    pub game_title: String,
+    pub template_kind: BoxArtTemplate,
+    pub design_json: String,
+    pub pdf_path: Option<PathBuf>,
+    pub preview_thumb_path: Option<PathBuf>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct QrMatrixDto {
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub side: usize,
+    pub modules: Vec<bool>,
+}

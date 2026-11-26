@@ -39,6 +39,8 @@ interface LibraryViewProps {
   soundEnabled: boolean;
   dynamicAmbientLighting: boolean;
   metadataSyncing: boolean;
+  linkedAccountsCount: number;
+  onOpenAccountsSettings: () => void;
   onRefresh: () => void;
   onSyncMetadata: () => void;
   onArchiveGame: (game: GameEntry) => void;
@@ -249,9 +251,9 @@ const PosterCard = memo(function PosterCard({
               {t("views.library.statusBadges.installed")}
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 rounded-sm border border-white/15 bg-black/70 px-1.5 py-0.5 font-mono text-[10px] uppercase text-zinc-300">
+            <span className="inline-flex items-center gap-1 rounded-sm border border-sky-400/35 bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-sky-200">
               <Cloud className="h-2.5 w-2.5" aria-hidden="true" />
-              {t("views.library.statusBadges.cloudOnly")}
+              {t("views.library.statusBadges.notInstalled")}
             </span>
           )}
         </div>
@@ -300,6 +302,8 @@ export function LibraryView({
   soundEnabled,
   dynamicAmbientLighting,
   metadataSyncing,
+  linkedAccountsCount,
+  onOpenAccountsSettings,
   onRefresh,
   onSyncMetadata,
   onArchiveGame,
@@ -749,6 +753,29 @@ export function LibraryView({
             </button>
           </div>
         </form>
+      )}
+
+      {linkedAccountsCount === 0 && (statusFilter === "all" || statusFilter === "cloud") && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-white/[0.08] bg-[#111318] px-4 py-3">
+          <div className="flex items-center gap-3">
+            <Cloud className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
+            <div>
+              <p className="text-xs font-semibold text-white">
+                {t("views.library.cloudSignInCtaTitle")}
+              </p>
+              <p className="text-[11px] text-zinc-400">
+                {t("views.library.cloudSignInCtaBody")}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenAccountsSettings}
+            className="rounded-sm border border-amber-500/45 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-500 hover:text-zinc-950"
+          >
+            {t("views.library.cloudSignInCtaButton")}
+          </button>
+        </div>
       )}
 
       {filtered.length === 0 ? (

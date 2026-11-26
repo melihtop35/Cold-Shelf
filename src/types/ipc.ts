@@ -1,12 +1,17 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
+  AccountAuthEventPayload,
   AppInfo,
   AppSettings,
   ArchiveJobRequest,
   ArchiveManifest,
   ArtworkBundle,
   BestFitRecommendation,
+  BoxArtDesign,
+  BoxArtExportRequest,
+  BoxArtExportResult,
+  BoxArtPalette,
   CatalogStats,
   ExtraFileEntry,
   ExtraPreviewDto,
@@ -17,7 +22,9 @@ import type {
   OAuthConfigUrls,
   PrintCaseRequest,
   PrintCaseResult,
+  QrMatrixDto,
   RestoreJobRequest,
+  SavedPrintDesign,
   ShelfHealthReport,
   ShelfRepairReport,
   StorageDeviceDto,
@@ -63,6 +70,7 @@ let mockSettings: AppSettings = {
   linkedAccounts: [],
   dynamicAmbientLighting: true,
   uiSoundEffects: true,
+  printOutputDir: null,
 };
 
 const MOCK_UNIFIED_GAMES: UnifiedGameEntry[] = [
@@ -392,6 +400,12 @@ export async function getOAuthUrls(): Promise<OAuthConfigUrls> {
   };
 }
 
+export async function startStoreWebviewLogin(store: StoreKind): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke<void>("start_store_webview_login_cmd", { store });
+  }
+}
+
 export async function linkSteamAccount(
   steamId64: string,
   apiKey: string,
@@ -417,6 +431,23 @@ export async function syncAmazonLibrary(): Promise<LinkedAccountInfo> {
     accountLabel: "Local Amazon SQLite",
     lastSyncedAt: new Date().toISOString(),
     ownedCount: 1,
+    authMode: "local_sqlite",
+    statusNote: null,
+  };
+}
+
+export async function syncSingleAccount(store: StoreKind): Promise<LinkedAccountInfo> {
+  if (isTauriRuntime()) {
+    return invoke<LinkedAccountInfo>("sync_single_account_cmd", { store });
+  }
+  return {
+    store,
+    linked: true,
+    accountLabel: `${store.toUpperCase()} Account`,
+    lastSyncedAt: new Date().toISOString(),
+    ownedCount: 0,
+    authMode: "webview_session",
+    statusNote: null,
   };
 }
 
@@ -479,6 +510,145 @@ export async function generateCasePdf(request: PrintCaseRequest): Promise<PrintC
     embeddedCoverImage: Boolean(request.coverImagePath),
   };
 }
+
+export async function defaultPrintOutputDir(): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>("default_print_output_dir_cmd");
+  }
+  return "Documents/ColdShelf/PrintStudio";
+}
+
+export async function nextCatalogNumber(): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>("next_catalog_number_cmd");
+  }
+  return "#001";
+}
+
+export async function extractBoxArtPalette(imagePath: string): Promise<BoxArtPalette> {
+  if (isTauriRuntime()) {
+    return invoke<BoxArtPalette>("extract_box_art_palette_cmd", { imagePath });
+  }
+  return {
+    surface: "#090A0D",
+    surfaceAlt: "#12151C",
+    accent: "#F59E0B",
+    textPrimary: "#F3F5F8",
+    textMuted: "#9CA3AF",
+    badgeBg: "#F59E0B",
+    badgeText: "#090A0D",
+  };
+}
+
+export async function generateQrMatrix(payload: string): Promise<QrMatrixDto> {
+  if (isTauriRuntime()) {
+    return invoke<QrMatrixDto>("generate_qr_matrix_cmd", { payload });
+  }
+  return { side: 5, modules: Array(25).fill(false) };
+}
+
+export async function savePrintDesign(
+  design: BoxArtDesign,
+  pdfPath?: string | null,
+): Promise<SavedPrintDesign> {
+  if (isTauriRuntime()) {
+    return invoke<SavedPrintDesign>("save_print_design_cmd", {
+      design,
+      pdfPath: pdfPath ?? null,
+    });
+  }
+  const now = new Date().toISOString();
+  return {
+    designId: design.designId ?? "preview-design-1",
+    gameKey: design.gameKey,
+    gameTitle: design.title,
+    templateKind: design.template,
+    designJson: JSON.stringify(design),
+    pdfPath: pdfPath ?? null,
+    previewThumbPath: design.coverImagePath ?? null,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+export async function listSavedPrintDesigns(): Promise<SavedPrintDesign[]> {
+  if (isTauriRuntime()) {
+    return invoke<SavedPrintDesign[]>("list_saved_print_designs_cmd");
+  }
+  return [];
+}
+
+export async function deletePrintDesign(designId: string): Promise<boolean> {
+  if (isTauriRuntime()) {
+    return invoke<boolean>("delete_print_design_cmd", { designId });
+  }
+  return true;
+}
+
+export async function exportBoxArtPdf(request: BoxArtExportRequest): Promise<BoxArtExportResult> {
+  if (isTauriRuntime()) {
+    return invoke<BoxArtExportResult>("export_box_art_pdf_cmd", { request });
+  }
+  return {
+    designId: request.design.designId ?? "preview-design-1",
+    outputPdfPath:
+      request.outputPdfPath ??
+      `${request.outputDir ?? "Documents/ColdShelf/PrintStudio"}/ColdShelf_001_Preview_Bluray_A4.pdf`,
+    template: request.design.template,
+    pageWidthMm: 297,
+    pageHeightMm: 210,
+    bytesWritten: 24_576,
+    embeddedCoverImage: Boolean(request.design.coverImagePath),
+    embeddedHeroImage: Boolean(request.design.heroImagePath),
+    embeddedLogoImage: Boolean(request.design.logoImagePath),
+  };
+}
+
+export async function openPathInOs(path: string): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke<void>("open_path_in_os_cmd", { path });
+  }
+}
+
+export async function revealPathInFolder(path: string): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke<void>("reveal_path_in_folder_cmd", { path });
+  }
+}
+
+export async function resolveSingleGameMetadata(
+  title: string,
+  store: StoreKind,
+  storeAppId: string,
+  installPath?: string | null,
+): Promise<GameRichMetadata> {
+  if (isTauriRuntime()) {
+    return invoke<GameRichMetadata>("resolve_single_game_metadata_cmd", {
+      title,
+      store,
+      storeAppId,
+      installPath: installPath ?? null,
+    });
+  }
+  return {
+    gameKey: `${store}:${storeAppId}`,
+    title,
+    description: null,
+    developer: null,
+    publisher: null,
+    franchise: null,
+    releaseYear: null,
+    genres: [],
+    coverPath: null,
+    heroPath: null,
+    logoPath: null,
+    iconPath: null,
+    source: "preview",
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export type { AccountAuthEventPayload };
 
 export async function previewSyncBack(
   installedDir: string,

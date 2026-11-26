@@ -138,6 +138,22 @@
 - [x] **2.8.4 Rust <-> TypeScript IPC Type Synchronization:** Export shared IPC types via `ts-rs` into `src/types/generated/ipc-types.ts`, re-export from `src/types/ipc.ts`, and enforce drift + serde `camelCase` JSON contract tests in `cargo test`.
 - [x] **2.8.5 Medium-Game Parity Benchmark & Optimization Gate:** Run `--release` `pack`, `pack --parity 5`, and `health` benchmarks in ephemeral `%TEMP%\coldshelf-bench`, optimize `coldshelf-core::parity` (precomputed `GF(2^8)` LUT, bounded streaming stripes, `rayon` parallel encoding) to meet `>= 150 MiB/s` and `<= 512 MiB` peak RSS, verify cleanup, and log metrics in `PROGRESS.md`.
 
+### Phase 2.9 — Direct In-App Store Login & Interactive Vector Box Art Studio
+- [x] **2.9.A Direct In-App Store Login Overhaul (`src-tauri/src/auth_webview.rs`, `coldshelf-core::accounts`, UI):**
+  - [x] Build isolated Tauri v2 `WebviewWindow` Auth Broker (`coldshelf-auth-<store>`) with per-store `data_directory` cleared on Sign Out (zero external browser/client cookie harvesting).
+  - [x] Steam keyless direct login via `steamcommunity.com/login/home/` capturing `SteamID64`, persona, and session webapi token / `rgGames` JSON for full owned + private profile sync.
+  - [x] GOG one-click OAuth2 `on_navigation` redirect interception (`?code=...`) with OS keyring refresh token storage.
+  - [x] Epic Games one-click OAuth Webview extracting `authorizationCode` cleanly without manual copy-paste.
+  - [x] Amazon Games PKCE OAuth flow + resilient local SQLite reconciliation fallback.
+  - [x] Overhaul `AccountsSettings` (one-click "Sign in with [Store]", username, owned count, timestamp, Sync Now, Sign Out, hidden Advanced/Manual disclosure) & `LibraryView` cloud game badges / sign-in CTA.
+- [x] **2.9.B Interactive Vector Box Art & Print Studio Overhaul (`coldshelf-core::print_studio`, `catalog`, `src/components/print-studio/`):**
+  - [x] On-demand headless metadata hydration (`resolve_single_game_metadata_cmd`) when selecting any game in Print Studio + algorithmic WCAG 2.1 adaptive color palette extractor.
+  - [x] Implement parametric `BoxArtDesign` model (`ts-rs`) and 6 exact-mm templates (`bluray_case`, `dvd_case`, `cd_jewel`, `game_card`, `papercraft_insert`, `sticker_sheet`).
+  - [x] Build true UTF-8/Turkish vector PDF engine (`krilla` + embedded `dejavu` TrueType fonts + `qrcode` vector matrix + 300 DPI PNG/JPEG/WebP imagery + crop/fold/50mm calibration ruler).
+  - [x] Replace `%TEMP%` default export folder with persistent `Documents/ColdShelf/PrintStudio/` (configurable in Settings), add Open PDF & Show in Folder OS actions, and persist SQLite `print_designs` history gallery.
+  - [x] Build split interactive studio UI (`GamePickerSidebar`, live 2D/3D `BoxArtSvgCanvas` with drag-to-pan framing, `CustomizationInspector` with Auto-Design Smart Reset, `SavedDesignsGallery`) with 100% EN/TR i18n parity.
+- [x] **2.9.C Verification Gates:** Pass unit/integration tests (`tempfile::tempdir()` only), UTF-8 Turkish PDF tests across all 6 templates, SQLite `print_designs` CRUD, `npm run typecheck`, `npm test`, `npm run build`, `cargo test --workspace -j 1`, and `cargo clippy --workspace --all-targets -- -D warnings`.
+
 ---
 
 ## Phase 3 — Hardware Ecosystem & Direct Optical Burning *(DO NOT IMPLEMENT YET)*

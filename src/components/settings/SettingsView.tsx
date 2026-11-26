@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type SupportedLanguage } from "../../i18n";
 import {
+  defaultPrintOutputDir,
   getOAuthUrls,
   hasSteamGridDbKey,
   saveSettings,
@@ -16,6 +17,7 @@ import { StorePathsSettings } from "./StorePathsSettings";
 
 interface SettingsViewProps {
   settings: AppSettings;
+  initialTab?: "general" | "accounts";
   onSettingsSaved: (updated: AppSettings) => void;
   onLibraryChanged: () => void;
   onRefreshMetadata?: () => void;
@@ -23,19 +25,27 @@ interface SettingsViewProps {
 
 export function SettingsView({
   settings,
+  initialTab,
   onSettingsSaved,
   onLibraryChanged,
   onRefreshMetadata,
 }: SettingsViewProps) {
   const { t, i18n } = useTranslation();
   const currentLang: SupportedLanguage = i18n.language === "tr" ? "tr" : "en";
-  const [tab, setTab] = useState<"general" | "accounts">("general");
+  const [tab, setTab] = useState<"general" | "accounts">(initialTab ?? "general");
+
+  useEffect(() => {
+    if (initialTab) {
+      setTab(initialTab);
+    }
+  }, [initialTab]);
 
   const [steamText, setSteamText] = useState(settings.steamPaths.join("\n"));
   const [gogText, setGogText] = useState(settings.gogPaths.join("\n"));
   const [epicText, setEpicText] = useState(settings.epicPaths.join("\n"));
   const [amazonText, setAmazonText] = useState(settings.amazonPaths.join("\n"));
   const [tempDir, setTempDir] = useState(settings.tempDir);
+  const [printOutputDir, setPrintOutputDir] = useState(settings.printOutputDir ?? "");
   const [compressionLevel, setCompressionLevel] = useState(settings.defaultCompressionLevel);
   const [ambientLighting, setAmbientLighting] = useState(settings.dynamicAmbientLighting ?? true);
   const [soundEffects, setSoundEffects] = useState(settings.uiSoundEffects ?? true);
@@ -52,6 +62,11 @@ export function SettingsView({
     setEpicText(settings.epicPaths.join("\n"));
     setAmazonText(settings.amazonPaths.join("\n"));
     setTempDir(settings.tempDir);
+    if (settings.printOutputDir) {
+      setPrintOutputDir(settings.printOutputDir);
+    } else {
+      void defaultPrintOutputDir().then(setPrintOutputDir);
+    }
     setCompressionLevel(settings.defaultCompressionLevel);
     setAmbientLighting(settings.dynamicAmbientLighting ?? true);
     setSoundEffects(settings.uiSoundEffects ?? true);
@@ -78,6 +93,7 @@ export function SettingsView({
       epicPaths: splitLines(epicText),
       amazonPaths: splitLines(amazonText),
       tempDir: tempDir.trim() || settings.tempDir,
+      printOutputDir: printOutputDir.trim() || null,
       defaultCompressionLevel: compressionLevel,
       dynamicAmbientLighting: ambientLighting,
       uiSoundEffects: soundEffects,
@@ -154,6 +170,8 @@ export function SettingsView({
             setAmazonText={setAmazonText}
             tempDir={tempDir}
             setTempDir={setTempDir}
+            printOutputDir={printOutputDir}
+            setPrintOutputDir={setPrintOutputDir}
             compressionLevel={compressionLevel}
             setCompressionLevel={setCompressionLevel}
             ambientLighting={ambientLighting}
@@ -172,6 +190,7 @@ export function SettingsView({
           accountError={accountError}
           runAccountAction={runAccountAction}
           onSettingsSaved={onSettingsSaved}
+          onLibraryChanged={onLibraryChanged}
           extraSlot={
             <MetadataSettings
               steamGridConfigured={steamGridConfigured}

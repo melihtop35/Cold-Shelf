@@ -1,4 +1,4 @@
-//! Optional store account linking & owned-library synchronization.
+//! Store account linking & owned-library synchronization.
 //!
 //! All API keys and OAuth tokens are persisted exclusively inside OS-native keyrings
 //! (`Windows Credential Manager` / `Linux Secret Service`) — never in plaintext settings
@@ -28,6 +28,10 @@ pub struct LinkedAccountInfo {
     pub last_synced_at: Option<DateTime<Utc>>,
     #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub owned_count: usize,
+    #[serde(default)]
+    pub auth_mode: Option<String>,
+    #[serde(default)]
+    pub status_note: Option<String>,
 }
 
 /// OAuth authorization URLs presented to users when linking GOG or Epic Games.
@@ -50,6 +54,14 @@ fn secret_key_steam_api(steam_id64: &str) -> String {
     format!("steam_api_key:{steam_id64}")
 }
 
+fn secret_key_steam_webapi_token() -> &'static str {
+    "steam_webapi_token"
+}
+
+fn secret_key_steam_id64() -> &'static str {
+    "steam_session_id64"
+}
+
 fn secret_key_gog_refresh() -> &'static str {
     "gog_refresh_token"
 }
@@ -58,7 +70,11 @@ fn secret_key_epic_refresh() -> &'static str {
     "epic_refresh_token"
 }
 
-/// Links a Steam account by saving the API key in the OS keyring and syncing owned games.
+fn secret_key_amazon_refresh() -> &'static str {
+    "amazon_refresh_token"
+}
+
+/// Links a Steam account via API key + SteamID64 (Advanced / Manual Token fallback).
 pub fn link_steam_account(
     catalog: &mut ColdShelfCatalog,
     steam_id64: &str,
@@ -74,6 +90,7 @@ pub fn link_steam_account(
 
     let games = steam::fetch_owned_games(id, key)?;
     keyring_store::store_secret(&secret_key_steam_api(id), key)?;
+    keyring_store::store_secret(secret_key_steam_id64(), id)?;
     catalog.replace_owned_games(StoreKind::Steam, &games)?;
 
     let info = LinkedAccountInfo {
@@ -82,6 +99,55 @@ pub fn link_steam_account(
         account_label: Some(id.to_owned()),
         last_synced_at: Some(Utc::now()),
         owned_count: games.len(),
+        auth_mode: Some("api_key".to_owned()),
+        status_note: None,
+    };
+    Ok((info, games))
+}
+
+/// Links a Steam account directly from an authenticated Webview session with ZERO Web API key.
+pub fn link_steam_session(
+    catalog: &mut ColdShelfCatalog,
+    steam_id64: &str,
+    persona_name: Option<&str>,
+    access_token: Option<&str>,
+    fallback_games_json: Option<&str>,
+) -> Result<(LinkedAccountInfo, Vec<OwnedCloudGame>)> {
+    let parsed =
+        steam::parse_steam_session_payload(steam_id64, persona_name, access_token, fallback_games_json)?;
+    let id = parsed.steam_id64;
+    let clean_persona = parsed.persona_name;
+    let clean_token = parsed.access_token;
+    let fallback_games = parsed.fallback_games;
+
+    let games = if let Some(ref tok) = clean_token {
+        keyring_store::store_secret(secret_key_steam_webapi_token(), tok)?;
+        keyring_store::store_secret(secret_key_steam_id64(), &id)?;
+        match steam::fetch_owned_games_with_access_token(&id, tok) {
+            Ok(fetched) if !fetched.is_empty() => fetched,
+            Ok(_) | Err(_) if !fallback_games.is_empty() => fallback_games,
+            Ok(empty) => empty,
+            Err(e) => return Err(e),
+        }
+    } else if !fallback_games.is_empty() {
+        keyring_store::store_secret(secret_key_steam_id64(), &id)?;
+        fallback_games
+    } else {
+        return Err(ColdShelfError::AccountError(
+            "Steam session did not yield an access token or owned games list".to_owned(),
+        ));
+    };
+
+    catalog.replace_owned_games(StoreKind::Steam, &games)?;
+    let label = clean_persona.unwrap_or_else(|| id.clone());
+    let info = LinkedAccountInfo {
+        store: StoreKind::Steam,
+        linked: true,
+        account_label: Some(label),
+        last_synced_at: Some(Utc::now()),
+        owned_count: games.len(),
+        auth_mode: Some("webview_session".to_owned()),
+        status_note: None,
     };
     Ok((info, games))
 }
@@ -95,15 +161,20 @@ pub fn link_gog_account(
     if let Some(ref refresh) = token.refresh_token {
         keyring_store::store_secret(secret_key_gog_refresh(), refresh)?;
     }
+    let display_name = gog::fetch_user_display_name(&token.access_token);
     let games = gog::fetch_owned_games(&token.access_token)?;
     catalog.replace_owned_games(StoreKind::Gog, &games)?;
 
     let info = LinkedAccountInfo {
         store: StoreKind::Gog,
         linked: true,
-        account_label: token.user_id.or_else(|| Some("GOG Account".to_owned())),
+        account_label: display_name
+            .or(token.user_id)
+            .or_else(|| Some("GOG Account".to_owned())),
         last_synced_at: Some(Utc::now()),
         owned_count: games.len(),
+        auth_mode: Some("oauth2".to_owned()),
+        status_note: None,
     };
     Ok((info, games))
 }
@@ -130,6 +201,8 @@ pub fn link_epic_account(
         account_label: Some(label),
         last_synced_at: Some(Utc::now()),
         owned_count: games.len(),
+        auth_mode: Some("oauth2".to_owned()),
+        status_note: None,
     };
     Ok((info, games))
 }
@@ -139,16 +212,40 @@ pub fn sync_amazon_local(
     catalog: &mut ColdShelfCatalog,
     custom_paths: &[PathBuf],
 ) -> Result<(LinkedAccountInfo, Vec<OwnedCloudGame>)> {
-    let games = amazon::collect_owned_games(custom_paths);
-    catalog.replace_owned_games(StoreKind::Amazon, &games)?;
+    link_amazon_with_fallback(catalog, custom_paths, Vec::new(), None)
+}
+
+/// Merges any cloud-discovered Amazon Games titles with local SQLite catalog entries,
+/// keeping local catalog sync intact even when OAuth redirects are rejected or rate-limited.
+pub fn link_amazon_with_fallback(
+    catalog: &mut ColdShelfCatalog,
+    custom_paths: &[PathBuf],
+    cloud_games: Vec<OwnedCloudGame>,
+    status_note: Option<String>,
+) -> Result<(LinkedAccountInfo, Vec<OwnedCloudGame>)> {
+    let local_games = amazon::collect_owned_games(custom_paths);
+    let has_cloud = !cloud_games.is_empty();
+    let merged = amazon::reconcile_amazon_owned_games(cloud_games, local_games);
+    catalog.replace_owned_games(StoreKind::Amazon, &merged)?;
+
     let info = LinkedAccountInfo {
         store: StoreKind::Amazon,
-        linked: !games.is_empty(),
-        account_label: Some("Local Amazon SQLite".to_owned()),
+        linked: !merged.is_empty() || has_cloud || status_note.is_some(),
+        account_label: Some(if has_cloud {
+            "Amazon Account + Local SQLite".to_owned()
+        } else {
+            "Local Amazon SQLite".to_owned()
+        }),
         last_synced_at: Some(Utc::now()),
-        owned_count: games.len(),
+        owned_count: merged.len(),
+        auth_mode: Some(if has_cloud {
+            "oauth2_local_merged".to_owned()
+        } else {
+            "local_sqlite".to_owned()
+        }),
+        status_note,
     };
-    Ok((info, games))
+    Ok((info, merged))
 }
 
 /// Refreshes owned games for a previously linked account using stored OS-keyring credentials.
@@ -159,17 +256,32 @@ pub fn refresh_account(
 ) -> Result<LinkedAccountInfo> {
     match info.store {
         StoreKind::Steam => {
-            let id = info.account_label.as_deref().ok_or_else(|| {
-                ColdShelfError::AccountError("missing SteamID64 in account metadata".to_owned())
-            })?;
-            let api_key = keyring_store::load_secret(&secret_key_steam_api(id))?.ok_or_else(|| {
-                ColdShelfError::AccountError("Steam API key missing from OS keyring".to_owned())
-            })?;
-            let games = steam::fetch_owned_games(id, &api_key)?;
+            let stored_id = keyring_store::load_secret(secret_key_steam_id64())?;
+            let id = stored_id
+                .as_deref()
+                .or(info.account_label.as_deref())
+                .ok_or_else(|| {
+                    ColdShelfError::AccountError("missing SteamID64 in account metadata".to_owned())
+                })?;
+
+            let games = if let Some(webapi_tok) =
+                keyring_store::load_secret(secret_key_steam_webapi_token())?
+            {
+                steam::fetch_owned_games_with_access_token(id, &webapi_tok)?
+            } else {
+                let api_key = keyring_store::load_secret(&secret_key_steam_api(id))?.ok_or_else(|| {
+                    ColdShelfError::AccountError(
+                        "Steam session token or API key missing from OS keyring".to_owned(),
+                    )
+                })?;
+                steam::fetch_owned_games(id, &api_key)?
+            };
+
             catalog.replace_owned_games(StoreKind::Steam, &games)?;
             Ok(LinkedAccountInfo {
                 last_synced_at: Some(Utc::now()),
                 owned_count: games.len(),
+                status_note: None,
                 ..info.clone()
             })
         }
@@ -187,6 +299,7 @@ pub fn refresh_account(
             Ok(LinkedAccountInfo {
                 last_synced_at: Some(Utc::now()),
                 owned_count: games.len(),
+                status_note: None,
                 ..info.clone()
             })
         }
@@ -204,6 +317,7 @@ pub fn refresh_account(
             Ok(LinkedAccountInfo {
                 last_synced_at: Some(Utc::now()),
                 owned_count: games.len(),
+                status_note: None,
                 ..info.clone()
             })
         }
@@ -223,13 +337,57 @@ pub fn unlink_account(
 ) -> Result<()> {
     match store {
         StoreKind::Steam => {
-            if let Some(id) = account_label {
+            let stored_id = keyring_store::load_secret(secret_key_steam_id64()).ok().flatten();
+            keyring_store::delete_secrets(&[
+                secret_key_steam_webapi_token(),
+                secret_key_steam_id64(),
+            ])?;
+            if let Some(id) = stored_id.as_deref().or(account_label) {
                 keyring_store::delete_secret(&secret_key_steam_api(id))?;
             }
         }
         StoreKind::Gog => keyring_store::delete_secret(secret_key_gog_refresh())?,
         StoreKind::Epic => keyring_store::delete_secret(secret_key_epic_refresh())?,
-        StoreKind::Amazon | StoreKind::Manual => {}
+        StoreKind::Amazon => keyring_store::delete_secret(secret_key_amazon_refresh())?,
+        StoreKind::Manual => {}
     }
     catalog.clear_owned_games(store)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Platform;
+    use tempfile::tempdir;
+
+    #[test]
+    fn amazon_fallback_preserves_local_catalog_and_reconciles() {
+        let dir = tempdir().unwrap();
+        let mut catalog = ColdShelfCatalog::open(&dir.path().join("catalog.sqlite")).unwrap();
+
+        let (info, merged) = link_amazon_with_fallback(
+            &mut catalog,
+            &[dir.path().to_path_buf()],
+            vec![OwnedCloudGame {
+                store: StoreKind::Amazon,
+                store_app_id: "amzn-cloud-1".to_owned(),
+                title: "Cloud Prime Game".to_owned(),
+                platform: Platform::Windows,
+            }],
+            Some("OAuth redirect not registered; local catalog preserved".to_owned()),
+        )
+        .unwrap();
+
+        assert!(info.linked);
+        assert!(info.owned_count >= 1);
+        assert!(merged.iter().any(|g| g.title == "Cloud Prime Game"));
+        assert!(info
+            .status_note
+            .as_deref()
+            .unwrap()
+            .contains("local catalog preserved"));
+
+        catalog.clear_owned_games(StoreKind::Amazon).unwrap();
+        assert!(catalog.list_owned_games().unwrap().is_empty());
+    }
 }

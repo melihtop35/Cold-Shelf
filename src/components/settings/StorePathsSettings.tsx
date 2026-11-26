@@ -12,6 +12,8 @@ interface StorePathsSettingsProps {
   setAmazonText: (val: string) => void;
   tempDir: string;
   setTempDir: (val: string) => void;
+  printOutputDir: string;
+  setPrintOutputDir: (val: string) => void;
   compressionLevel: number;
   setCompressionLevel: (val: number) => void;
   ambientLighting: boolean;
@@ -33,6 +35,8 @@ export function StorePathsSettings({
   setAmazonText,
   tempDir,
   setTempDir,
+  printOutputDir,
+  setPrintOutputDir,
   compressionLevel,
   setCompressionLevel,
   ambientLighting,
@@ -100,6 +104,18 @@ export function StorePathsSettings({
           onChange={(e) => setTempDir(e.target.value)}
           className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 font-mono text-xs text-white"
         />
+      </label>
+
+      <label className="block space-y-1 text-xs text-zinc-300">
+        <span>{t("views.settings.printOutputDirLabel")}</span>
+        <input
+          value={printOutputDir}
+          onChange={(e) => setPrintOutputDir(e.target.value)}
+          className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 font-mono text-xs text-white"
+        />
+        <span className="block text-[11px] text-zinc-500">
+          {t("views.settings.printOutputDirHint")}
+        </span>
       </label>
 
       <label className="block space-y-1 text-xs text-zinc-300">

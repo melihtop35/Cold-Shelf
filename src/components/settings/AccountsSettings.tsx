@@ -1,13 +1,27 @@
-import { ExternalLink, KeyRound, RefreshCw, ShieldAlert, Unlink } from "lucide-react";
-import { useState } from "react";
+import {
+  CheckCircle2,
+  ChevronDown,
+  Database,
+  ExternalLink,
+  KeyRound,
+  LogIn,
+  LogOut,
+  RefreshCw,
+  ShieldAlert,
+} from "lucide-react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   linkEpicAccount,
   linkGogAccount,
   linkSteamAccount,
+  startStoreWebviewLogin,
+  subscribeEvent,
   syncAllAccounts,
   syncAmazonLibrary,
+  syncSingleAccount,
   unlinkAccount,
+  type AccountAuthEventPayload,
   type AppSettings,
   type LinkedAccountInfo,
   type OAuthConfigUrls,
@@ -21,8 +35,11 @@ interface AccountsSettingsProps {
   accountError: string | null;
   runAccountAction: (fn: () => Promise<void>) => Promise<void>;
   onSettingsSaved: (updated: AppSettings) => void;
+  onLibraryChanged: () => void;
   extraSlot?: React.ReactNode;
 }
+
+const DIRECT_STORES: StoreKind[] = ["steam", "gog", "epic", "amazon"];
 
 export function AccountsSettings({
   settings,
@@ -31,6 +48,7 @@ export function AccountsSettings({
   accountError,
   runAccountAction,
   onSettingsSaved,
+  onLibraryChanged,
   extraSlot,
 }: AccountsSettingsProps) {
   const { t } = useTranslation();
@@ -38,9 +56,56 @@ export function AccountsSettings({
   const [steamApiKey, setSteamApiKey] = useState("");
   const [gogCode, setGogCode] = useState("");
   const [epicCode, setEpicCode] = useState("");
+  const [pendingStore, setPendingStore] = useState<StoreKind | null>(null);
+  const [authBanner, setAuthBanner] = useState<string | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    const unlistenPromise = subscribeEvent<AccountAuthEventPayload>(
+      "coldshelf://account-auth-result",
+      (payload) => {
+        if (!mounted) return;
+        setPendingStore(null);
+        if ((payload.status === "linked" || payload.status === "local_fallback") && payload.account) {
+          onSettingsSaved({
+            ...settings,
+            linkedAccounts: [
+              ...settings.linkedAccounts.filter((a) => a.store !== payload.store),
+              payload.account,
+            ],
+          });
+          setAuthBanner(
+            payload.message ??
+              t("views.settings.accounts.authSuccess", {
+                store: t(`stores.${payload.store}`),
+                count: payload.account.ownedCount,
+              }),
+          );
+          onLibraryChanged();
+        } else if (payload.status === "cancelled") {
+          setAuthBanner(t("views.settings.accounts.authCancelled"));
+        } else if (payload.status === "error" && payload.message) {
+          setAuthBanner(`${t("common.errorPrefix")}: ${payload.message}`);
+        }
+      },
+    );
+    return () => {
+      mounted = false;
+      void unlistenPromise.then((u) => u());
+    };
+  }, [onLibraryChanged, onSettingsSaved, settings, t]);
 
   function findAccount(store: StoreKind): LinkedAccountInfo | undefined {
     return settings.linkedAccounts.find((a) => a.store === store);
+  }
+
+  function formatSyncTimestamp(iso: string | null): string {
+    if (!iso) return t("views.settings.accounts.neverSynced");
+    try {
+      return new Date(iso).toLocaleString();
+    } catch {
+      return iso;
+    }
   }
 
   return (
@@ -52,7 +117,7 @@ export function AccountsSettings({
         </div>
         <button
           type="button"
-          disabled={accountBusy}
+          disabled={accountBusy || settings.linkedAccounts.length === 0}
           onClick={() =>
             void runAccountAction(async () => {
               const updated = await syncAllAccounts();
@@ -69,6 +134,13 @@ export function AccountsSettings({
         </button>
       </div>
 
+      {authBanner && (
+        <div className="flex items-center gap-2 rounded-sm border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-200">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+          <span>{authBanner}</span>
+        </div>
+      )}
+
       {accountError && (
         <div className="flex items-center gap-2 rounded-sm border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-300">
           <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -79,34 +151,186 @@ export function AccountsSettings({
       )}
 
       <div className="grid gap-4 lg:grid-cols-2">
-        {/* Steam Account */}
-        <section className="space-y-3 rounded-md border border-white/[0.08] bg-[#111318] p-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-white">{t("stores.steam")}</h3>
-            <span className="rounded-sm border border-white/10 bg-[#181B22] px-2 py-0.5 font-mono text-[11px] text-zinc-300">
-              {findAccount("steam")?.linked
-                ? t("views.settings.accounts.linkedBadge", {
-                    count: findAccount("steam")!.ownedCount,
-                  })
-                : t("views.settings.accounts.notLinkedBadge")}
-            </span>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2">
+        {DIRECT_STORES.map((store) => {
+          const info = findAccount(store);
+          const connected = Boolean(info?.linked);
+          const isSigning = pendingStore === store;
+          const storeLabel = t(`stores.${store}`);
+
+          return (
+            <section
+              key={store}
+              className="flex flex-col justify-between gap-3 rounded-md border border-white/[0.08] bg-[#111318] p-4"
+            >
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-sm border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                      {storeLabel}
+                    </span>
+                    <h3 className="text-sm font-semibold text-white">{storeLabel}</h3>
+                  </div>
+                  <span
+                    className={`rounded-sm border px-2 py-0.5 font-mono text-[11px] ${
+                      connected
+                        ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                        : "border-white/10 bg-[#181B22] text-zinc-400"
+                    }`}
+                  >
+                    {connected
+                      ? t("views.settings.accounts.linkedBadge", {
+                          count: info!.ownedCount,
+                        })
+                      : t("views.settings.accounts.notLinkedBadge")}
+                  </span>
+                </div>
+
+                {connected && info ? (
+                  <div className="space-y-1 rounded-sm border border-white/[0.06] bg-[#090A0D] px-3 py-2 font-mono text-[11px] text-zinc-300">
+                    <div>
+                      {t("views.settings.accounts.accountNameLabel", {
+                        name: info.accountLabel ?? storeLabel,
+                      })}
+                    </div>
+                    <div className="text-zinc-400">
+                      {t("views.settings.accounts.lastSyncedLabel", {
+                        time: formatSyncTimestamp(info.lastSyncedAt),
+                      })}
+                    </div>
+                    {info.authMode && (
+                      <div className="text-zinc-500">
+                        {t("views.settings.accounts.authModeLabel", { mode: info.authMode })}
+                      </div>
+                    )}
+                    {info.statusNote && (
+                      <div className="text-amber-300">{info.statusNote}</div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs text-zinc-400">
+                    {store === "amazon"
+                      ? t("views.settings.accounts.amazonHint")
+                      : t("views.settings.accounts.webviewHint", { store: storeLabel })}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={accountBusy || isSigning}
+                  onClick={() =>
+                    void runAccountAction(async () => {
+                      setAuthBanner(null);
+                      setPendingStore(store);
+                      await startStoreWebviewLogin(store);
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-sm bg-amber-500 px-3.5 py-2 text-xs font-bold text-zinc-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
+                >
+                  <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+                  {isSigning
+                    ? t("views.settings.accounts.signingIn")
+                    : t("views.settings.accounts.signInWithStore", { store: storeLabel })}
+                </button>
+
+                {store === "amazon" && (
+                  <button
+                    type="button"
+                    disabled={accountBusy}
+                    onClick={() =>
+                      void runAccountAction(async () => {
+                        const updated = await syncAmazonLibrary();
+                        onSettingsSaved({
+                          ...settings,
+                          linkedAccounts: [
+                            ...settings.linkedAccounts.filter((a) => a.store !== "amazon"),
+                            updated,
+                          ],
+                        });
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3 py-2 text-xs font-semibold text-zinc-200 hover:border-amber-400"
+                  >
+                    <Database className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                    {t("views.settings.accounts.syncAmazonButton")}
+                  </button>
+                )}
+
+                {connected && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={accountBusy}
+                      onClick={() =>
+                        void runAccountAction(async () => {
+                          const refreshed = await syncSingleAccount(store);
+                          onSettingsSaved({
+                            ...settings,
+                            linkedAccounts: [
+                              ...settings.linkedAccounts.filter((a) => a.store !== store),
+                              refreshed,
+                            ],
+                          });
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-sm border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                      {t("views.settings.accounts.syncNow")}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={accountBusy}
+                      onClick={() =>
+                        void runAccountAction(async () => {
+                          await unlinkAccount(store);
+                          onSettingsSaved({
+                            ...settings,
+                            linkedAccounts: settings.linkedAccounts.filter((a) => a.store !== store),
+                          });
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 px-3 py-2 text-xs text-zinc-300 hover:border-rose-500/50 hover:text-rose-300"
+                    >
+                      <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                      {t("views.settings.accounts.signOut")}
+                    </button>
+                  </>
+                )}
+              </div>
+            </section>
+          );
+        })}
+
+        {extraSlot}
+      </div>
+
+      {/* Collapsible Advanced / Manual Token fallback */}
+      <details className="rounded-md border border-white/[0.08] bg-[#0D0F14] p-4">
+        <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-semibold text-zinc-400 hover:text-zinc-200">
+          <span>{t("views.settings.accounts.advancedToggle")}</span>
+          <ChevronDown className="h-4 w-4" aria-hidden="true" />
+        </summary>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-3">
+          {/* Manual Steam */}
+          <div className="space-y-2 rounded-sm border border-white/[0.06] bg-[#111318] p-3">
+            <h4 className="text-xs font-bold text-white">{t("stores.steam")}</h4>
             <input
               value={steamId64}
               onChange={(e) => setSteamId64(e.target.value)}
               placeholder={t("views.settings.accounts.steamIdLabel")}
-              className="rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 font-mono text-xs text-white"
+              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 font-mono text-xs text-white"
             />
             <input
               type="password"
               value={steamApiKey}
               onChange={(e) => setSteamApiKey(e.target.value)}
               placeholder={t("views.settings.accounts.steamKeyLabel")}
-              className="rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 font-mono text-xs text-white"
+              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 font-mono text-xs text-white"
             />
-          </div>
-          <div className="flex gap-2">
             <button
               type="button"
               disabled={accountBusy}
@@ -123,61 +347,32 @@ export function AccountsSettings({
                   setSteamApiKey("");
                 })
               }
-              className="rounded-sm bg-amber-500 px-3 py-1.5 text-xs font-bold text-zinc-950"
+              className="w-full rounded-sm border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-300"
             >
               {t("views.settings.accounts.linkSteamButton")}
             </button>
-            {findAccount("steam")?.linked && (
-              <button
-                type="button"
-                onClick={() =>
-                  void runAccountAction(async () => {
-                    await unlinkAccount("steam");
-                    onSettingsSaved({
-                      ...settings,
-                      linkedAccounts: settings.linkedAccounts.filter((a) => a.store !== "steam"),
-                    });
-                  })
-                }
-                className="inline-flex items-center gap-1 rounded-sm border border-white/15 px-3 py-1.5 text-xs text-zinc-300"
-              >
-                <Unlink className="h-3 w-3" aria-hidden="true" />
-                {t("views.settings.accounts.unlinkButton")}
-              </button>
-            )}
           </div>
-        </section>
 
-        {/* GOG Account */}
-        <section className="space-y-3 rounded-md border border-white/[0.08] bg-[#111318] p-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-white">{t("stores.gog")}</h3>
-            <span className="rounded-sm border border-white/10 bg-[#181B22] px-2 py-0.5 font-mono text-[11px] text-zinc-300">
-              {findAccount("gog")?.linked
-                ? t("views.settings.accounts.linkedBadge", {
-                    count: findAccount("gog")!.ownedCount,
-                  })
-                : t("views.settings.accounts.notLinkedBadge")}
-            </span>
-          </div>
-          {oauthUrls && (
-            <a
-              href={oauthUrls.gogAuthUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 text-xs text-amber-400 hover:underline"
-            >
-              <ExternalLink className="h-3 w-3" aria-hidden="true" />
-              {t("views.settings.accounts.openAuthPage")}
-            </a>
-          )}
-          <input
-            value={gogCode}
-            onChange={(e) => setGogCode(e.target.value)}
-            placeholder={t("views.settings.accounts.authCodeLabel")}
-            className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 font-mono text-xs text-white"
-          />
-          <div className="flex gap-2">
+          {/* Manual GOG */}
+          <div className="space-y-2 rounded-sm border border-white/[0.06] bg-[#111318] p-3">
+            <h4 className="text-xs font-bold text-white">{t("stores.gog")}</h4>
+            {oauthUrls && (
+              <a
+                href={oauthUrls.gogAuthUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] text-amber-400 hover:underline"
+              >
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                {t("views.settings.accounts.openAuthPage")}
+              </a>
+            )}
+            <input
+              value={gogCode}
+              onChange={(e) => setGogCode(e.target.value)}
+              placeholder={t("views.settings.accounts.authCodeLabel")}
+              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 font-mono text-xs text-white"
+            />
             <button
               type="button"
               disabled={accountBusy}
@@ -194,61 +389,32 @@ export function AccountsSettings({
                   setGogCode("");
                 })
               }
-              className="rounded-sm bg-amber-500 px-3 py-1.5 text-xs font-bold text-zinc-950"
+              className="w-full rounded-sm border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-300"
             >
               {t("views.settings.accounts.linkGogButton")}
             </button>
-            {findAccount("gog")?.linked && (
-              <button
-                type="button"
-                onClick={() =>
-                  void runAccountAction(async () => {
-                    await unlinkAccount("gog");
-                    onSettingsSaved({
-                      ...settings,
-                      linkedAccounts: settings.linkedAccounts.filter((a) => a.store !== "gog"),
-                    });
-                  })
-                }
-                className="inline-flex items-center gap-1 rounded-sm border border-white/15 px-3 py-1.5 text-xs text-zinc-300"
-              >
-                <Unlink className="h-3 w-3" aria-hidden="true" />
-                {t("views.settings.accounts.unlinkButton")}
-              </button>
-            )}
           </div>
-        </section>
 
-        {/* Epic Account */}
-        <section className="space-y-3 rounded-md border border-white/[0.08] bg-[#111318] p-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-white">{t("stores.epic")}</h3>
-            <span className="rounded-sm border border-white/10 bg-[#181B22] px-2 py-0.5 font-mono text-[11px] text-zinc-300">
-              {findAccount("epic")?.linked
-                ? t("views.settings.accounts.linkedBadge", {
-                    count: findAccount("epic")!.ownedCount,
-                  })
-                : t("views.settings.accounts.notLinkedBadge")}
-            </span>
-          </div>
-          {oauthUrls && (
-            <a
-              href={oauthUrls.epicAuthUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 text-xs text-amber-400 hover:underline"
-            >
-              <ExternalLink className="h-3 w-3" aria-hidden="true" />
-              {t("views.settings.accounts.openAuthPage")}
-            </a>
-          )}
-          <input
-            value={epicCode}
-            onChange={(e) => setEpicCode(e.target.value)}
-            placeholder={t("views.settings.accounts.authCodeLabel")}
-            className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 font-mono text-xs text-white"
-          />
-          <div className="flex gap-2">
+          {/* Manual Epic */}
+          <div className="space-y-2 rounded-sm border border-white/[0.06] bg-[#111318] p-3">
+            <h4 className="text-xs font-bold text-white">{t("stores.epic")}</h4>
+            {oauthUrls && (
+              <a
+                href={oauthUrls.epicAuthUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] text-amber-400 hover:underline"
+              >
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                {t("views.settings.accounts.openAuthPage")}
+              </a>
+            )}
+            <input
+              value={epicCode}
+              onChange={(e) => setEpicCode(e.target.value)}
+              placeholder={t("views.settings.accounts.authCodeLabel")}
+              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 font-mono text-xs text-white"
+            />
             <button
               type="button"
               disabled={accountBusy}
@@ -265,67 +431,13 @@ export function AccountsSettings({
                   setEpicCode("");
                 })
               }
-              className="rounded-sm bg-amber-500 px-3 py-1.5 text-xs font-bold text-zinc-950"
+              className="w-full rounded-sm border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-300"
             >
               {t("views.settings.accounts.linkEpicButton")}
             </button>
-            {findAccount("epic")?.linked && (
-              <button
-                type="button"
-                onClick={() =>
-                  void runAccountAction(async () => {
-                    await unlinkAccount("epic");
-                    onSettingsSaved({
-                      ...settings,
-                      linkedAccounts: settings.linkedAccounts.filter((a) => a.store !== "epic"),
-                    });
-                  })
-                }
-                className="inline-flex items-center gap-1 rounded-sm border border-white/15 px-3 py-1.5 text-xs text-zinc-300"
-              >
-                <Unlink className="h-3 w-3" aria-hidden="true" />
-                {t("views.settings.accounts.unlinkButton")}
-              </button>
-            )}
           </div>
-        </section>
-
-        {/* Amazon Games Local SQLite Sync */}
-        <section className="space-y-3 rounded-md border border-white/[0.08] bg-[#111318] p-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-white">{t("stores.amazon")}</h3>
-            <span className="rounded-sm border border-white/10 bg-[#181B22] px-2 py-0.5 font-mono text-[11px] text-zinc-300">
-              {findAccount("amazon")?.linked
-                ? t("views.settings.accounts.linkedBadge", {
-                    count: findAccount("amazon")!.ownedCount,
-                  })
-                : t("views.settings.accounts.notLinkedBadge")}
-            </span>
-          </div>
-          <p className="text-xs text-zinc-400">{t("views.settings.accounts.amazonHint")}</p>
-          <button
-            type="button"
-            disabled={accountBusy}
-            onClick={() =>
-              void runAccountAction(async () => {
-                const info = await syncAmazonLibrary();
-                onSettingsSaved({
-                  ...settings,
-                  linkedAccounts: [
-                    ...settings.linkedAccounts.filter((a) => a.store !== "amazon"),
-                    info,
-                  ],
-                });
-              })
-            }
-            className="rounded-sm bg-amber-500 px-3 py-1.5 text-xs font-bold text-zinc-950"
-          >
-            {t("views.settings.accounts.syncAmazonButton")}
-          </button>
-        </section>
-
-        {extraSlot}
-      </div>
+        </div>
+      </details>
     </div>
   );
 }

@@ -30,6 +30,8 @@ pub struct AppSettings {
     pub dynamic_ambient_lighting: bool,
     #[serde(default = "default_true")]
     pub ui_sound_effects: bool,
+    #[serde(default)]
+    pub print_output_dir: Option<PathBuf>,
 }
 
 impl Default for AppSettings {
@@ -46,6 +48,7 @@ impl Default for AppSettings {
             linked_accounts: Vec::new(),
             dynamic_ambient_lighting: true,
             ui_sound_effects: true,
+            print_output_dir: Some(coldshelf_core::default_print_output_dir()),
         }
     }
 }
@@ -61,6 +64,13 @@ pub struct AppState {
 }
 
 impl AppState {
+    pub fn base_dir(&self) -> PathBuf {
+        self.settings_path
+            .parent()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| dirs::config_dir().unwrap_or_else(std::env::temp_dir).join("coldshelf"))
+    }
+
     pub fn load() -> Self {
         let base_dir = dirs::config_dir()
             .unwrap_or_else(std::env::temp_dir)

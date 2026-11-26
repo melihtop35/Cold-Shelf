@@ -26,11 +26,51 @@ struct GogProductMeta {
     title: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+struct GogUserDataResponse {
+    username: Option<String>,
+}
+
 /// Returns the browser URL where the user can authorize ColdShelf read-only GOG access.
 pub fn authorization_url() -> String {
     format!(
         "https://auth.gog.com/auth?client_id={GOG_CLIENT_ID}&redirect_uri={GOG_REDIRECT_URI}&response_type=code&layout=client2"
     )
+}
+
+/// Extracts `?code=...` from GOG's OAuth2 `on_login_success` redirect URL.
+pub fn extract_code_from_redirect_url(redirect_url: &str) -> Option<String> {
+    let parsed = reqwest::Url::parse(redirect_url).ok()?;
+    let host = parsed.host_str()?;
+    if host != "embed.gog.com" || !parsed.path().contains("on_login_success") {
+        return None;
+    }
+    parsed
+        .query_pairs()
+        .find(|(k, _)| k == "code")
+        .map(|(_, v)| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
+}
+
+/// Best-effort fetch of authenticated GOG display username.
+pub fn fetch_user_display_name(access_token: &str) -> Option<String> {
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .ok()?;
+    let resp = client
+        .get("https://embed.gog.com/userData.json")
+        .bearer_auth(access_token)
+        .send()
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    resp.json::<GogUserDataResponse>()
+        .ok()
+        .and_then(|u| u.username)
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
 }
 
 /// Exchanges a GOG authorization code for OAuth2 tokens.
@@ -149,5 +189,14 @@ mod tests {
     fn parses_gog_owned_ids() {
         let ids = parse_owned_ids_json(r#"{"owned":[1163487128,1207658924]}"#).unwrap();
         assert_eq!(ids, vec![1163487128, 1207658924]);
+    }
+
+    #[test]
+    fn extracts_code_from_gog_oauth_redirect_url() {
+        let code = extract_code_from_redirect_url(
+            "https://embed.gog.com/on_login_success?origin=client&code=gog_auth_xyz123",
+        );
+        assert_eq!(code.as_deref(), Some("gog_auth_xyz123"));
+        assert!(extract_code_from_redirect_url("https://auth.gog.com/auth").is_none());
     }
 }
