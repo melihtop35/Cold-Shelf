@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useScrollLock } from "../hooks/useScrollLock";
 import {
   formatBytes,
   isGameArchivable,
@@ -51,6 +52,7 @@ export function GameDetailModal({
   onSplitCopy,
 }: GameDetailModalProps) {
   const { t } = useTranslation();
+  useScrollLock(true);
   const [selectedCopyKey, setSelectedCopyKey] = useState<string>(
     () => initialCopyKey || makeCopyKey(group.primary),
   );
@@ -143,7 +145,7 @@ export function GameDetailModal({
           onClose();
         }
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center overscroll-contain bg-black/80 p-4 backdrop-blur-sm"
     >
       <div className="relative flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-md border border-white/15 bg-[#0D0F14] shadow-2xl">
         {/* Hero Banner Header */}
@@ -270,7 +272,7 @@ export function GameDetailModal({
         </div>
 
         {/* Scrollable Details & Telemetry Body */}
-        <div className="flex-1 space-y-5 overflow-y-auto p-6">
+        <div className="flex-1 space-y-5 overflow-y-auto overscroll-contain p-6">
           {group.copies.length > 1 && (
             <div className="space-y-2">
               <span className="block font-mono text-[10px] uppercase tracking-wider text-zinc-400">

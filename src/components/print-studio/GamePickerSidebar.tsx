@@ -82,7 +82,7 @@ export function GamePickerSidebar({
             </div>
           </div>
 
-          <div className="flex-1 space-y-1 overflow-y-auto p-2">
+          <div className="flex-1 space-y-1 overflow-y-auto overscroll-contain p-2">
             {filteredGames.map((g) => {
               const key = `${g.store}:${g.storeAppId}`;
               const active = key === selectedGameKey;
@@ -119,7 +119,7 @@ export function GamePickerSidebar({
           </div>
         </div>
       ) : (
-        <div className="flex-1 overflow-y-auto p-2">{childrenSavedSlot}</div>
+        <div className="flex-1 overflow-y-auto overscroll-contain p-2">{childrenSavedSlot}</div>
       )}
     </aside>
   );

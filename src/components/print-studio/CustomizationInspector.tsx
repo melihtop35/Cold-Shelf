@@ -24,7 +24,7 @@ export function CustomizationInspector({
   const { t } = useTranslation();
 
   return (
-    <aside className="flex flex-col gap-4 rounded-md border border-white/[0.08] bg-[#111318] p-4 lg:max-h-[780px] lg:overflow-y-auto">
+    <aside className="flex flex-col gap-4 rounded-md border border-white/[0.08] bg-[#111318] p-4 lg:max-h-[780px] lg:overflow-y-auto lg:overscroll-contain">
       <button
         type="button"
         onClick={onAutoDesignReset}

@@ -12,6 +12,10 @@
     --ambient-accent: 148 163 184;
   }
 
+  html {
+    scrollbar-gutter: stable;
+  }
+
   body {
     background-color: var(--surface-base);
     color: #e6e8ee;

@@ -1,6 +1,7 @@
 import { Check, Search, Sparkles, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useScrollLock } from "../hooks/useScrollLock";
 import {
   applyMetadataMatch,
   searchMetadataCandidates,
@@ -17,6 +18,7 @@ interface FixMetadataModalProps {
 
 export function FixMetadataModal({ game, onClose, onApplied }: FixMetadataModalProps) {
   const { t } = useTranslation();
+  useScrollLock(true);
   const [query, setQuery] = useState(game.title);
   const [loading, setLoading] = useState(false);
   const [applyingId, setApplyingId] = useState<string | null>(null);
@@ -78,7 +80,7 @@ export function FixMetadataModal({ game, onClose, onApplied }: FixMetadataModalP
       role="dialog"
       aria-modal="true"
       aria-label={t("fixMatch.modalTitle")}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center overscroll-contain bg-black/80 p-4"
     >
       <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-md border border-white/15 bg-[#111318] shadow-2xl">
         <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] bg-[#090A0D] px-5 py-3.5">
@@ -131,7 +133,7 @@ export function FixMetadataModal({ game, onClose, onApplied }: FixMetadataModalP
           </button>
         </form>
 
-        <div className="flex-1 space-y-2.5 overflow-y-auto p-5">
+        <div className="flex-1 space-y-2.5 overflow-y-auto overscroll-contain p-5">
           {error && (
             <p className="rounded-sm border border-rose-500/40 bg-rose-500/10 p-2.5 text-xs text-rose-300">
               {t("common.errorPrefix")}: {error}

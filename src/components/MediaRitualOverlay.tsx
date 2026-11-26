@@ -2,6 +2,7 @@ import { Disc3, HardDriveDownload, Layers, ShieldCheck, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useGamepad } from "../hooks/useGamepad";
+import { useScrollLock } from "../hooks/useScrollLock";
 import { formatBytes, type StorageDeviceDto } from "../types/ipc";
 import { playConsoleSelectSound, playMediaLockInSound } from "../utils/soundFx";
 
@@ -21,6 +22,7 @@ export function MediaRitualOverlay({
   onDismiss,
 }: MediaRitualOverlayProps) {
   const { t } = useTranslation();
+  useScrollLock(true);
   const restoreBtnRef = useRef<HTMLButtonElement | null>(null);
   const [vaultGameIndex, setVaultGameIndex] = useState(0);
 
@@ -86,7 +88,7 @@ export function MediaRitualOverlay({
       role="dialog"
       aria-modal="true"
       aria-labelledby="ritual-title"
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#090A0D]/95 p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain bg-[#090A0D]/95 p-6"
     >
       <div
         aria-hidden="true"
@@ -167,7 +169,7 @@ export function MediaRitualOverlay({
           </div>
 
           {isVault && vault ? (
-            <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+            <div className="max-h-48 space-y-1.5 overflow-y-auto overscroll-contain pr-1">
               {vault.games.map((g, idx) => {
                 const selected = idx === vaultGameIndex;
                 return (

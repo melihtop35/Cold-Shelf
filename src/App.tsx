@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArchiveWizard } from "./components/archive-wizard";
 import { ConsoleHudFooter } from "./components/ConsoleHudFooter";
@@ -14,6 +14,7 @@ import { ShelfView } from "./components/ShelfView";
 import { NAV_ORDER, TopConsoleBar, type NavSection } from "./components/TopConsoleBar";
 import { useGamepad } from "./hooks/useGamepad";
 import { useInputMode } from "./hooks/useInputMode";
+import { useScrollLock } from "./hooks/useScrollLock";
 import {
   DEFAULT_STORE_PRIORITY_ORDER,
   fetchGameArtwork,
@@ -120,7 +121,50 @@ export function App() {
   const pendingSyncRef = useRef<{ syncing: boolean; completed: number; total: number } | null>(null);
   const metaFlushTimerRef = useRef<number | null>(null);
   const artworkLookupCacheRef = useRef(new Map<string, string | null>());
+  const activeSectionRef = useRef<NavSection>(activeSection);
+  const sectionScrollRef = useRef<Partial<Record<NavSection, number>>>({});
+  const suppressScrollSaveRef = useRef(false);
+  const isOverlayLockedRef = useRef(false);
+  isOverlayLockedRef.current = Boolean(drawerMode || libraryOverlayOpen || ritualDevice);
+
+  useScrollLock(Boolean(drawerMode));
   const inputMode = useInputMode();
+
+  const navigateToSection = useCallback(
+    (next: NavSection | ((cur: NavSection) => NavSection)) => {
+      if (!isOverlayLockedRef.current) {
+        sectionScrollRef.current[activeSectionRef.current] = window.scrollY;
+      }
+      suppressScrollSaveRef.current = true;
+      setActiveSection(next);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const onScroll = () => {
+      if (suppressScrollSaveRef.current || isOverlayLockedRef.current) return;
+      sectionScrollRef.current[activeSectionRef.current] = window.scrollY;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  useLayoutEffect(() => {
+    activeSectionRef.current = activeSection;
+    const targetY = sectionScrollRef.current[activeSection] ?? 0;
+    if (typeof window.scrollTo === "function") {
+      try {
+        window.scrollTo(0, targetY);
+      } catch {
+        // jsdom does not implement window.scrollTo
+      }
+    }
+    const rafId = window.requestAnimationFrame(() => {
+      suppressScrollSaveRef.current = false;
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [activeSection]);
 
   const unifiedGames = useMemo(
     () => groupedGames.flatMap((g) => g.copies),
@@ -279,12 +323,12 @@ export function App() {
     }
     if (!drawerMode && !libraryOverlayOpen) {
       if (action === "lb") {
-        setActiveSection((cur) => {
+        navigateToSection((cur) => {
           const idx = NAV_ORDER.indexOf(cur);
           return NAV_ORDER[(idx - 1 + NAV_ORDER.length) % NAV_ORDER.length];
         });
       } else if (action === "rb") {
-        setActiveSection((cur) => {
+        navigateToSection((cur) => {
           const idx = NAV_ORDER.indexOf(cur);
           return NAV_ORDER[(idx + 1) % NAV_ORDER.length];
         });
@@ -308,13 +352,13 @@ export function App() {
       if (isTyping || drawerMode || ritualDevice || libraryOverlayOpen) return;
       if (e.key === "q" || e.key === "Q") {
         e.preventDefault();
-        setActiveSection((cur) => {
+        navigateToSection((cur) => {
           const idx = NAV_ORDER.indexOf(cur);
           return NAV_ORDER[(idx - 1 + NAV_ORDER.length) % NAV_ORDER.length];
         });
       } else if (e.key === "e" || e.key === "E") {
         e.preventDefault();
-        setActiveSection((cur) => {
+        navigateToSection((cur) => {
           const idx = NAV_ORDER.indexOf(cur);
           return NAV_ORDER[(idx + 1) % NAV_ORDER.length];
         });
@@ -322,7 +366,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [drawerMode, ritualDevice, libraryOverlayOpen]);
+  }, [drawerMode, ritualDevice, libraryOverlayOpen, navigateToSection]);
 
   useEffect(() => {
     dynamicAmbientRef.current = settings.dynamicAmbientLighting;
@@ -486,10 +530,13 @@ export function App() {
     [refreshLibrary],
   );
 
-  const handlePrintBoxArt = useCallback((game: UnifiedGameEntry) => {
-    setSelectedPrintGame(game);
-    setActiveSection("print");
-  }, []);
+  const handlePrintBoxArt = useCallback(
+    (game: UnifiedGameEntry) => {
+      setSelectedPrintGame(game);
+      navigateToSection("print");
+    },
+    [navigateToSection],
+  );
 
   const activeAccountSync = useMemo(() => {
     const vals = Object.values(accountSyncProgress).filter(
@@ -507,7 +554,7 @@ export function App() {
 
       <TopConsoleBar
         activeSection={activeSection}
-        onSelect={setActiveSection}
+        onSelect={navigateToSection}
         eligibleDriveCount={eligibleDriveCount}
         metadataSync={metadataSync}
         accountSync={activeAccountSync}
@@ -533,7 +580,7 @@ export function App() {
               linkedAccountsCount={settings.linkedAccounts.filter((a) => a.linked).length}
               onOpenAccountsSettings={() => {
                 setSettingsTab("accounts");
-                setActiveSection("settings");
+                navigateToSection("settings");
               }}
               onRefresh={handleRefreshLibrary}
               onSyncMetadata={handleSyncMetadata}
@@ -562,7 +609,7 @@ export function App() {
               onPrintBoxArt={handlePrintBoxArt}
               onInspectMediaPath={(path) => {
                 setInitialInspectPath(path);
-                setActiveSection("media");
+                navigateToSection("media");
               }}
             />
           </ErrorBoundary>
@@ -618,7 +665,7 @@ export function App() {
           aria-label={
             drawerMode === "archive" ? t("drawer.archiveTitle") : t("drawer.restoreTitle")
           }
-          className="fixed inset-0 z-40 flex justify-end bg-black/75"
+          className="fixed inset-0 z-40 flex justify-end overscroll-contain bg-black/75"
         >
           <div className="flex h-full w-full max-w-4xl flex-col border-l border-white/15 bg-[#0D0F14] shadow-2xl">
             <div className="flex items-center justify-between gap-4 border-b border-white/[0.08] bg-[#090A0D] px-6 py-4">
@@ -644,7 +691,7 @@ export function App() {
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-6 pb-16">
+            <div className="flex-1 overflow-y-auto overscroll-contain p-6 pb-16">
               <ErrorBoundary key={drawerMode} viewName={drawerMode === "archive" ? "Archive Wizard" : "Restore Wizard"}>
                 {drawerMode === "archive" ? (
                   <ArchiveWizard
@@ -658,7 +705,7 @@ export function App() {
                     }}
                     onBackToLibrary={() => {
                       setDrawerMode(null);
-                      setActiveSection("library");
+                      navigateToSection("library");
                     }}
                     onArchivedSuccess={() => void refreshLibrary()}
                   />
@@ -683,7 +730,7 @@ export function App() {
           onVerifyHealth={(mountPath) => {
             setInitialInspectPath(mountPath);
             setRitualDevice(null);
-            setActiveSection("media");
+            navigateToSection("media");
           }}
           onDismiss={() => setRitualDevice(null)}
         />
