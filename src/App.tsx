@@ -305,7 +305,7 @@ export function App() {
         setDrawerMode(null);
         return;
       }
-      if (isTyping || drawerMode || ritualDevice) return;
+      if (isTyping || drawerMode || ritualDevice || libraryOverlayOpen) return;
       if (e.key === "q" || e.key === "Q") {
         e.preventDefault();
         setActiveSection((cur) => {
@@ -322,7 +322,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [drawerMode, ritualDevice]);
+  }, [drawerMode, ritualDevice, libraryOverlayOpen]);
 
   useEffect(() => {
     dynamicAmbientRef.current = settings.dynamicAmbientLighting;

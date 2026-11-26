@@ -1,19 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-export type InputMode = "mouse" | "keyboard" | "gamepad";
-
-const KEYBOARD_NAV_KEYS = new Set([
-  "ArrowLeft",
-  "ArrowRight",
-  "ArrowUp",
-  "ArrowDown",
-  "Tab",
-  "Enter",
-  "Escape",
-  "q",
-  "e",
-  "/",
-]);
+export type InputMode = "desktop" | "gamepad";
 
 function hasConnectedGamepad(): boolean {
   if (typeof navigator === "undefined" || typeof navigator.getGamepads !== "function") {
@@ -23,21 +10,17 @@ function hasConnectedGamepad(): boolean {
 }
 
 /**
- * Automatically tracks whether the user is navigating with Mouse, Keyboard, or Gamepad
- * without running idle 60fps loops or redundant React state churn.
+ * Unifies keyboard & mouse into a single seamless `"desktop"` mode so hovering,
+ * clicking, and keyboard shortcuts never compete or require double-presses,
+ * switching to `"gamepad"` only while a controller actively receives input.
  */
 export function useInputMode(): InputMode {
-  const [mode, setMode] = useState<InputMode>("mouse");
+  const [mode, setMode] = useState<InputMode>("desktop");
   const [gamepadConnected, setGamepadConnected] = useState<boolean>(hasConnectedGamepad);
   const modeRef = useRef<InputMode>(mode);
   modeRef.current = mode;
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (KEYBOARD_NAV_KEYS.has(e.key) && modeRef.current !== "keyboard") {
-        setMode("keyboard");
-      }
-    };
     const onPadConnected = () => {
       setGamepadConnected((prev) => (prev ? prev : true));
       if (modeRef.current !== "gamepad") {
@@ -47,31 +30,34 @@ export function useInputMode(): InputMode {
     const onPadDisconnected = () => {
       const next = hasConnectedGamepad();
       setGamepadConnected((prev) => (prev === next ? prev : next));
+      if (!next && modeRef.current === "gamepad") {
+        setMode("desktop");
+      }
     };
 
-    window.addEventListener("keydown", onKey);
     window.addEventListener("gamepadconnected", onPadConnected);
     window.addEventListener("gamepaddisconnected", onPadDisconnected);
 
     return () => {
-      window.removeEventListener("keydown", onKey);
       window.removeEventListener("gamepadconnected", onPadConnected);
       window.removeEventListener("gamepaddisconnected", onPadDisconnected);
     };
   }, []);
 
   useEffect(() => {
-    if (mode === "mouse") return;
-    const onPointer = () => {
-      if (modeRef.current !== "mouse") {
-        setMode("mouse");
+    if (mode !== "gamepad") return;
+    const returnToDesktop = () => {
+      if (modeRef.current !== "desktop") {
+        setMode("desktop");
       }
     };
-    window.addEventListener("pointerdown", onPointer, { passive: true });
-    window.addEventListener("pointermove", onPointer, { passive: true });
+    window.addEventListener("keydown", returnToDesktop);
+    window.addEventListener("pointerdown", returnToDesktop, { passive: true });
+    window.addEventListener("pointermove", returnToDesktop, { passive: true });
     return () => {
-      window.removeEventListener("pointerdown", onPointer);
-      window.removeEventListener("pointermove", onPointer);
+      window.removeEventListener("keydown", returnToDesktop);
+      window.removeEventListener("pointerdown", returnToDesktop);
+      window.removeEventListener("pointermove", returnToDesktop);
     };
   }, [mode]);
 

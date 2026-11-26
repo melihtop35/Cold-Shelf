@@ -461,7 +461,6 @@ export function LibraryView({
   const [detailState, setDetailState] = useState<DisplayGroupItem | null>(null);
   const [fixMatchGame, setFixMatchGame] = useState<UnifiedGameEntry | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const hoverTimerRef = useRef<number | null>(null);
 
   const [manualTitle, setManualTitle] = useState("");
   const [manualPath, setManualPath] = useState("");
@@ -541,30 +540,12 @@ export function LibraryView({
     onFocusGame(g.title, g.store, g.storeAppId, art);
   }, [focusedItem, onFocusGame]);
 
-  useEffect(() => {
-    return () => {
-      if (hoverTimerRef.current !== null) {
-        window.clearTimeout(hoverTimerRef.current);
-      }
-    };
-  }, []);
-
   const handleHoverKey = useCallback((k: string) => {
-    if (hoverTimerRef.current !== null) {
-      window.clearTimeout(hoverTimerRef.current);
-    }
-    hoverTimerRef.current = window.setTimeout(() => {
-      setFocusedKey(k);
-      hoverTimerRef.current = null;
-    }, 140);
+    setFocusedKey((prev) => (prev === k ? prev : k));
   }, []);
 
   const handleSelectKey = useCallback((k: string) => {
-    if (hoverTimerRef.current !== null) {
-      window.clearTimeout(hoverTimerRef.current);
-      hoverTimerRef.current = null;
-    }
-    setFocusedKey(k);
+    setFocusedKey((prev) => (prev === k ? prev : k));
   }, []);
 
   useEffect(() => {
@@ -620,7 +601,11 @@ export function LibraryView({
         const prev = filtered[(idx - 1 + filtered.length) % filtered.length];
         handleSelectKey(gameKey(prev.displayCopy));
         playConsoleSelectSound(soundEnabled);
-      } else if (e.key === "Enter" && focusedItem && target === document.body) {
+      } else if (
+        e.key === "Enter" &&
+        focusedItem &&
+        !target?.closest("button, a, input, textarea, select")
+      ) {
         e.preventDefault();
         setDetailState(focusedItem);
         playConsoleSelectSound(soundEnabled);

@@ -36,6 +36,8 @@
     "close": "Kapat [Esc]"
   },
   "hud": {
+    "modeDesktop": "Klavye + Fare",
+    "modeGamepad": "Oyun Kumandası",
     "selectDesktop": "Tıkla / Enter: Seç",
     "backDesktop": "Esc: Kapat / Geri",
     "switchTabDesktop": "Q / E: Sekme Değiştir",

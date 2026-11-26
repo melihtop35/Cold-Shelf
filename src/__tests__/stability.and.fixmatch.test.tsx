@@ -730,4 +730,108 @@ describe("Phase 2.10 Stability, StrictMode Cleanup & Fix Match Flows", () => {
       expect(screen.getAllByTestId("card-store-badges")).toHaveLength(2);
     });
   });
+
+  it("unifies keyboard and mouse in desktop mode and moves card focus on the very first keypress right after hover", async () => {
+    const secondGame: UnifiedGameEntry = {
+      ...SAMPLE_GAME,
+      title: "Orbit Vanguard",
+      store: "steam",
+      storeAppId: "2020",
+      installPath: "C:\\Steam\\OrbitVanguard",
+      installDirName: "OrbitVanguard",
+      installedGame: {
+        ...SAMPLE_GAME.installedGame!,
+        title: "Orbit Vanguard",
+        store: "steam",
+        storeAppId: "2020",
+        installPath: "C:\\Steam\\OrbitVanguard",
+        installDirName: "OrbitVanguard",
+      },
+    };
+    const secondGroup: GroupedGameEntry = {
+      groupId: "steam:2020",
+      primary: secondGame,
+      copies: [secondGame],
+      storeBadges: [
+        { store: "steam", gameKey: "steam:2020", status: "installed", isPrimary: true },
+      ],
+      hasInstalledCopy: true,
+      hasArchivedCopy: false,
+    };
+
+    mockListen.mockImplementation(async () => () => {});
+    mockInvoke.mockImplementation(async (cmd: string) => {
+      switch (cmd) {
+        case "get_app_info":
+          return {
+            name: "ColdShelf",
+            version: "0.1.0",
+            coreVersion: "0.1.0",
+            specVersion: "1.2",
+            platform: "windows",
+          };
+        case "get_settings":
+          return {
+            language: "en",
+            steamPaths: [],
+            gogPaths: [],
+            epicPaths: [],
+            amazonPaths: [],
+            eaPaths: [],
+            ubisoftPaths: [],
+            manualGames: [],
+            tempDir: "C:\\Temp",
+            defaultCompressionLevel: 6,
+            linkedAccounts: [],
+            dynamicAmbientLighting: false,
+            uiSoundEffects: false,
+            printOutputDir: null,
+            hideDuplicates: true,
+            fuzzyDuplicateMatching: true,
+            storePriorityOrder: ["gog", "steam", "epic", "amazon", "ea", "ubisoft", "xbox", "playstation", "manual"],
+          };
+        case "get_grouped_library_cmd":
+          return [SAMPLE_GROUP, secondGroup];
+        case "list_dedup_exclusions_cmd":
+          return [];
+        case "get_catalog_stats_cmd":
+          return {
+            archivedCount: 0,
+            totalOriginalBytes: 0,
+            totalCompressedBytes: 0,
+            totalSavedBytes: 0,
+            verifiedOrParityCount: 0,
+            healthPct: 100,
+          };
+        case "list_storage_devices":
+          return [];
+        default:
+          return 0;
+      }
+    });
+
+    render(<App />);
+    const secondTitle = await screen.findByRole("heading", {
+      level: 3,
+      name: "Orbit Vanguard",
+    });
+    const firstCard = screen
+      .getByRole("heading", { level: 3, name: "Nebula Runner" })
+      .closest("article")!;
+    const secondCard = secondTitle.closest("article")!;
+
+    // Unified HUD indicator stays "KB + Mouse" across pointermove and keydown events
+    const hud = screen.getByRole("contentinfo", { name: /Console Controls HUD/i });
+    expect(hud).toHaveTextContent(/KB \+ Mouse/i);
+    fireEvent.pointerMove(window, { clientX: 25, clientY: 25 });
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    expect(hud).toHaveTextContent(/KB \+ Mouse/i);
+
+    // Immediately hover first card then press ArrowRight once -> focuses second card right away
+    fireEvent.mouseEnter(firstCard);
+    expect(firstCard).toHaveAttribute("data-focused", "true");
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    expect(secondCard).toHaveAttribute("data-focused", "true");
+    expect(firstCard).not.toHaveAttribute("data-focused", "true");
+  });
 });

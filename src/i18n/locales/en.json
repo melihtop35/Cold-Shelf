@@ -36,6 +36,8 @@
     "close": "Close [Esc]"
   },
   "hud": {
+    "modeDesktop": "KB + Mouse",
+    "modeGamepad": "Gamepad",
     "selectDesktop": "Click / Enter: Select",
     "backDesktop": "Esc: Close / Back",
     "switchTabDesktop": "Q / E: Switch Tab",

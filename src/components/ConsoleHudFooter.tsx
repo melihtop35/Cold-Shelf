@@ -30,7 +30,9 @@ export const ConsoleHudFooter = memo(function ConsoleHudFooter({
           ) : (
             <Keyboard className="h-3.5 w-3.5" aria-hidden="true" />
           )}
-          <span className="uppercase">{inputMode}</span>
+          <span className="uppercase">
+            {t(isPad ? "hud.modeGamepad" : "hud.modeDesktop")}
+          </span>
         </span>
         <span className="text-white/15">|</span>
         <span>{t(isPad ? "hud.selectGamepad" : "hud.selectDesktop")}</span>
