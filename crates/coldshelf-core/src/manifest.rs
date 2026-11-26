@@ -1,0 +1,128 @@
+use crate::error::{ColdShelfError, Result};
+use crate::model::{ArchiveSummary, GameMetadata, StoreManifestRef, VolumeInfo};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// Current `coldshelf.toml` specification version.
+pub const SPEC_VERSION: &str = "1.0";
+
+/// Root structure of a `coldshelf.toml` volume manifest.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArchiveManifest {
+    pub spec_version: String,
+    pub archive_id: String,
+    pub created_at: DateTime<Utc>,
+    pub created_by: String,
+    pub game: GameMetadata,
+    pub archive: ArchiveSummary,
+    pub volume: VolumeInfo,
+    pub store_manifest: StoreManifestRef,
+}
+
+impl ArchiveManifest {
+    /// Creates a new `ArchiveManifest` stamped with the current spec version and UTC timestamp.
+    pub fn new(
+        archive_id: Option<String>,
+        game: GameMetadata,
+        archive: ArchiveSummary,
+        volume: VolumeInfo,
+        store_manifest: StoreManifestRef,
+    ) -> Self {
+        Self {
+            spec_version: SPEC_VERSION.to_owned(),
+            archive_id: archive_id.unwrap_or_else(|| Uuid::new_v4().to_string()),
+            created_at: Utc::now(),
+            created_by: format!("coldshelf-core/{}", env!("CARGO_PKG_VERSION")),
+            game,
+            archive,
+            volume,
+            store_manifest,
+        }
+    }
+
+    /// Serializes the manifest to human-readable TOML.
+    pub fn to_toml_string(&self) -> Result<String> {
+        Ok(toml::to_string_pretty(self)?)
+    }
+
+    /// Parses and validates a `coldshelf.toml` document.
+    pub fn from_toml_str(input: &str) -> Result<Self> {
+        let parsed: Self = toml::from_str(input)?;
+        if parsed.spec_version != SPEC_VERSION {
+            return Err(ColdShelfError::UnsupportedSpecVersion(parsed.spec_version));
+        }
+        Ok(parsed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{
+        ChunkEntry, MediaPreset, Platform, StoreKind, StoreManifestFormat, VolumeInfo,
+    };
+    use std::collections::BTreeMap;
+
+    fn sample_manifest() -> ArchiveManifest {
+        let mut metadata = BTreeMap::new();
+        metadata.insert("appid".to_owned(), "620".to_owned());
+        metadata.insert("installdir".to_owned(), "Portal 2".to_owned());
+        metadata.insert("buildid".to_owned(), "14289103".to_owned());
+
+        ArchiveManifest::new(
+            Some("f47ac10b-58cc-4372-a567-0e02b2c3d479".to_owned()),
+            GameMetadata {
+                title: "Portal 2".to_owned(),
+                store: StoreKind::Steam,
+                store_app_id: "620".to_owned(),
+                build_version: "14289103".to_owned(),
+                executable_rel_path: Some("portal2.exe".to_owned()),
+                original_install_dir: "Portal 2".to_owned(),
+                platform: Platform::Windows,
+            },
+            ArchiveSummary {
+                original_size_bytes: 12_345_678_901,
+                compressed_size_bytes: 7_516_192_768,
+                file_count: 1482,
+                compression_algo: "zstd".to_owned(),
+                compression_level: 6,
+                checksum_algo: "blake3".to_owned(),
+                stream_blake3: "0".repeat(64),
+                read_only: true,
+            },
+            VolumeInfo {
+                index: 1,
+                total: 2,
+                media_preset: MediaPreset::Dvd5,
+                chunks: vec![ChunkEntry {
+                    path: "payload/data.tar.zst.001".to_owned(),
+                    size_bytes: 2_147_483_648,
+                    blake3: "a".repeat(64),
+                }],
+            },
+            StoreManifestRef {
+                format: StoreManifestFormat::SteamAcf,
+                snapshot_files: vec!["appmanifest_620.acf".to_owned()],
+                metadata,
+            },
+        )
+    }
+
+    #[test]
+    fn round_trip_toml_manifest() {
+        let original = sample_manifest();
+        let serialized = original.to_toml_string().expect("serialize manifest");
+        let parsed = ArchiveManifest::from_toml_str(&serialized).expect("parse manifest");
+        assert_eq!(original, parsed);
+    }
+
+    #[test]
+    fn rejects_unsupported_spec_version() {
+        let mut manifest = sample_manifest();
+        manifest.spec_version = "99.0".to_owned();
+        let serialized = manifest.to_toml_string().expect("serialize manifest");
+        let err = ArchiveManifest::from_toml_str(&serialized).unwrap_err();
+        assert!(matches!(err, ColdShelfError::UnsupportedSpecVersion(v) if v == "99.0"));
+    }
+}

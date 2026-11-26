@@ -1,0 +1,33 @@
+# Rust / Cargo
+target/
+**/*.rs.bk
+Cargo.lock
+
+# Node / Frontend
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Tauri generated artifacts
+src-tauri/gen/
+src-tauri/target/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Generated optical images & test archives
+*.iso
+*.tar.zst
+*.tar.zst.*
+*.log
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json

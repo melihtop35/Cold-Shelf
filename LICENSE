@@ -1,0 +1,40 @@
+ColdShelf Source-Available License (All Rights Reserved — Contribution Only)
+
+Copyright (c) 2026 ColdShelf Project Owner. All rights reserved.
+
+1. Permitted Viewing and Contribution Forks
+You are granted a limited, non-exclusive, revocable right to:
+  (a) view and inspect the Source Code in this repository; and
+  (b) fork this repository and compile/run the Software locally solely for the
+      purpose of developing, testing, and submitting Pull Requests to the
+      official upstream ColdShelf repository.
+
+2. Prohibited Uses
+Except as expressly permitted in Section 1 above, no license or right is
+granted to you under any copyright, patent, trademark, or trade secret. Without
+prior written permission from the Project Owner, you may NOT:
+  (a) redistribute, mirror, host, or publish copies of the Source Code or any
+      compiled binary builds (original or modified);
+  (b) distribute, publish, or release standalone derivative works, forks, or
+      competing products based on the Software; or
+  (c) use the Software or any portion thereof for commercial purposes, managed
+      services, or bundled product distribution.
+
+3. Future Open-Source Transition
+The Project Owner intends to transition ColdShelf to an OSI-approved
+open-source license upon or following the v1.0 / final release. Until an
+official license change is committed to the upstream repository by the Project
+Owner, all rights remain reserved under these terms.
+
+4. Clean-Room & Contribution Terms
+All contributions submitted to the upstream repository are governed by
+CONTRIBUTING.md, including the Contributor License Grant therein.
+
+5. Disclaimer of Warranty
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

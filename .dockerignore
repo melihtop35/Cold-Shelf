@@ -1,0 +1,9 @@
+target/
+node_modules/
+dist/
+.git/
+*.iso
+*.tar.zst
+*.tar.zst.*
+src-tauri/gen/
+src-tauri/target/

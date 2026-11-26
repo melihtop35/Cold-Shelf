@@ -1,0 +1,20 @@
+[package]
+name = "coldshelf-app"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+publish = false
+description = "Tauri v2 desktop and console shell for ColdShelf."
+
+[lib]
+name = "coldshelf_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+coldshelf-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = [] }
