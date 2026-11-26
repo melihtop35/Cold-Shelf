@@ -2,7 +2,7 @@
   "app": {
     "name": "ColdShelf",
     "tagline": "Dijitalden Fiziksele Oyun Koruma ve Soğuk Depolama Stüdyosu",
-    "phaseBadge": "Faz 2",
+    "phaseBadge": "Faz 2.5",
     "runtimeTauri": "Tauri Masaüstü",
     "runtimeBrowser": "Tarayıcı Önizleme",
     "specLabel": "Arşiv Şeması v{{version}}",
@@ -46,6 +46,26 @@
     "errorPrefix": "Hata",
     "unknown": "Bilinmiyor"
   },
+  "stats": {
+    "gamesOnShelf": "Fiziksel Raftaki Oyunlar",
+    "compressionSavings": "Sıkıştırma Kazancı",
+    "savingsDetail": "{{raw}} Özgün -> {{compressed}} Fiziksel ({{saved}} Tasarruf)",
+    "shelfHealth": "Raf Sağlığı ve Eşlik",
+    "healthDetail": "{{verified}} / {{total}} doğrulanmış arşiv",
+    "noArchivesYet": "Henüz fiziksel rafta arşiv kaydı yok"
+  },
+  "ritual": {
+    "mediaDetected": "Fiziksel Medya Algılandı",
+    "catalogBadge": "COLDSHELF MEDYA RİTÜELİ",
+    "volumeLabel": "Disk / Birim {{index}} / {{total}}",
+    "sizeSummary": "{{raw}} Özgün -> {{compressed}} Paketli",
+    "parityProtected": "BLAKE3 ve Eşlik Hazır",
+    "restoreCta": "SSD'ye Geri Yükle",
+    "verifyHealthCta": "Sağlığı Doğrula",
+    "dismissCta": "Kapat",
+    "keyboardHint": "Geri yüklemek için Enter'a veya kapatmak için Escape / B tuşuna basın",
+    "previewButton": "Konsol Ritüelini Önizle"
+  },
   "views": {
     "library": {
       "title": "Birleşik Oyun Kütüphanesi",
@@ -75,7 +95,27 @@
       "archiveDisabledHint": "Arşivlemek için oyunu bilgisayara kurun",
       "emptyTitle": "Eşleşen Oyun Bulunamadı",
       "emptyDescription": "Ayarlar ve Hesaplar bölümünden mağaza yolları ekleyin veya hesap bağlayın.",
-      "buildLabel": "Derleme {{version}}"
+      "buildLabel": "Derleme {{version}}",
+      "modeGrid": "Kart Görünümü",
+      "modeShelf": "3B Fiziksel Raf"
+    },
+    "shelf": {
+      "emptyTitle": "Fiziksel Raf Henüz Boş",
+      "emptyBody": "3B kutu sırtını incelemek için kurulu bir oyunu çıkarılabilir diske veya Split ISO'ya arşivleyin.",
+      "flipToBack": "Arka Yüze Çevir",
+      "flipToFront": "Ön Kapağa Çevir",
+      "catalogNumber": "Katalog #",
+      "rawVsCompressed": "Özgün -> Fiziksel",
+      "compressionRatio": "Oran",
+      "archivedDate": "Arşiv Tarihi",
+      "mediaType": "Medya",
+      "healthStatusSummary": "Doğrulanmış ve Kataloglanmış",
+      "volumeTag": "{{count}} birim",
+      "restoreAction": "SSD'ye Geri Yükle",
+      "printArtAction": "Kutu Kapağı Yazdır",
+      "healthCheckAction": "Sağlık Taraması",
+      "closeInspector": "3B İncelemeyi Kapat",
+      "keyboardHint": "Sırtlar arasında Sol/Sağ ok veya D-pad ile gezinin, incelemek için Enter/A tuşuna basın"
     },
     "media": {
       "title": "Depolama Aygıtları ve Soğuk Medya",
@@ -118,6 +158,14 @@
       "subtitle": "Akıllı Medya Danışmanı bağlı çıkarılabilir medyalar arasından en uygun diski otomatik önerir veya bölünmüş Disk1.iso / Disk2.iso kalıpları üretir.",
       "selectGamePrompt": "Önce Birleşik Kütüphane'den kurulu bir oyun seçin veya aşağıdan seçin:",
       "selectedGame": "Seçili Oyun",
+      "changeGameButton": "Oyunu Değiştir",
+      "backToLibraryButton": "Kütüphaneye Dön",
+      "switchGameLabel": "Hızlı Oyun Değiştir",
+      "missingInstallPathError": "Seçili oyunun yerel kurulum klasör yolu bulunamadı.",
+      "extrasSectionTitle": "Ekstraları Dahil Et (Kılavuzlar / Haritalar / Ekran Görüntüleri / Kayıtlar)",
+      "extrasPlaceholder": "PDF kılavuz, harita görseli veya save zip yolu girin...",
+      "extrasAddButton": "Ekstra Dosya Ekle",
+      "extrasEmpty": "Henüz isteğe bağlı ekstra dosya eklenmedi.",
       "analyzeButton": "En Uygun Medya Danışmanını Yenile",
       "advisorTitle": "Akıllı Medya Danışmanı ve En Uygun Bağlı Medya",
       "originalSize": "Özgün Boyut",
@@ -172,7 +220,13 @@
       "swapConfirmButton": "Geri Yüklemeye Devam Et",
       "completedTitle": "Geri Yükleme Tamamlandı ve Doğrulandı",
       "completedBody": "{{files}} doğrulanmış dosya {{dest}} konumuna geri yüklendi.",
-      "launchValidate": "Steam Doğrulama Bağlantısını Aç"
+      "launchValidate": "Steam Doğrulama Bağlantısını Aç",
+      "extrasTitle": "Kutu İçi Kılavuz ve Ekstralar Görüntüleyici",
+      "browseExtrasToggle": "Kutu Kılavuzu ve Ekstralara Göz At ({{count}})",
+      "extrasEmpty": "Bu birimin içinde kılavuz, harita veya kapak görseli bulunamadı.",
+      "prevExtra": "Önceki ekstra",
+      "nextExtra": "Sonraki ekstra",
+      "pdfPreviewHint": "Fiziksel birimden yüklenen gömülü PDF kılavuz önizlemesi."
     },
     "print": {
       "title": "A4 Baskı ve Kutu Tasarım Stüdyosu",
@@ -215,6 +269,11 @@
       "amazonPathsLabel": "Amazon Games SQL Klasörleri (satır başına bir yol)",
       "tempDirLabel": "Geçici Çalışma Klasörü",
       "compressionLabel": "Varsayılan Zstd Sıkıştırma Düzeyi ({{level}})",
+      "experienceSection": "Konsol Atmosferi ve Ses",
+      "ambientLightingLabel": "Dinamik Ortam Işığı (Uyarlanabilir Palet)",
+      "ambientLightingHint": "Seçili oyun kapağına göre stüdyo arka plan parıltısını ve aktif kenarlıkları uyarlar.",
+      "soundEffectsLabel": "Arayüz Ses Efektleri (Web Audio)",
+      "soundEffectsHint": "Fiziksel medya takıldığında sentezlenmiş kaset/disk oturma sesi çalar.",
       "saveButton": "Ayarları Kaydet",
       "savedToast": "Ayarlar kaydedildi.",
       "accounts": {

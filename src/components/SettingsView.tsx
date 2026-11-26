@@ -36,6 +36,8 @@ export function SettingsView({ settings, onSettingsSaved, onLibraryChanged }: Se
   const [amazonText, setAmazonText] = useState(settings.amazonPaths.join("\n"));
   const [tempDir, setTempDir] = useState(settings.tempDir);
   const [compressionLevel, setCompressionLevel] = useState(settings.defaultCompressionLevel);
+  const [ambientLighting, setAmbientLighting] = useState(settings.dynamicAmbientLighting ?? true);
+  const [soundEffects, setSoundEffects] = useState(settings.uiSoundEffects ?? true);
   const [savedToast, setSavedToast] = useState(false);
 
   const [oauthUrls, setOauthUrls] = useState<OAuthConfigUrls | null>(null);
@@ -55,6 +57,8 @@ export function SettingsView({ settings, onSettingsSaved, onLibraryChanged }: Se
     setAmazonText(settings.amazonPaths.join("\n"));
     setTempDir(settings.tempDir);
     setCompressionLevel(settings.defaultCompressionLevel);
+    setAmbientLighting(settings.dynamicAmbientLighting ?? true);
+    setSoundEffects(settings.uiSoundEffects ?? true);
   }, [settings]);
 
   useEffect(() => {
@@ -79,6 +83,8 @@ export function SettingsView({ settings, onSettingsSaved, onLibraryChanged }: Se
       amazonPaths: splitLines(amazonText),
       tempDir: tempDir.trim() || settings.tempDir,
       defaultCompressionLevel: compressionLevel,
+      dynamicAmbientLighting: ambientLighting,
+      uiSoundEffects: soundEffects,
     });
     onSettingsSaved(updated);
     setSavedToast(true);
@@ -230,6 +236,44 @@ export function SettingsView({ settings, onSettingsSaved, onLibraryChanged }: Se
                 className="w-full accent-sky-500"
               />
             </label>
+
+            <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+              <p className="text-xs font-semibold text-white">
+                {t("views.settings.experienceSection")}
+              </p>
+              <label className="flex items-start gap-2.5 text-xs text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={ambientLighting}
+                  onChange={(e) => setAmbientLighting(e.target.checked)}
+                  className="mt-0.5 accent-sky-500"
+                />
+                <span>
+                  <span className="block font-medium">
+                    {t("views.settings.ambientLightingLabel")}
+                  </span>
+                  <span className="text-[11px] text-slate-400">
+                    {t("views.settings.ambientLightingHint")}
+                  </span>
+                </span>
+              </label>
+              <label className="flex items-start gap-2.5 text-xs text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={soundEffects}
+                  onChange={(e) => setSoundEffects(e.target.checked)}
+                  className="mt-0.5 accent-sky-500"
+                />
+                <span>
+                  <span className="block font-medium">
+                    {t("views.settings.soundEffectsLabel")}
+                  </span>
+                  <span className="text-[11px] text-slate-400">
+                    {t("views.settings.soundEffectsHint")}
+                  </span>
+                </span>
+              </label>
+            </div>
 
             <div className="flex items-center gap-3">
               <button

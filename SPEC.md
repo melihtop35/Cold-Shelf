@@ -1,7 +1,7 @@
 # ColdShelf Archive & Multi-Volume Format Specification (`SPEC.md`)
 
-**Specification Version:** `1.0`  
-**Status:** Frozen for Phase 0/1 MVP Implementation  
+**Specification Version:** `1.1` (backward-compatible extension over `1.0`)  
+**Status:** Active for Phase 0–2.5 Implementation  
 
 ---
 
@@ -41,7 +41,10 @@ Every volume MUST contain a `coldshelf.toml` at its root so ColdShelf can identi
 ├── .coldshelf/
 │   ├── checksums.b3                 # Full game file checksums (always on Volume 1)
 │   ├── volumes.b3                   # Full multi-volume chunk checksums (always on Volume 1)
-│   └── store_snapshot/              # Preserved store manifest files (always on Volume 1)
+│   ├── store_snapshot/              # Preserved store manifest files (always on Volume 1)
+│   ├── artwork/                     # Optional cached cover/hero/logo art (Phase 2.3)
+│   ├── parity/                      # Optional Reed-Solomon GF(2^8) parity shards (Phase 2.4)
+│   └── extras/                      # Optional user-included manuals, maps, screenshots, save zips (v1.1 / Phase 2.5)
 └── payload/
     ├── data.tar.zst.001
     └── data.tar.zst.002             # One or more <= 2 GiB chunks fitting this volume
@@ -101,7 +104,7 @@ All keys use `snake_case`. Timestamps use UTC RFC 3339. Byte counts are unsigned
 | `store_manifest.format` | `string` | Yes | One of `"steam_acf"`, `"gog_info"`, `"epic_item"`, `"amazon_sqlite"`, `"manual_none"`. |
 | `store_manifest.snapshot_files` | `string[]` | Yes | Relative paths inside `.coldshelf/store_snapshot/` (empty array if none). |
 | `[store_manifest.metadata]` | `table<string,string>` | Yes | Key-value snapshot for store restoration (e.g. Steam `appid`, `installdir`, `buildid`). |
-| **`[extensions]`** | `table` | No | Reserved namespace for Phase 2/3 (`par2`, `artwork`, `rfid`). |
+| **`[extensions]`** | `table` | No | Optional v1.1+ extension namespace (e.g. `[[extensions.extras]]` for `.coldshelf/extras/` entries: `relative_path`, `file_name`, `size_bytes`, `mime_type`, `blake3`). |
 
 ### 3.2 Concrete Example (`coldshelf.toml`)
 
@@ -217,7 +220,7 @@ Before packing, `coldshelf-core` evaluates total directory size and estimates Zs
 
 1. **Discovery:** Any directory, removable drive root, or mounted ISO containing `coldshelf.toml` at its root is recognized as a ColdShelf volume.
 2. **Pre-Restore Validation:**
-   - Parse `coldshelf.toml`, confirm `spec_version == "1.0"`.
+   - Parse `coldshelf.toml`, confirm `spec_version` is supported (`"1.0"` or `"1.1"`).
    - Require Volume 1 first (to read `.coldshelf/checksums.b3`, `.coldshelf/volumes.b3`, and `store_snapshot/`), or prompt the user to insert `Disk 1` / `Volume 1` if another disc was inserted first.
 3. **Streaming Verification & Extraction:**
    - Verify each chunk's `size_bytes` and `blake3` before feeding it into the streaming `zstd -> tar` decoder.

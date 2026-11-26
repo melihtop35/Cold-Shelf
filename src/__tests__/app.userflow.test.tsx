@@ -1,0 +1,397 @@
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../i18n";
+import i18n from "../i18n";
+
+const eventHandlers = new Map<string, (event: { payload: unknown }) => void>();
+
+const mockInvoke = vi.fn();
+const mockListen = vi.fn(
+  async (eventName: string, cb: (event: { payload: unknown }) => void) => {
+    eventHandlers.set(eventName, cb);
+    return () => {
+      eventHandlers.delete(eventName);
+    };
+  },
+);
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: (cmd: string, args?: unknown) => mockInvoke(cmd, args),
+}));
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: (eventName: string, cb: (event: { payload: unknown }) => void) =>
+    mockListen(eventName, cb),
+}));
+
+import { App } from "../App";
+
+const SAMPLE_UNIFIED_GAMES = [
+  {
+    title: "Portal 2",
+    store: "steam",
+    storeAppId: "620",
+    buildVersion: "14289103",
+    installPath: "C:\\Steam\\steamapps\\common\\Portal 2",
+    installDirName: "Portal 2",
+    executableRelPath: "portal2.exe",
+    sizeBytes: 12_000_000_000,
+    platform: "windows",
+    status: { installed: true, archivedOnShelf: false, ownedCloudOnly: false },
+    shelfArchives: [],
+    installedGame: {
+      title: "Portal 2",
+      store: "steam",
+      storeAppId: "620",
+      buildVersion: "14289103",
+      installPath: "C:\\Steam\\steamapps\\common\\Portal 2",
+      installDirName: "Portal 2",
+      executableRelPath: "portal2.exe",
+      sizeBytes: 12_000_000_000,
+      platform: "windows",
+    },
+  },
+  {
+    title: "10 Second Ninja X",
+    store: "amazon",
+    storeAppId: "ninja-10s",
+    buildVersion: "1.0.2",
+    installPath: "C:\\Amazon Games\\Library\\10 Second Ninja X",
+    installDirName: "10 Second Ninja X",
+    executableRelPath: "Ninja.exe",
+    sizeBytes: 250_000_000,
+    platform: "windows",
+    status: { installed: true, archivedOnShelf: true, ownedCloudOnly: false },
+    shelfArchives: [
+      {
+        archiveId: "arch-ninja-001",
+        store: "amazon",
+        storeAppId: "ninja-10s",
+        title: "10 Second Ninja X",
+        buildVersion: "1.0.2",
+        mediaLabel: "USB_8GB",
+        shelfId: "SHELF-A1",
+        volumeCount: 1,
+        originalSizeBytes: 250_000_000,
+        compressedSizeBytes: 140_000_000,
+        archivePath: "G:\\ColdShelf\\10-second-ninja-x",
+        archivedAt: "2026-11-26T12:00:00Z",
+      },
+    ],
+    installedGame: {
+      title: "10 Second Ninja X",
+      store: "amazon",
+      storeAppId: "ninja-10s",
+      buildVersion: "1.0.2",
+      installPath: "C:\\Amazon Games\\Library\\10 Second Ninja X",
+      installDirName: "10 Second Ninja X",
+      executableRelPath: "Ninja.exe",
+      sizeBytes: 250_000_000,
+      platform: "windows",
+    },
+  },
+];
+
+describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
+  beforeEach(async () => {
+    eventHandlers.clear();
+    mockInvoke.mockReset();
+    mockListen.mockClear();
+    await i18n.changeLanguage("en");
+    (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {};
+
+    mockInvoke.mockImplementation(async (cmd: string, args: Record<string, unknown> = {}) => {
+      switch (cmd) {
+        case "get_app_info":
+          return {
+            name: "ColdShelf",
+            version: "0.1.0",
+            coreVersion: "0.1.0",
+            specVersion: "1.0",
+            platform: "windows",
+          };
+        case "get_settings":
+          return {
+            language: "en",
+            steamPaths: [],
+            gogPaths: [],
+            epicPaths: [],
+            amazonPaths: [],
+            manualGames: [],
+            tempDir: "C:\\Temp\\coldshelf",
+            defaultCompressionLevel: 6,
+            linkedAccounts: [],
+            dynamicAmbientLighting: true,
+            uiSoundEffects: true,
+          };
+        case "save_settings":
+          return args.settings;
+        case "get_unified_library":
+          return SAMPLE_UNIFIED_GAMES;
+        case "get_catalog_stats_cmd":
+          return {
+            archivedCount: 1,
+            totalOriginalBytes: 250_000_000,
+            totalCompressedBytes: 140_000_000,
+            totalSavedBytes: 110_000_000,
+            verifiedOrParityCount: 1,
+            healthPct: 100,
+          };
+        case "list_storage_devices":
+          return [
+            {
+              mountPath: "C:\\",
+              label: "System NVMe",
+              fileSystem: "NTFS",
+              busType: "nvme",
+              osDriveType: "fixed",
+              isRemovableMedia: false,
+              partitionClass: "standard_data",
+              freeBytes: 500_000_000_000,
+              totalBytes: 1_000_000_000_000,
+              eligibility: "blocked_internal_fixed",
+              eligibilityReason: "Internal fixed bus",
+              manifest: null,
+            },
+            {
+              mountPath: "E:\\",
+              label: "USB-128",
+              fileSystem: "exFAT",
+              busType: "usb",
+              osDriveType: "removable",
+              isRemovableMedia: true,
+              partitionClass: "standard_data",
+              freeBytes: 100_000_000_000,
+              totalBytes: 120_000_000_000,
+              eligibility: "eligible_removable",
+              eligibilityReason: "Removable USB target",
+              manifest: null,
+            },
+          ];
+        case "recommend_best_fit_cmd":
+          return {
+            advisor: {
+              originalBytes: 12_000_000_000,
+              fileCount: 400,
+              estimatedCompressedBytes: 7_500_000_000,
+              estimatedRatio: 0.625,
+              recommendations: [
+                {
+                  preset: "single_drive",
+                  label: "USB Drive",
+                  unitsRequired: 1,
+                  fitsComfortably: true,
+                  isOptical: false,
+                },
+              ],
+            },
+            requiredBytesWithMargin: 8_400_000_000,
+            recommendedMountPath: "E:\\",
+            recommendedLabel: "USB-128",
+            fallbackReason: null,
+            candidates: [],
+          };
+        case "inspect_coldshelf_media":
+          return {
+            spec_version: "1.0",
+            archive_id: "arch-ninja-001",
+            created_at: "2026-11-26T12:00:00Z",
+            created_by: "coldshelf-core/0.1.0",
+            game: {
+              title: "10 Second Ninja X",
+              store: "amazon",
+              store_app_id: "ninja-10s",
+              build_version: "1.0.2",
+              original_install_dir: "10 Second Ninja X",
+              platform: "windows",
+            },
+            archive: {
+              original_size_bytes: 250_000_000,
+              compressed_size_bytes: 140_000_000,
+              file_count: 120,
+              compression_algo: "zstd",
+              compression_level: 6,
+              checksum_algo: "blake3",
+              stream_blake3: "a".repeat(64),
+              read_only: true,
+            },
+            volume: {
+              index: 1,
+              total: 1,
+              media_preset: "single_drive",
+              chunks: [],
+            },
+            store_manifest: {
+              format: "amazon_sqlite",
+              snapshot_files: [],
+              metadata: {},
+            },
+          };
+        case "list_archive_extras_cmd":
+          return [
+            {
+              relativePath: ".coldshelf/extras/manual_notes.txt",
+              fileName: "manual_notes.txt",
+              sizeBytes: 24,
+              mimeType: "text/plain; charset=utf-8",
+              blake3: "b".repeat(64),
+            },
+          ];
+        case "read_archive_extra_preview_cmd":
+          return {
+            relativePath: ".coldshelf/extras/manual_notes.txt",
+            mimeType: "text/plain; charset=utf-8",
+            sizeBytes: 24,
+            textContent: "Secret Level Code: UP-DOWN",
+            dataUrl: null,
+          };
+        case "has_steamgriddb_key_cmd":
+          return false;
+        case "get_oauth_urls":
+          return {
+            gogAuthUrl: "https://auth.gog.com/",
+            epicAuthUrl: "https://www.epicgames.com/id/login",
+          };
+        default:
+          return null;
+      }
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+  });
+
+  it("Flow 1: ArchiveWizard passes non-empty gamePath to recommend_best_fit_cmd, supports Change Game, Back to Library, and Extras", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await screen.findByText("Portal 2");
+    const portalCard = screen.getByText("Portal 2").closest("article");
+    expect(portalCard).not.toBeNull();
+    await user.click(
+      within(portalCard!).getByRole("button", { name: /Archive to Cold Storage/i }),
+    );
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("recommend_best_fit_cmd", {
+        gamePath: "C:\\Steam\\steamapps\\common\\Portal 2",
+        compressionLevel: 6,
+      });
+    });
+
+    // Verify Extras picker works inside ArchiveWizard
+    const extrasInput = await screen.findByPlaceholderText(
+      /Enter path to PDF manual, map image, or save zip/i,
+    );
+    await user.type(extrasInput, "C:\\Docs\\manual.pdf");
+    await user.click(screen.getByRole("button", { name: /Add Extra File/i }));
+    expect(screen.getByText("C:\\Docs\\manual.pdf")).toBeInTheDocument();
+
+    // Verify user is NEVER trapped: Change Game reveals picker, then Back to Library returns
+    await user.click(screen.getByRole("button", { name: /Change Game/i }));
+    expect(
+      screen.getByText(/Select an installed game from Unified Library first/i),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Back to Library/i }));
+    await screen.findByRole("heading", { name: "Unified Games Library" });
+  });
+
+  it("Flow 2: Displays Collector Stats Hero Strip, 3D Physical Shelf spines, case flip, and opens Print Studio", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await screen.findByText("Games on Physical Shelf");
+    expect(screen.getByText("100%")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /3D Physical Shelf/i }));
+    const spine = await screen.findByRole("button", { name: "10 Second Ninja X" });
+    await user.click(spine);
+
+    await screen.findByRole("button", { name: /Flip to Back Specs/i });
+    await user.click(screen.getByRole("button", { name: /Flip to Back Specs/i }));
+    expect(screen.getByRole("button", { name: /Flip to Front Cover/i })).toBeInTheDocument();
+
+    const inspector = screen.getByRole("region", { name: "10 Second Ninja X" });
+    await user.click(within(inspector).getByRole("button", { name: /Print Box Art/i }));
+    await screen.findByRole("heading", { name: "A4 Print & Box Art Studio" });
+  });
+
+  it("Flow 3 & 4: Triggers Cinematic Media Ritual overlay on mount event, transitions to Restore Wizard, and previews In-Box Extras", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await waitFor(() => {
+      expect(eventHandlers.has("coldshelf://media-mounted")).toBe(true);
+    });
+
+    act(() => {
+      eventHandlers.get("coldshelf://media-mounted")?.({
+        payload: {
+          mountPath: "G:\\ColdShelf\\10-second-ninja-x",
+          label: "USB_8GB",
+          fileSystem: "FAT32",
+          busType: "usb",
+          osDriveType: "removable",
+          isRemovableMedia: true,
+          partitionClass: "standard_data",
+          freeBytes: 5_000_000_000,
+          totalBytes: 8_000_000_000,
+          eligibility: "eligible_removable",
+          eligibilityReason: "Removable USB drive",
+          manifest: {
+            archiveId: "arch-ninja-001",
+            gameTitle: "10 Second Ninja X",
+            store: "amazon",
+            buildVersion: "1.0.2",
+            volumeIndex: 1,
+            totalVolumes: 1,
+            originalSizeBytes: 250_000_000,
+            compressedSizeBytes: 140_000_000,
+          },
+        },
+      });
+    });
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Physical Media Detected");
+    expect(dialog).toHaveTextContent("10 Second Ninja X");
+
+    await user.click(within(dialog).getByRole("button", { name: /Restore to SSD/i }));
+    await screen.findByRole("heading", { name: "Restore Wizard" });
+
+    await user.click(screen.getByRole("button", { name: /Load Manifest/i }));
+    await screen.findByText("Secret Level Code: UP-DOWN");
+  });
+
+  it("Flow 5: Persists Dynamic Ambient Lighting and UI Sound Effects toggles and switches EN/TR", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole("button", { name: /Settings & Accounts/i }));
+    const ambientCheckbox = await screen.findByRole("checkbox", {
+      name: /Dynamic Ambient Lighting/i,
+    });
+    expect(ambientCheckbox).toBeChecked();
+    await user.click(ambientCheckbox);
+
+    await user.click(screen.getByRole("button", { name: /Save Settings/i }));
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "save_settings",
+        expect.objectContaining({
+          settings: expect.objectContaining({
+            dynamicAmbientLighting: false,
+            uiSoundEffects: true,
+          }),
+        }),
+      );
+    });
+
+    await user.click(screen.getByRole("button", { name: "Türkçe" }));
+    await screen.findByText("Ayarlar ve Bağlı Hesaplar");
+  });
+});

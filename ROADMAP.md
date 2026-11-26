@@ -98,6 +98,14 @@
 - [x] **Writable Media Sync-Back:** Update writable physical media (`coldshelf-core::syncback` for USB/SD/HDD) after store patches and refresh `coldshelf.toml` + `checksums.b3`.
 - [x] **Reed-Solomon GF(2^8) Parity Recovery & Shelf Health Scanner:** Generate configurable recovery parity blocks (`coldshelf-core::parity`) and detect/repair bit-rot on aging removable media.
 
+### Phase 2.5 — Console Experience & Visual Polish ("Görsel Şölen")
+- [x] **2.5.1 Collector & Preservation Stats Hero Strip:** Display archived game count, raw-vs-compressed storage savings, and shelf parity/verification health percentage at the top of the Library/Shelf view.
+- [x] **2.5.2 Dynamic Ambient Atmosphere:** Extract dominant/accent RGB colors via offscreen HTML5 Canvas (`src/utils/ambientPalette.ts`) and animate CSS ambient variables with a Settings toggle.
+- [x] **2.5.3 Cinematic "Media Inserted" Console Ritual Overlay:** Full-screen blurred backdrop, 3D tilt-reactive cover card, synthesized Web Audio lock-in chime (`src/utils/soundFx.ts`), and keyboard/gamepad Restore CTA triggered on `coldshelf://media-mounted`.
+- [x] **2.5.4 Interactive 3D Virtual Shelf View:** Side-by-side ColdShelf game spines with keyboard/gamepad focus, CSS 3D `rotateY` front/spine/back Case Inspector, and quick Restore / Print Box Art / Health Check actions.
+- [x] **2.5.5 In-Box Manual & Extras Support (`.coldshelf/extras/`):** Pack optional PDF manuals, maps, screenshots, notes, and save backups into `.coldshelf/extras/` (`coldshelf.toml` v1.1 `[extensions.extras]`) and browse them during `RestoreWizard` extraction.
+- [x] **Archive Wizard Fixes & Strict UI User-Flow Test Suite:** Fix `GameEntry` serde camelCase (`installPath` -> `gamePath`), add Change Game / Back to Library navigation, and cover real user journeys + i18n parity with Vitest + Testing Library.
+
 ---
 
 ## Phase 3 — Hardware Ecosystem & Direct Optical Burning *(DO NOT IMPLEMENT YET)*

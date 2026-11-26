@@ -1,5 +1,5 @@
 import { CheckCircle2, FileDown, Image as ImageIcon, Printer } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   fetchGameArtwork,
@@ -15,6 +15,7 @@ import {
 interface PrintStudioViewProps {
   games: UnifiedGameEntry[];
   defaultTempDir: string;
+  initialGame?: UnifiedGameEntry | null;
 }
 
 const TEMPLATES: CaseTemplate[] = [
@@ -35,7 +36,7 @@ function buildDefaultPdfPath(baseDir: string, title: string, template: CaseTempl
   return `${root}${sep}${slug}-${template}-a4.pdf`;
 }
 
-export function PrintStudioView({ games, defaultTempDir }: PrintStudioViewProps) {
+export function PrintStudioView({ games, defaultTempDir, initialGame }: PrintStudioViewProps) {
   const { t } = useTranslation();
   const [selectedKey, setSelectedKey] = useState("");
   const [title, setTitle] = useState("Portal 2");
@@ -55,6 +56,26 @@ export function PrintStudioView({ games, defaultTempDir }: PrintStudioViewProps)
   const [generating, setGenerating] = useState(false);
   const [result, setResult] = useState<PrintCaseResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!initialGame) return;
+    const key = `${initialGame.store}:${initialGame.storeAppId}`;
+    const firstShelf = initialGame.shelfArchives[0];
+    setSelectedKey(key);
+    setTitle(initialGame.title);
+    setStore(initialGame.store);
+    setAppId(initialGame.storeAppId);
+    setBuildVersion(
+      initialGame.installedGame?.buildVersion ??
+        firstShelf?.buildVersion ??
+        initialGame.buildVersion ??
+        "1.0",
+    );
+    setArchiveId(firstShelf?.archiveId ?? "");
+    setTotalVolumes(firstShelf?.volumeCount ?? 1);
+    setVolumeIndex(1);
+    setOutputPdfPath(buildDefaultPdfPath(defaultTempDir, initialGame.title, template));
+  }, [initialGame, defaultTempDir, template]);
 
   function handleSelectGame(key: string) {
     setSelectedKey(key);

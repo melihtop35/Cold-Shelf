@@ -42,15 +42,17 @@ pub use advisor::{
 pub use archive::{pack_archive, ArchiveJobOptions, PackResult};
 pub use catalog::ColdShelfCatalog;
 pub use error::{ColdShelfError, Result};
-pub use manifest::{ArchiveManifest, SPEC_VERSION};
+pub use manifest::{ArchiveManifest, ManifestExtensions, SPEC_VERSION};
 pub use model::{
-    ArchiveManifestSummary, ArchiveSummary, ChunkEntry, GameEntry, GameLibraryStatus, GameMetadata,
-    MediaPreset, OwnedCloudGame, Platform, ProgressReporter, ShelfArchiveRecord, StoreKind,
-    StoreManifestFormat, StoreManifestRef, UnifiedGameEntry, VolumeInfo, MAX_CHUNK_BYTES,
+    ArchiveManifestSummary, ArchiveSummary, CatalogStats, ChunkEntry, ExtraFileEntry, GameEntry,
+    GameLibraryStatus, GameMetadata, MediaPreset, OwnedCloudGame, Platform, ProgressReporter,
+    ShelfArchiveRecord, StoreKind, StoreManifestFormat, StoreManifestRef, UnifiedGameEntry,
+    VolumeInfo, MAX_CHUNK_BYTES,
 };
 pub use restore::{
-    inspect_volume, restore_archive, verify_archive, RestoreJobOptions, RestoreResult,
-    SiblingOnlyVolumeProvider, VerifyReport, VolumeProvider,
+    encode_base64, inspect_volume, list_archive_extras, read_archive_extra_bytes, restore_archive,
+    verify_archive, RestoreJobOptions, RestoreResult, SiblingOnlyVolumeProvider, VerifyReport,
+    VolumeProvider,
 };
 pub use storage::{
     assert_eligible_archive_target, list_classified_storage_volumes, ClassifiedStorageVolume,

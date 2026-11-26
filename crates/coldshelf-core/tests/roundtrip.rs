@@ -1,9 +1,9 @@
 use coldshelf_core::{
-    advise_media, apply_sync_back, compute_sync_diff, inspect_volume, pack_archive,
-    repair_shelf_volume, restore_archive, scan_games_isolated, scan_shelf_health, verify_archive,
-    ArchiveJobOptions, ColdShelfError, GameEntry, ManualAdapter, ManualGameSpec, MediaPreset,
-    Platform, RestoreJobOptions, ScanConfig, ShelfHealthStatus, SiblingOnlyVolumeProvider,
-    StoreKind, VolumeProvider,
+    advise_media, apply_sync_back, compute_sync_diff, inspect_volume, list_archive_extras,
+    pack_archive, read_archive_extra_bytes, repair_shelf_volume, restore_archive,
+    scan_games_isolated, scan_shelf_health, verify_archive, ArchiveJobOptions, ColdShelfError,
+    GameEntry, ManualAdapter, ManualGameSpec, MediaPreset, Platform, RestoreJobOptions, ScanConfig,
+    ShelfHealthStatus, SiblingOnlyVolumeProvider, StoreKind, VolumeProvider,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -97,6 +97,7 @@ fn single_volume_steam_roundtrip_writes_acf_and_matches_bytes() {
             compression_level: 3,
             emit_iso: false,
             parity_redundancy_pct: None,
+            extra_files: Vec::new(),
         },
         None,
         None,
@@ -176,6 +177,7 @@ fn multi_volume_and_split_iso_roundtrip_and_corruption_detection() {
             compression_level: 1,
             emit_iso: true,
             parity_redundancy_pct: None,
+            extra_files: Vec::new(),
         },
         None,
         None,
@@ -237,6 +239,7 @@ fn multi_volume_and_split_iso_roundtrip_and_corruption_detection() {
             compression_level: 1,
             emit_iso: false,
             parity_redundancy_pct: None,
+            extra_files: Vec::new(),
         },
         None,
         None,
@@ -283,6 +286,7 @@ fn parity_pack_bitrot_repair_and_syncback_roundtrip() {
             compression_level: 3,
             emit_iso: false,
             parity_redundancy_pct: Some(20),
+            extra_files: Vec::new(),
         },
         None,
         None,
@@ -344,4 +348,103 @@ fn parity_pack_bitrot_repair_and_syncback_roundtrip() {
     .unwrap();
     assert_eq!(fs::read(restored.join("game.exe")).unwrap(), b"MZ-PATCHED-V2");
     assert_eq!(fs::read(restored.join("dlc_pack.bin")).unwrap(), b"BONUS-LEVEL-DATA");
+}
+
+#[test]
+fn extras_pack_list_preview_and_iso_roundtrip() {
+    let tmp = tempdir().unwrap();
+    let game_dir = tmp.path().join("ExtrasGame");
+    create_sample_game_tree(&game_dir);
+
+    let extras_src = tmp.path().join("extras_src");
+    fs::create_dir_all(&extras_src).unwrap();
+    let pdf_path = extras_src.join("manual.pdf");
+    let png_path = extras_src.join("world_map.png");
+    let txt_path = extras_src.join("hints.txt");
+    fs::write(&pdf_path, b"%PDF-1.4\n%Mock Manual\n%%EOF\n").unwrap();
+    fs::write(&png_path, b"\x89PNG\r\n\x1a\nFAKEPNG").unwrap();
+    fs::write(&txt_path, b"Up Up Down Down").unwrap();
+
+    let game = GameEntry {
+        title: "Extras Quest".to_owned(),
+        store: StoreKind::Manual,
+        store_app_id: "extras-quest".to_owned(),
+        build_version: "1.0".to_owned(),
+        install_path: game_dir.clone(),
+        install_dir_name: "ExtrasGame".to_owned(),
+        executable_rel_path: Some("game.exe".to_owned()),
+        size_bytes: 650_000,
+        platform: Platform::current(),
+    };
+
+    // 1. Loose folder archive with extras
+    let loose_out = tmp.path().join("loose_extras");
+    let loose = pack_archive(
+        &game,
+        &ArchiveJobOptions {
+            source_dir: game_dir.clone(),
+            output_dir: loose_out,
+            media_preset: MediaPreset::SingleDrive,
+            custom_volume_bytes: None,
+            max_chunk_bytes: None,
+            compression_level: 3,
+            emit_iso: false,
+            parity_redundancy_pct: None,
+            extra_files: vec![pdf_path.clone(), png_path.clone(), txt_path.clone()],
+        },
+        None,
+        None,
+    )
+    .unwrap();
+    let vol1 = &loose.output_paths[0];
+    let extras = list_archive_extras(vol1).unwrap();
+    assert_eq!(extras.len(), 3);
+    let (mime_pdf, pdf_bytes) = read_archive_extra_bytes(vol1, ".coldshelf/extras/manual.pdf").unwrap();
+    assert_eq!(mime_pdf, "application/pdf");
+    assert!(pdf_bytes.starts_with(b"%PDF-1.4"));
+    let (mime_txt, txt_bytes) = read_archive_extra_bytes(vol1, ".coldshelf/extras/hints.txt").unwrap();
+    assert_eq!(mime_txt, "text/plain; charset=utf-8");
+    assert_eq!(txt_bytes, b"Up Up Down Down");
+    assert!(read_archive_extra_bytes(vol1, "../coldshelf.toml").is_err());
+
+    verify_archive(vol1, &SiblingOnlyVolumeProvider, None, None).unwrap();
+
+    // 2. ISO archive with extras
+    let iso_out = tmp.path().join("iso_extras");
+    let iso_pack = pack_archive(
+        &game,
+        &ArchiveJobOptions {
+            source_dir: game_dir,
+            output_dir: iso_out,
+            media_preset: MediaPreset::SingleDrive,
+            custom_volume_bytes: None,
+            max_chunk_bytes: None,
+            compression_level: 1,
+            emit_iso: true,
+            parity_redundancy_pct: None,
+            extra_files: vec![pdf_path, png_path, txt_path],
+        },
+        None,
+        None,
+    )
+    .unwrap();
+    let iso1 = &iso_pack.output_paths[0];
+    let iso_extras = list_archive_extras(iso1).unwrap();
+    assert_eq!(iso_extras.len(), 3);
+    let (_mime, iso_png) = read_archive_extra_bytes(iso1, ".coldshelf/extras/world_map.png").unwrap();
+    assert_eq!(iso_png, b"\x89PNG\r\n\x1a\nFAKEPNG");
+
+    let restored_dir = tmp.path().join("restored_extras_iso");
+    restore_archive(
+        &RestoreJobOptions {
+            volume_one_path: iso1.clone(),
+            destination_dir: restored_dir,
+            verify_extracted_files: true,
+            register_with_store: false,
+        },
+        &SiblingOnlyVolumeProvider,
+        None,
+        None,
+    )
+    .unwrap();
 }

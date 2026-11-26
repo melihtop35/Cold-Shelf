@@ -1,25 +1,46 @@
-import { Archive, Cloud, Disc3, FolderPlus, HardDrive, RefreshCw, Search } from "lucide-react";
+import { Archive, Cloud, Disc3, FolderPlus, HardDrive, LayoutGrid, Library, RefreshCw, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   addManualGame,
   formatBytes,
+  type CatalogStats,
   type GameEntry,
   type StoreKind,
   type UnifiedGameEntry,
 } from "../types/ipc";
+import { ShelfView } from "./ShelfView";
+import { StatsHeroStrip } from "./StatsHeroStrip";
 
 type StatusFilter = "all" | "installed" | "shelf" | "cloud";
 
 interface LibraryViewProps {
   games: UnifiedGameEntry[];
+  stats: CatalogStats;
   loading: boolean;
+  soundEnabled: boolean;
   onRefresh: () => void;
   onArchiveGame: (game: GameEntry) => void;
+  onFocusGame: (title: string, store: StoreKind, appId: string) => void;
+  onRestoreArchivePath: (path: string) => void;
+  onPrintBoxArt: (game: UnifiedGameEntry) => void;
+  onInspectMediaPath: (path: string) => void;
 }
 
-export function LibraryView({ games, loading, onRefresh, onArchiveGame }: LibraryViewProps) {
+export function LibraryView({
+  games,
+  stats,
+  loading,
+  soundEnabled,
+  onRefresh,
+  onArchiveGame,
+  onFocusGame,
+  onRestoreArchivePath,
+  onPrintBoxArt,
+  onInspectMediaPath,
+}: LibraryViewProps) {
   const { t } = useTranslation();
+  const [viewMode, setViewMode] = useState<"grid" | "shelf">("grid");
   const [storeFilter, setStoreFilter] = useState<"all" | StoreKind>("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [search, setSearch] = useState("");
@@ -78,25 +99,58 @@ export function LibraryView({ games, loading, onRefresh, onArchiveGame }: Librar
 
   return (
     <div className="space-y-4">
+      <StatsHeroStrip stats={stats} />
+
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5">
-          {statusTabs.map((tab) => {
-            const active = statusFilter === tab;
-            return (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setStatusFilter(tab)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  active
-                    ? "bg-emerald-500 text-slate-950"
-                    : "border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800"
-                }`}
-              >
-                {t(`views.library.statusTabs.${tab}`)}
-              </button>
-            );
-          })}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex rounded-xl border border-slate-800 bg-slate-950 p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewMode("grid")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${
+                viewMode === "grid"
+                  ? "bg-sky-500 text-slate-950"
+                  : "text-slate-300 hover:text-white"
+              }`}
+            >
+              <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+              {t("views.library.modeGrid")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("shelf")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${
+                viewMode === "shelf"
+                  ? "bg-sky-500 text-slate-950"
+                  : "text-slate-300 hover:text-white"
+              }`}
+            >
+              <Library className="h-3.5 w-3.5" aria-hidden="true" />
+              {t("views.library.modeShelf")}
+            </button>
+          </div>
+
+          {viewMode === "grid" && (
+            <div className="flex flex-wrap gap-1.5">
+              {statusTabs.map((tab) => {
+                const active = statusFilter === tab;
+                return (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => setStatusFilter(tab)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      active
+                        ? "bg-emerald-500 text-slate-950"
+                        : "border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800"
+                    }`}
+                  >
+                    {t(`views.library.statusTabs.${tab}`)}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -229,7 +283,16 @@ export function LibraryView({ games, loading, onRefresh, onArchiveGame }: Librar
         </form>
       )}
 
-      {filtered.length === 0 ? (
+      {viewMode === "shelf" ? (
+        <ShelfView
+          games={games}
+          soundEnabled={soundEnabled}
+          onFocusGame={onFocusGame}
+          onRestoreArchivePath={onRestoreArchivePath}
+          onPrintBoxArt={onPrintBoxArt}
+          onInspectMediaPath={onInspectMediaPath}
+        />
+      ) : filtered.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 p-8 text-center">
           <p className="text-sm font-semibold text-white">{t("views.library.emptyTitle")}</p>
           <p className="mt-1 text-xs text-slate-400">{t("views.library.emptyDescription")}</p>
@@ -241,7 +304,8 @@ export function LibraryView({ games, loading, onRefresh, onArchiveGame }: Librar
             return (
               <article
                 key={`${game.store}-${game.storeAppId}-${game.installPath ?? "cloud"}`}
-                className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/70 p-4 transition hover:border-sky-500/40"
+                onMouseEnter={() => onFocusGame(game.title, game.store, game.storeAppId)}
+                className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/70 p-4 transition hover:border-[rgb(var(--ambient-primary)/0.45)]"
               >
                 <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">

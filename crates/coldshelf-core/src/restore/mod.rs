@@ -1,9 +1,10 @@
 //! Multi-volume verification, volume-swap state machine, and safe game restoration.
 
+use crate::archive::detect_mime_type;
 use crate::error::{ColdShelfError, Result};
 use crate::iso::reader::IsoImage;
 use crate::manifest::ArchiveManifest;
-use crate::model::ProgressReporter;
+use crate::model::{ExtraFileEntry, ProgressReporter};
 use crate::stores::{adapter_for, RestorePostAction};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -734,4 +735,121 @@ pub fn restore_archive(
         restored_files,
         post_action,
     })
+}
+
+const MAX_EXTRA_PREVIEW_BYTES: usize = 16 * 1024 * 1024;
+const BASE64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// Pure-Rust standard Base64 encoder for image and PDF preview data URLs.
+pub fn encode_base64(input: &[u8]) -> String {
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(BASE64_TABLE[((triple >> 18) & 0x3F) as usize] as char);
+        out.push(BASE64_TABLE[((triple >> 12) & 0x3F) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            BASE64_TABLE[((triple >> 6) & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            BASE64_TABLE[(triple & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+/// Lists optional user-supplied extras and embedded artwork bundled in Volume 1 or `Disk1.iso`.
+pub fn list_archive_extras(volume_one_path: &Path) -> Result<Vec<ExtraFileEntry>> {
+    let vol1 = VolumeSource::open_path(volume_one_path)?;
+    let manifest = vol1.read_manifest()?;
+
+    let mut entries = manifest.extensions.extras;
+    let mut seen: std::collections::HashSet<String> =
+        entries.iter().map(|e| e.relative_path.clone()).collect();
+
+    if let VolumeSource::Directory(ref dir) = vol1 {
+        for sub in ["extras", "artwork"] {
+            let sub_dir = dir.join(".coldshelf").join(sub);
+            if !sub_dir.is_dir() {
+                continue;
+            }
+            if let Ok(read_dir) = fs::read_dir(&sub_dir) {
+                for entry in read_dir.flatten() {
+                    let path = entry.path();
+                    if !path.is_file() {
+                        continue;
+                    }
+                    let Some(fname) = path.file_name().and_then(|s| s.to_str()) else {
+                        continue;
+                    };
+                    if sub == "artwork" && fname == "artwork.json" {
+                        continue;
+                    }
+                    let rel = format!(".coldshelf/{sub}/{fname}");
+                    if seen.insert(rel.clone()) {
+                        let bytes = fs::read(&path)?;
+                        entries.push(ExtraFileEntry {
+                            relative_path: rel,
+                            file_name: fname.to_owned(),
+                            size_bytes: bytes.len() as u64,
+                            mime_type: detect_mime_type(&path).to_owned(),
+                            blake3: blake3::hash(&bytes).to_hex().to_string(),
+                        });
+                    }
+                }
+            }
+        }
+    } else {
+        for candidate in [
+            ".coldshelf/artwork/cover.jpg",
+            ".coldshelf/artwork/cover.png",
+            ".coldshelf/artwork/hero.jpg",
+            ".coldshelf/artwork/logo.png",
+        ] {
+            if !seen.contains(candidate) {
+                if let Ok(bytes) = vol1.read_bytes(candidate) {
+                    let fname = candidate.rsplit('/').next().unwrap_or(candidate).to_owned();
+                    entries.push(ExtraFileEntry {
+                        relative_path: candidate.to_owned(),
+                        file_name: fname.clone(),
+                        size_bytes: bytes.len() as u64,
+                        mime_type: detect_mime_type(Path::new(&fname)).to_owned(),
+                        blake3: blake3::hash(&bytes).to_hex().to_string(),
+                    });
+                    seen.insert(candidate.to_owned());
+                }
+            }
+        }
+    }
+
+    Ok(entries)
+}
+
+/// Safely reads an extra or artwork file from `.coldshelf/extras/` or `.coldshelf/artwork/`
+/// inside a directory volume or `Disk1.iso`, rejecting path traversal and oversized previews.
+pub fn read_archive_extra_bytes(volume_one_path: &Path, relative_path: &str) -> Result<(String, Vec<u8>)> {
+    let normalized = sanitize_rel_str(relative_path)?;
+    if !normalized.starts_with(".coldshelf/extras/")
+        && !normalized.starts_with(".coldshelf/artwork/")
+    {
+        return Err(ColdShelfError::InvalidPath(format!(
+            "Extra preview path must live under .coldshelf/extras/ or .coldshelf/artwork/: '{normalized}'"
+        )));
+    }
+    let vol1 = VolumeSource::open_path(volume_one_path)?;
+    let bytes = vol1.read_bytes(&normalized)?;
+    if bytes.len() > MAX_EXTRA_PREVIEW_BYTES {
+        return Err(ColdShelfError::InvalidPath(format!(
+            "Extra file '{}' exceeds 16 MiB inline preview cap ({} bytes).",
+            normalized,
+            bytes.len()
+        )));
+    }
+    Ok((detect_mime_type(Path::new(&normalized)).to_owned(), bytes))
 }

@@ -172,6 +172,9 @@ enum Commands {
         /// Optional Reed-Solomon GF(2^8) bit-rot parity percentage (e.g. 10, 20).
         #[arg(long)]
         parity: Option<u8>,
+        /// Optional manual/map/screenshot/save files to bundle into `.coldshelf/extras/`.
+        #[arg(long = "extra")]
+        extra_files: Vec<PathBuf>,
     },
     /// Generate a 300 DPI print-ready A4 case insert or media sticker sheet PDF.
     PrintCase {
@@ -458,6 +461,7 @@ fn run() -> coldshelf_core::Result<()> {
             level,
             iso,
             parity,
+            extra_files,
         } => {
             let store_kind: StoreKind = store.into();
             let dir_name = source
@@ -504,6 +508,7 @@ fn run() -> coldshelf_core::Result<()> {
                     compression_level: level,
                     emit_iso: iso,
                     parity_redundancy_pct: parity,
+                    extra_files,
                 },
                 Some(&progress),
                 None,

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { ArchiveWizard } from "./components/ArchiveWizard";
 import { LanguageSwitcher } from "./components/LanguageSwitcher";
 import { LibraryView } from "./components/LibraryView";
+import { MediaRitualOverlay } from "./components/MediaRitualOverlay";
 import { MediaView } from "./components/MediaView";
 import { PrintStudioView } from "./components/PrintStudioView";
 import { RestoreWizard } from "./components/RestoreWizard";
@@ -11,18 +12,28 @@ import { SettingsView } from "./components/SettingsView";
 import { Sidebar, type NavSection } from "./components/Sidebar";
 import { useGamepad } from "./hooks/useGamepad";
 import {
+  fetchGameArtwork,
   getAppInfo,
+  getCatalogStats,
   getSettings,
   getUnifiedLibrary,
   isTauriRuntime,
   listStorageDevices,
+  readLocalImageDataUrl,
   subscribeEvent,
   type AppInfo,
   type AppSettings,
+  type CatalogStats,
   type GameEntry,
   type StorageDeviceDto,
+  type StoreKind,
   type UnifiedGameEntry,
 } from "./types/ipc";
+import {
+  applyAmbientPalette,
+  DEFAULT_AMBIENT_PALETTE,
+  extractAmbientPalette,
+} from "./utils/ambientPalette";
 
 const DEFAULT_SETTINGS: AppSettings = {
   language: "en",
@@ -34,6 +45,17 @@ const DEFAULT_SETTINGS: AppSettings = {
   tempDir: "",
   defaultCompressionLevel: 6,
   linkedAccounts: [],
+  dynamicAmbientLighting: true,
+  uiSoundEffects: true,
+};
+
+const EMPTY_STATS: CatalogStats = {
+  archivedCount: 0,
+  totalOriginalBytes: 0,
+  totalCompressedBytes: 0,
+  totalSavedBytes: 0,
+  verifiedOrParityCount: 0,
+  healthPct: 100,
 };
 
 export function App() {
@@ -42,11 +64,21 @@ export function App() {
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [unifiedGames, setUnifiedGames] = useState<UnifiedGameEntry[]>([]);
+  const [catalogStats, setCatalogStats] = useState<CatalogStats>(EMPTY_STATS);
   const [loadingGames, setLoadingGames] = useState(false);
   const [devices, setDevices] = useState<StorageDeviceDto[]>([]);
 
   const [selectedGameForArchive, setSelectedGameForArchive] = useState<GameEntry | null>(null);
   const [selectedSourceForRestore, setSelectedSourceForRestore] = useState("");
+  const [selectedPrintGame, setSelectedPrintGame] = useState<UnifiedGameEntry | null>(null);
+  const [initialInspectPath, setInitialInspectPath] = useState("");
+  const [ritualDevice, setRitualDevice] = useState<StorageDeviceDto | null>(null);
+  const [focusContext, setFocusContext] = useState<{
+    title: string;
+    store: StoreKind;
+    appId: string;
+  } | null>(null);
+
   const gamepad = useGamepad();
 
   const installedGames = useMemo(
@@ -60,8 +92,9 @@ export function App() {
   const refreshLibrary = useCallback(async () => {
     setLoadingGames(true);
     try {
-      const list = await getUnifiedLibrary();
+      const [list, stats] = await Promise.all([getUnifiedLibrary(), getCatalogStats()]);
       setUnifiedGames(list);
+      setCatalogStats(stats);
     } finally {
       setLoadingGames(false);
     }
@@ -71,6 +104,51 @@ export function App() {
     const list = await listStorageDevices();
     setDevices(list);
   }, []);
+
+  const handleFocusGame = useCallback((title: string, store: StoreKind, appId: string) => {
+    setFocusContext({ title, store, appId });
+  }, []);
+
+  useEffect(() => {
+    if (!settings.dynamicAmbientLighting) {
+      applyAmbientPalette(DEFAULT_AMBIENT_PALETTE, false);
+      return;
+    }
+    if (!focusContext) {
+      applyAmbientPalette(DEFAULT_AMBIENT_PALETTE, true);
+      return;
+    }
+
+    let cancelled = false;
+    void (async () => {
+      const seedPalette = await extractAmbientPalette(null, focusContext.title);
+      if (!cancelled) {
+        applyAmbientPalette(seedPalette, true);
+      }
+      if (!isTauriRuntime()) return;
+      try {
+        const bundle = await fetchGameArtwork(
+          focusContext.title,
+          focusContext.store,
+          focusContext.appId,
+        );
+        const imgPath = bundle.coverPath ?? bundle.heroPath;
+        if (!imgPath || cancelled) return;
+        const dataUrl = await readLocalImageDataUrl(imgPath);
+        if (!dataUrl || cancelled) return;
+        const sampled = await extractAmbientPalette(dataUrl, focusContext.title);
+        if (!cancelled) {
+          applyAmbientPalette(sampled, true);
+        }
+      } catch {
+        // Keep seeded palette when artwork lookup is offline
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [focusContext, settings.dynamicAmbientLighting]);
 
   useEffect(() => {
     let mounted = true;
@@ -85,9 +163,15 @@ export function App() {
     let unMountedEv: (() => void) | undefined;
     let unRemovedEv: (() => void) | undefined;
     void (async () => {
-      unMountedEv = await subscribeEvent("coldshelf://media-mounted", () => {
-        void refreshDevices();
-      });
+      unMountedEv = await subscribeEvent<StorageDeviceDto>(
+        "coldshelf://media-mounted",
+        (dev) => {
+          void refreshDevices();
+          if (dev && dev.manifest) {
+            setRitualDevice(dev);
+          }
+        },
+      );
       unRemovedEv = await subscribeEvent("coldshelf://media-removed", () => {
         void refreshDevices();
       });
@@ -104,7 +188,7 @@ export function App() {
     appInfo?.platform === "linux" ? t("app.platformLinux") : t("app.platformWindows");
 
   return (
-    <div className="flex min-h-screen bg-slate-950 text-slate-100">
+    <div className="cold-ambient-shell flex min-h-screen bg-slate-950 text-slate-100">
       <Sidebar activeSection={activeSection} onSelect={setActiveSection} />
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -118,7 +202,7 @@ export function App() {
 
           <div className="flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-900 px-3 py-1 text-xs text-slate-300">
-              <Gamepad2 className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+              <Gamepad2 className="h-3.5 w-3.5 text-[rgb(var(--ambient-primary))]" aria-hidden="true" />
               {gamepad.hasGamepad
                 ? t("gamepad.connected", { count: gamepad.connectedCount })
                 : t("gamepad.disconnected")}
@@ -142,11 +226,27 @@ export function App() {
           {activeSection === "library" && (
             <LibraryView
               games={unifiedGames}
+              stats={catalogStats}
               loading={loadingGames}
+              soundEnabled={settings.uiSoundEffects}
               onRefresh={() => void refreshLibrary()}
               onArchiveGame={(game) => {
                 setSelectedGameForArchive(game);
+                handleFocusGame(game.title, game.store, game.storeAppId);
                 setActiveSection("archive");
+              }}
+              onFocusGame={handleFocusGame}
+              onRestoreArchivePath={(path) => {
+                setSelectedSourceForRestore(path);
+                setActiveSection("restore");
+              }}
+              onPrintBoxArt={(game) => {
+                setSelectedPrintGame(game);
+                setActiveSection("print");
+              }}
+              onInspectMediaPath={(path) => {
+                setInitialInspectPath(path);
+                setActiveSection("media");
               }}
             />
           )}
@@ -156,11 +256,13 @@ export function App() {
               devices={devices}
               installedGames={installedGames}
               defaultCompressionLevel={settings.defaultCompressionLevel}
+              initialInspectPath={initialInspectPath}
               onRefresh={() => void refreshDevices()}
               onRestorePath={(path) => {
                 setSelectedSourceForRestore(path);
                 setActiveSection("restore");
               }}
+              onPreviewRitual={(dev) => setRitualDevice(dev)}
             />
           )}
 
@@ -169,7 +271,11 @@ export function App() {
               games={installedGames}
               selectedGame={selectedGameForArchive}
               defaultCompressionLevel={settings.defaultCompressionLevel}
-              onSelectGame={setSelectedGameForArchive}
+              onSelectGame={(game) => {
+                setSelectedGameForArchive(game);
+                if (game) handleFocusGame(game.title, game.store, game.storeAppId);
+              }}
+              onBackToLibrary={() => setActiveSection("library")}
               onArchivedSuccess={() => void refreshLibrary()}
             />
           )}
@@ -179,7 +285,11 @@ export function App() {
           )}
 
           {activeSection === "print" && (
-            <PrintStudioView games={unifiedGames} defaultTempDir={settings.tempDir} />
+            <PrintStudioView
+              games={unifiedGames}
+              defaultTempDir={settings.tempDir}
+              initialGame={selectedPrintGame}
+            />
           )}
 
           {activeSection === "settings" && (
@@ -194,6 +304,24 @@ export function App() {
           )}
         </main>
       </div>
+
+      {ritualDevice && (
+        <MediaRitualOverlay
+          device={ritualDevice}
+          soundEnabled={settings.uiSoundEffects}
+          onRestore={(mountPath) => {
+            setSelectedSourceForRestore(mountPath);
+            setRitualDevice(null);
+            setActiveSection("restore");
+          }}
+          onVerifyHealth={(mountPath) => {
+            setInitialInspectPath(mountPath);
+            setRitualDevice(null);
+            setActiveSection("media");
+          }}
+          onDismiss={() => setRitualDevice(null)}
+        />
+      )}
     </div>
   );
 }

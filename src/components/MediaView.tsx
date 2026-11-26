@@ -1,5 +1,5 @@
-import { CheckCircle2, Disc3, HardDrive, Lock, RefreshCw, ShieldAlert, ShieldCheck, Wrench } from "lucide-react";
-import { useState } from "react";
+import { CheckCircle2, Disc3, HardDrive, Lock, RefreshCw, ShieldAlert, ShieldCheck, Sparkles, Wrench } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   formatBytes,
@@ -23,19 +23,29 @@ interface MediaViewProps {
   devices: StorageDeviceDto[];
   installedGames: GameEntry[];
   defaultCompressionLevel: number;
+  initialInspectPath?: string;
   onRefresh: () => void;
   onRestorePath: (path: string) => void;
+  onPreviewRitual?: (device: StorageDeviceDto) => void;
 }
 
 export function MediaView({
   devices,
   installedGames,
   defaultCompressionLevel,
+  initialInspectPath,
   onRefresh,
   onRestorePath,
+  onPreviewRitual,
 }: MediaViewProps) {
   const { t } = useTranslation();
-  const [inspectPath, setInspectPath] = useState("");
+  const [inspectPath, setInspectPath] = useState(initialInspectPath ?? "");
+
+  useEffect(() => {
+    if (initialInspectPath) {
+      setInspectPath(initialInspectPath);
+    }
+  }, [initialInspectPath]);
   const [inspected, setInspected] = useState<{ path: string; manifest: ArchiveManifest } | null>(
     null,
   );
@@ -411,7 +421,7 @@ export function MediaView({
                           })}
                         </span>
                       </div>
-                      <div className="mt-3 flex gap-2">
+                      <div className="mt-3 flex flex-wrap gap-2">
                         <button
                           type="button"
                           onClick={() => handleVerify(dev.mountPath)}
@@ -426,6 +436,16 @@ export function MediaView({
                         >
                           {t("views.media.restoreAction")}
                         </button>
+                        {onPreviewRitual && (
+                          <button
+                            type="button"
+                            onClick={() => onPreviewRitual(dev)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-medium text-sky-200"
+                          >
+                            <Sparkles className="h-3 w-3" aria-hidden="true" />
+                            {t("ritual.previewButton")}
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}

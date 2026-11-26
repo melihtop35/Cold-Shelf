@@ -1,16 +1,19 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export interface GamepadState {
   connectedCount: number;
   hasGamepad: boolean;
 }
 
+export type GamepadAction = "left" | "right" | "confirm" | "cancel";
+
 /**
- * Foundational Gamepad API + keyboard readiness hook for console-style navigation.
- * Phase 1 extends this with D-pad/face-button focus traversal across game cards.
+ * Console-grade Gamepad API + D-pad/face-button polling hook.
  */
-export function useGamepad(): GamepadState {
+export function useGamepad(onAction?: (action: GamepadAction) => void): GamepadState {
   const [connectedCount, setConnectedCount] = useState<number>(0);
+  const actionRef = useRef(onAction);
+  actionRef.current = onAction;
 
   useEffect(() => {
     if (typeof navigator === "undefined" || typeof navigator.getGamepads !== "function") {
@@ -27,9 +30,45 @@ export function useGamepad(): GamepadState {
     window.addEventListener("gamepadconnected", syncCount);
     window.addEventListener("gamepaddisconnected", syncCount);
 
+    let rafId = 0;
+    let lastTriggerAt = 0;
+
+    const poll = (ts: number) => {
+      if (actionRef.current && ts - lastTriggerAt > 210) {
+        const pads = navigator.getGamepads();
+        const pad = pads.find((p): p is Gamepad => p !== null && p.connected);
+        if (pad) {
+          const axisX = pad.axes[0] ?? 0;
+          if (pad.buttons[14]?.pressed || axisX < -0.6) {
+            lastTriggerAt = ts;
+            actionRef.current("left");
+          } else if (pad.buttons[15]?.pressed || axisX > 0.6) {
+            lastTriggerAt = ts;
+            actionRef.current("right");
+          } else if (pad.buttons[0]?.pressed) {
+            lastTriggerAt = ts;
+            actionRef.current("confirm");
+          } else if (pad.buttons[1]?.pressed) {
+            lastTriggerAt = ts;
+            actionRef.current("cancel");
+          }
+        }
+      }
+      if (typeof window.requestAnimationFrame === "function") {
+        rafId = window.requestAnimationFrame(poll);
+      }
+    };
+
+    if (typeof window.requestAnimationFrame === "function") {
+      rafId = window.requestAnimationFrame(poll);
+    }
+
     return () => {
       window.removeEventListener("gamepadconnected", syncCount);
       window.removeEventListener("gamepaddisconnected", syncCount);
+      if (rafId && typeof window.cancelAnimationFrame === "function") {
+        window.cancelAnimationFrame(rafId);
+      }
     };
   }, []);
 

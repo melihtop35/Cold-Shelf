@@ -75,6 +75,33 @@ export interface AppSettings {
   tempDir: string;
   defaultCompressionLevel: number;
   linkedAccounts: LinkedAccountInfo[];
+  dynamicAmbientLighting: boolean;
+  uiSoundEffects: boolean;
+}
+
+export interface ExtraFileEntry {
+  relativePath: string;
+  fileName: string;
+  sizeBytes: number;
+  mimeType: string;
+  blake3: string;
+}
+
+export interface ExtraPreviewDto {
+  relativePath: string;
+  mimeType: string;
+  sizeBytes: number;
+  textContent: string | null;
+  dataUrl: string | null;
+}
+
+export interface CatalogStats {
+  archivedCount: number;
+  totalOriginalBytes: number;
+  totalCompressedBytes: number;
+  totalSavedBytes: number;
+  verifiedOrParityCount: number;
+  healthPct: number;
 }
 
 export interface GameEntry {
@@ -276,6 +303,7 @@ export interface ArchiveJobRequest {
   compressionLevel: number;
   emitIso: boolean;
   parityRedundancyPct?: number;
+  extraFiles?: string[];
 }
 
 export type CaseTemplate =
@@ -400,6 +428,8 @@ let mockSettings: AppSettings = {
   tempDir: "/tmp/coldshelf",
   defaultCompressionLevel: 6,
   linkedAccounts: [],
+  dynamicAmbientLighting: true,
+  uiSoundEffects: true,
 };
 
 const MOCK_UNIFIED_GAMES: UnifiedGameEntry[] = [
@@ -413,8 +443,23 @@ const MOCK_UNIFIED_GAMES: UnifiedGameEntry[] = [
     executableRelPath: "portal2.exe",
     sizeBytes: 12_345_678_901,
     platform: "windows",
-    status: { installed: true, archivedOnShelf: false, ownedCloudOnly: false },
-    shelfArchives: [],
+    status: { installed: true, archivedOnShelf: true, ownedCloudOnly: false },
+    shelfArchives: [
+      {
+        archiveId: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+        store: "amazon",
+        storeAppId: "13a0d6e1",
+        title: "10 Second Ninja X (Preview)",
+        buildVersion: "1.0",
+        mediaLabel: "7_8GB (USB)",
+        shelfId: "SHELF-001",
+        volumeCount: 1,
+        originalSizeBytes: 185_000_000,
+        compressedSizeBytes: 112_000_000,
+        archivePath: "G:\\ColdShelf\\10-second-ninja-x",
+        archivedAt: "2026-11-26T12:00:00Z",
+      },
+    ],
     installedGame: {
       title: "Portal 2 (Preview)",
       store: "steam",
@@ -437,8 +482,23 @@ const MOCK_UNIFIED_GAMES: UnifiedGameEntry[] = [
     executableRelPath: "10SecondNinjaX.exe",
     sizeBytes: 185_000_000,
     platform: "windows",
-    status: { installed: true, archivedOnShelf: false, ownedCloudOnly: false },
-    shelfArchives: [],
+    status: { installed: true, archivedOnShelf: true, ownedCloudOnly: false },
+    shelfArchives: [
+      {
+        archiveId: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+        store: "amazon",
+        storeAppId: "13a0d6e1",
+        title: "10 Second Ninja X (Preview)",
+        buildVersion: "1.0",
+        mediaLabel: "7_8GB (USB)",
+        shelfId: "SHELF-001",
+        volumeCount: 1,
+        originalSizeBytes: 185_000_000,
+        compressedSizeBytes: 112_000_000,
+        archivePath: "G:\\ColdShelf\\10-second-ninja-x",
+        archivedAt: "2026-11-26T12:00:00Z",
+      },
+    ],
     installedGame: {
       title: "10 Second Ninja X (Preview)",
       store: "amazon",
@@ -844,6 +904,53 @@ export async function repairShelfVolume(volumeDir: string): Promise<ShelfRepairR
     finalStatus: "no_parity_data",
     message: "Preview mode",
   };
+}
+
+export async function getCatalogStats(): Promise<CatalogStats> {
+  if (isTauriRuntime()) {
+    return invoke<CatalogStats>("get_catalog_stats_cmd");
+  }
+  return {
+    archivedCount: 0,
+    totalOriginalBytes: 0,
+    totalCompressedBytes: 0,
+    totalSavedBytes: 0,
+    verifiedOrParityCount: 0,
+    healthPct: 100,
+  };
+}
+
+export async function listArchiveExtras(volumeOnePath: string): Promise<ExtraFileEntry[]> {
+  if (isTauriRuntime()) {
+    return invoke<ExtraFileEntry[]>("list_archive_extras_cmd", { volumeOnePath });
+  }
+  return [];
+}
+
+export async function readArchiveExtraPreview(
+  volumeOnePath: string,
+  relativePath: string,
+): Promise<ExtraPreviewDto> {
+  if (isTauriRuntime()) {
+    return invoke<ExtraPreviewDto>("read_archive_extra_preview_cmd", {
+      volumeOnePath,
+      relativePath,
+    });
+  }
+  return {
+    relativePath,
+    mimeType: "text/plain; charset=utf-8",
+    sizeBytes: 0,
+    textContent: "",
+    dataUrl: null,
+  };
+}
+
+export async function readLocalImageDataUrl(path: string): Promise<string | null> {
+  if (isTauriRuntime()) {
+    return invoke<string | null>("read_local_image_data_url_cmd", { path });
+  }
+  return null;
 }
 
 export async function subscribeEvent<T>(

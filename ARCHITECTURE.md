@@ -113,6 +113,10 @@ Each store adapter implements:
 | **2.2** | `get_linked_accounts` / `get_oauth_urls` | *(none)* | `LinkedAccountInfo[]` / `OAuthConfigUrls` | Lists linked store status (no secrets) and OAuth authorization URLs. |
 | **2.2** | `link_steam_account` / `link_gog_account` / `link_epic_account` | `{ credentials / code }` | `LinkedAccountInfo` | Stores secrets in OS keyring and syncs owned library into SQLite catalog. |
 | **2.2** | `sync_amazon_library` / `sync_all_accounts` / `unlink_account` | `{ store? }` | `UnifiedGameEntry[]` / `void` | Refreshes owned library entries or clears credentials from OS keyring. |
+| **2.5** | `get_catalog_stats_cmd` | *(none)* | `CatalogStats` | Aggregates shelf archive counts, raw vs compressed savings, and parity/health coverage. |
+| **2.5** | `list_archive_extras_cmd` | `{ volumeOnePath }` | `ExtraFileEntry[]` | Lists optional manuals, maps, screenshots, and artwork bundled in `.coldshelf/extras/` or `.coldshelf/artwork/`. |
+| **2.5** | `read_archive_extra_preview_cmd` | `{ volumeOnePath, relativePath }` | `ExtraPreviewDto` | Reads safe text or base64 data URL preview from a directory archive or `Disk1.iso`. |
+| **2.5** | `read_local_image_data_url_cmd` | `{ path }` | `string \| null` | Encodes a local cached artwork image to a data URL for Canvas ambient palette sampling. |
 
 ### 4.2 Event Streams (`listen`)
 
@@ -133,9 +137,10 @@ Each store adapter implements:
   - Default language: `en` (`src/i18n/locales/en.json`).
   - First-class secondary language: `tr` (`src/i18n/locales/tr.json`).
   - **Zero hardcoded UI strings** in React components; enforced across all views.
-- **Console-Inspired Navigation & Gamepad Readiness:**
-  - Keyboard-first focus rings (`focus-visible`) and logical navigation rail (`Library`, `Cold Storage`, `Archive`, `Restore`, `Settings`).
-  - Foundational `useGamepad` hook polling `navigator.getGamepads()` when controllers are attached, emitting connection status and D-pad/face-button navigation readiness for Steam Deck / Big Picture ergonomics.
+- **Console-Inspired Navigation & Visual Polish (`Phase 2.5`):**
+  - Keyboard-first focus rings (`focus-visible`) and logical navigation rail (`Library`, `Cold Storage`, `Archive`, `Restore`, `Print Box Art`, `Settings`).
+  - Interactive `useGamepad` hook polling `navigator.getGamepads()` for D-pad (`ArrowLeft`/`ArrowRight`) and face buttons (`A` Confirm / `B` Cancel) in `ShelfView` and `MediaRitualOverlay`.
+  - Visual/Audio modules: `src/utils/ambientPalette.ts` (HTML5 Canvas RGB sampler driving `--ambient-*` CSS variables), `src/utils/soundFx.ts` (Web Audio API lock-in chime), `src/components/StatsHeroStrip.tsx`, `src/components/ShelfView.tsx` (CSS 3D `rotateY` case inspector), `src/components/MediaRitualOverlay.tsx`, and `src/components/ExtrasViewer.tsx`.
 
 ---
 

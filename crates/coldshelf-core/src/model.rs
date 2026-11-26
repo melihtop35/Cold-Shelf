@@ -78,6 +78,7 @@ pub enum StoreManifestFormat {
 
 /// Installed game entry discovered by a store scanner.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GameEntry {
     pub title: String,
     pub store: StoreKind,
@@ -232,4 +233,59 @@ pub struct StoreManifestRef {
 pub trait ProgressReporter: Send + Sync {
     /// Called periodically with current operation progress.
     fn on_progress(&self, phase: &str, bytes_processed: u64, total_bytes: u64, current_item: &str);
+}
+
+/// Metadata entry for optional user-supplied manual, map, screenshot, or save files
+/// stored inside `.coldshelf/extras/` (`coldshelf.toml` v1.1 `[extensions.extras]`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtraFileEntry {
+    pub relative_path: String,
+    pub file_name: String,
+    pub size_bytes: u64,
+    pub mime_type: String,
+    pub blake3: String,
+}
+
+/// Aggregated physical preservation telemetry displayed on the Library/Shelf Hero Strip.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogStats {
+    pub archived_count: usize,
+    pub total_original_bytes: u64,
+    pub total_compressed_bytes: u64,
+    pub total_saved_bytes: u64,
+    pub verified_or_parity_count: usize,
+    pub health_pct: u8,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ipc_dto_serde_uses_camel_case_contract() {
+        let entry = GameEntry {
+            title: "Portal 2".to_owned(),
+            store: StoreKind::Steam,
+            store_app_id: "620".to_owned(),
+            build_version: "14289103".to_owned(),
+            install_path: PathBuf::from("C:/Steam/steamapps/common/Portal 2"),
+            install_dir_name: "Portal 2".to_owned(),
+            executable_rel_path: Some("portal2.exe".to_owned()),
+            size_bytes: 12_345,
+            platform: Platform::Windows,
+        };
+        let json = serde_json::to_value(&entry).unwrap();
+        assert_eq!(json["installPath"], "C:/Steam/steamapps/common/Portal 2");
+        assert_eq!(json["storeAppId"], "620");
+        assert_eq!(json["sizeBytes"], 12_345);
+        assert_eq!(json["buildVersion"], "14289103");
+        assert_eq!(json["installDirName"], "Portal 2");
+        assert_eq!(json["executableRelPath"], "portal2.exe");
+        assert!(json.get("install_path").is_none());
+
+        let round_trip: GameEntry = serde_json::from_value(json).unwrap();
+        assert_eq!(round_trip, entry);
+    }
 }

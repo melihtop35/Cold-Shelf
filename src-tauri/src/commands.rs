@@ -4,16 +4,16 @@ use chrono::Utc;
 use coldshelf_core::accounts;
 use coldshelf_core::{
     advise_media, apply_sync_back, assert_eligible_archive_target, compute_sync_diff,
-    fetch_game_artwork, generate_case_pdf, has_steamgriddb_api_key, inspect_volume,
-    list_classified_storage_volumes, pack_archive, recommend_best_fit_device, repair_shelf_volume,
-    restore_archive, save_steamgriddb_api_key, scan_all_games, scan_shelf_health, verify_archive,
-    ArchiveJobOptions, ArchiveManifest, ArtworkBundle, BestFitRecommendation,
-    ClassifiedStorageVolume, ColdShelfCatalog, ColdShelfError, GameEntry, LinkedAccountInfo,
-    ManualAdapter, ManualGameSpec, MediaAdvisorReport, MediaPreset, OAuthConfigUrls, Platform,
-    PrintCaseRequest, PrintCaseResult, ProgressReporter, RestoreJobOptions, RestoreResult,
-    ScanConfig, ShelfArchiveRecord, ShelfHealthReport, ShelfRepairReport,
-    SiblingOnlyVolumeProvider, StoreKind, SyncBackPlan, SyncBackResult, UnifiedGameEntry,
-    VerifyReport, VolumeProvider, CORE_VERSION, SPEC_VERSION,
+    encode_base64, fetch_game_artwork, generate_case_pdf, has_steamgriddb_api_key, inspect_volume,
+    list_archive_extras, list_classified_storage_volumes, pack_archive, read_archive_extra_bytes,
+    recommend_best_fit_device, repair_shelf_volume, restore_archive, save_steamgriddb_api_key,
+    scan_all_games, scan_shelf_health, verify_archive, ArchiveJobOptions, ArchiveManifest,
+    ArtworkBundle, BestFitRecommendation, CatalogStats, ClassifiedStorageVolume, ColdShelfCatalog,
+    ColdShelfError, ExtraFileEntry, GameEntry, LinkedAccountInfo, ManualAdapter, ManualGameSpec,
+    MediaAdvisorReport, MediaPreset, OAuthConfigUrls, Platform, PrintCaseRequest, PrintCaseResult,
+    ProgressReporter, RestoreJobOptions, RestoreResult, ScanConfig, ShelfArchiveRecord,
+    ShelfHealthReport, ShelfRepairReport, SiblingOnlyVolumeProvider, StoreKind, SyncBackPlan,
+    SyncBackResult, UnifiedGameEntry, VerifyReport, VolumeProvider, CORE_VERSION, SPEC_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -89,6 +89,18 @@ pub struct ArchiveJobRequest {
     pub emit_iso: bool,
     #[serde(default)]
     pub parity_redundancy_pct: Option<u8>,
+    #[serde(default)]
+    pub extra_files: Vec<PathBuf>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtraPreviewDto {
+    pub relative_path: String,
+    pub mime_type: String,
+    pub size_bytes: usize,
+    pub text_content: Option<String>,
+    pub data_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -343,6 +355,7 @@ pub fn start_archive_job(
             compression_level: request.compression_level,
             emit_iso: request.emit_iso,
             parity_redundancy_pct: request.parity_redundancy_pct,
+            extra_files: request.extra_files,
         };
         match pack_archive(&request.game, &opts, Some(&reporter), Some(&cancel)) {
             Ok(result) => {
@@ -645,4 +658,72 @@ pub fn scan_shelf_health_cmd(volume_dir: PathBuf) -> Result<ShelfHealthReport, S
 #[tauri::command]
 pub fn repair_shelf_volume_cmd(volume_dir: PathBuf) -> Result<ShelfRepairReport, String> {
     repair_shelf_volume(&volume_dir).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_catalog_stats_cmd(state: State<'_, AppState>) -> Result<CatalogStats, String> {
+    let catalog = ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
+    catalog.compute_catalog_stats().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn list_archive_extras_cmd(volume_one_path: PathBuf) -> Result<Vec<ExtraFileEntry>, String> {
+    list_archive_extras(&volume_one_path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn read_archive_extra_preview_cmd(
+    volume_one_path: PathBuf,
+    relative_path: String,
+) -> Result<ExtraPreviewDto, String> {
+    let (mime_type, bytes) =
+        read_archive_extra_bytes(&volume_one_path, &relative_path).map_err(|e| e.to_string())?;
+    let size_bytes = bytes.len();
+    let is_text = mime_type.starts_with("text/") || mime_type == "application/json";
+    let text_content = if is_text {
+        Some(String::from_utf8_lossy(&bytes).into_owned())
+    } else {
+        None
+    };
+    let data_url = if mime_type.starts_with("image/") || mime_type == "application/pdf" {
+        Some(format!("data:{mime_type};base64,{}", encode_base64(&bytes)))
+    } else {
+        None
+    };
+
+    Ok(ExtraPreviewDto {
+        relative_path,
+        mime_type,
+        size_bytes,
+        text_content,
+        data_url,
+    })
+}
+
+#[tauri::command]
+pub fn read_local_image_data_url_cmd(path: PathBuf) -> Result<Option<String>, String> {
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
+    if meta.len() > 10 * 1024 * 1024 {
+        return Ok(None);
+    }
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    let mime = match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        _ => return Ok(None),
+    };
+    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    Ok(Some(format!(
+        "data:{mime};base64,{}",
+        encode_base64(&bytes)
+    )))
 }

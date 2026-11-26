@@ -45,6 +45,10 @@ pub fn run() {
             commands::run_sync_back_cmd,
             commands::scan_shelf_health_cmd,
             commands::repair_shelf_volume_cmd,
+            commands::get_catalog_stats_cmd,
+            commands::list_archive_extras_cmd,
+            commands::read_archive_extra_preview_cmd,
+            commands::read_local_image_data_url_cmd,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ColdShelf Tauri application");

@@ -1,4 +1,4 @@
-import { CheckCircle2, Disc3, HardDriveDownload, XCircle } from "lucide-react";
+import { BookOpen, CheckCircle2, Disc3, HardDriveDownload, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -6,13 +6,16 @@ import {
   confirmVolumeSwap,
   formatBytes,
   inspectColdShelfMedia,
+  listArchiveExtras,
   startRestoreJob,
   subscribeEvent,
   type ArchiveManifest,
+  type ExtraFileEntry,
   type JobProgressEvent,
   type RestoreResult,
   type VolumeSwapEvent,
 } from "../types/ipc";
+import { ExtrasViewer } from "./ExtrasViewer";
 
 interface RestoreWizardProps {
   initialSourcePath: string;
@@ -25,6 +28,8 @@ export function RestoreWizard({ initialSourcePath }: RestoreWizardProps) {
   const [verifyFiles, setVerifyFiles] = useState(true);
   const [registerStore, setRegisterStore] = useState(true);
   const [manifest, setManifest] = useState<ArchiveManifest | null>(null);
+  const [extras, setExtras] = useState<ExtraFileEntry[]>([]);
+  const [showExtras, setShowExtras] = useState(false);
 
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [progress, setProgress] = useState<JobProgressEvent | null>(null);
@@ -94,9 +99,17 @@ export function RestoreWizard({ initialSourcePath }: RestoreWizardProps) {
 
   async function handleLoadManifest() {
     setError(null);
+    const trimmed = sourcePath.trim();
     try {
-      const m = await inspectColdShelfMedia(sourcePath.trim());
+      const [m, extraList] = await Promise.all([
+        inspectColdShelfMedia(trimmed),
+        listArchiveExtras(trimmed).catch(() => []),
+      ]);
       setManifest(m);
+      setExtras(extraList);
+      if (extraList.length > 0) {
+        setShowExtras(true);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -159,14 +172,26 @@ export function RestoreWizard({ initialSourcePath }: RestoreWizardProps) {
         </div>
 
         {manifest && (
-          <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-slate-200">
-            <span className="font-semibold text-white">{manifest.game.title}</span> ·{" "}
-            {t(`stores.${manifest.game.store}`)} ·{" "}
-            {t("views.media.volumeBadge", {
-              index: manifest.volume.index,
-              total: manifest.volume.total,
-            })}{" "}
-            · {formatBytes(manifest.archive.original_size_bytes)}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-slate-200">
+            <div>
+              <span className="font-semibold text-white">{manifest.game.title}</span> ·{" "}
+              {t(`stores.${manifest.game.store}`)} ·{" "}
+              {t("views.media.volumeBadge", {
+                index: manifest.volume.index,
+                total: manifest.volume.total,
+              })}{" "}
+              · {formatBytes(manifest.archive.original_size_bytes)}
+            </div>
+            {extras.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowExtras((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-sky-400/40 bg-slate-950/70 px-3 py-1 text-xs font-semibold text-sky-200 hover:bg-sky-500/20"
+              >
+                <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                {t("views.restore.browseExtrasToggle", { count: extras.length })}
+              </button>
+            )}
           </div>
         )}
 
@@ -238,6 +263,10 @@ export function RestoreWizard({ initialSourcePath }: RestoreWizardProps) {
             {progress.currentFile}
           </p>
         </div>
+      )}
+
+      {showExtras && sourcePath.trim() && (
+        <ExtrasViewer volumeOnePath={sourcePath.trim()} extras={extras} />
       )}
 
       {swapPrompt && (

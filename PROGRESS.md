@@ -131,3 +131,26 @@ Chronological log of architectural decisions, implementation milestones, verific
   - `cargo build --workspace`: exit 0.
   - `cargo test --workspace -j 1`: **22** unit tests + **3** roundtrip integration tests passed (`0 failed`), all strictly inside `tempfile::tempdir()`.
   - `cargo clippy --workspace --all-targets -- -D warnings`: exit 0 (0 errors, 0 warnings).
+
+---
+
+## 2026-11-26 — Phase 2.5 Kickoff: Console Experience, Visual Polish & Strict UI Testing
+
+- Updating [ROADMAP.md](./ROADMAP.md), [SPEC.md](./SPEC.md) (`v1.1` `.coldshelf/extras/` backward-compatible extension), and [ARCHITECTURE.md](./ARCHITECTURE.md) before implementation.
+- Fixing `GameEntry` camelCase serde mapping (`installPath` / `storeAppId` / `sizeBytes`) causing `recommend_best_fit_cmd` missing `gamePath` errors, adding Back/Change Game navigation in Archive Wizard, implementing Phase 2.5 ("Görsel Şölen") modules, and setting up Vitest + Testing Library user-flow tests.
+
+### Phase 2.5 Verification & Completion (PASSED — 2026-11-26)
+- **Bugfixes Verified:**
+  - `crates/coldshelf-core/src/model.rs`: Added `#[serde(rename_all = "camelCase")]` to `GameEntry` (+ `ipc_dto_serde_uses_camel_case_contract` unit test) so `selectedGame.installPath` reaches `recommend_best_fit_cmd({ gamePath, compressionLevel })` accurately.
+  - `src/components/ArchiveWizard.tsx`: Added **Back to Library**, **Change Game**, quick game switcher dropdown, Extras file picker, and missing-install-path guard.
+- **Phase 2.5 Features Implemented:**
+  - `2.5.1`: `StatsHeroStrip.tsx` + `ColdShelfCatalog::compute_catalog_stats` (`get_catalog_stats_cmd`).
+  - `2.5.2`: `src/utils/ambientPalette.ts` (HTML5 Canvas color extraction + `--ambient-*` CSS vars) + Settings toggle.
+  - `2.5.3`: `MediaRitualOverlay.tsx` + `src/utils/soundFx.ts` (Web Audio lock-in chime) + Settings toggle hooked to `coldshelf://media-mounted`.
+  - `2.5.4`: `ShelfView.tsx` interactive 3D Virtual Shelf spines + CSS 3D `rotateY` front/back Case Inspector + Gamepad/Keyboard navigation.
+  - `2.5.5`: `.coldshelf/extras/` bundling in `archive/mod.rs` (`pack_archive`), `coldshelf.toml` v1.1 `[extensions.extras]`, ISO & directory `list_archive_extras` / `read_archive_extra_preview_cmd`, CLI `--extra`, and `ExtrasViewer.tsx` inside `RestoreWizard.tsx`.
+- **Automated Verification Gates (zero writes to connected physical media):**
+  - `npm run test` (Vitest + Testing Library): **2 test files, 5 tests passed** (`i18n.parity.test.ts` + 5 simulated user flows in `app.userflow.test.tsx`).
+  - `npm run typecheck && npm run build`: exit 0 (`dist/` built cleanly in `2.15s`).
+  - `cargo test --workspace -j 1`: **23 unit tests + 4 roundtrip integration tests passed** (`0 failed`), strictly isolated in `tempfile::tempdir()`.
+  - `cargo clippy --workspace --all-targets -- -D warnings`: exit 0 (`0 errors, 0 warnings`).

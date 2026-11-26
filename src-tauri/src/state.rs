@@ -6,6 +6,10 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
+fn default_true() -> bool {
+    true
+}
+
 /// Persisted studio preferences managed by `src-tauri` (contains ZERO credentials).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -21,6 +25,10 @@ pub struct AppSettings {
     pub default_compression_level: i32,
     #[serde(default)]
     pub linked_accounts: Vec<LinkedAccountInfo>,
+    #[serde(default = "default_true")]
+    pub dynamic_ambient_lighting: bool,
+    #[serde(default = "default_true")]
+    pub ui_sound_effects: bool,
 }
 
 impl Default for AppSettings {
@@ -35,6 +43,8 @@ impl Default for AppSettings {
             temp_dir: std::env::temp_dir().join("coldshelf"),
             default_compression_level: 6,
             linked_accounts: Vec::new(),
+            dynamic_ambient_lighting: true,
+            ui_sound_effects: true,
         }
     }
 }

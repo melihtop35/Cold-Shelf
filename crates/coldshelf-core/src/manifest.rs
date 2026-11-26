@@ -1,11 +1,24 @@
 use crate::error::{ColdShelfError, Result};
-use crate::model::{ArchiveSummary, GameMetadata, StoreManifestRef, VolumeInfo};
+use crate::model::{ArchiveSummary, ExtraFileEntry, GameMetadata, StoreManifestRef, VolumeInfo};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// Current `coldshelf.toml` specification version.
 pub const SPEC_VERSION: &str = "1.0";
+
+/// Optional `[extensions]` section supporting v1.1+ features while maintaining v1.0 compatibility.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ManifestExtensions {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extras: Vec<ExtraFileEntry>,
+}
+
+impl ManifestExtensions {
+    pub fn is_empty(&self) -> bool {
+        self.extras.is_empty()
+    }
+}
 
 /// Root structure of a `coldshelf.toml` volume manifest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,6 +31,8 @@ pub struct ArchiveManifest {
     pub archive: ArchiveSummary,
     pub volume: VolumeInfo,
     pub store_manifest: StoreManifestRef,
+    #[serde(default, skip_serializing_if = "ManifestExtensions::is_empty")]
+    pub extensions: ManifestExtensions,
 }
 
 impl ArchiveManifest {
@@ -38,6 +53,7 @@ impl ArchiveManifest {
             archive,
             volume,
             store_manifest,
+            extensions: ManifestExtensions::default(),
         }
     }
 
@@ -46,10 +62,10 @@ impl ArchiveManifest {
         Ok(toml::to_string_pretty(self)?)
     }
 
-    /// Parses and validates a `coldshelf.toml` document.
+    /// Parses and validates a `coldshelf.toml` document (`1.0` or `1.1`).
     pub fn from_toml_str(input: &str) -> Result<Self> {
         let parsed: Self = toml::from_str(input)?;
-        if parsed.spec_version != SPEC_VERSION {
+        if !matches!(parsed.spec_version.as_str(), "1.0" | "1.1") {
             return Err(ColdShelfError::UnsupportedSpecVersion(parsed.spec_version));
         }
         Ok(parsed)

@@ -4,8 +4,8 @@ use crate::error::{ColdShelfError, Result};
 use crate::iso;
 use crate::manifest::ArchiveManifest;
 use crate::model::{
-    ArchiveSummary, ChunkEntry, GameEntry, GameMetadata, MediaPreset, ProgressReporter,
-    StoreKind, VolumeInfo, MAX_CHUNK_BYTES,
+    ArchiveSummary, ChunkEntry, ExtraFileEntry, GameEntry, GameMetadata, MediaPreset,
+    ProgressReporter, StoreKind, VolumeInfo, MAX_CHUNK_BYTES,
 };
 use crate::stores::adapter_for;
 use serde::{Deserialize, Serialize};
@@ -30,6 +30,96 @@ pub struct ArchiveJobOptions {
     pub emit_iso: bool,
     #[serde(default)]
     pub parity_redundancy_pct: Option<u8>,
+    #[serde(default)]
+    pub extra_files: Vec<PathBuf>,
+}
+
+pub(crate) fn detect_mime_type(path: &Path) -> &'static str {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "pdf" => "application/pdf",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "txt" | "md" | "nfo" | "log" => "text/plain; charset=utf-8",
+        "json" => "application/json",
+        "zip" => "application/zip",
+        _ => "application/octet-stream",
+    }
+}
+
+fn sanitize_extra_filename(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for ch in name.chars() {
+        if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_') {
+            out.push(ch);
+        } else {
+            out.push('_');
+        }
+    }
+    let trimmed = out.trim_matches('.');
+    if trimmed.is_empty() {
+        "extra.bin".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+fn pack_extras(vol1_dir: &Path, extra_files: &[PathBuf]) -> Result<Vec<ExtraFileEntry>> {
+    if extra_files.is_empty() {
+        return Ok(Vec::new());
+    }
+    let extras_dir = vol1_dir.join(".coldshelf").join("extras");
+    fs::create_dir_all(&extras_dir)?;
+
+    let mut used_names = std::collections::HashSet::new();
+    let mut entries = Vec::new();
+    for src in extra_files {
+        if !src.is_file() {
+            return Err(ColdShelfError::InvalidPath(format!(
+                "Extra file does not exist or is not a regular file: {}",
+                src.display()
+            )));
+        }
+        let raw_name = src
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("extra.bin");
+        let base = sanitize_extra_filename(raw_name);
+        let mut candidate = base.clone();
+        let mut suffix = 1usize;
+        while !used_names.insert(candidate.clone()) {
+            let path_obj = Path::new(&base);
+            let stem = path_obj
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("extra");
+            let ext = path_obj.extension().and_then(|s| s.to_str());
+            candidate = match ext {
+                Some(e) => format!("{stem}_{suffix}.{e}"),
+                None => format!("{stem}_{suffix}"),
+            };
+            suffix += 1;
+        }
+
+        let dest = extras_dir.join(&candidate);
+        fs::copy(src, &dest)?;
+        let bytes = fs::read(&dest)?;
+        let blake3 = blake3::hash(&bytes).to_hex().to_string();
+        entries.push(ExtraFileEntry {
+            relative_path: format!(".coldshelf/extras/{candidate}"),
+            file_name: candidate,
+            size_bytes: bytes.len() as u64,
+            mime_type: detect_mime_type(src).to_owned(),
+            blake3,
+        });
+    }
+    Ok(entries)
 }
 
 /// Summary returned after packing an archive (loose volumes or split ISOs).
@@ -473,9 +563,11 @@ pub fn pack_archive(
         read_only: true,
     };
 
+    let extra_entries = pack_extras(&volumes[0].dir, &options.extra_files).map_err(cleanup_on_err)?;
+
     let mut first_manifest: Option<ArchiveManifest> = None;
     for (idx, vol) in volumes.iter().enumerate() {
-        let vol_manifest = ArchiveManifest::new(
+        let mut vol_manifest = ArchiveManifest::new(
             Some(archive_id.clone()),
             game_meta.clone(),
             archive_summary.clone(),
@@ -487,6 +579,9 @@ pub fn pack_archive(
             },
             store_manifest.clone(),
         );
+        if idx == 0 && !extra_entries.is_empty() {
+            vol_manifest.extensions.extras = extra_entries.clone();
+        }
         let toml_str = vol_manifest.to_toml_string().map_err(cleanup_on_err)?;
         fs::write(vol.dir.join("coldshelf.toml"), toml_str)
             .map_err(|e| cleanup_on_err(e.into()))?;

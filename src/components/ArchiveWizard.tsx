@@ -1,10 +1,14 @@
 import {
   Archive,
+  ArrowLeft,
   CheckCircle2,
   Disc,
+  FilePlus2,
   HardDrive,
   Lock,
+  RefreshCw,
   Sparkles,
+  X,
   XCircle,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -26,7 +30,8 @@ interface ArchiveWizardProps {
   games: GameEntry[];
   selectedGame: GameEntry | null;
   defaultCompressionLevel: number;
-  onSelectGame: (game: GameEntry) => void;
+  onSelectGame: (game: GameEntry | null) => void;
+  onBackToLibrary: () => void;
   onArchivedSuccess: () => void;
 }
 
@@ -55,6 +60,7 @@ export function ArchiveWizard({
   selectedGame,
   defaultCompressionLevel,
   onSelectGame,
+  onBackToLibrary,
   onArchivedSuccess,
 }: ArchiveWizardProps) {
   const { t } = useTranslation();
@@ -65,6 +71,8 @@ export function ArchiveWizard({
   const [compressionLevel, setCompressionLevel] = useState(defaultCompressionLevel);
   const [enableParity, setEnableParity] = useState(false);
   const [parityPct, setParityPct] = useState(15);
+  const [extraInput, setExtraInput] = useState("");
+  const [extraFiles, setExtraFiles] = useState<string[]>([]);
   const [bestFit, setBestFit] = useState<BestFitRecommendation | null>(null);
   const [advising, setAdvising] = useState(false);
 
@@ -78,6 +86,10 @@ export function ArchiveWizard({
     setResult(null);
     setError(null);
     if (!selectedGame) return;
+    if (!selectedGame.installPath) {
+      setError(t("views.archive.missingInstallPathError"));
+      return;
+    }
 
     let cancelled = false;
     setAdvising(true);
@@ -101,7 +113,7 @@ export function ArchiveWizard({
     return () => {
       cancelled = true;
     };
-  }, [selectedGame, compressionLevel, emitIso]);
+  }, [selectedGame, compressionLevel, emitIso, t]);
 
   useEffect(() => {
     if (!activeJobId) return;
@@ -146,6 +158,10 @@ export function ArchiveWizard({
 
   async function handleRunAdvisor() {
     if (!selectedGame) return;
+    if (!selectedGame.installPath) {
+      setError(t("views.archive.missingInstallPathError"));
+      return;
+    }
     setAdvising(true);
     setError(null);
     try {
@@ -159,6 +175,15 @@ export function ArchiveWizard({
     } finally {
       setAdvising(false);
     }
+  }
+
+  function handleAddExtra() {
+    const trimmed = extraInput.trim();
+    if (!trimmed) return;
+    if (!extraFiles.includes(trimmed)) {
+      setExtraFiles((prev) => [...prev, trimmed]);
+    }
+    setExtraInput("");
   }
 
   async function handleStart(e: React.FormEvent) {
@@ -176,6 +201,7 @@ export function ArchiveWizard({
         compressionLevel,
         emitIso,
         parityRedundancyPct: enableParity ? parityPct : undefined,
+        extraFiles: extraFiles.length > 0 ? extraFiles : undefined,
       });
       setActiveJobId(started.jobId);
     } catch (err) {
@@ -192,7 +218,17 @@ export function ArchiveWizard({
     <div className="space-y-5">
       {!selectedGame ? (
         <section className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-          <p className="text-sm text-slate-300">{t("views.archive.selectGamePrompt")}</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-slate-300">{t("views.archive.selectGamePrompt")}</p>
+            <button
+              type="button"
+              onClick={onBackToLibrary}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-sky-500"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              {t("views.archive.backToLibraryButton")}
+            </button>
+          </div>
           <div className="flex flex-wrap gap-2">
             {games.map((g) => (
               <button
@@ -207,26 +243,71 @@ export function ArchiveWizard({
           </div>
         </section>
       ) : (
-        <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-sky-500/30 bg-sky-500/10 p-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-sky-300">
-              {t("views.archive.selectedGame")}
-            </p>
-            <h2 className="text-base font-bold text-white">{selectedGame.title}</h2>
-            <p className="text-xs text-slate-300">
-              {t(`stores.${selectedGame.store}`)} · {formatBytes(selectedGame.sizeBytes)} ·{" "}
-              {selectedGame.installPath}
-            </p>
+        <section className="space-y-3 rounded-2xl border border-sky-500/30 bg-sky-500/10 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-wider text-sky-300">
+                {t("views.archive.selectedGame")}
+              </p>
+              <h2 className="text-base font-bold text-white">{selectedGame.title}</h2>
+              <p className="truncate text-xs text-slate-300">
+                {t(`stores.${selectedGame.store}`)} · {formatBytes(selectedGame.sizeBytes)} ·{" "}
+                {selectedGame.installPath}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={onBackToLibrary}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-medium text-slate-200 hover:border-sky-400"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                {t("views.archive.backToLibraryButton")}
+              </button>
+              <button
+                type="button"
+                onClick={() => onSelectGame(null)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-medium text-slate-200 hover:border-sky-400"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                {t("views.archive.changeGameButton")}
+              </button>
+              <button
+                type="button"
+                disabled={advising}
+                onClick={handleRunAdvisor}
+                className="inline-flex items-center gap-2 rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 disabled:opacity-60"
+              >
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                {t("views.archive.analyzeButton")}
+              </button>
+            </div>
           </div>
-          <button
-            type="button"
-            disabled={advising}
-            onClick={handleRunAdvisor}
-            className="inline-flex items-center gap-2 rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 disabled:opacity-60"
-          >
-            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-            {t("views.archive.analyzeButton")}
-          </button>
+
+          {games.length > 1 && (
+            <label className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
+              <span>{t("views.archive.switchGameLabel")}:</span>
+              <select
+                value={`${selectedGame.store}:${selectedGame.storeAppId}`}
+                onChange={(e) => {
+                  const found = games.find(
+                    (g) => `${g.store}:${g.storeAppId}` === e.target.value,
+                  );
+                  if (found) onSelectGame(found);
+                }}
+                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-white"
+              >
+                {games.map((g) => (
+                  <option
+                    key={`${g.store}:${g.storeAppId}`}
+                    value={`${g.store}:${g.storeAppId}`}
+                  >
+                    {g.title} ({formatBytes(g.sizeBytes)})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </section>
       )}
 
@@ -320,7 +401,9 @@ export function ArchiveWizard({
                                 remaining: formatBytes(cand.remainingAfterArchiveBytes),
                               })
                             : t("views.archive.tooSmallDrive")
-                          : t("views.archive.lockedDriveReason")}
+                          : cand.volume.eligibility === "blocked_internal_fixed"
+                            ? t("views.archive.lockedDriveReason")
+                            : cand.volume.eligibilityReason}
                       </p>
                     </div>
                     {eligible && selectedGame && (
@@ -484,6 +567,50 @@ export function ArchiveWizard({
                   className="w-full accent-sky-500"
                 />
               </label>
+            )}
+          </div>
+
+          <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+            <p className="text-xs font-medium text-slate-200">
+              {t("views.archive.extrasSectionTitle")}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <input
+                value={extraInput}
+                onChange={(e) => setExtraInput(e.target.value)}
+                placeholder={t("views.archive.extrasPlaceholder")}
+                className="min-w-56 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white placeholder:text-slate-500"
+              />
+              <button
+                type="button"
+                onClick={handleAddExtra}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-sky-500"
+              >
+                <FilePlus2 className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+                {t("views.archive.extrasAddButton")}
+              </button>
+            </div>
+            {extraFiles.length === 0 ? (
+              <p className="text-[11px] text-slate-500">{t("views.archive.extrasEmpty")}</p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {extraFiles.map((file) => (
+                  <span
+                    key={file}
+                    className="inline-flex items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[11px] text-sky-200"
+                  >
+                    <span className="max-w-56 truncate">{file}</span>
+                    <button
+                      type="button"
+                      onClick={() => setExtraFiles((prev) => prev.filter((f) => f !== file))}
+                      aria-label={file}
+                      className="text-sky-300 hover:text-white"
+                    >
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </span>
+                ))}
+              </div>
             )}
           </div>
 

@@ -2,7 +2,7 @@
   "app": {
     "name": "ColdShelf",
     "tagline": "Digital-to-Physical Game Preservation & Cold Storage Studio",
-    "phaseBadge": "Phase 2",
+    "phaseBadge": "Phase 2.5",
     "runtimeTauri": "Tauri Desktop",
     "runtimeBrowser": "Browser Preview",
     "specLabel": "Archive Spec v{{version}}",
@@ -46,6 +46,26 @@
     "errorPrefix": "Error",
     "unknown": "Unknown"
   },
+  "stats": {
+    "gamesOnShelf": "Games on Physical Shelf",
+    "compressionSavings": "Compression Savings",
+    "savingsDetail": "{{raw}} Raw -> {{compressed}} Physical ({{saved}} Saved)",
+    "shelfHealth": "Shelf Health & Parity",
+    "healthDetail": "{{verified}} / {{total}} verified archives",
+    "noArchivesYet": "No archived games recorded yet"
+  },
+  "ritual": {
+    "mediaDetected": "Physical Media Detected",
+    "catalogBadge": "COLDSHELF MEDIA RITUAL",
+    "volumeLabel": "Disc / Volume {{index}} of {{total}}",
+    "sizeSummary": "{{raw}} Raw -> {{compressed}} Packed",
+    "parityProtected": "BLAKE3 & Parity Ready",
+    "restoreCta": "Restore to SSD",
+    "verifyHealthCta": "Verify Health",
+    "dismissCta": "Dismiss",
+    "keyboardHint": "Press Enter to Restore or Escape / Controller B to dismiss",
+    "previewButton": "Console Ritual Preview"
+  },
   "views": {
     "library": {
       "title": "Unified Games Library",
@@ -75,7 +95,27 @@
       "archiveDisabledHint": "Install game locally to archive",
       "emptyTitle": "No Matching Games Found",
       "emptyDescription": "Configure custom store directories or link store accounts in Settings & Accounts.",
-      "buildLabel": "Build {{version}}"
+      "buildLabel": "Build {{version}}",
+      "modeGrid": "Grid View",
+      "modeShelf": "3D Physical Shelf"
+    },
+    "shelf": {
+      "emptyTitle": "Physical Shelf is Empty",
+      "emptyBody": "Archive an installed game onto a removable drive or Split ISO to inspect its 3D case spine here.",
+      "flipToBack": "Flip to Back Specs",
+      "flipToFront": "Flip to Front Cover",
+      "catalogNumber": "Catalog #",
+      "rawVsCompressed": "Raw -> Physical",
+      "compressionRatio": "Ratio",
+      "archivedDate": "Archived",
+      "mediaType": "Media",
+      "healthStatusSummary": "Verified & Cataloged",
+      "volumeTag": "{{count}} vol(s)",
+      "restoreAction": "Restore to SSD",
+      "printArtAction": "Print Box Art",
+      "healthCheckAction": "Health Check",
+      "closeInspector": "Close 3D Inspector",
+      "keyboardHint": "Use Left/Right arrows or D-pad to browse spines, Enter/A to inspect"
     },
     "media": {
       "title": "Storage Devices & ColdShelf Media",
@@ -118,6 +158,14 @@
       "subtitle": "Smart Media Advisor selects the Best-Fit connected removable drive automatically or creates split burn-ready Disk1.iso / Disk2.iso images.",
       "selectGamePrompt": "Select an installed game from Unified Library first, or pick one below:",
       "selectedGame": "Selected Game",
+      "changeGameButton": "Change Game",
+      "backToLibraryButton": "Back to Library",
+      "switchGameLabel": "Quick Switch Game",
+      "missingInstallPathError": "Selected game has no local install directory path.",
+      "extrasSectionTitle": "Include Extras (Manuals / Maps / Screenshots / Saves)",
+      "extrasPlaceholder": "Enter path to PDF manual, map image, or save zip...",
+      "extrasAddButton": "Add Extra File",
+      "extrasEmpty": "No optional extras attached yet.",
       "analyzeButton": "Refresh Best-Fit Advisor",
       "advisorTitle": "Smart Media Advisor & Connected Media Best-Fit",
       "originalSize": "Original Size",
@@ -172,7 +220,13 @@
       "swapConfirmButton": "Continue Restore",
       "completedTitle": "Restore Completed & Verified",
       "completedBody": "Restored {{files}} verified files to {{dest}}.",
-      "launchValidate": "Open Steam Verification URI"
+      "launchValidate": "Open Steam Verification URI",
+      "extrasTitle": "In-Box Manual & Extras Viewer",
+      "browseExtrasToggle": "Browse Box Manual & Extras ({{count}})",
+      "extrasEmpty": "No manuals, maps, or artwork found inside this volume.",
+      "prevExtra": "Previous extra",
+      "nextExtra": "Next extra",
+      "pdfPreviewHint": "Embedded PDF manual preview loaded from physical volume."
     },
     "print": {
       "title": "A4 Print & Box Art Studio",
@@ -215,6 +269,11 @@
       "amazonPathsLabel": "Amazon Games SQL Directories (one path per line)",
       "tempDirLabel": "Temporary Staging Directory",
       "compressionLabel": "Default Zstd Compression Level ({{level}})",
+      "experienceSection": "Console Atmosphere & Audio",
+      "ambientLightingLabel": "Dynamic Ambient Lighting (Adaptive Palette)",
+      "ambientLightingHint": "Shifts studio background glow and active borders to match focused game artwork.",
+      "soundEffectsLabel": "UI Sound Effects (Web Audio Chimes)",
+      "soundEffectsHint": "Plays synthesized cartridge/disc lock-in chimes when physical media is inserted.",
       "saveButton": "Save Settings",
       "savedToast": "Settings saved.",
       "accounts": {
