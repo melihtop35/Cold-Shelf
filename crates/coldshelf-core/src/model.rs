@@ -39,6 +39,21 @@ impl StoreKind {
         }
     }
 
+    /// Returns the clean human-readable display name for UI labels and vault scenarios.
+    pub const fn display_name(self) -> &'static str {
+        match self {
+            Self::Steam => "Steam",
+            Self::Gog => "GOG",
+            Self::Epic => "Epic Games",
+            Self::Amazon => "Amazon Games",
+            Self::Ea => "EA Games",
+            Self::Ubisoft => "Ubisoft Connect",
+            Self::Xbox => "Xbox",
+            Self::Playstation => "PlayStation",
+            Self::Manual => "Manual / DRM-Free",
+        }
+    }
+
     /// Parses a store identifier string case-insensitively, defaulting to `Manual`.
     pub fn from_str_lossy(s: &str) -> Self {
         match s.trim().to_ascii_lowercase().as_str() {

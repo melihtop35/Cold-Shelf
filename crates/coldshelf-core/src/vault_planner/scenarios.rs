@@ -5,12 +5,12 @@ use super::knapsack::{greedy_max_count, knapsack_maximize_bytes};
 use super::{
     BundleScenario, BundleScenarioKind, PlannedGameItem, SizedGameCandidate, VaultBundlePlan,
 };
-use crate::model::{GameEntry, GameRichMetadata};
+use crate::model::{GameEntry, GameRichMetadata, StoreKind};
 use crate::storage::ClassifiedStorageVolume;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-struct ScenarioHeader<'a> {
-    id: &'a str,
+struct ScenarioHeader {
+    id: String,
     kind: BundleScenarioKind,
     title: String,
     description: String,
@@ -19,7 +19,7 @@ struct ScenarioHeader<'a> {
 }
 
 fn build_scenario(
-    header: ScenarioHeader<'_>,
+    header: ScenarioHeader,
     anchor: Option<&SizedGameCandidate>,
     companions: Vec<(&SizedGameCandidate, Option<String>)>,
 ) -> Option<BundleScenario> {
@@ -66,7 +66,7 @@ fn build_scenario(
     .to_owned();
 
     Some(BundleScenario {
-        id: header.id.to_owned(),
+        id: header.id,
         kind: header.kind,
         reason_badge,
         title: header.title,
@@ -144,7 +144,7 @@ pub fn plan_vault_bundles_from_candidates(
                 let cluster_label = primary_tag.unwrap_or_else(|| anc.series_label.clone());
                 if let Some(s) = build_scenario(
                     ScenarioHeader {
-                        id: "companion-franchise",
+                        id: "companion-franchise".to_owned(),
                         kind: BundleScenarioKind::Franchise,
                         title: format!("{cluster_label} Collection Bundle"),
                         description: format!(
@@ -171,7 +171,7 @@ pub fn plan_vault_bundles_from_candidates(
             if !best_fit_picks.is_empty() {
                 if let Some(s) = build_scenario(
                     ScenarioHeader {
-                        id: "companion-best-fit",
+                        id: "companion-best-fit".to_owned(),
                         kind: BundleScenarioKind::BestFit,
                         title: "Space Maximizer Companion Pack".to_owned(),
                         description:
@@ -197,7 +197,7 @@ pub fn plan_vault_bundles_from_candidates(
                 let cnt = max_count_picks.len() + 1;
                 if let Some(s) = build_scenario(
                     ScenarioHeader {
-                        id: "companion-max-count",
+                        id: "companion-max-count".to_owned(),
                         kind: BundleScenarioKind::MaxCount,
                         title: format!("Multi-Pack ({cnt} Games Total)"),
                         description:
@@ -222,13 +222,13 @@ pub fn plan_vault_bundles_from_candidates(
             let same_store_picks: Vec<(&SizedGameCandidate, Option<String>)> =
                 knapsack_maximize_bytes(&same_store_pool, remaining_budget)
                     .into_iter()
-                    .map(|c| (c, Some(format!("{:?}", c.game.store).to_lowercase())))
+                    .map(|c| (c, Some(c.game.store.as_str().to_owned())))
                     .collect();
             if !same_store_picks.is_empty() {
-                let store_name = format!("{:?}", anc.game.store);
+                let store_name = anc.game.store.display_name();
                 if let Some(s) = build_scenario(
                     ScenarioHeader {
-                        id: "companion-same-store",
+                        id: "companion-same-store".to_owned(),
                         kind: BundleScenarioKind::SameStore,
                         title: format!("{store_name} Store Bundle"),
                         description: format!(
@@ -253,7 +253,7 @@ pub fn plan_vault_bundles_from_candidates(
                 .collect();
             if let Some(s) = build_scenario(
                 ScenarioHeader {
-                    id: "auto-franchise",
+                    id: "auto-franchise".to_owned(),
                     kind: BundleScenarioKind::Franchise,
                     title: format!("{cluster_label} Vault"),
                     description:
@@ -277,7 +277,7 @@ pub fn plan_vault_bundles_from_candidates(
         if !best_fit.is_empty() {
             if let Some(s) = build_scenario(
                 ScenarioHeader {
-                    id: "auto-best-fit",
+                    id: "auto-best-fit".to_owned(),
                     kind: BundleScenarioKind::BestFit,
                     title: "Space Maximizer (Optimal Fit)".to_owned(),
                     description:
@@ -302,7 +302,7 @@ pub fn plan_vault_bundles_from_candidates(
             let cnt = max_count.len();
             if let Some(s) = build_scenario(
                 ScenarioHeader {
-                    id: "auto-max-count",
+                    id: "auto-max-count".to_owned(),
                     kind: BundleScenarioKind::MaxCount,
                     title: format!("Max Game Count ({cnt} Titles)"),
                     description:
@@ -318,49 +318,67 @@ pub fn plan_vault_bundles_from_candidates(
             }
         }
 
-        let mut by_store: BTreeMap<String, Vec<&SizedGameCandidate>> = BTreeMap::new();
+        let mut by_store: BTreeMap<&'static str, (StoreKind, Vec<&SizedGameCandidate>)> =
+            BTreeMap::new();
         for &c in &pool {
             by_store
-                .entry(format!("{:?}", c.game.store))
-                .or_default()
+                .entry(c.game.store.as_str())
+                .or_insert_with(|| (c.game.store, Vec::new()))
+                .1
                 .push(c);
         }
-        if let Some((store_name, store_items)) = by_store
-            .into_iter()
+
+        let mut store_vaults: Vec<(u64, usize, StoreKind, Vec<&SizedGameCandidate>)> = by_store
+            .into_values()
             .filter(|(_, items)| items.len() >= 2)
-            .max_by_key(|(_, items)| {
-                let packed = knapsack_maximize_bytes(items, available_free_bytes);
-                packed
-                    .iter()
-                    .map(|c| c.required_bytes_with_margin)
-                    .sum::<u64>()
-            })
-        {
-            let chosen = knapsack_maximize_bytes(&store_items, available_free_bytes);
-            if chosen.len() >= 2 {
-                let picked: Vec<(&SizedGameCandidate, Option<String>)> = chosen
-                    .into_iter()
-                    .map(|c| (c, Some(store_name.to_lowercase())))
-                    .collect();
-                if let Some(s) = build_scenario(
-                    ScenarioHeader {
-                        id: "auto-same-store",
-                        kind: BundleScenarioKind::SameStore,
-                        title: format!("{store_name} Library Vault"),
-                        description: format!("Packs installed {store_name} titles together cleanly."),
-                        suggested_vault_label: format!("Vault - {store_name}"),
-                        total_free_bytes: available_free_bytes,
-                    },
-                    None,
-                    picked,
-                ) {
-                    raw_scenarios.push(s);
+            .filter_map(|(store, store_items)| {
+                let chosen = knapsack_maximize_bytes(&store_items, available_free_bytes);
+                if chosen.len() >= 2 {
+                    let packed_bytes: u64 = chosen
+                        .iter()
+                        .map(|c| c.required_bytes_with_margin)
+                        .sum();
+                    Some((packed_bytes, chosen.len(), store, chosen))
+                } else {
+                    None
                 }
+            })
+            .collect();
+
+        store_vaults.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| b.1.cmp(&a.1))
+                .then_with(|| a.2.as_str().cmp(b.2.as_str()))
+        });
+
+        for (_, _, store, chosen) in store_vaults {
+            let store_display = store.display_name();
+            let store_slug = store.as_str();
+            let count = chosen.len();
+            let picked: Vec<(&SizedGameCandidate, Option<String>)> = chosen
+                .into_iter()
+                .map(|c| (c, Some(store_slug.to_owned())))
+                .collect();
+            if let Some(s) = build_scenario(
+                ScenarioHeader {
+                    id: format!("auto-same-store-{store_slug}"),
+                    kind: BundleScenarioKind::SameStore,
+                    title: format!("{store_display} Library Vault"),
+                    description: format!(
+                        "Packs {count} installed {store_display} titles together cleanly."
+                    ),
+                    suggested_vault_label: format!("Vault - {store_display}"),
+                    total_free_bytes: available_free_bytes,
+                },
+                None,
+                picked,
+            ) {
+                raw_scenarios.push(s);
             }
         }
     }
 
-    // Deduplicate identical game sets, preserving priority ordering & up to 4 scenarios
+    // Deduplicate identical game sets, preserving priority ordering across core + per-store vaults
     let mut seen_sets: HashSet<Vec<String>> = HashSet::new();
     let mut scenarios = Vec::new();
     for s in raw_scenarios {
@@ -369,7 +387,7 @@ pub fn plan_vault_bundles_from_candidates(
         if seen_sets.insert(keys) {
             scenarios.push(s);
         }
-        if scenarios.len() >= 4 {
+        if scenarios.len() >= 12 {
             break;
         }
     }

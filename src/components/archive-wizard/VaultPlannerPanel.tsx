@@ -7,6 +7,7 @@ import {
   type StorageDeviceDto,
   type VaultBundlePlan,
 } from "../../types/ipc";
+import { StoreIcon } from "../StoreIcon";
 import { gameKeyStr } from "./types";
 
 interface CompanionBundleSuggestionsProps {
@@ -40,7 +41,12 @@ export function CompanionBundleSuggestions({
           >
             <div className="space-y-1">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-white">{sc.title}</span>
+                <span className="inline-flex items-center gap-1.5 font-semibold text-white">
+                  {sc.kind === "same_store" && sc.games.length > 0 && (
+                    <StoreIcon store={sc.games[0].game.store} size={14} className="text-amber-300" />
+                  )}
+                  {sc.title}
+                </span>
                 <span className="rounded-sm border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
                   {t(`views.archive.scenarioBadges.${sc.kind}`)}
                 </span>
@@ -162,7 +168,16 @@ export function VaultPlannerPanel({
               >
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-white">{scenario.title}</span>
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-white">
+                      {scenario.kind === "same_store" && scenario.games.length > 0 && (
+                        <StoreIcon
+                          store={scenario.games[0].game.store}
+                          size={14}
+                          className="text-amber-300"
+                        />
+                      )}
+                      {scenario.title}
+                    </span>
                     <span className="rounded-sm border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-300">
                       {t(`views.archive.scenarioBadges.${scenario.kind}`)}
                     </span>

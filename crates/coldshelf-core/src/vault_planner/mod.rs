@@ -1,8 +1,9 @@
 //! Multi-Layered Smart Bundle & Best-Fit Planner for Multi-Game ColdShelf Vaults.
 //!
 //! Strictly obeys the Zero-Hardcoding & General-Purpose Engineering Law:
-//! generates up to 4 deduplicated scenarios (`franchise`, `best_fit` 0/1 knapsack,
-//! `max_count` compact multi-pack, and `same_store`) using real cached metadata
+//! generates deduplicated scenarios (`franchise`, `best_fit` 0/1 knapsack,
+//! `max_count` compact multi-pack, and per-store `same_store` library vaults for
+//! every store with `>= 2` fitting titles) using real cached metadata
 //! (franchise/series, developers, publishers, genres) plus generic title normalization.
 
 pub mod affinity;
@@ -325,5 +326,43 @@ mod tests {
         assert!(best_fit.total_estimated_bytes >= 9_900 * 1024 * 1024);
         assert_eq!(max_count.games.len(), 5);
         assert!(max_count.utilization_pct < best_fit.utilization_pct);
+    }
+
+    #[test]
+    fn generates_same_store_library_vault_for_every_store_with_at_least_two_games() {
+        let candidates = vec![
+            cand_with_meta("Game S1", StoreKind::Steam, "s1", 1_000, &[], &[], &[], None),
+            cand_with_meta("Game S2", StoreKind::Steam, "s2", 1_500, &[], &[], &[], None),
+            cand_with_meta("Game E1", StoreKind::Epic, "e1", 900, &[], &[], &[], None),
+            cand_with_meta("Game E2", StoreKind::Epic, "e2", 1_100, &[], &[], &[], None),
+            cand_with_meta("Game G1", StoreKind::Gog, "g1", 800, &[], &[], &[], None),
+            cand_with_meta("Game G2", StoreKind::Gog, "g2", 1_200, &[], &[], &[], None),
+            cand_with_meta("Game A1", StoreKind::Amazon, "a1", 500, &[], &[], &[], None),
+        ];
+
+        let plan = plan_vault_bundles_from_candidates(
+            "/mnt/usb32",
+            "USB-32",
+            32 * 1024 * 1024 * 1024,
+            &candidates,
+            None,
+        );
+
+        let same_store_vaults: Vec<&BundleScenario> = plan
+            .scenarios
+            .iter()
+            .filter(|s| s.kind == BundleScenarioKind::SameStore)
+            .collect();
+
+        assert_eq!(same_store_vaults.len(), 3);
+        let ids: Vec<&str> = same_store_vaults.iter().map(|s| s.id.as_str()).collect();
+        let titles: Vec<&str> = same_store_vaults.iter().map(|s| s.title.as_str()).collect();
+        assert!(ids.contains(&"auto-same-store-steam"));
+        assert!(ids.contains(&"auto-same-store-epic"));
+        assert!(ids.contains(&"auto-same-store-gog"));
+        assert!(!ids.contains(&"auto-same-store-amazon"));
+        assert!(titles.contains(&"Steam Library Vault"));
+        assert!(titles.contains(&"Epic Games Library Vault"));
+        assert!(titles.contains(&"GOG Library Vault"));
     }
 }
