@@ -18,8 +18,6 @@ use std::time::Duration;
 const EDITION_SUFFIXES: &[&str] = &[
     "game of the year edition",
     "definitive edition",
-    "definitive series",
-    "reloaded edition",
     "complete edition",
     "ultimate edition",
     "enhanced edition",
@@ -33,7 +31,6 @@ const EDITION_SUFFIXES: &[&str] = &[
     "remastered",
     "goty edition",
     "goty",
-    "recut",
 ];
 
 /// Input parameters required to resolve rich metadata and artwork for any game.
@@ -527,6 +524,7 @@ pub fn resolve_game_metadata(
         description: existing.and_then(|e| e.description.clone()),
         developer: existing.and_then(|e| e.developer.clone()),
         publisher: existing.and_then(|e| e.publisher.clone()),
+        franchise: existing.and_then(|e| e.franchise.clone()),
         release_year: existing.and_then(|e| e.release_year.clone()),
         genres: existing.map(|e| e.genres.clone()).unwrap_or_default(),
         cover_path: existing_valid_path(existing.and_then(|e| e.cover_path.as_ref())),
@@ -743,16 +741,16 @@ mod tests {
     #[test]
     fn normalizes_titles_stripping_trademarks_and_editions() {
         assert_eq!(
-            normalize_title_for_search("Dying Light 2: Reloaded Edition™"),
-            "Dying Light 2"
+            normalize_title_for_search("Starlight Chronicles: Definitive Edition™"),
+            "Starlight Chronicles"
         );
         assert_eq!(
-            normalize_title_for_search("The Coma: Recut (GOG) [2020]"),
-            "The Coma"
+            normalize_title_for_search("Nebula Drift (Store) [2024]"),
+            "Nebula Drift"
         );
         assert_eq!(
-            normalize_title_for_search("Control® Ultimate Edition"),
-            "Control"
+            normalize_title_for_search("Horizon Signal® Ultimate Edition"),
+            "Horizon Signal"
         );
     }
 

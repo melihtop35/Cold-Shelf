@@ -28,8 +28,12 @@ impl SteamAdapter {
                     }
                 }
             }
-            roots.push(PathBuf::from(r"C:\Program Files (x86)\Steam"));
-            roots.push(PathBuf::from(r"C:\Program Files\Steam"));
+            if let Some(pf86) = std::env::var_os("ProgramFiles(x86)") {
+                roots.push(PathBuf::from(pf86).join("Steam"));
+            }
+            if let Some(pf) = std::env::var_os("ProgramFiles") {
+                roots.push(PathBuf::from(pf).join("Steam"));
+            }
         }
         if let Some(home) = dirs::home_dir() {
             roots.push(home.join(".local/share/Steam"));

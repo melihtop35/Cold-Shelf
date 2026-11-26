@@ -39,16 +39,16 @@ function buildDefaultPdfPath(baseDir: string, title: string, template: CaseTempl
 export function PrintStudioView({ games, defaultTempDir, initialGame }: PrintStudioViewProps) {
   const { t } = useTranslation();
   const [selectedKey, setSelectedKey] = useState("");
-  const [title, setTitle] = useState("Portal 2");
-  const [store, setStore] = useState<StoreKind>("steam");
-  const [appId, setAppId] = useState("620");
+  const [title, setTitle] = useState("");
+  const [store, setStore] = useState<StoreKind>("manual");
+  const [appId, setAppId] = useState("");
   const [buildVersion, setBuildVersion] = useState("1.0");
   const [archiveId, setArchiveId] = useState("");
   const [volumeIndex, setVolumeIndex] = useState(1);
   const [totalVolumes, setTotalVolumes] = useState(1);
   const [template, setTemplate] = useState<CaseTemplate>("ps4_ps5_bluray");
   const [outputPdfPath, setOutputPdfPath] = useState(() =>
-    buildDefaultPdfPath(defaultTempDir, "Portal 2", "ps4_ps5_bluray"),
+    buildDefaultPdfPath(defaultTempDir, "coldshelf-case", "ps4_ps5_bluray"),
   );
 
   const [artwork, setArtwork] = useState<ArtworkBundle | null>(null);

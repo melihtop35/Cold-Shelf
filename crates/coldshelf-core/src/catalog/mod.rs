@@ -52,6 +52,11 @@ fn str_to_platform(s: &str) -> Platform {
 }
 
 impl ColdShelfCatalog {
+    /// Returns the default per-user SQLite catalog path (`<config_dir>/coldshelf/catalog.sqlite`).
+    pub fn default_catalog_path() -> Option<PathBuf> {
+        dirs::config_dir().map(|d| d.join("coldshelf").join("catalog.sqlite"))
+    }
+
     /// Opens or creates the SQLite catalog database at `db_path`.
     pub fn open(db_path: &Path) -> Result<Self> {
         if let Some(parent) = db_path.parent() {
@@ -88,6 +93,7 @@ impl ColdShelfCatalog {
                 description TEXT,
                 developer TEXT,
                 publisher TEXT,
+                franchise TEXT,
                 release_year TEXT,
                 genres_json TEXT NOT NULL,
                 cover_path TEXT,
@@ -99,9 +105,10 @@ impl ColdShelfCatalog {
             );
             ",
         )?;
-        // Backward-compatible schema upgrade for Phase 2.6 Multi-Game Vault columns
+        // Backward-compatible schema upgrades
         let _ = conn.execute("ALTER TABLE shelf_archives ADD COLUMN vault_id TEXT", []);
         let _ = conn.execute("ALTER TABLE shelf_archives ADD COLUMN vault_label TEXT", []);
+        let _ = conn.execute("ALTER TABLE game_metadata ADD COLUMN franchise TEXT", []);
         Ok(Self { conn })
     }
 
@@ -244,14 +251,15 @@ impl ColdShelfCatalog {
             serde_json::to_string(&meta.genres).unwrap_or_else(|_| "[]".to_owned());
         self.conn.execute(
             "INSERT INTO game_metadata (
-                game_key, title, description, developer, publisher, release_year,
+                game_key, title, description, developer, publisher, franchise, release_year,
                 genres_json, cover_path, hero_path, logo_path, icon_path, source, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
              ON CONFLICT(game_key) DO UPDATE SET
                 title = excluded.title,
                 description = COALESCE(excluded.description, game_metadata.description),
                 developer = COALESCE(excluded.developer, game_metadata.developer),
                 publisher = COALESCE(excluded.publisher, game_metadata.publisher),
+                franchise = COALESCE(excluded.franchise, game_metadata.franchise),
                 release_year = COALESCE(excluded.release_year, game_metadata.release_year),
                 genres_json = CASE
                     WHEN excluded.genres_json != '[]' THEN excluded.genres_json
@@ -269,6 +277,7 @@ impl ColdShelfCatalog {
                 meta.description,
                 meta.developer,
                 meta.publisher,
+                meta.franchise,
                 meta.release_year,
                 genres_json,
                 meta.cover_path
@@ -291,13 +300,13 @@ impl ColdShelfCatalog {
     }
 
     fn row_to_game_metadata(row: &rusqlite::Row<'_>) -> rusqlite::Result<GameRichMetadata> {
-        let genres_raw: String = row.get(6)?;
+        let genres_raw: String = row.get(7)?;
         let genres: Vec<String> = serde_json::from_str(&genres_raw).unwrap_or_default();
-        let cover_s: Option<String> = row.get(7)?;
-        let hero_s: Option<String> = row.get(8)?;
-        let logo_s: Option<String> = row.get(9)?;
-        let icon_s: Option<String> = row.get(10)?;
-        let ts_s: String = row.get(12)?;
+        let cover_s: Option<String> = row.get(8)?;
+        let hero_s: Option<String> = row.get(9)?;
+        let logo_s: Option<String> = row.get(10)?;
+        let icon_s: Option<String> = row.get(11)?;
+        let ts_s: String = row.get(13)?;
         let updated_at = DateTime::parse_from_rfc3339(&ts_s)
             .map(|dt| dt.with_timezone(&Utc))
             .unwrap_or_else(|_| Utc::now());
@@ -308,13 +317,14 @@ impl ColdShelfCatalog {
             description: row.get(2)?,
             developer: row.get(3)?,
             publisher: row.get(4)?,
-            release_year: row.get(5)?,
+            franchise: row.get(5)?,
+            release_year: row.get(6)?,
             genres,
             cover_path: cover_s.map(PathBuf::from),
             hero_path: hero_s.map(PathBuf::from),
             logo_path: logo_s.map(PathBuf::from),
             icon_path: icon_s.map(PathBuf::from),
-            source: row.get(11)?,
+            source: row.get(12)?,
             updated_at,
         })
     }
@@ -322,7 +332,7 @@ impl ColdShelfCatalog {
     /// Reads cached rich metadata for a single `{store}:{store_app_id}` key.
     pub fn get_game_metadata(&self, game_key: &str) -> Result<Option<GameRichMetadata>> {
         let mut stmt = self.conn.prepare(
-            "SELECT game_key, title, description, developer, publisher, release_year,
+            "SELECT game_key, title, description, developer, publisher, franchise, release_year,
                     genres_json, cover_path, hero_path, logo_path, icon_path, source, updated_at
              FROM game_metadata WHERE game_key = ?1",
         )?;
@@ -335,7 +345,7 @@ impl ColdShelfCatalog {
     /// Loads all cached rich metadata keyed by `{store}:{store_app_id}`.
     pub fn list_all_game_metadata(&self) -> Result<HashMap<String, GameRichMetadata>> {
         let mut stmt = self.conn.prepare(
-            "SELECT game_key, title, description, developer, publisher, release_year,
+            "SELECT game_key, title, description, developer, publisher, franchise, release_year,
                     genres_json, cover_path, hero_path, logo_path, icon_path, source, updated_at
              FROM game_metadata",
         )?;
@@ -608,6 +618,7 @@ mod tests {
             description: Some("First-person puzzle classic".to_owned()),
             developer: Some("Valve".to_owned()),
             publisher: Some("Valve".to_owned()),
+            franchise: Some("Portal".to_owned()),
             release_year: Some("2011".to_owned()),
             genres: vec!["Action".to_owned(), "Puzzle".to_owned()],
             cover_path: Some(PathBuf::from("cache/cover.jpg")),

@@ -55,9 +55,15 @@ impl GogAdapter {
                     }
                 }
             }
-            roots.push(PathBuf::from(r"C:\GOG Games"));
-            roots.push(PathBuf::from(r"C:\Program Files (x86)\GOG Galaxy\Games"));
-            roots.push(PathBuf::from(r"C:\Program Files\GOG Galaxy\Games"));
+            if let Some(sys_drive) = std::env::var_os("SystemDrive") {
+                roots.push(PathBuf::from(sys_drive).join("GOG Games"));
+            }
+            if let Some(pf86) = std::env::var_os("ProgramFiles(x86)") {
+                roots.push(PathBuf::from(pf86).join(r"GOG Galaxy\Games"));
+            }
+            if let Some(pf) = std::env::var_os("ProgramFiles") {
+                roots.push(PathBuf::from(pf).join(r"GOG Galaxy\Games"));
+            }
         }
         if let Some(home) = dirs::home_dir() {
             roots.push(home.join("GOG Games"));

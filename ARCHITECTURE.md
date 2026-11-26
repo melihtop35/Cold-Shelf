@@ -1,7 +1,18 @@
 # ColdShelf System Architecture (`ARCHITECTURE.md`)
 
 **Architecture Version:** `1.0`  
-**Status:** Phase 0 Baseline  
+**Status:** Phase 2.7 Baseline  
+
+---
+
+## 0. Zero-Hardcoding & General-Purpose Engineering Law
+
+ColdShelf is a general-purpose software preservation product. All contributors and automated phases MUST strictly obey the following engineering law across `crates/*/src/`, `src-tauri/src/`, and `src/`:
+
+1. **NEVER hardcode specific game titles, franchise names, game subtitles, developer/publisher names, or example fixtures inside production logic.**
+2. **NEVER hardcode user drive letters, personal folder names, or volume labels** (resolve OS system/program roots dynamically via Windows Registry / environment variables / Linux home/sysfs APIs).
+3. **NEVER fake intelligence or features with static lookup tables when real metadata, OS APIs, or general algorithms are required.** When external metadata is absent, degrade gracefully using generic, domain-agnostic algorithms.
+4. **Only genuine universal protocol/format constants are permitted** (e.g., ISO 9660 `2048`-byte sector sizes, FAT32 4 GiB limits, official store VDF/JSON schema key names, and OS IOCTL/registry constants).
 
 ---
 

@@ -253,7 +253,7 @@ enum Commands {
     },
     /// Read-only Smart Bundle dry-run planner for Multi-Game Vaults on a removable drive.
     PlanVault {
-        /// Target removable drive mount path (e.g. `E:\` or `/mnt/usb`).
+        /// Target removable drive mount path (e.g. a mounted USB/SD root).
         #[arg(long)]
         drive: PathBuf,
         /// Optional anchor game title or `<store>:<app_id>` key for Companion Mode.
@@ -268,10 +268,10 @@ enum Commands {
     },
     /// Pack multiple installed game directories into a Multi-Game Vault (`coldshelf-vault.toml`).
     PackVault {
-        /// Destination Vault root folder (e.g. `E:\ColdShelfVault`).
+        /// Destination Vault root folder (e.g. `ColdShelfVault` on an eligible removable drive).
         #[arg(short, long)]
         output: PathBuf,
-        /// Human-readable Vault label (e.g. `Vault #01 - Valve & Indies`).
+        /// Human-readable Vault label (e.g. `Vault #01 - Collection`).
         #[arg(long, default_value = "ColdShelf Vault")]
         label: String,
         /// One or more installed game source folders.
@@ -736,6 +736,12 @@ fn run() -> coldshelf_core::Result<()> {
                 })?;
 
             let installed = scan_all_games(&ScanConfig::default());
+            let metadata_map = coldshelf_core::ColdShelfCatalog::default_catalog_path()
+                .filter(|p| p.is_file())
+                .and_then(|p| coldshelf_core::ColdShelfCatalog::open(&p).ok())
+                .and_then(|c| c.list_all_game_metadata().ok())
+                .unwrap_or_default();
+
             let resolved_anchor = anchor.as_deref().and_then(|q| {
                 let ql = q.to_ascii_lowercase();
                 installed
@@ -751,6 +757,7 @@ fn run() -> coldshelf_core::Result<()> {
             let plan = coldshelf_core::plan_vault_bundles(
                 target_vol,
                 &installed,
+                &metadata_map,
                 resolved_anchor.as_deref(),
                 level,
             );

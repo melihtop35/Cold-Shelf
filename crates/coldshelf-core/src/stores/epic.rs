@@ -43,15 +43,14 @@ impl EpicAdapter {
     fn default_manifest_dirs() -> Vec<PathBuf> {
         let mut dirs_list = Vec::new();
         if cfg!(target_os = "windows") {
-            if let Ok(program_data) = std::env::var("ProgramData") {
-                let pd = PathBuf::from(program_data);
-                dirs_list.push(pd.join(r"Epic\EpicGamesLauncher\Data\Manifests"));
-                dirs_list.push(pd.join(r"Epic\UnrealEngineLauncher\LauncherInstalled.dat"));
-            } else {
-                dirs_list.push(PathBuf::from(r"C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests"));
-                dirs_list.push(PathBuf::from(
-                    r"C:\ProgramData\Epic\UnrealEngineLauncher\LauncherInstalled.dat",
-                ));
+            if let Some(program_data) = std::env::var_os("ProgramData")
+                .map(PathBuf::from)
+                .or_else(|| std::env::var_os("SystemDrive").map(|sd| PathBuf::from(sd).join("ProgramData")))
+            {
+                dirs_list.push(program_data.join(r"Epic\EpicGamesLauncher\Data\Manifests"));
+                dirs_list.push(
+                    program_data.join(r"Epic\UnrealEngineLauncher\LauncherInstalled.dat"),
+                );
             }
         }
         if let Some(home) = dirs::home_dir() {

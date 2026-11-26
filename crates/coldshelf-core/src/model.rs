@@ -170,6 +170,8 @@ pub struct GameRichMetadata {
     pub description: Option<String>,
     pub developer: Option<String>,
     pub publisher: Option<String>,
+    #[serde(default)]
+    pub franchise: Option<String>,
     pub release_year: Option<String>,
     #[serde(default)]
     pub genres: Vec<String>,
@@ -320,6 +322,7 @@ mod tests {
             description: Some("Co-op puzzle platformer".to_owned()),
             developer: Some("Valve".to_owned()),
             publisher: Some("Valve".to_owned()),
+            franchise: Some("Portal".to_owned()),
             release_year: Some("2011".to_owned()),
             genres: vec!["Action".to_owned(), "Adventure".to_owned()],
             cover_path: Some(PathBuf::from("cache/cover.jpg")),

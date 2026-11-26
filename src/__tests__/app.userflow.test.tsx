@@ -558,7 +558,7 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
 
     const restoreDrawer = await screen.findByRole("dialog", { name: /Restore Wizard/i });
     const srcInput = within(restoreDrawer).getByPlaceholderText(
-      /E:\\ or \/path\/to\/Disk1\.iso/i,
+      /archive-volume or Disk1\.iso/i,
     );
     expect(srcInput).toHaveValue("E:\\ColdShelfVault\\games\\10-second-ninja-x");
   });

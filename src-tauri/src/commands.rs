@@ -905,6 +905,9 @@ pub fn plan_vault_bundles_cmd(
         .map(|s| s.clone())
         .map_err(|e| e.to_string())?;
     let installed = scan_all_games(&scan_config_from_settings(&settings));
+    let metadata_map = ColdShelfCatalog::open(&state.catalog_path)
+        .and_then(|c| c.list_all_game_metadata())
+        .unwrap_or_default();
     let volumes = list_classified_storage_volumes();
 
     let norm = |s: &str| s.replace('\\', "/").trim_end_matches('/').to_ascii_lowercase();
@@ -917,6 +920,7 @@ pub fn plan_vault_bundles_cmd(
     Ok(plan_vault_bundles(
         target_volume,
         &installed,
+        &metadata_map,
         anchor_game_key.as_deref(),
         compression_level,
     ))

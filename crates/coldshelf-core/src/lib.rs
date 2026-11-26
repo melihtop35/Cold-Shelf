@@ -44,7 +44,7 @@ pub use vault::{
     VaultSummary, VAULT_MANIFEST_FILENAME, VAULT_SPEC_VERSION,
 };
 pub use vault_planner::{
-    extract_franchise_info, game_key, plan_vault_bundles, plan_vault_bundles_from_candidates,
+    extract_series_info, game_key, plan_vault_bundles, plan_vault_bundles_from_candidates,
     prepare_sized_candidates, BundleScenario, BundleScenarioKind, PlannedGameItem,
     SizedGameCandidate, VaultBundlePlan,
 };
