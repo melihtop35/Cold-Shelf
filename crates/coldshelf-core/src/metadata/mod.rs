@@ -30,14 +30,7 @@ use providers::{
 
 /// Computes the canonical metadata key (`{store}:{store_app_id}`) matching `vault_planner::game_key`.
 pub fn metadata_game_key(store: StoreKind, store_app_id: &str) -> String {
-    let store_str = match store {
-        StoreKind::Steam => "steam",
-        StoreKind::Gog => "gog",
-        StoreKind::Epic => "epic",
-        StoreKind::Amazon => "amazon",
-        StoreKind::Manual => "manual",
-    };
-    format!("{store_str}:{store_app_id}")
+    format!("{}:{store_app_id}", store.as_str())
 }
 
 fn existing_valid_path(path: Option<&PathBuf>) -> Option<PathBuf> {

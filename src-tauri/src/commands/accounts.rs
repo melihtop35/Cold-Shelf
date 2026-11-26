@@ -1,3 +1,4 @@
+use super::scan_config_from_settings;
 use crate::auth_webview;
 use crate::commands::library::trigger_background_metadata_enrichment;
 use crate::state::AppState;
@@ -72,24 +73,6 @@ pub fn link_epic_account(
 }
 
 #[tauri::command]
-pub fn sync_amazon_library(
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> Result<LinkedAccountInfo, String> {
-    let amazon_paths = state
-        .settings
-        .lock()
-        .map(|s| s.amazon_paths.clone())
-        .map_err(|e| e.to_string())?;
-    let mut catalog = ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
-    let (info, _) =
-        accounts::sync_amazon_local(&mut catalog, &amazon_paths).map_err(|e| e.to_string())?;
-    state.upsert_linked_account(info.clone())?;
-    let _ = trigger_background_metadata_enrichment(&app, &state, false);
-    Ok(info)
-}
-
-#[tauri::command]
 pub fn sync_single_account_cmd(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -106,8 +89,9 @@ pub fn sync_single_account_cmd(
         .find(|a| a.store == store)
         .cloned()
         .ok_or_else(|| format!("Account for {:?} is not currently linked", store))?;
+    let scan_config = scan_config_from_settings(&settings);
     let mut catalog = ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
-    let refreshed = accounts::refresh_account(&mut catalog, &existing, &settings.amazon_paths)
+    let refreshed = accounts::refresh_account(&mut catalog, &existing, &scan_config)
         .map_err(|e| e.to_string())?;
     state.upsert_linked_account(refreshed.clone())?;
     let _ = trigger_background_metadata_enrichment(&app, &state, false);
@@ -124,10 +108,11 @@ pub fn sync_all_accounts(
         .lock()
         .map(|s| s.clone())
         .map_err(|e| e.to_string())?;
+    let scan_config = scan_config_from_settings(&settings);
     let mut catalog = ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
     let mut updated = Vec::new();
     for acc in &settings.linked_accounts {
-        let res = accounts::refresh_account(&mut catalog, acc, &settings.amazon_paths)
+        let res = accounts::refresh_account(&mut catalog, acc, &scan_config)
             .map_err(|e| e.to_string())?;
         updated.push(res);
     }

@@ -142,6 +142,8 @@ pub(crate) fn scan_config_from_settings(settings: &AppSettings) -> ScanConfig {
         gog_paths: settings.gog_paths.clone(),
         epic_paths: settings.epic_paths.clone(),
         amazon_paths: settings.amazon_paths.clone(),
+        ea_paths: settings.ea_paths.clone(),
+        ubisoft_paths: settings.ubisoft_paths.clone(),
         manual_games: settings.manual_games.clone(),
     }
 }

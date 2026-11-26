@@ -46,7 +46,6 @@ pub fn run() {
             commands::accounts::link_steam_account,
             commands::accounts::link_gog_account,
             commands::accounts::link_epic_account,
-            commands::accounts::sync_amazon_library,
             commands::accounts::sync_single_account_cmd,
             commands::accounts::sync_all_accounts,
             commands::accounts::unlink_account,

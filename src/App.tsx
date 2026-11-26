@@ -19,6 +19,7 @@ import {
   getCatalogStats,
   getSettings,
   getUnifiedLibrary,
+  isStoreArchivable,
   isTauriRuntime,
   listStorageDevices,
   startMetadataEnrichment,
@@ -46,6 +47,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   gogPaths: [],
   epicPaths: [],
   amazonPaths: [],
+  eaPaths: [],
+  ubisoftPaths: [],
   manualGames: [],
   tempDir: "",
   defaultCompressionLevel: 6,
@@ -105,6 +108,11 @@ export function App() {
         .map((u) => u.installedGame)
         .filter((g): g is GameEntry => g !== null),
     [unifiedGames],
+  );
+
+  const archivableInstalledGames = useMemo(
+    () => installedGames.filter((g) => isStoreArchivable(g.store)),
+    [installedGames],
   );
 
   const eligibleDriveCount = useMemo(
@@ -345,6 +353,7 @@ export function App() {
 
   const handleArchiveGame = useCallback(
     (game: GameEntry) => {
+      if (!isStoreArchivable(game.store)) return;
       setSelectedGameForArchive(game);
       handleFocusGame(game.title, game.store, game.storeAppId);
       setDrawerMode("archive");
@@ -429,7 +438,7 @@ export function App() {
         {activeSection === "media" && (
           <MediaView
             devices={devices}
-            installedGames={installedGames}
+            installedGames={archivableInstalledGames}
             defaultCompressionLevel={settings.defaultCompressionLevel}
             initialInspectPath={initialInspectPath}
             onRefresh={() => void refreshDevices()}
@@ -506,7 +515,7 @@ export function App() {
             <div className="flex-1 overflow-y-auto p-6 pb-16">
               {drawerMode === "archive" ? (
                 <ArchiveWizard
-                  games={installedGames}
+                  games={archivableInstalledGames}
                   devices={devices}
                   selectedGame={selectedGameForArchive}
                   defaultCompressionLevel={settings.defaultCompressionLevel}

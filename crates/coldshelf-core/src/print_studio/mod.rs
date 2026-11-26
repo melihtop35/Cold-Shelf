@@ -23,13 +23,7 @@ use crate::error::Result;
 use crate::model::StoreKind;
 
 fn store_from_str(s: &str) -> StoreKind {
-    match s.trim().to_ascii_lowercase().as_str() {
-        "steam" => StoreKind::Steam,
-        "gog" => StoreKind::Gog,
-        "epic" => StoreKind::Epic,
-        "amazon" => StoreKind::Amazon,
-        _ => StoreKind::Manual,
-    }
+    StoreKind::from_str_lossy(s)
 }
 
 /// Backward-compatible Phase 2.3 wrapper routing `PrintCaseRequest` through the Phase 2.9

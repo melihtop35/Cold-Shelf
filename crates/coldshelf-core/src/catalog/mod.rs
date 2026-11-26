@@ -18,23 +18,11 @@ pub struct ColdShelfCatalog {
 }
 
 fn store_to_str(store: StoreKind) -> &'static str {
-    match store {
-        StoreKind::Steam => "steam",
-        StoreKind::Gog => "gog",
-        StoreKind::Epic => "epic",
-        StoreKind::Amazon => "amazon",
-        StoreKind::Manual => "manual",
-    }
+    store.as_str()
 }
 
 fn str_to_store(s: &str) -> StoreKind {
-    match s {
-        "steam" => StoreKind::Steam,
-        "gog" => StoreKind::Gog,
-        "epic" => StoreKind::Epic,
-        "amazon" => StoreKind::Amazon,
-        _ => StoreKind::Manual,
-    }
+    StoreKind::from_str_lossy(s)
 }
 
 fn platform_to_str(p: Platform) -> &'static str {

@@ -21,6 +21,10 @@ pub struct AppSettings {
     pub epic_paths: Vec<PathBuf>,
     #[serde(default)]
     pub amazon_paths: Vec<PathBuf>,
+    #[serde(default)]
+    pub ea_paths: Vec<PathBuf>,
+    #[serde(default)]
+    pub ubisoft_paths: Vec<PathBuf>,
     pub manual_games: Vec<ManualGameSpec>,
     pub temp_dir: PathBuf,
     pub default_compression_level: i32,
@@ -42,6 +46,8 @@ impl Default for AppSettings {
             gog_paths: Vec::new(),
             epic_paths: Vec::new(),
             amazon_paths: Vec::new(),
+            ea_paths: Vec::new(),
+            ubisoft_paths: Vec::new(),
             manual_games: Vec::new(),
             temp_dir: std::env::temp_dir().join("coldshelf"),
             default_compression_level: 6,

@@ -28,6 +28,14 @@ function storeBadgeLabel(store: StoreKind): string {
       return "EPIC GAMES";
     case "amazon":
       return "AMAZON GAMES";
+    case "ea":
+      return "EA GAMES";
+    case "ubisoft":
+      return "UBISOFT";
+    case "xbox":
+      return "XBOX";
+    case "playstation":
+      return "PLAYSTATION";
     default:
       return "DRM-FREE";
   }

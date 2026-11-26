@@ -19,6 +19,10 @@ pub enum StoreArg {
     Gog,
     Epic,
     Amazon,
+    Ea,
+    Ubisoft,
+    Xbox,
+    Playstation,
     Manual,
 }
 
@@ -29,6 +33,10 @@ impl From<StoreArg> for StoreKind {
             StoreArg::Gog => Self::Gog,
             StoreArg::Epic => Self::Epic,
             StoreArg::Amazon => Self::Amazon,
+            StoreArg::Ea => Self::Ea,
+            StoreArg::Ubisoft => Self::Ubisoft,
+            StoreArg::Xbox => Self::Xbox,
+            StoreArg::Playstation => Self::Playstation,
             StoreArg::Manual => Self::Manual,
         }
     }

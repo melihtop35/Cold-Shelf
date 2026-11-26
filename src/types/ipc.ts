@@ -50,6 +50,10 @@ export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && Boolean(window.__TAURI_INTERNALS__);
 }
 
+export function isStoreArchivable(store: StoreKind): boolean {
+  return store !== "xbox" && store !== "playstation";
+}
+
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
   const units = ["B", "KiB", "MiB", "GiB", "TiB"];
@@ -64,6 +68,8 @@ let mockSettings: AppSettings = {
   gogPaths: [],
   epicPaths: [],
   amazonPaths: [],
+  eaPaths: [],
+  ubisoftPaths: [],
   manualGames: [],
   tempDir: "/tmp/coldshelf",
   defaultCompressionLevel: 6,
@@ -419,21 +425,6 @@ export async function linkGogAccount(authCode: string): Promise<LinkedAccountInf
 
 export async function linkEpicAccount(authCode: string): Promise<LinkedAccountInfo> {
   return invoke<LinkedAccountInfo>("link_epic_account", { authCode });
-}
-
-export async function syncAmazonLibrary(): Promise<LinkedAccountInfo> {
-  if (isTauriRuntime()) {
-    return invoke<LinkedAccountInfo>("sync_amazon_library");
-  }
-  return {
-    store: "amazon",
-    linked: true,
-    accountLabel: "Local Amazon SQLite",
-    lastSyncedAt: new Date().toISOString(),
-    ownedCount: 1,
-    authMode: "local_sqlite",
-    statusNote: null,
-  };
 }
 
 export async function syncSingleAccount(store: StoreKind): Promise<LinkedAccountInfo> {

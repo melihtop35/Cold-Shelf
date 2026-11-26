@@ -5,14 +5,19 @@
 //! or inside physical archive media.
 
 pub mod amazon;
+pub mod ea;
 pub mod epic;
 pub mod gog;
 pub mod keyring_store;
+pub mod playstation;
 pub mod steam;
+pub mod ubisoft;
+pub mod xbox;
 
 use crate::catalog::ColdShelfCatalog;
 use crate::error::{ColdShelfError, Result};
 use crate::model::{OwnedCloudGame, StoreKind};
+use crate::stores::ScanConfig;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -72,6 +77,47 @@ fn secret_key_epic_refresh() -> &'static str {
 
 fn secret_key_amazon_refresh() -> &'static str {
     "amazon_refresh_token"
+}
+
+fn secret_key_ea_session() -> &'static str {
+    "ea_session_token"
+}
+
+fn secret_key_ubisoft_session() -> &'static str {
+    "ubisoft_session_token"
+}
+
+fn secret_key_xbox_session() -> &'static str {
+    "xbox_session_token"
+}
+
+fn secret_key_playstation_session() -> &'static str {
+    "playstation_session_token"
+}
+
+fn persist_webview_session(
+    catalog: &mut ColdShelfCatalog,
+    store: StoreKind,
+    secret_key: &str,
+    token: Option<&str>,
+    account_label: Option<String>,
+    default_label: &str,
+    games: Vec<OwnedCloudGame>,
+) -> Result<(LinkedAccountInfo, Vec<OwnedCloudGame>)> {
+    if let Some(tok) = token {
+        keyring_store::store_secret(secret_key, tok)?;
+    }
+    catalog.replace_owned_games(store, &games)?;
+    let info = LinkedAccountInfo {
+        store,
+        linked: true,
+        account_label: Some(account_label.unwrap_or_else(|| default_label.to_owned())),
+        last_synced_at: Some(Utc::now()),
+        owned_count: games.len(),
+        auth_mode: Some("webview_session".to_owned()),
+        status_note: None,
+    };
+    Ok((info, games))
 }
 
 /// Links a Steam account via API key + SteamID64 (Advanced / Manual Token fallback).
@@ -207,14 +253,6 @@ pub fn link_epic_account(
     Ok((info, games))
 }
 
-/// Syncs Amazon Games owned titles from local Amazon Games SQLite databases.
-pub fn sync_amazon_local(
-    catalog: &mut ColdShelfCatalog,
-    custom_paths: &[PathBuf],
-) -> Result<(LinkedAccountInfo, Vec<OwnedCloudGame>)> {
-    link_amazon_with_fallback(catalog, custom_paths, Vec::new(), None)
-}
-
 /// Merges any cloud-discovered Amazon Games titles with local SQLite catalog entries,
 /// keeping local catalog sync intact even when OAuth redirects are rejected or rate-limited.
 pub fn link_amazon_with_fallback(
@@ -231,28 +269,112 @@ pub fn link_amazon_with_fallback(
     let info = LinkedAccountInfo {
         store: StoreKind::Amazon,
         linked: !merged.is_empty() || has_cloud || status_note.is_some(),
-        account_label: Some(if has_cloud {
-            "Amazon Account + Local SQLite".to_owned()
-        } else {
-            "Local Amazon SQLite".to_owned()
-        }),
+        account_label: Some("Amazon Account".to_owned()),
         last_synced_at: Some(Utc::now()),
         owned_count: merged.len(),
-        auth_mode: Some(if has_cloud {
-            "oauth2_local_merged".to_owned()
-        } else {
-            "local_sqlite".to_owned()
-        }),
+        auth_mode: Some("webview_session".to_owned()),
         status_note,
     };
     Ok((info, merged))
+}
+
+/// Links an EA Games account from an authenticated Webview session and reconciles local installs.
+pub fn link_ea_session(
+    catalog: &mut ColdShelfCatalog,
+    account_label: Option<&str>,
+    access_token: Option<&str>,
+    games_json: Option<&str>,
+    custom_paths: &[PathBuf],
+) -> Result<(LinkedAccountInfo, Vec<OwnedCloudGame>)> {
+    let parsed = ea::parse_ea_session_payload(account_label, access_token, games_json)?;
+    let merged = ea::reconcile_with_local(parsed.cloud_games, custom_paths);
+    persist_webview_session(
+        catalog,
+        StoreKind::Ea,
+        secret_key_ea_session(),
+        parsed.access_token.as_deref(),
+        parsed.account_label,
+        "EA Account",
+        merged,
+    )
+}
+
+/// Links a Ubisoft Connect account from an authenticated Webview session and reconciles local installs.
+pub fn link_ubisoft_session(
+    catalog: &mut ColdShelfCatalog,
+    account_label: Option<&str>,
+    session_token: Option<&str>,
+    games_json: Option<&str>,
+    custom_paths: &[PathBuf],
+) -> Result<(LinkedAccountInfo, Vec<OwnedCloudGame>)> {
+    let parsed = ubisoft::parse_ubisoft_session_payload(account_label, session_token, games_json)?;
+    let merged = ubisoft::reconcile_with_local(parsed.cloud_games, custom_paths);
+    persist_webview_session(
+        catalog,
+        StoreKind::Ubisoft,
+        secret_key_ubisoft_session(),
+        parsed.session_token.as_deref(),
+        parsed.account_label,
+        "Ubisoft Account",
+        merged,
+    )
+}
+
+/// Links an Xbox account from an authenticated Webview session (catalog-only; archiving disabled).
+pub fn link_xbox_session(
+    catalog: &mut ColdShelfCatalog,
+    gamertag: Option<&str>,
+    xuid: Option<&str>,
+    access_token: Option<&str>,
+    games_json: Option<&str>,
+) -> Result<(LinkedAccountInfo, Vec<OwnedCloudGame>)> {
+    let parsed = xbox::parse_xbox_session_payload(gamertag, xuid, access_token, games_json)?;
+    let merged = xbox::reconcile_with_local(parsed.cloud_games);
+    persist_webview_session(
+        catalog,
+        StoreKind::Xbox,
+        secret_key_xbox_session(),
+        parsed.access_token.as_deref(),
+        parsed.account_label,
+        "Xbox Account",
+        merged,
+    )
+}
+
+/// Links a PlayStation Store account from an authenticated Webview session (catalog-only; archiving disabled).
+pub fn link_playstation_session(
+    catalog: &mut ColdShelfCatalog,
+    online_id: Option<&str>,
+    account_id: Option<&str>,
+    access_token: Option<&str>,
+    games_json: Option<&str>,
+) -> Result<(LinkedAccountInfo, Vec<OwnedCloudGame>)> {
+    let parsed =
+        playstation::parse_playstation_session_payload(online_id, account_id, access_token, games_json)?;
+    persist_webview_session(
+        catalog,
+        StoreKind::Playstation,
+        secret_key_playstation_session(),
+        parsed.access_token.as_deref(),
+        parsed.account_label,
+        "PlayStation Account",
+        parsed.cloud_games,
+    )
+}
+
+fn cached_cloud_for_store(catalog: &ColdShelfCatalog, store: StoreKind) -> Result<Vec<OwnedCloudGame>> {
+    Ok(catalog
+        .list_owned_games()?
+        .into_iter()
+        .filter(|g| g.store == store)
+        .collect())
 }
 
 /// Refreshes owned games for a previously linked account using stored OS-keyring credentials.
 pub fn refresh_account(
     catalog: &mut ColdShelfCatalog,
     info: &LinkedAccountInfo,
-    amazon_paths: &[PathBuf],
+    scan_config: &ScanConfig,
 ) -> Result<LinkedAccountInfo> {
     match info.store {
         StoreKind::Steam => {
@@ -322,8 +444,53 @@ pub fn refresh_account(
             })
         }
         StoreKind::Amazon => {
-            let (updated, _) = sync_amazon_local(catalog, amazon_paths)?;
-            Ok(updated)
+            let existing_cloud = cached_cloud_for_store(catalog, StoreKind::Amazon)?;
+            let local_games = amazon::collect_owned_games(&scan_config.amazon_paths);
+            let merged = amazon::reconcile_amazon_owned_games(existing_cloud, local_games);
+            catalog.replace_owned_games(StoreKind::Amazon, &merged)?;
+            Ok(LinkedAccountInfo {
+                last_synced_at: Some(Utc::now()),
+                owned_count: merged.len(),
+                ..info.clone()
+            })
+        }
+        StoreKind::Ea => {
+            let existing_cloud = cached_cloud_for_store(catalog, StoreKind::Ea)?;
+            let merged = ea::reconcile_with_local(existing_cloud, &scan_config.ea_paths);
+            catalog.replace_owned_games(StoreKind::Ea, &merged)?;
+            Ok(LinkedAccountInfo {
+                last_synced_at: Some(Utc::now()),
+                owned_count: merged.len(),
+                ..info.clone()
+            })
+        }
+        StoreKind::Ubisoft => {
+            let existing_cloud = cached_cloud_for_store(catalog, StoreKind::Ubisoft)?;
+            let merged = ubisoft::reconcile_with_local(existing_cloud, &scan_config.ubisoft_paths);
+            catalog.replace_owned_games(StoreKind::Ubisoft, &merged)?;
+            Ok(LinkedAccountInfo {
+                last_synced_at: Some(Utc::now()),
+                owned_count: merged.len(),
+                ..info.clone()
+            })
+        }
+        StoreKind::Xbox => {
+            let existing_cloud = cached_cloud_for_store(catalog, StoreKind::Xbox)?;
+            let merged = xbox::reconcile_with_local(existing_cloud);
+            catalog.replace_owned_games(StoreKind::Xbox, &merged)?;
+            Ok(LinkedAccountInfo {
+                last_synced_at: Some(Utc::now()),
+                owned_count: merged.len(),
+                ..info.clone()
+            })
+        }
+        StoreKind::Playstation => {
+            let existing_cloud = cached_cloud_for_store(catalog, StoreKind::Playstation)?;
+            Ok(LinkedAccountInfo {
+                last_synced_at: Some(Utc::now()),
+                owned_count: existing_cloud.len(),
+                ..info.clone()
+            })
         }
         StoreKind::Manual => Ok(info.clone()),
     }
@@ -349,6 +516,10 @@ pub fn unlink_account(
         StoreKind::Gog => keyring_store::delete_secret(secret_key_gog_refresh())?,
         StoreKind::Epic => keyring_store::delete_secret(secret_key_epic_refresh())?,
         StoreKind::Amazon => keyring_store::delete_secret(secret_key_amazon_refresh())?,
+        StoreKind::Ea => keyring_store::delete_secret(secret_key_ea_session())?,
+        StoreKind::Ubisoft => keyring_store::delete_secret(secret_key_ubisoft_session())?,
+        StoreKind::Xbox => keyring_store::delete_secret(secret_key_xbox_session())?,
+        StoreKind::Playstation => keyring_store::delete_secret(secret_key_playstation_session())?,
         StoreKind::Manual => {}
     }
     catalog.clear_owned_games(store)

@@ -74,6 +74,13 @@ pub fn start_vault_archive_job(
     state: State<'_, AppState>,
     request: VaultArchiveJobRequest,
 ) -> Result<JobStartedDto, String> {
+    if let Some(blocked) = request.games.iter().find(|g| !g.store.is_archivable()) {
+        return Err(format!(
+            "Vault archiving is currently disabled for {} titles ('{}').",
+            blocked.store.as_str(),
+            blocked.title
+        ));
+    }
     let vol = assert_eligible_archive_target(&request.vault_root).map_err(|e| e.to_string())?;
     let target_media_label = vol.label;
 

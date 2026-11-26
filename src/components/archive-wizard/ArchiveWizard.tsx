@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   cancelJob,
+  isStoreArchivable,
   planVaultBundles,
   recommendBestFit,
   startArchiveJob,
@@ -49,6 +50,11 @@ export function ArchiveWizard({
   const [extraFiles, setExtraFiles] = useState<string[]>([]);
   const [bestFit, setBestFit] = useState<BestFitRecommendation | null>(null);
   const [advising, setAdvising] = useState(false);
+
+  const archivableGames = useMemo(
+    () => games.filter((g) => isStoreArchivable(g.store)),
+    [games],
+  );
 
   const eligibleDevices = useMemo(
     () => devices.filter((d) => d.eligibility === "eligible_removable"),
@@ -223,7 +229,7 @@ export function ArchiveWizard({
 
   async function handleStartSingle(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedGame) return;
+    if (!selectedGame || !isStoreArchivable(selectedGame.store)) return;
     setError(null);
     setSingleResult(null);
     setVaultResult(null);
@@ -247,7 +253,7 @@ export function ArchiveWizard({
 
   async function handleStartVault(e: React.FormEvent) {
     e.preventDefault();
-    const chosenGames = games.filter((g) => selectedVaultKeys.includes(gameKeyStr(g)));
+    const chosenGames = archivableGames.filter((g) => selectedVaultKeys.includes(gameKeyStr(g)));
     if (chosenGames.length === 0 || !vaultDriveMount) return;
     setError(null);
     setSingleResult(null);
@@ -273,8 +279,8 @@ export function ArchiveWizard({
   );
 
   const selectedVaultGames = useMemo(
-    () => games.filter((g) => selectedVaultKeys.includes(gameKeyStr(g))),
-    [games, selectedVaultKeys],
+    () => archivableGames.filter((g) => selectedVaultKeys.includes(gameKeyStr(g))),
+    [archivableGames, selectedVaultKeys],
   );
 
   const estMap = useMemo(() => {
@@ -350,7 +356,7 @@ export function ArchiveWizard({
 
       {wizardMode === "vault" ? (
         <VaultPlannerPanel
-          games={games}
+          games={archivableGames}
           eligibleDevices={eligibleDevices}
           vaultDriveMount={vaultDriveMount}
           onChangeVaultDriveMount={(mount) => {
@@ -375,7 +381,7 @@ export function ArchiveWizard({
         />
       ) : (
         <DriveAndIsoSelector
-          games={games}
+          games={archivableGames}
           selectedGame={selectedGame}
           onSelectGame={onSelectGame}
           advising={advising}

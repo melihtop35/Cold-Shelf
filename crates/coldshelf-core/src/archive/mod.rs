@@ -331,6 +331,22 @@ fn copy_store_snapshot(game: &GameEntry, snapshot_files: &[String], dest_dir: &P
                 fs::copy(src, dest_dir.join(fname))?;
             }
         }
+    } else if game.store == StoreKind::Ea {
+        for fname in snapshot_files {
+            let nested = game.install_path.join("__Installer").join(fname);
+            let direct = game.install_path.join(fname);
+            let src = if nested.is_file() { nested } else { direct };
+            if src.is_file() {
+                fs::copy(src, dest_dir.join(fname))?;
+            }
+        }
+    } else if game.store == StoreKind::Ubisoft {
+        for fname in snapshot_files {
+            let src = game.install_path.join(fname);
+            if src.is_file() {
+                fs::copy(src, dest_dir.join(fname))?;
+            }
+        }
     }
     Ok(())
 }
@@ -342,6 +358,12 @@ pub fn pack_archive(
     progress: Option<&dyn ProgressReporter>,
     cancel: Option<&AtomicBool>,
 ) -> Result<PackResult> {
+    if !game.store.is_archivable() {
+        return Err(ColdShelfError::StoreError(format!(
+            "Archiving is currently disabled for {} titles to prevent platform compatibility issues.",
+            game.store.as_str()
+        )));
+    }
     if !options.source_dir.is_dir() {
         return Err(ColdShelfError::InvalidPath(format!(
             "source directory does not exist: {}",
@@ -643,4 +665,65 @@ pub fn pack_archive(
         stream_blake3,
         manifest: first_manifest.expect("at least one volume manifest"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Platform;
+    use tempfile::tempdir;
+
+    #[test]
+    fn blocks_archiving_xbox_and_playstation_titles() {
+        let tmp = tempdir().unwrap();
+        let src = tmp.path().join("Game");
+        let out = tmp.path().join("Out");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("data.bin"), b"test").unwrap();
+
+        for blocked_store in [StoreKind::Xbox, StoreKind::Playstation] {
+            assert!(!blocked_store.is_archivable());
+            let game = GameEntry {
+                title: "Blocked Title".to_owned(),
+                store: blocked_store,
+                store_app_id: "id-1".to_owned(),
+                build_version: "1.0".to_owned(),
+                install_path: src.clone(),
+                install_dir_name: "Game".to_owned(),
+                executable_rel_path: None,
+                size_bytes: 4,
+                platform: Platform::current(),
+            };
+            let err = pack_archive(
+                &game,
+                &ArchiveJobOptions {
+                    source_dir: src.clone(),
+                    output_dir: out.clone(),
+                    media_preset: MediaPreset::SingleDrive,
+                    custom_volume_bytes: None,
+                    max_chunk_bytes: None,
+                    compression_level: 1,
+                    emit_iso: false,
+                    parity_redundancy_pct: None,
+                    extra_files: Vec::new(),
+                },
+                None,
+                None,
+            )
+            .unwrap_err();
+            assert!(matches!(err, ColdShelfError::StoreError(_)));
+        }
+
+        for allowed_store in [
+            StoreKind::Steam,
+            StoreKind::Gog,
+            StoreKind::Epic,
+            StoreKind::Amazon,
+            StoreKind::Ea,
+            StoreKind::Ubisoft,
+            StoreKind::Manual,
+        ] {
+            assert!(allowed_store.is_archivable());
+        }
+    }
 }

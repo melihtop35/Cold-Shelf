@@ -1,27 +1,36 @@
 //! Clean-room store detection and post-restore registration adapters.
 //!
-//! Supports Steam, GOG, Epic Games, Amazon Games, and Manual DRM-free folders.
-//! Xbox / Microsoft Store / UWP containers are explicitly out of scope.
+//! Supports Steam, GOG, Epic Games, Amazon Games, EA Games, Ubisoft Connect, and Manual
+//! DRM-free folders for full archiving & restore, plus catalog-only Xbox & PlayStation Store
+//! listings (archiving disabled for Xbox and PlayStation Store).
 
 pub mod amazon;
+pub mod ea;
 pub mod epic;
 pub mod gog;
 pub mod manual;
+pub mod playstation;
 pub mod steam;
+pub mod ubisoft;
 pub mod vdf;
+pub mod xbox;
 
 use crate::error::Result;
 use crate::manifest::ArchiveManifest;
 use crate::model::{GameEntry, StoreKind, StoreManifestRef};
 use amazon::AmazonAdapter;
+use ea::EaAdapter;
 use epic::EpicAdapter;
 use gog::GogAdapter;
 use manual::{ManualAdapter, ManualGameSpec};
+use playstation::PlaystationAdapter;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use steam::SteamAdapter;
+use ubisoft::UbisoftAdapter;
 use walkdir::WalkDir;
+use xbox::XboxAdapter;
 
 /// Post-restore guidance returned to the UI or CLI after store injection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,10 +77,14 @@ pub struct ScanConfig {
     #[serde(default)]
     pub amazon_paths: Vec<PathBuf>,
     #[serde(default)]
+    pub ea_paths: Vec<PathBuf>,
+    #[serde(default)]
+    pub ubisoft_paths: Vec<PathBuf>,
+    #[serde(default)]
     pub manual_games: Vec<ManualGameSpec>,
 }
 
-/// Scans all supported storefronts (Steam, GOG, Epic, Amazon, Manual) and returns sorted game entries.
+/// Scans all supported storefronts and returns sorted game entries.
 pub fn scan_all_games(config: &ScanConfig) -> Vec<GameEntry> {
     let mut all = Vec::new();
     if let Ok(mut steam) = SteamAdapter.scan_games(&config.steam_paths) {
@@ -85,6 +98,18 @@ pub fn scan_all_games(config: &ScanConfig) -> Vec<GameEntry> {
     }
     if let Ok(mut amazon) = AmazonAdapter.scan_games(&config.amazon_paths) {
         all.append(&mut amazon);
+    }
+    if let Ok(mut ea) = EaAdapter.scan_games(&config.ea_paths) {
+        all.append(&mut ea);
+    }
+    if let Ok(mut ubisoft) = UbisoftAdapter.scan_games(&config.ubisoft_paths) {
+        all.append(&mut ubisoft);
+    }
+    if let Ok(mut xbox) = XboxAdapter.scan_games(&[]) {
+        all.append(&mut xbox);
+    }
+    if let Ok(mut ps) = PlaystationAdapter.scan_games(&[]) {
+        all.append(&mut ps);
     }
     for manual_spec in &config.manual_games {
         if let Ok(entry) = ManualAdapter::from_spec(manual_spec) {
@@ -101,6 +126,8 @@ pub fn scan_games_isolated(config: &ScanConfig) -> Vec<GameEntry> {
     all.extend(GogAdapter.scan_paths_only(&config.gog_paths));
     all.extend(EpicAdapter.scan_paths_only(&config.epic_paths));
     all.extend(AmazonAdapter.scan_paths_only(&config.amazon_paths));
+    all.extend(EaAdapter.scan_paths_only(&config.ea_paths));
+    all.extend(UbisoftAdapter.scan_paths_only(&config.ubisoft_paths));
     for manual_spec in &config.manual_games {
         if let Ok(entry) = ManualAdapter::from_spec(manual_spec) {
             all.push(entry);
@@ -117,6 +144,10 @@ pub fn adapter_for(kind: StoreKind) -> Box<dyn StoreAdapter> {
         StoreKind::Gog => Box::new(GogAdapter),
         StoreKind::Epic => Box::new(EpicAdapter),
         StoreKind::Amazon => Box::new(AmazonAdapter),
+        StoreKind::Ea => Box::new(EaAdapter),
+        StoreKind::Ubisoft => Box::new(UbisoftAdapter),
+        StoreKind::Xbox => Box::new(XboxAdapter),
+        StoreKind::Playstation => Box::new(PlaystationAdapter),
         StoreKind::Manual => Box::new(ManualAdapter),
     }
 }

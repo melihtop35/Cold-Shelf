@@ -1,6 +1,10 @@
 use crate::commands::library::trigger_background_metadata_enrichment;
 use crate::state::AppState;
-use coldshelf_core::accounts::{amazon, epic, gog, link_amazon_with_fallback, link_epic_account, link_gog_account, link_steam_session};
+use coldshelf_core::accounts::{
+    amazon, ea, epic, gog, link_amazon_with_fallback, link_ea_session, link_epic_account,
+    link_gog_account, link_playstation_session, link_steam_session, link_ubisoft_session,
+    link_xbox_session, playstation, ubisoft, xbox,
+};
 use coldshelf_core::{ColdShelfCatalog, LinkedAccountInfo, StoreKind};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -24,13 +28,7 @@ pub struct AccountAuthEventPayload {
 }
 
 fn store_slug(store: StoreKind) -> &'static str {
-    match store {
-        StoreKind::Steam => "steam",
-        StoreKind::Gog => "gog",
-        StoreKind::Epic => "epic",
-        StoreKind::Amazon => "amazon",
-        StoreKind::Manual => "manual",
-    }
+    store.as_str()
 }
 
 pub fn auth_window_label(store: StoreKind) -> String {
@@ -168,6 +166,105 @@ fn epic_init_script() -> &'static str {
 })();"#
 }
 
+fn ea_init_script() -> &'static str {
+    r#"(function () {
+  var sent = false;
+  function tryExtractEa() {
+    if (sent) return;
+    var host = (window.location.hostname || '').toLowerCase();
+    var path = window.location.pathname || '';
+    if ((host === 'www.ea.com' || host.endsWith('.ea.com')) && host !== 'signin.ea.com' && host !== 'accounts.ea.com' && path.indexOf('/login') === -1) {
+      var label = '';
+      var el = document.querySelector('[data-ea-id], [data-testid="profile-username"], .ea-username');
+      if (el) label = (el.textContent || el.getAttribute('data-ea-id') || '').trim();
+      var hasSessionCookie = document.cookie.indexOf('remid=') !== -1 || document.cookie.indexOf('sid=') !== -1 || Boolean(label);
+      if (hasSessionCookie) {
+        sent = true;
+        var q = new URLSearchParams();
+        q.set('store', 'ea');
+        if (label) q.set('label', label);
+        window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
+      }
+    }
+  }
+  window.addEventListener('DOMContentLoaded', tryExtractEa);
+  setInterval(tryExtractEa, 1200);
+})();"#
+}
+
+fn ubisoft_init_script() -> &'static str {
+    r#"(function () {
+  var sent = false;
+  function tryExtractUbisoft() {
+    if (sent) return;
+    var host = (window.location.hostname || '').toLowerCase();
+    var path = window.location.pathname || '';
+    if (host.endsWith('ubisoft.com') && path.indexOf('/login') === -1) {
+      var label = '';
+      var el = document.querySelector('[data-testid="username"], .username, .ubi-username');
+      if (el) label = (el.textContent || '').trim();
+      var hasSession = Boolean(label) || (window.localStorage && (window.localStorage.getItem('ubi-session') || window.localStorage.getItem('token')));
+      if (hasSession) {
+        sent = true;
+        var q = new URLSearchParams();
+        q.set('store', 'ubisoft');
+        if (label) q.set('label', label);
+        window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
+      }
+    }
+  }
+  window.addEventListener('DOMContentLoaded', tryExtractUbisoft);
+  setInterval(tryExtractUbisoft, 1200);
+})();"#
+}
+
+fn xbox_init_script() -> &'static str {
+    r#"(function () {
+  var sent = false;
+  function tryExtractXbox() {
+    if (sent) return;
+    var host = (window.location.hostname || '').toLowerCase();
+    var path = window.location.pathname || '';
+    if (host.endsWith('xbox.com') && path.indexOf('/auth/') === -1) {
+      var gtEl = document.querySelector('#mectrl_currentAccount_primary, [data-testid="gamertag"]');
+      var gamertag = gtEl ? (gtEl.textContent || '').trim() : '';
+      if (gamertag) {
+        sent = true;
+        var q = new URLSearchParams();
+        q.set('store', 'xbox');
+        q.set('gamertag', gamertag);
+        window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
+      }
+    }
+  }
+  window.addEventListener('DOMContentLoaded', tryExtractXbox);
+  setInterval(tryExtractXbox, 1200);
+})();"#
+}
+
+fn playstation_init_script() -> &'static str {
+    r#"(function () {
+  var sent = false;
+  function tryExtractPsn() {
+    if (sent) return;
+    var host = (window.location.hostname || '').toLowerCase();
+    if (host.endsWith('playstation.com') && host !== 'id.sonyentertainmentnetwork.com' && host !== 'ca.account.sony.com') {
+      var idEl = document.querySelector('[data-qa="shared-nav-account-online-id"], .psw-online-id');
+      var onlineId = idEl ? (idEl.textContent || '').trim() : '';
+      if (onlineId) {
+        sent = true;
+        var q = new URLSearchParams();
+        q.set('store', 'playstation');
+        q.set('online_id', onlineId);
+        window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
+      }
+    }
+  }
+  window.addEventListener('DOMContentLoaded', tryExtractPsn);
+  setInterval(tryExtractPsn, 1200);
+})();"#
+}
+
 fn emit_auth_result(app: &AppHandle, payload: AccountAuthEventPayload) {
     let _ = app.emit("coldshelf://account-auth-result", payload);
 }
@@ -180,10 +277,10 @@ fn finalize_auth_in_background(
 ) {
     thread::spawn(move || {
         let state = app.state::<AppState>();
-        let amazon_paths = state
+        let (amazon_paths, ea_paths, ubisoft_paths) = state
             .settings
             .lock()
-            .map(|s| s.amazon_paths.clone())
+            .map(|s| (s.amazon_paths.clone(), s.ea_paths.clone(), s.ubisoft_paths.clone()))
             .unwrap_or_default();
 
         let result: Result<(LinkedAccountInfo, bool), String> = (|| match store {
@@ -217,12 +314,51 @@ fn finalize_auth_in_background(
             StoreKind::Amazon => {
                 let mut catalog = ColdShelfCatalog::open(&state.catalog_path)
                     .map_err(|e| e.to_string())?;
-                let note = amazon_error_note.unwrap_or_else(|| {
-                    "Amazon account verified; reconciled with local Amazon Games catalog."
-                        .to_owned()
-                });
-                link_amazon_with_fallback(&mut catalog, &amazon_paths, Vec::new(), Some(note))
-                    .map(|(info, _)| (info, true))
+                let is_fallback = amazon_error_note.is_some();
+                link_amazon_with_fallback(&mut catalog, &amazon_paths, Vec::new(), amazon_error_note)
+                    .map(|(info, _)| (info, is_fallback))
+                    .map_err(|e| e.to_string())
+            }
+            StoreKind::Ea => {
+                let label = params.get("label").map(String::as_str);
+                let token = params.get("token").map(String::as_str);
+                let games = params.get("games").map(String::as_str);
+                let mut catalog = ColdShelfCatalog::open(&state.catalog_path)
+                    .map_err(|e| e.to_string())?;
+                link_ea_session(&mut catalog, label, token, games, &ea_paths)
+                    .map(|(info, _)| (info, false))
+                    .map_err(|e| e.to_string())
+            }
+            StoreKind::Ubisoft => {
+                let label = params.get("label").map(String::as_str);
+                let token = params.get("token").map(String::as_str);
+                let games = params.get("games").map(String::as_str);
+                let mut catalog = ColdShelfCatalog::open(&state.catalog_path)
+                    .map_err(|e| e.to_string())?;
+                link_ubisoft_session(&mut catalog, label, token, games, &ubisoft_paths)
+                    .map(|(info, _)| (info, false))
+                    .map_err(|e| e.to_string())
+            }
+            StoreKind::Xbox => {
+                let gamertag = params.get("gamertag").map(String::as_str);
+                let xuid = params.get("xuid").map(String::as_str);
+                let token = params.get("token").map(String::as_str);
+                let games = params.get("games").map(String::as_str);
+                let mut catalog = ColdShelfCatalog::open(&state.catalog_path)
+                    .map_err(|e| e.to_string())?;
+                link_xbox_session(&mut catalog, gamertag, xuid, token, games)
+                    .map(|(info, _)| (info, false))
+                    .map_err(|e| e.to_string())
+            }
+            StoreKind::Playstation => {
+                let online_id = params.get("online_id").map(String::as_str);
+                let account_id = params.get("account_id").map(String::as_str);
+                let token = params.get("token").map(String::as_str);
+                let games = params.get("games").map(String::as_str);
+                let mut catalog = ColdShelfCatalog::open(&state.catalog_path)
+                    .map_err(|e| e.to_string())?;
+                link_playstation_session(&mut catalog, online_id, account_id, token, games)
+                    .map(|(info, _)| (info, false))
                     .map_err(|e| e.to_string())
             }
             StoreKind::Manual => Err("Manual store does not support webview login".to_owned()),
@@ -310,6 +446,26 @@ pub fn open_store_login_webview(
             "ColdShelf — Sign in with Amazon Games",
             amazon::build_pkce_challenge().auth_url,
             None,
+        ),
+        StoreKind::Ea => (
+            "ColdShelf — Sign in with EA Games",
+            ea::login_url().to_owned(),
+            Some(ea_init_script()),
+        ),
+        StoreKind::Ubisoft => (
+            "ColdShelf — Sign in with Ubisoft Connect",
+            ubisoft::login_url().to_owned(),
+            Some(ubisoft_init_script()),
+        ),
+        StoreKind::Xbox => (
+            "ColdShelf — Sign in with Xbox",
+            xbox::login_url().to_owned(),
+            Some(xbox_init_script()),
+        ),
+        StoreKind::Playstation => (
+            "ColdShelf — Sign in with PlayStation Store",
+            playstation::login_url().to_owned(),
+            Some(playstation_init_script()),
         ),
         StoreKind::Manual => unreachable!(),
     };

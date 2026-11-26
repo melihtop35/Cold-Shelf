@@ -39,6 +39,12 @@ pub fn start_archive_job(
     state: State<'_, AppState>,
     request: ArchiveJobRequest,
 ) -> Result<JobStartedDto, String> {
+    if !request.game.store.is_archivable() {
+        return Err(format!(
+            "Archiving is currently disabled for {} titles.",
+            request.game.store.as_str()
+        ));
+    }
     // Enforce Strict Removable Media Policy before starting any loose archive job!
     let target_media_label = if !request.emit_iso {
         let vol = assert_eligible_archive_target(&request.output_dir).map_err(|e| e.to_string())?;
@@ -138,6 +144,12 @@ pub fn run_sync_back_cmd(
     compression_level: i32,
     parity_redundancy_pct: Option<u8>,
 ) -> Result<SyncBackResult, String> {
+    if !game.store.is_archivable() {
+        return Err(format!(
+            "Sync-Back is currently disabled for {} titles.",
+            game.store.as_str()
+        ));
+    }
     apply_sync_back(
         &game,
         &archive_vol1_dir,

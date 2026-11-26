@@ -75,21 +75,27 @@ pub fn handle_recommend(path: PathBuf, level: i32, json: bool) -> coldshelf_core
     Ok(())
 }
 
-pub fn handle_scan(
-    json: bool,
-    steam_path: Vec<PathBuf>,
-    gog_path: Vec<PathBuf>,
-    epic_path: Vec<PathBuf>,
-    amazon_path: Vec<PathBuf>,
-) -> coldshelf_core::Result<()> {
+pub struct ScanArgs {
+    pub json: bool,
+    pub steam_path: Vec<PathBuf>,
+    pub gog_path: Vec<PathBuf>,
+    pub epic_path: Vec<PathBuf>,
+    pub amazon_path: Vec<PathBuf>,
+    pub ea_path: Vec<PathBuf>,
+    pub ubisoft_path: Vec<PathBuf>,
+}
+
+pub fn handle_scan(args: ScanArgs) -> coldshelf_core::Result<()> {
     let games = scan_all_games(&ScanConfig {
-        steam_paths: steam_path,
-        gog_paths: gog_path,
-        epic_paths: epic_path,
-        amazon_paths: amazon_path,
+        steam_paths: args.steam_path,
+        gog_paths: args.gog_path,
+        epic_paths: args.epic_path,
+        amazon_paths: args.amazon_path,
+        ea_paths: args.ea_path,
+        ubisoft_paths: args.ubisoft_path,
         manual_games: Vec::new(),
     });
-    if json {
+    if args.json {
         println!("{}", serde_json::to_string_pretty(&games)?);
     } else if games.is_empty() {
         println!("No installed games detected.");

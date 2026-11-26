@@ -44,6 +44,8 @@ export function SettingsView({
   const [gogText, setGogText] = useState(settings.gogPaths.join("\n"));
   const [epicText, setEpicText] = useState(settings.epicPaths.join("\n"));
   const [amazonText, setAmazonText] = useState(settings.amazonPaths.join("\n"));
+  const [eaText, setEaText] = useState(settings.eaPaths.join("\n"));
+  const [ubisoftText, setUbisoftText] = useState(settings.ubisoftPaths.join("\n"));
   const [tempDir, setTempDir] = useState(settings.tempDir);
   const [printOutputDir, setPrintOutputDir] = useState(settings.printOutputDir ?? "");
   const [compressionLevel, setCompressionLevel] = useState(settings.defaultCompressionLevel);
@@ -61,6 +63,8 @@ export function SettingsView({
     setGogText(settings.gogPaths.join("\n"));
     setEpicText(settings.epicPaths.join("\n"));
     setAmazonText(settings.amazonPaths.join("\n"));
+    setEaText(settings.eaPaths.join("\n"));
+    setUbisoftText(settings.ubisoftPaths.join("\n"));
     setTempDir(settings.tempDir);
     if (settings.printOutputDir) {
       setPrintOutputDir(settings.printOutputDir);
@@ -92,6 +96,8 @@ export function SettingsView({
       gogPaths: splitLines(gogText),
       epicPaths: splitLines(epicText),
       amazonPaths: splitLines(amazonText),
+      eaPaths: splitLines(eaText),
+      ubisoftPaths: splitLines(ubisoftText),
       tempDir: tempDir.trim() || settings.tempDir,
       printOutputDir: printOutputDir.trim() || null,
       defaultCompressionLevel: compressionLevel,
@@ -168,6 +174,10 @@ export function SettingsView({
             setEpicText={setEpicText}
             amazonText={amazonText}
             setAmazonText={setAmazonText}
+            eaText={eaText}
+            setEaText={setEaText}
+            ubisoftText={ubisoftText}
+            setUbisoftText={setUbisoftText}
             tempDir={tempDir}
             setTempDir={setTempDir}
             printOutputDir={printOutputDir}

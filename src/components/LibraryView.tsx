@@ -15,6 +15,7 @@ import { useTranslation } from "react-i18next";
 import {
   addManualGame,
   formatBytes,
+  isStoreArchivable,
   type CatalogStats,
   type GameEntry,
   type StoreKind,
@@ -269,7 +270,7 @@ const PosterCard = memo(function PosterCard({
           </p>
         </div>
 
-        {game.installedGame ? (
+        {game.installedGame && isStoreArchivable(game.store) ? (
           <button
             type="button"
             onClick={() => onArchiveGame(game.installedGame!)}
@@ -454,7 +455,18 @@ export function LibraryView({
     }
   }
 
-  const storeTabs: Array<"all" | StoreKind> = ["all", "steam", "gog", "epic", "amazon", "manual"];
+  const storeTabs: Array<"all" | StoreKind> = [
+    "all",
+    "steam",
+    "gog",
+    "epic",
+    "amazon",
+    "ea",
+    "ubisoft",
+    "xbox",
+    "playstation",
+    "manual",
+  ];
   const statusTabs: StatusFilter[] = ["all", "installed", "shelf", "cloud"];
 
   return (
@@ -538,7 +550,15 @@ export function LibraryView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
-              {focusedGame.installedGame ? (
+              {!isStoreArchivable(focusedGame.store) ? (
+                <button
+                  type="button"
+                  disabled
+                  className="rounded-sm border border-sky-400/25 bg-sky-500/10 px-4 py-2 text-xs text-sky-200/80"
+                >
+                  {t("views.library.archiveNotSupportedStoreHint")}
+                </button>
+              ) : focusedGame.installedGame ? (
                 <button
                   type="button"
                   onClick={() => onArchiveGame(focusedGame.installedGame!)}

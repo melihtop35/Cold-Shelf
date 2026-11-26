@@ -10,6 +10,10 @@ interface StorePathsSettingsProps {
   setEpicText: (val: string) => void;
   amazonText: string;
   setAmazonText: (val: string) => void;
+  eaText: string;
+  setEaText: (val: string) => void;
+  ubisoftText: string;
+  setUbisoftText: (val: string) => void;
   tempDir: string;
   setTempDir: (val: string) => void;
   printOutputDir: string;
@@ -33,6 +37,10 @@ export function StorePathsSettings({
   setEpicText,
   amazonText,
   setAmazonText,
+  eaText,
+  setEaText,
+  ubisoftText,
+  setUbisoftText,
   tempDir,
   setTempDir,
   printOutputDir,
@@ -93,6 +101,26 @@ export function StorePathsSettings({
           rows={2}
           value={amazonText}
           onChange={(e) => setAmazonText(e.target.value)}
+          className="w-full rounded-sm border border-white/10 bg-[#090A0D] p-2.5 font-mono text-xs text-white"
+        />
+      </label>
+
+      <label className="block space-y-1 text-xs text-zinc-300">
+        <span>{t("views.settings.eaPathsLabel")}</span>
+        <textarea
+          rows={2}
+          value={eaText}
+          onChange={(e) => setEaText(e.target.value)}
+          className="w-full rounded-sm border border-white/10 bg-[#090A0D] p-2.5 font-mono text-xs text-white"
+        />
+      </label>
+
+      <label className="block space-y-1 text-xs text-zinc-300">
+        <span>{t("views.settings.ubisoftPathsLabel")}</span>
+        <textarea
+          rows={2}
+          value={ubisoftText}
+          onChange={(e) => setUbisoftText(e.target.value)}
           className="w-full rounded-sm border border-white/10 bg-[#090A0D] p-2.5 font-mono text-xs text-white"
         />
       </label>

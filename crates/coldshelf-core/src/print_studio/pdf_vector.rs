@@ -179,6 +179,10 @@ fn store_display_name(store: StoreKind) -> &'static str {
         StoreKind::Gog => "GOG.COM",
         StoreKind::Epic => "EPIC GAMES",
         StoreKind::Amazon => "AMAZON GAMES",
+        StoreKind::Ea => "EA GAMES",
+        StoreKind::Ubisoft => "UBISOFT",
+        StoreKind::Xbox => "XBOX",
+        StoreKind::Playstation => "PLAYSTATION",
         StoreKind::Manual => "DRM-FREE",
     }
 }

@@ -1,7 +1,6 @@
 import {
   CheckCircle2,
   ChevronDown,
-  Database,
   ExternalLink,
   KeyRound,
   LogIn,
@@ -12,13 +11,13 @@ import {
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  isStoreArchivable,
   linkEpicAccount,
   linkGogAccount,
   linkSteamAccount,
   startStoreWebviewLogin,
   subscribeEvent,
   syncAllAccounts,
-  syncAmazonLibrary,
   syncSingleAccount,
   unlinkAccount,
   type AccountAuthEventPayload,
@@ -39,7 +38,16 @@ interface AccountsSettingsProps {
   extraSlot?: React.ReactNode;
 }
 
-const DIRECT_STORES: StoreKind[] = ["steam", "gog", "epic", "amazon"];
+const DIRECT_STORES: StoreKind[] = [
+  "steam",
+  "gog",
+  "epic",
+  "amazon",
+  "ea",
+  "ubisoft",
+  "xbox",
+  "playstation",
+];
 
 export function AccountsSettings({
   settings,
@@ -169,6 +177,11 @@ export function AccountsSettings({
                       {storeLabel}
                     </span>
                     <h3 className="text-sm font-semibold text-white">{storeLabel}</h3>
+                    {!isStoreArchivable(store) && (
+                      <span className="rounded-sm border border-sky-400/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] text-sky-300">
+                        {t("views.settings.accounts.catalogOnlyBadge")}
+                      </span>
+                    )}
                   </div>
                   <span
                     className={`rounded-sm border px-2 py-0.5 font-mono text-[11px] ${
@@ -208,9 +221,7 @@ export function AccountsSettings({
                   </div>
                 ) : (
                   <p className="text-xs text-zinc-400">
-                    {store === "amazon"
-                      ? t("views.settings.accounts.amazonHint")
-                      : t("views.settings.accounts.webviewHint", { store: storeLabel })}
+                    {t("views.settings.accounts.webviewHint", { store: storeLabel })}
                   </p>
                 )}
               </div>
@@ -233,29 +244,6 @@ export function AccountsSettings({
                     ? t("views.settings.accounts.signingIn")
                     : t("views.settings.accounts.signInWithStore", { store: storeLabel })}
                 </button>
-
-                {store === "amazon" && (
-                  <button
-                    type="button"
-                    disabled={accountBusy}
-                    onClick={() =>
-                      void runAccountAction(async () => {
-                        const updated = await syncAmazonLibrary();
-                        onSettingsSaved({
-                          ...settings,
-                          linkedAccounts: [
-                            ...settings.linkedAccounts.filter((a) => a.store !== "amazon"),
-                            updated,
-                          ],
-                        });
-                      })
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3 py-2 text-xs font-semibold text-zinc-200 hover:border-amber-400"
-                  >
-                    <Database className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-                    {t("views.settings.accounts.syncAmazonButton")}
-                  </button>
-                )}
 
                 {connected && (
                   <>

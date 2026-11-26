@@ -62,6 +62,10 @@
     "gog": "GOG",
     "epic": "Epic Games",
     "amazon": "Amazon Games",
+    "ea": "EA Games",
+    "ubisoft": "Ubisoft Connect",
+    "xbox": "Xbox",
+    "playstation": "PlayStation Store",
     "manual": "Manuel / DRM-Free"
   },
   "common": {
@@ -99,7 +103,7 @@
   "views": {
     "library": {
       "title": "Birleşik Oyun Kütüphanesi",
-      "subtitle": "Steam, GOG, Epic, Amazon ve yerel klasörlerdeki kurulu oyunları, fiziksel ColdShelf arşivlerini ve bulut kütüphanenizi tek yerden yönetin.",
+      "subtitle": "Steam, GOG, Epic, Amazon, EA, Ubisoft, Xbox, PlayStation ve yerel klasörlerdeki oyunları, fiziksel ColdShelf arşivlerini ve bulut kütüphanenizi tek yerden yönetin.",
       "statusTabs": {
         "all": "Tüm Sahip Olunanlar",
         "installed": "PC'de Kurulu",
@@ -113,7 +117,7 @@
         "notInstalled": "Kurulu Değil"
       },
       "cloudSignInCtaTitle": "Bulut Oyunlarınızı Görmek İçin Mağaza Hesaplarınızı Bağlayın",
-      "cloudSignInCtaBody": "Kurulu olmayan sahip olduğunuz oyunları tam kapak görselleriyle listelemek için Steam, GOG, Epic Games veya Amazon hesabınızla doğrudan giriş yapın.",
+      "cloudSignInCtaBody": "Sahip olduğunuz oyunları tam kapak görselleriyle listelemek için Steam, GOG, Epic Games, Amazon, EA, Ubisoft, Xbox veya PlayStation hesabınızla giriş yapın.",
       "cloudSignInCtaButton": "Mağaza Hesaplarına Giriş Yap",
       "searchPlaceholder": "Oyun adı veya AppID ile ara...",
       "sortByTitle": "Sırala: Ad",
@@ -130,6 +134,7 @@
       "openRestoreWizard": "Geri Yükleme Sihirbazı",
       "openArchiveWizard": "Arşiv / Kasa Sihirbazı",
       "archiveDisabledHint": "Arşivlemek için oyunu bilgisayara kurun",
+      "archiveNotSupportedStoreHint": "Bu mağaza için arşivleme şimdilik kapalı (Yalnızca katalog)",
       "emptyTitle": "Eşleşen Oyun Bulunamadı",
       "emptyDescription": "Ayarlar ve Hesaplar bölümünden mağaza yolları ekleyin veya hesap bağlayın.",
       "buildLabel": "Derleme {{version}}",
@@ -426,6 +431,8 @@
       "gogPathsLabel": "GOG Kütüphane Kökleri (satır başına bir yol)",
       "epicPathsLabel": "Epic Bildirim / Oyun Kökleri (satır başına bir yol)",
       "amazonPathsLabel": "Amazon Games SQL Klasörleri (satır başına bir yol)",
+      "eaPathsLabel": "EA Games Kütüphane Kökleri (satır başına bir yol)",
+      "ubisoftPathsLabel": "Ubisoft Connect Kütüphane Kökleri (satır başına bir yol)",
       "tempDirLabel": "Geçici Çalışma Klasörü",
       "printOutputDirLabel": "Baskı Stüdyosu Kalıcı Çıktı Klasörü",
       "printOutputDirHint": "Üretilen A4 PDF dosyaları doğrudan buraya kaydedilir (ör. Documents/ColdShelf/PrintStudio).",
@@ -462,8 +469,7 @@
         "authCodeLabel": "Yetkilendirme Kodu",
         "linkGogButton": "GOG Bağla ve Eşitle",
         "linkEpicButton": "Epic Bağla ve Eşitle",
-        "amazonHint": "Doğrudan Amazon OAuth girişini yerel Amazon Games SQLite kataloğu ile otomatik birleştirir.",
-        "syncAmazonButton": "Yerel Amazon Kataloğunu Eşitle",
+        "catalogOnlyBadge": "Yalnızca Katalog · Arşivleme Kapalı",
         "steamGridTitle": "SteamGridDB Kapak Görseli Anahtarı (İsteğe Bağlı)",
         "steamGridHint": "Anahtarsız Steam ve GOG kapak görseli eşitleme varsayılan olarak otomatik çalışır. İsteğe bağlı olarak gelişmiş kullanıcı geçersiz kılması için API anahtarı ekleyebilirsiniz.",
         "steamGridKeyLabel": "SteamGridDB API Anahtarı",

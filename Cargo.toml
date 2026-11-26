@@ -30,7 +30,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 tempfile = "3"
 rayon = "1"
-ts-rs = { version = "10", features = ["chrono-impl", "serde-compat"] }
+ts-rs = { version = "10", features = ["chrono-impl", "serde-compat", "no-serde-warnings"] }
 krilla = "0.8"
 dejavu = "2.37"
 qrcode = { version = "0.15", default-features = false }

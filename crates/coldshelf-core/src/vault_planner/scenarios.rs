@@ -90,6 +90,7 @@ pub fn plan_vault_bundles_from_candidates(
     let anchor = anchor_game_key.and_then(|key| {
         candidates
             .iter()
+            .filter(|c| c.game.store.is_archivable())
             .find(|c| game_key(&c.game).eq_ignore_ascii_case(key))
     });
 
@@ -101,6 +102,7 @@ pub fn plan_vault_bundles_from_candidates(
 
     let pool: Vec<&SizedGameCandidate> = candidates
         .iter()
+        .filter(|c| c.game.store.is_archivable())
         .filter(|c| anchor.is_none_or(|a| game_key(&c.game) != game_key(&a.game)))
         .filter(|c| c.required_bytes_with_margin <= remaining_budget)
         .collect();
@@ -390,7 +392,12 @@ pub fn plan_vault_bundles(
     anchor_game_key: Option<&str>,
     compression_level: i32,
 ) -> VaultBundlePlan {
-    let sized = prepare_sized_candidates(installed_games, metadata_map, compression_level);
+    let archivable: Vec<GameEntry> = installed_games
+        .iter()
+        .filter(|g| g.store.is_archivable())
+        .cloned()
+        .collect();
+    let sized = prepare_sized_candidates(&archivable, metadata_map, compression_level);
     plan_vault_bundles_from_candidates(
         &target_volume.mount_path,
         &target_volume.label,
@@ -398,4 +405,87 @@ pub fn plan_vault_bundles(
         &sized,
         anchor_game_key,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Platform, StoreKind};
+    use std::path::PathBuf;
+
+    #[test]
+    fn excludes_xbox_and_playstation_from_vault_bundle_candidates() {
+        let candidates = vec![
+            SizedGameCandidate {
+                game: GameEntry {
+                    title: "Allowed Steam".to_owned(),
+                    store: StoreKind::Steam,
+                    store_app_id: "1".to_owned(),
+                    build_version: "1.0".to_owned(),
+                    install_path: PathBuf::from("games/steam"),
+                    install_dir_name: "steam".to_owned(),
+                    executable_rel_path: None,
+                    size_bytes: 100 * 1024 * 1024,
+                    platform: Platform::current(),
+                },
+                estimated_compressed_bytes: 80 * 1024 * 1024,
+                required_bytes_with_margin: 90 * 1024 * 1024,
+                series_key: "allowed".to_owned(),
+                series_label: "Allowed".to_owned(),
+                developers: Vec::new(),
+                publishers: Vec::new(),
+                genres: Vec::new(),
+            },
+            SizedGameCandidate {
+                game: GameEntry {
+                    title: "Blocked Xbox".to_owned(),
+                    store: StoreKind::Xbox,
+                    store_app_id: "2".to_owned(),
+                    build_version: "1.0".to_owned(),
+                    install_path: PathBuf::from("games/xbox"),
+                    install_dir_name: "xbox".to_owned(),
+                    executable_rel_path: None,
+                    size_bytes: 50 * 1024 * 1024,
+                    platform: Platform::current(),
+                },
+                estimated_compressed_bytes: 40 * 1024 * 1024,
+                required_bytes_with_margin: 45 * 1024 * 1024,
+                series_key: "xbox".to_owned(),
+                series_label: "Xbox".to_owned(),
+                developers: Vec::new(),
+                publishers: Vec::new(),
+                genres: Vec::new(),
+            },
+            SizedGameCandidate {
+                game: GameEntry {
+                    title: "Blocked PSN".to_owned(),
+                    store: StoreKind::Playstation,
+                    store_app_id: "3".to_owned(),
+                    build_version: "1.0".to_owned(),
+                    install_path: PathBuf::from("games/psn"),
+                    install_dir_name: "psn".to_owned(),
+                    executable_rel_path: None,
+                    size_bytes: 50 * 1024 * 1024,
+                    platform: Platform::current(),
+                },
+                estimated_compressed_bytes: 40 * 1024 * 1024,
+                required_bytes_with_margin: 45 * 1024 * 1024,
+                series_key: "psn".to_owned(),
+                series_label: "PSN".to_owned(),
+                developers: Vec::new(),
+                publishers: Vec::new(),
+                genres: Vec::new(),
+            },
+        ];
+
+        let plan = plan_vault_bundles_from_candidates(
+            "E:\\",
+            "USB",
+            1024 * 1024 * 1024,
+            &candidates,
+            None,
+        );
+        assert_eq!(plan.all_fitting_candidates.len(), 1);
+        assert_eq!(plan.all_fitting_candidates[0].game.store, StoreKind::Steam);
+    }
 }

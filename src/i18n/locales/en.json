@@ -62,6 +62,10 @@
     "gog": "GOG",
     "epic": "Epic Games",
     "amazon": "Amazon Games",
+    "ea": "EA Games",
+    "ubisoft": "Ubisoft Connect",
+    "xbox": "Xbox",
+    "playstation": "PlayStation Store",
     "manual": "Manual / DRM-Free"
   },
   "common": {
@@ -99,7 +103,7 @@
   "views": {
     "library": {
       "title": "Unified Games Library",
-      "subtitle": "View installed PC games, physical ColdShelf archives, and linked cloud-owned titles across Steam, GOG, Epic, Amazon, and local folders.",
+      "subtitle": "View installed PC games, physical ColdShelf archives, and linked cloud-owned titles across Steam, GOG, Epic, Amazon, EA, Ubisoft, Xbox, PlayStation, and local folders.",
       "statusTabs": {
         "all": "All Owned",
         "installed": "Installed on PC",
@@ -113,7 +117,7 @@
         "notInstalled": "Not Installed"
       },
       "cloudSignInCtaTitle": "Link Store Accounts to View Cloud-Owned Titles",
-      "cloudSignInCtaBody": "Sign in directly with Steam, GOG, Epic Games, or Amazon to list uninstalled owned games with full artwork & metadata.",
+      "cloudSignInCtaBody": "Sign in directly with Steam, GOG, Epic Games, Amazon, EA, Ubisoft, Xbox, or PlayStation to list owned games with full artwork & metadata.",
       "cloudSignInCtaButton": "Sign in to Store Accounts",
       "searchPlaceholder": "Search games by title or AppID...",
       "sortByTitle": "Sort: Title",
@@ -130,6 +134,7 @@
       "openRestoreWizard": "Open Restore Wizard",
       "openArchiveWizard": "Archive / Vault Wizard",
       "archiveDisabledHint": "Install game locally to archive",
+      "archiveNotSupportedStoreHint": "Archiving disabled for this store (Catalog only)",
       "emptyTitle": "No Matching Games Found",
       "emptyDescription": "Configure custom store directories or link store accounts in Settings & Accounts.",
       "buildLabel": "Build {{version}}",
@@ -426,6 +431,8 @@
       "gogPathsLabel": "GOG Library Roots (one path per line)",
       "epicPathsLabel": "Epic Manifest / Game Roots (one path per line)",
       "amazonPathsLabel": "Amazon Games SQL Directories (one path per line)",
+      "eaPathsLabel": "EA Games Library Roots (one path per line)",
+      "ubisoftPathsLabel": "Ubisoft Connect Library Roots (one path per line)",
       "tempDirLabel": "Temporary Staging Directory",
       "printOutputDirLabel": "Print Studio Persistent Output Folder",
       "printOutputDirHint": "Exported A4 PDFs save directly here (e.g. Documents/ColdShelf/PrintStudio).",
@@ -462,8 +469,7 @@
         "authCodeLabel": "Authorization Code",
         "linkGogButton": "Link & Sync GOG",
         "linkEpicButton": "Link & Sync Epic",
-        "amazonHint": "Direct Amazon OAuth with automatic local Amazon Games SQLite catalog reconciliation.",
-        "syncAmazonButton": "Sync Local Amazon Catalog",
+        "catalogOnlyBadge": "Catalog Only · Archiving Disabled",
         "steamGridTitle": "SteamGridDB Cover Art Key (Optional Override)",
         "steamGridHint": "Keyless Steam & GOG artwork resolution runs automatically by default. Optionally add a SteamGridDB API key in OS Keyring as a power-user override.",
         "steamGridKeyLabel": "SteamGridDB API Key",

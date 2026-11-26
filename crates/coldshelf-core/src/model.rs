@@ -7,7 +7,7 @@ use std::path::PathBuf;
 /// Maximum payload chunk size (2 GiB) for universal FAT32 and ISO 9660 compatibility.
 pub const MAX_CHUNK_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
-/// Supported game store sources (Xbox/UWP is explicitly out of scope).
+/// Supported game store sources.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
@@ -16,7 +16,49 @@ pub enum StoreKind {
     Gog,
     Epic,
     Amazon,
+    Ea,
+    Ubisoft,
+    Xbox,
+    Playstation,
     Manual,
+}
+
+impl StoreKind {
+    /// Returns the canonical lowercase/snake_case store identifier.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Steam => "steam",
+            Self::Gog => "gog",
+            Self::Epic => "epic",
+            Self::Amazon => "amazon",
+            Self::Ea => "ea",
+            Self::Ubisoft => "ubisoft",
+            Self::Xbox => "xbox",
+            Self::Playstation => "playstation",
+            Self::Manual => "manual",
+        }
+    }
+
+    /// Parses a store identifier string case-insensitively, defaulting to `Manual`.
+    pub fn from_str_lossy(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "steam" => Self::Steam,
+            "gog" => Self::Gog,
+            "epic" => Self::Epic,
+            "amazon" => Self::Amazon,
+            "ea" | "ea_games" | "origin" => Self::Ea,
+            "ubisoft" | "uplay" | "ubisoft_connect" => Self::Ubisoft,
+            "xbox" => Self::Xbox,
+            "playstation" | "psn" => Self::Playstation,
+            _ => Self::Manual,
+        }
+    }
+
+    /// Returns whether ColdShelf permits archiving, vault packing, and sync-back for this store.
+    /// Xbox and PlayStation Store are catalog-only for now to avoid platform/container issues.
+    pub const fn is_archivable(self) -> bool {
+        !matches!(self, Self::Xbox | Self::Playstation)
+    }
 }
 
 /// Target operating system of the archived game installation.
@@ -45,7 +87,8 @@ impl Platform {
 #[serde(rename_all = "snake_case")]
 pub enum MediaPreset {
     SingleDrive,
-    #[serde(rename = "cd_700", alias = "cd700")]
+    #[serde(rename = "cd_700")]
+    #[serde(alias = "cd700")]
     #[cfg_attr(feature = "ts-bindings", ts(rename = "cd_700"))]
     Cd700,
     Dvd5,
@@ -79,6 +122,10 @@ pub enum StoreManifestFormat {
     GogInfo,
     EpicItem,
     AmazonSqlite,
+    EaInstaller,
+    UbisoftConnect,
+    XboxCatalog,
+    PlaystationCatalog,
     ManualNone,
 }
 
@@ -234,7 +281,8 @@ pub struct GameMetadata {
     pub store: StoreKind,
     pub store_app_id: String,
     pub build_version: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub executable_rel_path: Option<String>,
     pub original_install_dir: String,

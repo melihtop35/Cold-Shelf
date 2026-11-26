@@ -220,6 +220,13 @@ pub fn pack_games_into_vault(
             "Select at least one game to pack into the Multi-Game Vault.".to_owned(),
         ));
     }
+    if let Some(blocked) = games.iter().find(|g| !g.store.is_archivable()) {
+        return Err(ColdShelfError::StoreError(format!(
+            "Archiving is currently disabled for {} titles ('{}') to prevent platform compatibility issues.",
+            blocked.store.as_str(),
+            blocked.title
+        )));
+    }
     if enforce_removable_policy {
         assert_eligible_archive_target(vault_root)?;
     }
@@ -435,5 +442,41 @@ mod tests {
         assert_eq!(inspected.game_count, 2);
         assert!(inspected.games[0].full_path.join("coldshelf.toml").is_file());
         assert!(inspected.games[1].full_path.join("coldshelf.toml").is_file());
+    }
+
+    #[test]
+    fn blocks_vault_packing_for_xbox_and_playstation() {
+        let tmp = tempdir().unwrap();
+        let g_dir = tmp.path().join("ConsoleTitle");
+        fs::create_dir_all(&g_dir).unwrap();
+        fs::write(g_dir.join("game.bin"), b"DATA").unwrap();
+
+        for blocked_store in [StoreKind::Xbox, StoreKind::Playstation] {
+            let game = GameEntry {
+                title: "Blocked Vault Title".to_owned(),
+                store: blocked_store,
+                store_app_id: "blk-1".to_owned(),
+                build_version: "1.0".to_owned(),
+                install_path: g_dir.clone(),
+                install_dir_name: "ConsoleTitle".to_owned(),
+                executable_rel_path: None,
+                size_bytes: 4,
+                platform: Platform::current(),
+            };
+            let err = pack_games_into_vault(
+                &VaultPackOptions {
+                    vault_root: tmp.path().join("Vault"),
+                    vault_label: "Blocked".to_owned(),
+                    games: vec![game],
+                    compression_level: 1,
+                    parity_redundancy_pct: None,
+                    enforce_removable_policy: false,
+                },
+                None,
+                None,
+            )
+            .unwrap_err();
+            assert!(matches!(err, ColdShelfError::StoreError(_)));
+        }
     }
 }

@@ -6,7 +6,7 @@ use commands::{
     archive::{handle_health, handle_pack, handle_sync_back, PackArgs, SyncBackArgs},
     media::{handle_print_case, PrintCaseArgs},
     restore::{handle_restore, handle_verify},
-    scan::{handle_advise, handle_info, handle_recommend, handle_scan, handle_storage},
+    scan::{handle_advise, handle_info, handle_recommend, handle_scan, handle_storage, ScanArgs},
     vault::{handle_pack_vault, handle_plan_vault},
     PresetArg, StoreArg, TemplateArg,
 };
@@ -45,7 +45,7 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
-    /// Scan installed Steam, GOG, Epic, Amazon, and custom game directories.
+    /// Scan installed Steam, GOG, Epic, Amazon, EA, Ubisoft, Xbox, and custom game directories.
     Scan {
         /// Output machine-readable JSON instead of a summary table.
         #[arg(long)]
@@ -62,6 +62,12 @@ enum Commands {
         /// Additional Amazon Games SQL directory path(s) to scan.
         #[arg(long)]
         amazon_path: Vec<PathBuf>,
+        /// Additional EA Games install directory path(s) to scan.
+        #[arg(long)]
+        ea_path: Vec<PathBuf>,
+        /// Additional Ubisoft Connect install directory path(s) to scan.
+        #[arg(long)]
+        ubisoft_path: Vec<PathBuf>,
     },
     /// Analyze a game directory and recommend optimal physical media.
     Advise {
@@ -254,7 +260,17 @@ fn run() -> coldshelf_core::Result<()> {
             gog_path,
             epic_path,
             amazon_path,
-        } => handle_scan(json, steam_path, gog_path, epic_path, amazon_path)?,
+            ea_path,
+            ubisoft_path,
+        } => handle_scan(ScanArgs {
+            json,
+            steam_path,
+            gog_path,
+            epic_path,
+            amazon_path,
+            ea_path,
+            ubisoft_path,
+        })?,
         Commands::Advise { path, level, json } => handle_advise(path, level, json)?,
         Commands::Pack {
             source,

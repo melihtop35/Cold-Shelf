@@ -120,6 +120,8 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
             gogPaths: [],
             epicPaths: [],
             amazonPaths: [],
+            eaPaths: [],
+            ubisoftPaths: [],
             manualGames: [],
             tempDir: "C:\\Temp\\coldshelf",
             defaultCompressionLevel: 6,
@@ -674,7 +676,7 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
     await screen.findByRole("heading", { name: "Physical Shelf" });
   });
 
-  it("Flow 9: Settings Store Accounts shows one-click Sign in with Store buttons and triggers webview broker", async () => {
+  it("Flow 9: Settings Store Accounts shows uniform Sign in with Store buttons without Amazon-only sync button", async () => {
     const user = userEvent.setup();
     render(<App />);
 
@@ -682,6 +684,23 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
     await user.click(within(nav).getByRole("button", { name: /Settings & Accounts/i }));
 
     await user.click(await screen.findByRole("button", { name: /Store Accounts/i }));
+
+    expect(screen.queryByRole("button", { name: /Sync Local Amazon Catalog/i })).toBeNull();
+
+    for (const storeName of [
+      "Steam",
+      "GOG",
+      "Epic Games",
+      "Amazon Games",
+      "EA Games",
+      "Ubisoft Connect",
+      "Xbox",
+      "PlayStation Store",
+    ]) {
+      expect(
+        await screen.findByRole("button", { name: new RegExp(`Sign in with ${storeName}`, "i") }),
+      ).toBeInTheDocument();
+    }
 
     const steamSignIn = await screen.findByRole("button", { name: /Sign in with Steam/i });
     await user.click(steamSignIn);
@@ -693,6 +712,65 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
     });
 
     expect(screen.getByText(/Advanced \/ Manual Token Fallback/i)).toBeInTheDocument();
+  });
+
+  it("Flow 9b: Xbox and PlayStation games are browsable in Library but archiving is strictly disabled", async () => {
+    const baseImpl = mockInvoke.getMockImplementation()!;
+    mockInvoke.mockImplementation(async (cmd: string, args: Record<string, unknown> = {}) => {
+      if (cmd === "get_unified_library") {
+        return [
+          {
+            title: "Halo Infinite",
+            store: "xbox",
+            storeAppId: "Microsoft.Halo",
+            buildVersion: "1.0.0",
+            installPath: "C:\\XboxGames\\Halo Infinite",
+            installDirName: "Halo Infinite",
+            executableRelPath: null,
+            sizeBytes: 0,
+            platform: "windows",
+            status: { installed: true, archivedOnShelf: false, ownedCloudOnly: false },
+            shelfArchives: [],
+            installedGame: {
+              title: "Halo Infinite",
+              store: "xbox",
+              storeAppId: "Microsoft.Halo",
+              buildVersion: "1.0.0",
+              installPath: "C:\\XboxGames\\Halo Infinite",
+              installDirName: "Halo Infinite",
+              executableRelPath: null,
+              sizeBytes: 0,
+              platform: "windows",
+            },
+            metadata: null,
+          },
+          {
+            title: "Bloodborne",
+            store: "playstation",
+            storeAppId: "CUSA00552",
+            buildVersion: "1.09",
+            installPath: null,
+            installDirName: null,
+            executableRelPath: null,
+            sizeBytes: 0,
+            platform: "linux",
+            status: { installed: false, archivedOnShelf: false, ownedCloudOnly: true },
+            shelfArchives: [],
+            installedGame: null,
+            metadata: null,
+          },
+        ];
+      }
+      return baseImpl(cmd, args);
+    });
+
+    render(<App />);
+    await screen.findByRole("heading", { name: "Halo Infinite" });
+    expect(screen.queryByRole("button", { name: /Archive to Cold Storage/i })).toBeNull();
+    const disabledBtn = screen.getByRole("button", {
+      name: /Archiving disabled for this store \(Catalog only\)/i,
+    });
+    expect(disabledBtn).toBeDisabled();
   });
 
   it("Flow 10: Interactive Print Studio exports persistent PDF and exposes Open PDF & Show in Folder actions", async () => {
