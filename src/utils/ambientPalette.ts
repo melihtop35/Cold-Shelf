@@ -277,6 +277,14 @@ export function clearAmbientPaletteCache(): void {
   lastAppliedSignature = "";
 }
 
+export function invalidateAmbientPalettePaths(paths: Array<string | null | undefined>): void {
+  for (const p of paths) {
+    if (!p) continue;
+    paletteCache.delete(p);
+    inflightPaletteRequests.delete(p);
+  }
+}
+
 /**
  * Synchronously samples an already-decoded HTMLImageElement using a shared 32x32 canvas.
  */

@@ -16,6 +16,7 @@ import { useGamepad } from "./hooks/useGamepad";
 import { useInputMode } from "./hooks/useInputMode";
 import { useScrollLock } from "./hooks/useScrollLock";
 import {
+  clearMetadataCache,
   DEFAULT_STORE_PRIORITY_ORDER,
   fetchGameArtwork,
   getAppInfo,
@@ -34,6 +35,7 @@ import {
   type AppInfo,
   type AppSettings,
   type CatalogStats,
+  type ClearMetadataCacheResult,
   type GameEntry,
   type GameRichMetadata,
   type GroupedGameEntry,
@@ -46,11 +48,17 @@ import {
 } from "./types/ipc";
 import {
   applyAmbientPalette,
+  clearAmbientPaletteCache,
   DEFAULT_AMBIENT_PALETTE,
   extractAmbientPalette,
   getCachedAmbientPalette,
+  invalidateAmbientPalettePaths,
 } from "./utils/ambientPalette";
-import { resolveCachedImageDataUrl } from "./utils/artworkCache";
+import {
+  clearArtworkCache,
+  invalidateArtworkPaths,
+  resolveCachedImageDataUrl,
+} from "./utils/artworkCache";
 
 const DEFAULT_SETTINGS: AppSettings = {
   language: "en",
@@ -115,6 +123,7 @@ export function App() {
   const [settingsTab, setSettingsTab] = useState<"general" | "accounts">("general");
   const [initialInspectPath, setInitialInspectPath] = useState("");
   const [ritualDevice, setRitualDevice] = useState<StorageDeviceDto | null>(null);
+  const [ipcError, setIpcError] = useState<string | null>(null);
 
   const enrichedOnceRef = useRef(false);
   const dynamicAmbientRef = useRef(settings.dynamicAmbientLighting);
@@ -200,14 +209,21 @@ export function App() {
       const [list, stats] = await Promise.all([getGroupedLibrary(), getCatalogStats()]);
       setGroupedGames(list);
       setCatalogStats(stats);
+      setIpcError(null);
+    } catch (err) {
+      setIpcError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoadingGames(false);
     }
   }, []);
 
   const refreshDevices = useCallback(async () => {
-    const list = await listStorageDevices();
-    setDevices(list);
+    try {
+      const list = await listStorageDevices();
+      setDevices(list);
+    } catch (err) {
+      setIpcError(err instanceof Error ? err.message : String(err));
+    }
   }, []);
 
   const triggerMetadataSync = useCallback(async (forceRefresh = false) => {
@@ -382,18 +398,27 @@ export function App() {
     void applyFocusAmbient(lastFocusRef.current);
   }, [settings.dynamicAmbientLighting, applyFocusAmbient]);
 
-  useEffect(() => {
-    let mounted = true;
-    void (async () => {
+  const bootstrapApp = useCallback(async () => {
+    try {
+      setIpcError(null);
       const [info, loadedSettings] = await Promise.all([getAppInfo(), getSettings()]);
-      if (!mounted) return;
       setAppInfo(info);
       setSettings(loadedSettings);
       await Promise.all([refreshLibrary(), refreshDevices()]);
-      if (mounted && !enrichedOnceRef.current) {
+      if (!enrichedOnceRef.current) {
         enrichedOnceRef.current = true;
         void triggerMetadataSync(false);
       }
+    } catch (err) {
+      setIpcError(err instanceof Error ? err.message : String(err));
+    }
+  }, [refreshDevices, refreshLibrary, triggerMetadataSync]);
+
+  useEffect(() => {
+    let mounted = true;
+    void (async () => {
+      if (!mounted) return;
+      await bootstrapApp();
     })();
 
     let disposed = false;
@@ -410,6 +435,18 @@ export function App() {
       if (pendingMetaRef.current.size > 0) {
         const batch = new Map(pendingMetaRef.current);
         pendingMetaRef.current.clear();
+        const invalidatedPaths: Array<string | null | undefined> = [];
+        for (const [k, nextMeta] of batch.entries()) {
+          artworkLookupCacheRef.current.delete(k);
+          invalidatedPaths.push(
+            nextMeta.coverPath,
+            nextMeta.heroPath,
+            nextMeta.logoPath,
+            nextMeta.iconPath,
+          );
+        }
+        invalidateArtworkPaths(invalidatedPaths);
+        invalidateAmbientPalettePaths(invalidatedPaths);
         const patchCopy = (entry: UnifiedGameEntry): UnifiedGameEntry => {
           const itemKey = `${entry.store}:${entry.storeAppId}`;
           const nextMeta = batch.get(itemKey);
@@ -476,18 +513,18 @@ export function App() {
       }
     });
 
-    return () => {
-      mounted = false;
-      disposed = true;
-      if (metaFlushTimerRef.current !== null) {
-        window.clearTimeout(metaFlushTimerRef.current);
-        metaFlushTimerRef.current = null;
-      }
-      for (const un of unlisteners) {
-        un();
-      }
-    };
-  }, [refreshDevices, refreshLibrary, triggerMetadataSync]);
+      return () => {
+        mounted = false;
+        disposed = true;
+        if (metaFlushTimerRef.current !== null) {
+          window.clearTimeout(metaFlushTimerRef.current);
+          metaFlushTimerRef.current = null;
+        }
+        for (const un of unlisteners) {
+          un();
+        }
+      };
+    }, [bootstrapApp, refreshDevices, refreshLibrary]);
 
   const handleRefreshLibrary = useCallback(() => {
     void refreshLibrary();
@@ -496,6 +533,19 @@ export function App() {
   const handleSyncMetadata = useCallback(() => {
     void triggerMetadataSync(true);
   }, [triggerMetadataSync]);
+
+  const handleClearMetadataCache = useCallback(
+    async (includeLocked = true): Promise<ClearMetadataCacheResult> => {
+      const res = await clearMetadataCache(includeLocked);
+      clearArtworkCache();
+      clearAmbientPaletteCache();
+      artworkLookupCacheRef.current.clear();
+      await refreshLibrary();
+      void triggerMetadataSync(true);
+      return res;
+    },
+    [refreshLibrary, triggerMetadataSync],
+  );
 
   const handleArchiveGame = useCallback(
     (game: GameEntry) => {
@@ -517,6 +567,10 @@ export function App() {
   }, []);
 
   const handleMetadataUpdated = useCallback((meta: GameRichMetadata) => {
+    artworkLookupCacheRef.current.delete(meta.gameKey);
+    const paths = [meta.coverPath, meta.heroPath, meta.logoPath, meta.iconPath];
+    invalidateArtworkPaths(paths);
+    invalidateAmbientPalettePaths(paths);
     const patchCopy = (entry: UnifiedGameEntry): UnifiedGameEntry =>
       `${entry.store}:${entry.storeAppId}` === meta.gameKey
         ? { ...entry, metadata: meta }
@@ -569,6 +623,24 @@ export function App() {
       />
 
       <main className="relative z-10 mx-auto w-full max-w-7xl flex-1 space-y-5 px-5 pb-16 pt-5">
+        {ipcError && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200"
+          >
+            <div>
+              <p className="font-semibold text-rose-100">{t("common.ipcBridgeError")}</p>
+              <p className="mt-0.5 font-mono text-[11px] text-rose-300/90">{ipcError}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void bootstrapApp()}
+              className="rounded-sm border border-rose-400/50 bg-rose-500/20 px-3 py-1.5 font-semibold text-rose-100 hover:bg-rose-500/30"
+            >
+              {t("common.retry")}
+            </button>
+          </div>
+        )}
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-white/[0.06] pb-3">
           <h1 className="text-lg font-bold tracking-tight text-white">
             {t(`views.${activeSection}.title`)}
@@ -659,6 +731,7 @@ export function App() {
         {activeSection === "settings" && (
           <ErrorBoundary key="settings" viewName={t("nav.settings")}>
             <SettingsView
+              appInfo={appInfo}
               settings={settings}
               initialTab={settingsTab}
               accountSyncProgress={accountSyncProgress}
@@ -668,6 +741,7 @@ export function App() {
               }}
               onLibraryChanged={() => void refreshLibrary()}
               onRefreshMetadata={() => void triggerMetadataSync(true)}
+              onClearMetadataCache={handleClearMetadataCache}
             />
           </ErrorBoundary>
         )}

@@ -5,6 +5,7 @@ pub mod palette;
 pub mod pdf;
 pub mod physical_specs;
 pub mod qr;
+pub mod scene;
 pub mod stl;
 pub mod templates;
 
@@ -23,11 +24,19 @@ pub use palette::{
 };
 pub use pdf::generate_box_art_pdf;
 pub use physical_specs::{
-    bluray_case_spec, cd_jewel_case_spec, default_physical_specs_bundle, dvd_case_spec,
-    media_holder_spec, physical_case_spec, tri_fold_envelope_spec, MediaHolderSpec,
-    PhysicalCaseSpec, PhysicalSpecsBundle, TriFoldEnvelopeSpec,
+    bluray_case_spec, calibration_ruler_spec, cd_jewel_case_spec, cd_jewel_layout_spec,
+    default_physical_specs_bundle, default_physical_specs_catalog, dvd_case_spec, game_card_spec,
+    media_holder_spec, physical_case_spec, sticker_sheet_spec, template_geometry_catalog,
+    tri_fold_envelope_spec, CalibrationRulerSpec, CdJewelLayoutSpec, GameCardSpec, MediaHolderSpec,
+    PhysicalCaseSpec, PhysicalSpecsBundle, PhysicalSpecsCatalog, StickerSheetSpec, StickerZoneSpec,
+    TemplateGeometryCatalog, TriFoldEnvelopeSpec,
 };
 pub use qr::generate_qr_matrix;
+pub use scene::{
+    build_box_art_scene, BoxArtScene, SceneBuildOptions, SceneFontRole, SceneImageSlot,
+    SceneInteractiveSlot, ScenePanelKind, ScenePanelRegion, ScenePrimitive, SceneRect,
+    SceneTextAlign,
+};
 pub use stl::export_case_stl;
 pub use templates::{
     default_print_output_dir, format_box_art_filename, format_snapshot_filename,

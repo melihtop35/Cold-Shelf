@@ -423,3 +423,70 @@ fn persists_and_clears_dedup_exclusions_in_tempdir() {
     assert_eq!(cleared, 2);
     assert!(catalog.list_dedup_exclusions().unwrap().is_empty());
 }
+
+#[test]
+fn clears_metadata_cache_and_force_replaces_stale_unlocked_fields() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join("catalog.sqlite");
+    let catalog = ColdShelfCatalog::open(&db_path).unwrap();
+
+    let unlocked = GameRichMetadata {
+        game_key: "ea:101".to_owned(),
+        title: "Sample Game".to_owned(),
+        description: Some("Old description".to_owned()),
+        developer: Some("Old Dev".to_owned()),
+        publisher: None,
+        franchise: None,
+        canonical_id: None,
+        release_year: None,
+        genres: vec!["OldGenre".to_owned()],
+        cover_path: Some(PathBuf::from("old/cover.jpg")),
+        cover_aspect: Some(CoverAspect::Landscape),
+        cover_width: Some(460),
+        cover_height: Some(215),
+        hero_path: None,
+        logo_path: None,
+        icon_path: None,
+        gallery_assets: vec![],
+        source: "steam".to_owned(),
+        match_confidence: Some(0.9),
+        user_locked: false,
+        schema_version: CURRENT_METADATA_SCHEMA_VERSION,
+        updated_at: Utc::now(),
+    };
+    let locked = GameRichMetadata {
+        game_key: "steam:202".to_owned(),
+        user_locked: true,
+        ..unlocked.clone()
+    };
+    catalog.upsert_game_metadata(&unlocked).unwrap();
+    catalog.upsert_game_metadata(&locked).unwrap();
+
+    // Force-replace unlocked row clears stale fields when replacement has None/empty
+    let replacement = GameRichMetadata {
+        description: None,
+        developer: Some("New Dev".to_owned()),
+        genres: vec![],
+        cover_aspect: Some(CoverAspect::Portrait),
+        ..unlocked.clone()
+    };
+    catalog
+        .upsert_game_metadata_with_replace(&replacement, true)
+        .unwrap();
+    let updated = catalog.get_game_metadata("ea:101").unwrap().unwrap();
+    assert!(updated.description.is_none());
+    assert_eq!(updated.developer.as_deref(), Some("New Dev"));
+    assert!(updated.genres.is_empty());
+    assert_eq!(updated.cover_aspect, Some(CoverAspect::Portrait));
+
+    // clear_metadata_cache(false) preserves user_locked rows
+    let deleted_unlocked = catalog.clear_metadata_cache(false).unwrap();
+    assert_eq!(deleted_unlocked, 1);
+    assert!(catalog.get_game_metadata("ea:101").unwrap().is_none());
+    assert!(catalog.get_game_metadata("steam:202").unwrap().is_some());
+
+    // clear_metadata_cache(true) wipes everything including locked rows
+    let deleted_all = catalog.clear_metadata_cache(true).unwrap();
+    assert_eq!(deleted_all, 1);
+    assert!(catalog.get_game_metadata("steam:202").unwrap().is_none());
+}

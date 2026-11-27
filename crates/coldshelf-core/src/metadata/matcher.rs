@@ -6,6 +6,7 @@
 //! auxiliary non-game penalties (`demo`, `soundtrack`, `dlc`, `beta`, etc.).
 
 use crate::metadata::providers::normalize_title_for_search;
+use crate::metadata::types::fold_unicode_to_ascii;
 use std::collections::HashSet;
 
 /// Minimum confidence score required before accepting a cross-store metadata match.
@@ -14,6 +15,7 @@ pub const MIN_MATCH_CONFIDENCE: f64 = 0.65;
 const AUXILIARY_PENALTY_TOKENS: &[&str] = &[
     "demo",
     "soundtrack",
+    "soundtracks",
     "ost",
     "dlc",
     "artbook",
@@ -24,6 +26,7 @@ const AUXILIARY_PENALTY_TOKENS: &[&str] = &[
     "dedicated",
     "editor",
     "sdk",
+    "modkit",
     "teaser",
     "benchmark",
     "wallpaper",
@@ -34,11 +37,66 @@ const AUXILIARY_PENALTY_TOKENS: &[&str] = &[
     "pass",
     "trailer",
     "prologue",
+    "points",
+    "currency",
+    "coins",
+    "credits",
+    "lite",
+    "companion",
+    "bundle",
+    "starter",
+    "addon",
+    "expansion",
+    "cosmetic",
+    "costume",
+    "weapon",
+    "voucher",
+    "token",
+    "membership",
+    "subscription",
+    "bonus",
 ];
+
+fn parse_roman_token(tok: &str, idx: usize, len: usize, prev: Option<&str>) -> Option<&'static str> {
+    match tok {
+        "ii" => Some("2"),
+        "iii" => Some("3"),
+        "iv" => Some("4"),
+        "v" => Some("5"),
+        "vi" => Some("6"),
+        "vii" => Some("7"),
+        "viii" => Some("8"),
+        "ix" => Some("9"),
+        "x" => Some("10"),
+        "xi" => Some("11"),
+        "xii" => Some("12"),
+        "xiii" => Some("13"),
+        "xiv" => Some("14"),
+        "xv" => Some("15"),
+        "xvi" => Some("16"),
+        "xvii" => Some("17"),
+        "xviii" => Some("18"),
+        "xix" => Some("19"),
+        "xx" => Some("20"),
+        "i" => {
+            let is_trailing = idx > 0 && idx + 1 == len;
+            let after_part = matches!(
+                prev,
+                Some("part" | "episode" | "chapter" | "act" | "vol" | "volume")
+            );
+            if is_trailing || after_part {
+                Some("1")
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
 
 /// Normalizes a game title into a clean lowercase alphanumeric space-delimited string.
 pub fn normalize_for_matching(title: &str) -> String {
-    let stripped = normalize_title_for_search(title)
+    let stripped = fold_unicode_to_ascii(&normalize_title_for_search(title))
         .replace('&', " and ")
         .to_ascii_lowercase();
     let mut out = String::with_capacity(stripped.len());
@@ -55,12 +113,60 @@ pub fn normalize_for_matching(title: &str) -> String {
     out.trim().to_owned()
 }
 
-/// Splits a normalized title into lowercase alphanumeric tokens.
+/// Splits a normalized title into lowercase alphanumeric tokens, normalizing Roman numerals to Arabic.
 pub fn tokenize_title(title: &str) -> Vec<String> {
-    normalize_for_matching(title)
+    let raw: Vec<String> = normalize_for_matching(title)
         .split_whitespace()
         .map(ToOwned::to_owned)
-        .collect()
+        .collect();
+    let len = raw.len();
+    let mut out = Vec::with_capacity(len);
+    for (idx, tok) in raw.iter().enumerate() {
+        let prev = idx.checked_sub(1).and_then(|p| raw.get(p).map(String::as_str));
+        if let Some(arabic) = parse_roman_token(tok, idx, len, prev) {
+            out.push(arabic.to_owned());
+        } else {
+            out.push(tok.clone());
+        }
+    }
+    out
+}
+
+fn edit_distance_at_most_one(a: &str, b: &str) -> bool {
+    let ac: Vec<char> = a.chars().collect();
+    let bc: Vec<char> = b.chars().collect();
+    if ac.len().abs_diff(bc.len()) > 1 {
+        return false;
+    }
+    if ac == bc {
+        return true;
+    }
+    let mut i = 0usize;
+    let mut j = 0usize;
+    let mut edits = 0usize;
+    while i < ac.len() && j < bc.len() {
+        if ac[i] == bc[j] {
+            i += 1;
+            j += 1;
+        } else {
+            edits += 1;
+            if edits > 1 {
+                return false;
+            }
+            if ac.len() > bc.len() {
+                i += 1;
+            } else if bc.len() > ac.len() {
+                j += 1;
+            } else {
+                i += 1;
+                j += 1;
+            }
+        }
+    }
+    if i < ac.len() || j < bc.len() {
+        edits += 1;
+    }
+    edits <= 1
 }
 
 fn token_dice_and_jaccard(q: &[String], c: &[String]) -> (f64, f64, usize) {
@@ -69,8 +175,31 @@ fn token_dice_and_jaccard(q: &[String], c: &[String]) -> (f64, f64, usize) {
     }
     let q_set: HashSet<&str> = q.iter().map(String::as_str).collect();
     let c_set: HashSet<&str> = c.iter().map(String::as_str).collect();
-    let inter = q_set.intersection(&c_set).count();
-    let union = q_set.union(&c_set).count();
+    let exact_inter = q_set.intersection(&c_set).count();
+    let mut inter = exact_inter;
+    let mut fuzzy_matched = 0usize;
+
+    // Guarded 1-edit fuzzy token matching only for alphabetic tokens of length >= 5 (never digits).
+    let mut unmatched_c: Vec<&str> = c_set
+        .difference(&q_set)
+        .copied()
+        .filter(|t| t.len() >= 5 && t.chars().all(|ch| ch.is_ascii_alphabetic()))
+        .collect();
+    for qt in q_set.difference(&c_set) {
+        if qt.len() < 5 || !qt.chars().all(|ch| ch.is_ascii_alphabetic()) {
+            continue;
+        }
+        if let Some(pos) = unmatched_c
+            .iter()
+            .position(|ct| edit_distance_at_most_one(qt, ct))
+        {
+            inter += 1;
+            fuzzy_matched += 1;
+            unmatched_c.remove(pos);
+        }
+    }
+
+    let union = q_set.union(&c_set).count().saturating_sub(fuzzy_matched);
     let dice = (2.0 * inter as f64) / (q_set.len() + c_set.len()) as f64;
     let jaccard = if union > 0 {
         inter as f64 / union as f64
@@ -279,19 +408,102 @@ fn multiword_prefix_coverage(q_tokens: &[String], c_tokens: &[String]) -> f64 {
     0.0
 }
 
-/// Computes a strict anti-mismatch confidence score in `[0.0, 1.0]` between `query` and `candidate`.
-pub fn score_candidate(query: &str, candidate: &str) -> f64 {
-    let q_norm = normalize_for_matching(query);
-    let c_norm = normalize_for_matching(candidate);
-    if q_norm.is_empty() || c_norm.is_empty() {
+fn is_ordered_subsequence(shorter: &[String], longer: &[String]) -> bool {
+    let mut s_idx = 0usize;
+    for tok in longer {
+        if tok == &shorter[s_idx] {
+            s_idx += 1;
+            if s_idx == shorter.len() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Scores abbreviated titles where all tokens of the shorter title appear in order inside the longer title
+/// (e.g., skipping an optional middle brand word). Strictly gated by numeral conflict checks in `score_candidate`.
+fn ordered_subsequence_coverage(q_tokens: &[String], c_tokens: &[String]) -> f64 {
+    if q_tokens.len() < 2 || c_tokens.len() < 2 {
         return 0.0;
     }
+    if q_tokens.len() < c_tokens.len() && is_ordered_subsequence(q_tokens, c_tokens) {
+        let ratio = q_tokens.len() as f64 / c_tokens.len() as f64;
+        return 0.94 * (0.55 + 0.45 * ratio);
+    }
+    if c_tokens.len() < q_tokens.len() && is_ordered_subsequence(c_tokens, q_tokens) {
+        let ratio = c_tokens.len() as f64 / q_tokens.len() as f64;
+        return 0.94 * (0.55 + 0.45 * ratio);
+    }
+    0.0
+}
+
+fn extract_numerals(tokens: &[String]) -> Vec<u32> {
+    let mut nums = Vec::new();
+    for tok in tokens {
+        let mut cur = String::new();
+        for ch in tok.chars() {
+            if ch.is_ascii_digit() {
+                cur.push(ch);
+            } else if !cur.is_empty() {
+                if let Ok(n) = cur.parse::<u32>() {
+                    nums.push(n);
+                }
+                cur.clear();
+            }
+        }
+        if !cur.is_empty() {
+            if let Ok(n) = cur.parse::<u32>() {
+                nums.push(n);
+            }
+        }
+    }
+    nums
+}
+
+fn numeral_conflict_penalty(q_tokens: &[String], c_tokens: &[String]) -> f64 {
+    let q_nums = extract_numerals(q_tokens);
+    let c_nums = extract_numerals(c_tokens);
+    if q_nums.is_empty() && c_nums.is_empty() {
+        return 0.0;
+    }
+    if !q_nums.is_empty() && !c_nums.is_empty() {
+        return if q_nums != c_nums { 0.45 } else { 0.0 };
+    }
+    // One side has numerals and the other has none. Allow pure release-year tags (1970..=2099)
+    // when all non-numeric tokens match identically.
+    let extra = if q_nums.is_empty() { &c_nums } else { &q_nums };
+    if extra.len() == 1 && (1970..=2099).contains(&extra[0]) {
+        let q_words: Vec<&str> = q_tokens
+            .iter()
+            .map(String::as_str)
+            .filter(|t| !t.chars().all(|c| c.is_ascii_digit()))
+            .collect();
+        let c_words: Vec<&str> = c_tokens
+            .iter()
+            .map(String::as_str)
+            .filter(|t| !t.chars().all(|c| c.is_ascii_digit()))
+            .collect();
+        if !q_words.is_empty() && q_words == c_words {
+            return 0.0;
+        }
+    }
+    0.28
+}
+
+/// Computes a strict anti-mismatch confidence score in `[0.0, 1.0]` between `query` and `candidate`.
+pub fn score_candidate(query: &str, candidate: &str) -> f64 {
+    let q_tokens = tokenize_title(query);
+    let c_tokens = tokenize_title(candidate);
+    if q_tokens.is_empty() || c_tokens.is_empty() {
+        return 0.0;
+    }
+    let q_norm = q_tokens.join(" ");
+    let c_norm = c_tokens.join(" ");
     if q_norm == c_norm {
         return 1.0;
     }
 
-    let q_tokens = tokenize_title(query);
-    let c_tokens = tokenize_title(candidate);
     let (token_dice, token_jaccard, inter_count) = token_dice_and_jaccard(&q_tokens, &c_tokens);
 
     let acronym_cov = acronym_directional_coverage(&q_tokens, &c_tokens)
@@ -300,10 +512,12 @@ pub fn score_candidate(query: &str, candidate: &str) -> f64 {
         .fold(0.0_f64, f64::max);
 
     let prefix_cov = multiword_prefix_coverage(&q_tokens, &c_tokens);
-    let token_best = token_dice.max(acronym_cov).max(prefix_cov);
+    let subseq_cov = ordered_subsequence_coverage(&q_tokens, &c_tokens);
+    let token_best = token_dice.max(acronym_cov).max(prefix_cov).max(subseq_cov);
     let effective_jaccard = token_jaccard
         .max(acronym_cov * 0.85)
-        .max(prefix_cov * 0.85);
+        .max(prefix_cov * 0.85)
+        .max(subseq_cov * 0.85);
     let jw = jaro_winkler(&q_norm, &c_norm);
     let bigram = ordered_bigram_dice(&q_norm, &c_norm);
 
@@ -315,6 +529,7 @@ pub fn score_candidate(query: &str, candidate: &str) -> f64 {
     }
 
     score -= auxiliary_penalty(&q_tokens, &c_tokens);
+    score -= numeral_conflict_penalty(&q_tokens, &c_tokens);
     score.clamp(0.0, 1.0)
 }
 
@@ -327,6 +542,44 @@ mod tests {
         assert_eq!(score_candidate("Portal 2", "Portal 2"), 1.0);
         assert!(score_candidate("Hollow Knight", "Hollow Knight: Voidheart Edition") >= 0.75);
         assert_eq!(score_candidate("Dead Space", "Dead Space (2023)"), 1.0);
+        assert_eq!(score_candidate("Dungeon Quest II", "Dungeon Quest 2"), 1.0);
+        assert_eq!(score_candidate("Café Racer™", "Cafe Racer"), 1.0);
+    }
+
+    #[test]
+    fn rejects_sequel_and_numeral_conflicts_without_hardcoding() {
+        let s1 = score_candidate("Alpha League 27", "Alpha League 26");
+        assert!(s1 < MIN_MATCH_CONFIDENCE, "Sequel 27 vs 26 must be rejected: {s1}");
+
+        let s2 = score_candidate("Orbital 2", "Orbital 3");
+        assert!(s2 < MIN_MATCH_CONFIDENCE, "Sequel 2 vs 3 must be rejected: {s2}");
+
+        let s3 = score_candidate("Orbital 2", "Orbital");
+        assert!(s3 < MIN_MATCH_CONFIDENCE, "Sequel vs base must be rejected: {s3}");
+
+        let s4 = score_candidate("Orbital", "Orbital 2");
+        assert!(s4 < MIN_MATCH_CONFIDENCE, "Base vs sequel must be rejected: {s4}");
+
+        let year_variant = score_candidate("Horizon Grid", "Horizon Grid 2023");
+        assert!(
+            year_variant >= MIN_MATCH_CONFIDENCE,
+            "Year suffix on identical base title should pass: {year_variant}"
+        );
+    }
+
+    #[test]
+    fn matches_ordered_subsequence_and_penalizes_store_currency_or_lite_addons() {
+        let abbr = score_candidate("AB CD 27", "AB Sports CD 27");
+        assert!(abbr >= MIN_MATCH_CONFIDENCE, "Ordered subsequence should pass: {abbr}");
+
+        let wrong_num = score_candidate("AB CD 27", "AB Sports CD 26");
+        assert!(wrong_num < MIN_MATCH_CONFIDENCE, "Numeral mismatch must block subsequence: {wrong_num}");
+
+        let lite = score_candidate("AB Sports CD 27", "AB Sports CD 27 Lite");
+        assert!(lite < MIN_MATCH_CONFIDENCE, "Lite variant should be penalized: {lite}");
+
+        let points = score_candidate("AB Sports CD 27", "AB Sports CD 27 - Points");
+        assert!(points < MIN_MATCH_CONFIDENCE, "Points pack should be penalized: {points}");
     }
 
     #[test]

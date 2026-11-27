@@ -3,6 +3,8 @@ name = "coldshelf-core"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
 publish = false
 description = "Clean-room core preservation, archival, verification, and store integration library for ColdShelf."
 

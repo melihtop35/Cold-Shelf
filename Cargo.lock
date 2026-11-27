@@ -544,6 +544,7 @@ dependencies = [
  "clap",
  "coldshelf-core",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

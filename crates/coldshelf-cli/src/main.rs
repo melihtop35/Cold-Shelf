@@ -4,11 +4,11 @@ use clap::{Parser, Subcommand};
 use coldshelf_core::CORE_VERSION;
 use commands::{
     archive::{handle_health, handle_pack, handle_sync_back, PackArgs, SyncBackArgs},
-    media::{handle_print_case, PrintCaseArgs},
+    media::{handle_export_stl, handle_print_case, ExportStlArgs, PrintCaseArgs},
     restore::{handle_restore, handle_verify},
     scan::{handle_advise, handle_info, handle_recommend, handle_scan, handle_storage, ScanArgs},
     vault::{handle_pack_vault, handle_plan_vault},
-    PresetArg, StoreArg, TemplateArg,
+    HolderArg, PresetArg, StlModeArg, StlTemplateArg, StoreArg, TemplateArg, UsbConnectorArg,
 };
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -153,6 +153,36 @@ enum Commands {
         /// Output PDF path.
         #[arg(short, long)]
         output: PathBuf,
+    },
+    /// Export a watertight 1:1 millimeter Z-up binary STL for 3D printing.
+    ExportStl {
+        /// Case template (bluray, dvd, cd_jewel).
+        #[arg(long, value_enum, default_value_t = StlTemplateArg::Bluray)]
+        template: StlTemplateArg,
+        /// Internal modular media holder type.
+        #[arg(long, value_enum, default_value_t = HolderArg::OpticalDisc)]
+        holder: HolderArg,
+        /// Export mode: snap-in media adapter or full printable case + tray.
+        #[arg(long, value_enum, default_value_t = StlModeArg::Adapter)]
+        mode: StlModeArg,
+        /// USB connector dock kind when `--holder modular_usb` is selected.
+        #[arg(long, value_enum, default_value_t = UsbConnectorArg::UsbA)]
+        usb_connector: UsbConnectorArg,
+        /// Parametric USB body dimensions `<WxTxL>` in millimeters (e.g. `18x8x45`).
+        #[arg(long, value_name = "WxTxL")]
+        usb_dims: Option<String>,
+        /// Include secondary backup MicroSD pocket when `--holder micro_sd` is selected.
+        #[arg(long)]
+        micro_sd_backup_slot: bool,
+        /// Catalog tag used when deriving the default filename.
+        #[arg(long, default_value = "#001")]
+        catalog: String,
+        /// Output STL path (defaults to Documents/ColdShelf/PrintStudio/Models3D/).
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        /// Output machine-readable JSON telemetry.
+        #[arg(long)]
+        json: bool,
     },
     /// Update a writable removable-media ColdShelf archive with live install changes.
     SyncBack {
@@ -323,6 +353,27 @@ fn run() -> coldshelf_core::Result<()> {
             cover,
             fetch_art,
             output,
+        })?,
+        Commands::ExportStl {
+            template,
+            holder,
+            mode,
+            usb_connector,
+            usb_dims,
+            micro_sd_backup_slot,
+            catalog,
+            output,
+            json,
+        } => handle_export_stl(ExportStlArgs {
+            template,
+            holder,
+            mode,
+            usb_connector,
+            usb_dims,
+            micro_sd_backup_slot,
+            catalog,
+            output,
+            json,
         })?,
         Commands::SyncBack {
             source,

@@ -48,7 +48,8 @@
     "switchTabGamepad": "LB / RB: Switch Tab",
     "searchGamepad": "Y: Search",
     "navGamepad": "D-Pad: Browse",
-    "ariaLabel": "Console Controls HUD"
+    "ariaLabel": "Console Controls HUD",
+    "byMeganss": "by meganss"
   },
   "language": {
     "label": "Language",
@@ -79,7 +80,9 @@
     "browseHint": "Enter local folder or .iso path",
     "loading": "Loading...",
     "errorPrefix": "Error",
-    "unknown": "Unknown"
+    "unknown": "Unknown",
+    "retry": "Retry Connection",
+    "ipcBridgeError": "Native ColdShelf core bridge failed to respond. Restart the desktop app or retry."
   },
   "errorBoundary": {
     "title": "{{view}} encountered an unexpected error",
@@ -843,6 +846,10 @@
       "soundEffectsHint": "Plays synthesized cartridge/disc lock-in chimes when physical media is inserted.",
       "saveButton": "Save Settings",
       "savedToast": "Settings saved.",
+      "aboutSection": "About ColdShelf & Ownership",
+      "aboutAttribution": "ColdShelf • by meganss (meganss.com.tr)",
+      "aboutBody": "Digital-to-Physical Game Preservation & Cold Storage Studio. Built in clean-room Rust and TypeScript for decades-long open-format recoverability.",
+      "aboutVisitWebsite": "Visit meganss.com.tr",
       "accounts": {
         "securityNote": "Direct in-app sign-in uses isolated store Webviews and OS Keyring (Windows Credential Manager / Linux Secret Service). External browser cookies are never touched.",
         "syncAll": "Sync All Linked Accounts",
@@ -878,6 +885,9 @@
         "steamGridSaved": "Configured in OS Keyring",
         "steamGridMissing": "Not Configured",
         "refreshMetadataButton": "Refresh Metadata & Artwork Cache",
+        "clearCacheButton": "Clear Cache & Re-match",
+        "clearingCacheLabel": "Clearing Cache...",
+        "clearCacheDone": "Cleared {{rows}} metadata record(s) and {{files}} cached artwork file(s); re-matching library.",
         "includeXboxGamePass": "Include PC Game Pass catalog (~500+ titles)",
         "defaultAccountLabel": "{{store}} Account",
         "authModes": {

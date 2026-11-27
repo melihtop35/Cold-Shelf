@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex};
 
 fn default_true() -> bool {
@@ -79,6 +79,7 @@ pub struct AppState {
     pub cache_dir: PathBuf,
     pub cancel_tokens: Mutex<HashMap<String, Arc<AtomicBool>>>,
     pub metadata_enrichment_running: Arc<AtomicBool>,
+    pub metadata_enrichment_generation: Arc<AtomicU64>,
 }
 
 impl AppState {
@@ -109,6 +110,7 @@ impl AppState {
             cache_dir,
             cancel_tokens: Mutex::new(HashMap::new()),
             metadata_enrichment_running: Arc::new(AtomicBool::new(false)),
+            metadata_enrichment_generation: Arc::new(AtomicU64::new(0)),
         }
     }
 

@@ -1,7 +1,7 @@
 use chrono::Utc;
 use coldshelf_app_lib::auth_webview::AccountAuthEventPayload;
 use coldshelf_app_lib::commands::archive::ArchiveJobRequest;
-use coldshelf_app_lib::commands::library::MetadataUpdatedPayload;
+use coldshelf_app_lib::commands::library::{ClearMetadataCacheResult, MetadataUpdatedPayload};
 use coldshelf_app_lib::commands::media::{ArtworkSlot, CachedMediaAssetDto};
 use coldshelf_app_lib::commands::restore::{ExtraPreviewDto, RestoreJobRequest};
 use coldshelf_app_lib::commands::vault::VaultArchiveJobRequest;
@@ -12,22 +12,25 @@ use coldshelf_app_lib::commands::{
 use coldshelf_app_lib::state::AppSettings;
 use coldshelf_app_lib::watcher::MediaRemovedPayload;
 use coldshelf_core::{
-    default_physical_specs_bundle, AccountSyncProgress, ArchiveManifest, ArchiveManifestSummary,
+    default_physical_specs_catalog, AccountSyncProgress, ArchiveManifest, ArchiveManifestSummary,
     ArchiveSummary, ArtworkBundle, BestFitRecommendation, BoxArtDesign, BoxArtExportRequest,
-    BoxArtExportResult, BoxArtPalette, BoxArtTemplate, BundleScenario, BundleScenarioKind,
-    CaseTemplate, CatalogStats, ChunkEntry, ClassifiedStorageVolume, CoverAspect,
-    DeleteShelfArchiveResult, DeviceCandidateEvaluation, ExtraFileEntry, FrontCoverStyle,
-    GameEntry, GameLibraryStatus, GameMetadata, GameRichMetadata, GroupedGameEntry,
-    ImageSlotTransform, LinkedAccountInfo, ManualGameSpec, MediaAdvisorReport, MediaAssetKind,
-    MediaAssetOption, MediaHolderKind, MediaHolderSpec, MediaPreset, MediaRecommendation,
-    MetadataSearchCandidate, OAuthConfigUrls, OsDriveType, PackResult, PaletteMode, PartitionClass,
-    PhysicalCaseSpec, PhysicalSpecsBundle, PlannedGameItem, Platform, PrintCaseRequest,
-    PrintCaseResult, QrMatrixDto, ReconcileShelfResult, RestorePostAction, RestoreResult,
-    RestoreTargetCandidate, RestoreTargetSuggestion, SavedPrintDesign, ShelfArchiveRecord,
-    ShelfHealthReport, ShelfHealthStatus, ShelfRepairReport, SpineAlignment, StlExportMode,
-    StlExportRequest, StlExportResult, StorageBusType, StorageEligibility, StoreBadgeInfo,
-    StoreCopyStatus, StoreKind, StoreManifestFormat, StoreManifestRef, StudioSnapshotResult,
-    SyncBackPlan, SyncBackResult, TemplateGeometry, TriFoldEnvelopeSpec, UnifiedGameEntry,
+    BoxArtExportResult, BoxArtPalette, BoxArtScene, BoxArtTemplate, BundleScenario,
+    BundleScenarioKind, CalibrationRulerSpec, CaseTemplate, CatalogStats, CdJewelLayoutSpec,
+    ChunkEntry, ClassifiedStorageVolume, CoverAspect, DeleteShelfArchiveResult,
+    DeviceCandidateEvaluation, ExtraFileEntry, FrontCoverStyle, GameCardSpec, GameEntry,
+    GameLibraryStatus, GameMetadata, GameRichMetadata, GroupedGameEntry, ImageSlotTransform,
+    LinkedAccountInfo, ManualGameSpec, MediaAdvisorReport, MediaAssetKind, MediaAssetOption,
+    MediaHolderKind, MediaHolderSpec, MediaPreset, MediaRecommendation, MetadataSearchCandidate,
+    OAuthConfigUrls, OsDriveType, PackResult, PaletteMode, PartitionClass, PhysicalCaseSpec,
+    PhysicalSpecsCatalog, PlannedGameItem, Platform, PrintCaseRequest, PrintCaseResult, QrMatrixDto,
+    ReconcileShelfResult, RestorePostAction, RestoreResult, RestoreTargetCandidate,
+    RestoreTargetSuggestion, SavedPrintDesign, SceneBuildOptions, SceneFontRole, SceneImageSlot,
+    SceneInteractiveSlot, ScenePanelKind, ScenePanelRegion, ScenePrimitive, SceneRect,
+    SceneTextAlign, ShelfArchiveRecord, ShelfHealthReport, ShelfHealthStatus, ShelfRepairReport,
+    SpineAlignment, StickerSheetSpec, StickerZoneSpec, StlExportMode, StlExportRequest,
+    StlExportResult, StorageBusType, StorageEligibility, StoreBadgeInfo, StoreCopyStatus, StoreKind,
+    StoreManifestFormat, StoreManifestRef, StudioSnapshotResult, SyncBackPlan, SyncBackResult,
+    TemplateGeometry, TemplateGeometryCatalog, TriFoldEnvelopeSpec, UnifiedGameEntry,
     UsbConnectorKind, UsbCradleSpec, VaultBundlePlan, VaultGameSummary, VaultPackResult,
     VaultSummary, VerifyReport, VolumeInfo, CURRENT_METADATA_SCHEMA_VERSION,
 };
@@ -67,6 +70,7 @@ fn render_ipc_ts_file() -> String {
         GameRichMetadata::decl(),
         MetadataSearchCandidate::decl(),
         MetadataUpdatedPayload::decl(),
+        ClearMetadataCacheResult::decl(),
         UnifiedGameEntry::decl(),
         StoreCopyStatus::decl(),
         StoreBadgeInfo::decl(),
@@ -115,9 +119,25 @@ fn render_ipc_ts_file() -> String {
         UsbCradleSpec::decl(),
         StlExportMode::decl(),
         PhysicalCaseSpec::decl(),
+        CdJewelLayoutSpec::decl(),
+        GameCardSpec::decl(),
+        StickerZoneSpec::decl(),
+        StickerSheetSpec::decl(),
+        CalibrationRulerSpec::decl(),
         TriFoldEnvelopeSpec::decl(),
         MediaHolderSpec::decl(),
-        PhysicalSpecsBundle::decl(),
+        TemplateGeometryCatalog::decl(),
+        PhysicalSpecsCatalog::decl(),
+        SceneRect::decl(),
+        ScenePanelKind::decl(),
+        ScenePanelRegion::decl(),
+        SceneImageSlot::decl(),
+        SceneInteractiveSlot::decl(),
+        SceneFontRole::decl(),
+        SceneTextAlign::decl(),
+        ScenePrimitive::decl(),
+        SceneBuildOptions::decl(),
+        BoxArtScene::decl(),
         BoxArtDesign::decl(),
         BoxArtExportRequest::decl(),
         BoxArtExportResult::decl(),
@@ -143,7 +163,8 @@ fn render_ipc_ts_file() -> String {
 
     let mut out = String::from(
         "// AUTO-GENERATED BY `cargo test -p coldshelf-app --test ipc_contract` via `ts-rs`.\n\
-         // Do not edit by hand; run `UPDATE_TS_BINDINGS=1 cargo test -p coldshelf-app --test ipc_contract`.\n\n",
+         // Do not edit by hand; run `UPDATE_TS_BINDINGS=1 cargo test -p coldshelf-app --test ipc_contract`.\n\n\
+         import physicalSpecsJson from \"./physical-specs.json\";\n\n",
     );
 
     for decl in decls {
@@ -152,15 +173,13 @@ fn render_ipc_ts_file() -> String {
         out.push_str("\n\n");
     }
 
-    let specs_json = serde_json::to_string_pretty(&default_physical_specs_bundle())
-        .expect("serialize default physical specs bundle");
-
-    out.push_str(&format!(
+    out.push_str(
         "export type JobProgressEvent = JobProgressPayload;\n\
          export type VolumeSwapEvent = VolumeSwapRequiredPayload;\n\
-         export type StorageDeviceDto = ClassifiedStorageVolume;\n\n\
-         export const PHYSICAL_SPECS: PhysicalSpecsBundle = {specs_json};\n"
-    ));
+         export type StorageDeviceDto = ClassifiedStorageVolume;\n\
+         export type PhysicalSpecsBundle = PhysicalSpecsCatalog;\n\n\
+         export const PHYSICAL_SPECS: PhysicalSpecsCatalog = physicalSpecsJson as PhysicalSpecsCatalog;\n",
+    );
 
     out
 }
@@ -196,6 +215,108 @@ fn ts_rs_bindings_match_checked_in_file() {
         rendered.replace("\r\n", "\n"),
         "Generated TypeScript IPC contract drifted from Rust structs! Re-run with UPDATE_TS_BINDINGS=1."
     );
+}
+
+#[test]
+fn physical_specs_json_matches_rust_authority() {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let specs_path = manifest_dir
+        .join("..")
+        .join("src")
+        .join("types")
+        .join("generated")
+        .join("physical-specs.json");
+
+    let authority = default_physical_specs_catalog();
+    let mut rendered =
+        serde_json::to_string_pretty(&authority).expect("serialize PhysicalSpecsCatalog");
+    rendered.push('\n');
+
+    if std::env::var("UPDATE_TS_BINDINGS").as_deref() == Ok("1") {
+        if let Some(parent) = specs_path.parent() {
+            fs::create_dir_all(parent).expect("create generated dir");
+        }
+        fs::write(&specs_path, &rendered).expect("write generated physical-specs.json");
+    }
+
+    let on_disk = fs::read_to_string(&specs_path).unwrap_or_else(|e| {
+        panic!(
+            "Failed to read '{}': {e}. Run `UPDATE_TS_BINDINGS=1 cargo test -p coldshelf-app --test ipc_contract`.",
+            specs_path.display()
+        )
+    });
+
+    assert_eq!(
+        on_disk.replace("\r\n", "\n"),
+        rendered.replace("\r\n", "\n"),
+        "Generated physical-specs.json drifted from Rust physical_specs.rs! Re-run with UPDATE_TS_BINDINGS=1."
+    );
+
+    let parsed: PhysicalSpecsCatalog =
+        serde_json::from_str(&on_disk).expect("parse checked-in physical-specs.json");
+    assert!(
+        (parsed.bluray.outer_width_mm - authority.bluray.outer_width_mm).abs() < 0.01
+            && (parsed.dvd.outer_height_mm - authority.dvd.outer_height_mm).abs() < 0.01
+            && (parsed.cd_jewel.outer_depth_mm - authority.cd_jewel.outer_depth_mm).abs() < 0.01
+            && (parsed.tri_fold.total_width_mm - authority.tri_fold.total_width_mm).abs() < 0.01
+            && (parsed.media_holder.usb_clearance_mm - authority.media_holder.usb_clearance_mm).abs()
+                < 0.01
+    );
+}
+
+#[test]
+fn capabilities_and_tauri_conf_security_and_brand_audit() {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let cap_raw = fs::read_to_string(manifest_dir.join("capabilities").join("default.json"))
+        .expect("read capabilities/default.json");
+    let cap: serde_json::Value =
+        serde_json::from_str(&cap_raw).expect("parse capabilities/default.json");
+
+    let windows = cap["windows"]
+        .as_array()
+        .expect("capabilities.windows array");
+    assert_eq!(windows.len(), 1);
+    assert_eq!(windows[0].as_str(), Some("main"));
+
+    let perms: Vec<&str> = cap["permissions"]
+        .as_array()
+        .expect("capabilities.permissions array")
+        .iter()
+        .filter_map(|v| v.as_str())
+        .collect();
+    for required in [
+        "core:default",
+        "core:app:default",
+        "core:event:default",
+        "core:path:default",
+        "core:window:default",
+        "core:webview:default",
+    ] {
+        assert!(
+            perms.contains(&required),
+            "default.json missing audited permission '{required}'"
+        );
+    }
+
+    let conf_raw =
+        fs::read_to_string(manifest_dir.join("tauri.conf.json")).expect("read tauri.conf.json");
+    let conf: serde_json::Value = serde_json::from_str(&conf_raw).expect("parse tauri.conf.json");
+    assert_eq!(conf["bundle"]["publisher"].as_str(), Some("meganss"));
+    assert_eq!(
+        conf["bundle"]["homepage"].as_str(),
+        Some("https://meganss.com.tr")
+    );
+    assert!(conf["bundle"]["copyright"]
+        .as_str()
+        .is_some_and(|c| c.contains("meganss")));
+    let scope: Vec<&str> = conf["app"]["security"]["assetProtocol"]["scope"]
+        .as_array()
+        .expect("assetProtocol.scope array")
+        .iter()
+        .filter_map(|v| v.as_str())
+        .collect();
+    assert!(scope.contains(&"$CONFIG/coldshelf/cache/**"));
+    assert!(scope.contains(&"$DOCUMENT/ColdShelf/PrintStudio/**"));
 }
 
 #[test]

@@ -1,10 +1,16 @@
-import { ArrowDown, ArrowUp, RotateCcw } from "lucide-react";
+import { ArrowDown, ArrowUp, ExternalLink, RotateCcw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { setAppLanguage, type SupportedLanguage } from "../../i18n";
-import { DEFAULT_STORE_PRIORITY_ORDER, type StoreKind } from "../../types/ipc";
+import {
+  DEFAULT_STORE_PRIORITY_ORDER,
+  openExternalUrl,
+  type AppInfo,
+  type StoreKind,
+} from "../../types/ipc";
 import { StoreIcon } from "../StoreIcon";
 
 interface GeneralSettingsProps {
+  appInfo?: AppInfo | null;
   currentLang: SupportedLanguage;
   hideDuplicates: boolean;
   fuzzyDuplicateMatching: boolean;
@@ -18,6 +24,7 @@ interface GeneralSettingsProps {
 }
 
 export function GeneralSettings({
+  appInfo,
   currentLang,
   hideDuplicates,
   fuzzyDuplicateMatching,
@@ -172,6 +179,37 @@ export function GeneralSettings({
           >
             <RotateCcw className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
             {t("views.settings.resetSplitOverridesButton")}
+          </button>
+        </div>
+      </section>
+
+      <section className="space-y-3 rounded-md border border-white/[0.08] bg-[#111318] p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-white">
+              {t("views.settings.aboutSection")}
+            </h2>
+            <p className="mt-0.5 font-mono text-xs text-amber-400">
+              {t("views.settings.aboutAttribution")}
+            </p>
+          </div>
+          {appInfo && (
+            <span className="rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1 font-mono text-[11px] text-zinc-300">
+              v{appInfo.version} · {t("app.coreLabel", { version: appInfo.coreVersion })}
+            </span>
+          )}
+        </div>
+        <p className="text-xs leading-relaxed text-zinc-400">
+          {t("views.settings.aboutBody")}
+        </p>
+        <div className="pt-1">
+          <button
+            type="button"
+            onClick={() => void openExternalUrl("https://meganss.com.tr")}
+            className="inline-flex items-center gap-1.5 rounded-sm border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-300 transition-colors hover:bg-amber-500 hover:text-zinc-950"
+          >
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            {t("views.settings.aboutVisitWebsite")}
           </button>
         </div>
       </section>

@@ -550,3 +550,125 @@ fn saves_uploaded_media_asset_and_parses_steam_screenshots_gallery() {
     assert_eq!(details.screenshots.len(), 2);
     assert_eq!(details.movie_thumbnails.len(), 1);
 }
+
+#[test]
+fn generates_generic_search_queries_and_parses_hashed_steam_browse_and_steamcmd() {
+    let queries = generate_search_queries("Solaris Chronicles II: Distant Echoes™ (Deluxe Edition)");
+    assert_eq!(queries[0], "Solaris Chronicles II: Distant Echoes");
+    assert!(queries.contains(&"Solaris Chronicles 2: Distant Echoes".to_owned()));
+    assert!(queries.contains(&"Solaris Chronicles II".to_owned()));
+
+    let browse_json = r#"{
+        "response": {
+            "store_items": [{
+                "appid": 4080220,
+                "name": "Sample Sports 27",
+                "basic_info": {
+                    "short_description": "Play the <b>world</b> game.",
+                    "developers": [{"name": "Studio North"}],
+                    "publishers": [{"name": "Global Pub"}],
+                    "franchises": [{"name": "Sample Sports"}]
+                },
+                "release": { "steam_release_date": 1790208000 },
+                "assets": {
+                    "asset_url_format": "steam/apps/4080220/${FILENAME}?t=123",
+                    "library_capsule": "abc123/library_capsule.jpg",
+                    "library_capsule_2x": "abc123/library_capsule_2x.jpg",
+                    "library_hero_2x": "def456/library_hero_2x.jpg",
+                    "header": "ghi789/header.jpg",
+                    "community_icon": "iconhash1"
+                }
+            }]
+        }
+    }"#;
+    let parsed = parse_steam_store_browse_json(browse_json);
+    assert_eq!(parsed.len(), 1);
+    let (id, assets) = &parsed[0];
+    assert_eq!(id, "4080220");
+    assert_eq!(assets.franchise.as_deref(), Some("Sample Sports"));
+    assert_eq!(assets.developer.as_deref(), Some("Studio North"));
+    assert_eq!(assets.publisher.as_deref(), Some("Global Pub"));
+    assert_eq!(assets.description.as_deref(), Some("Play the world game."));
+    assert!(assets.cover_portrait_urls[0].contains("abc123/library_capsule_2x.jpg?t=123"));
+    assert!(assets.hero_urls[0].contains("def456/library_hero_2x.jpg?t=123"));
+    assert!(assets.icon_url.as_deref().unwrap().contains("iconhash1.jpg"));
+
+    let cmd_json = r#"{
+        "data": {
+            "4080220": {
+                "common": {
+                    "icon": "iconhash1",
+                    "library_assets_full": {
+                        "library_logo": {
+                            "image": { "english": "logohash/logo.png" },
+                            "image2x": { "english": "logohash/logo_2x.png" }
+                        }
+                    }
+                }
+            }
+        }
+    }"#;
+    let cmd = parse_steamcmd_info_json(cmd_json, "4080220").unwrap();
+    assert!(cmd.logo_urls[0].contains("logohash/logo_2x.png"));
+    assert!(cmd.logo_urls[1].contains("logohash/logo.png"));
+    assert!(cmd.icon_url.as_deref().unwrap().contains("iconhash1.jpg"));
+}
+
+#[test]
+fn parses_epic_lowercase_media_lutris_provider_games_and_pcgw_infobox() {
+    let epic_json = r#"{
+        "data": {"Catalog": {"searchStore": {"elements": [{
+            "title": "Sample Football 27",
+            "id": "e6a2",
+            "namespace": "ns27",
+            "effectiveDate": "2026-09-24T00:00:00Z",
+            "seller": {"name": "EA"},
+            "tags": [{"name": "Windows"}, {"name": "Sports"}, {"name": "Simulation"}],
+            "keyImages": [
+                {"type": "OfferImageTall", "url": "https://cdn.example/tall.jpg"},
+                {"type": "OfferImageWide", "url": "https://cdn.example/wide.jpg"},
+                {"type": "featuredMedia", "url": "https://cdn.example/feat.jpg"}
+            ]
+        }]}}}
+    }"#;
+    let epic = parse_epic_graphql_json(epic_json, "Sample Football 27", None);
+    assert_eq!(epic.len(), 1);
+    assert_eq!(epic[0].genres, vec!["Sports", "Simulation"]);
+    assert_eq!(epic[0].extra_assets[2].kind, crate::model::MediaAssetKind::Hero);
+
+    let lutris_json = r#"{
+        "results": [{
+            "id": 9001,
+            "name": "Orbital Quest",
+            "year": 2024,
+            "banner_url": "https://lutris.net/banners/orbital.jpg",
+            "coverart": "https://lutris.net/covers/orbital.jpg",
+            "provider_games": [
+                {"service": "steam", "slug": "554433"}
+            ]
+        }]
+    }"#;
+    let lutris = parse_lutris_search_json(lutris_json, "Orbital Quest");
+    assert_eq!(lutris.len(), 1);
+    assert_eq!(lutris[0].provider_id, "steam:554433");
+    assert_eq!(
+        lutris[0].hero_url.as_deref(),
+        Some("https://lutris.net/banners/orbital.jpg")
+    );
+
+    let wikitext = r#"{{Infobox game
+|developers = [[Studio Alpha]]
+|publishers = [[Pub Beta]]
+|released = {{Released|2025|May|15}}
+|genres = [[Action]], [[First-person shooter]]
+|steam appid = 3017860
+|gogcom id = 1499999
+}}"#;
+    let pcgw = parse_pcgamingwiki_wikitext_infobox("Doom: The Dark Ages", wikitext, "DOOM: The Dark Ages")
+        .unwrap();
+    assert_eq!(pcgw.provider_id, "steam:3017860");
+    assert_eq!(pcgw.developer.as_deref(), Some("Studio Alpha"));
+    assert_eq!(pcgw.publisher.as_deref(), Some("Pub Beta"));
+    assert_eq!(pcgw.release_year.as_deref(), Some("2025"));
+    assert_eq!(pcgw.genres, vec!["Action", "First-person shooter"]);
+}

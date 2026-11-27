@@ -6,7 +6,8 @@ pub mod vault;
 
 use clap::ValueEnum;
 use coldshelf_core::{
-    CaseTemplate, ColdShelfError, MediaPreset, ProgressReporter, StoreKind, VolumeProvider,
+    BoxArtTemplate, CaseTemplate, ColdShelfError, MediaHolderKind, MediaPreset, ProgressReporter,
+    StlExportMode, StoreKind, UsbConnectorKind, VolumeProvider,
 };
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -82,6 +83,81 @@ impl From<TemplateArg> for CaseTemplate {
             TemplateArg::Dvd => Self::StandardDvd,
             TemplateArg::CdJewel => Self::CdJewel,
             TemplateArg::Stickers => Self::MediaStickerSheet,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum StlTemplateArg {
+    Bluray,
+    Dvd,
+    #[value(name = "cd_jewel", alias = "cd-jewel")]
+    CdJewel,
+}
+
+impl From<StlTemplateArg> for BoxArtTemplate {
+    fn from(val: StlTemplateArg) -> Self {
+        match val {
+            StlTemplateArg::Bluray => Self::BlurayCase,
+            StlTemplateArg::Dvd => Self::DvdCase,
+            StlTemplateArg::CdJewel => Self::CdJewel,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum HolderArg {
+    #[value(name = "optical_disc", alias = "optical-disc")]
+    OpticalDisc,
+    #[value(name = "micro_sd", alias = "micro-sd")]
+    MicroSd,
+    #[value(name = "full_sd", alias = "full-sd")]
+    FullSd,
+    #[value(name = "modular_usb", alias = "modular-usb")]
+    ModularUsb,
+}
+
+impl From<HolderArg> for MediaHolderKind {
+    fn from(val: HolderArg) -> Self {
+        match val {
+            HolderArg::OpticalDisc => Self::OpticalDisc,
+            HolderArg::MicroSd => Self::MicroSd,
+            HolderArg::FullSd => Self::FullSd,
+            HolderArg::ModularUsb => Self::ModularUsb,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum StlModeArg {
+    #[value(name = "adapter", alias = "snap_in_adapter")]
+    Adapter,
+    #[value(name = "full_case", alias = "full_printable_case")]
+    FullCase,
+}
+
+impl From<StlModeArg> for StlExportMode {
+    fn from(val: StlModeArg) -> Self {
+        match val {
+            StlModeArg::Adapter => Self::SnapInAdapter,
+            StlModeArg::FullCase => Self::FullPrintableCase,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum UsbConnectorArg {
+    #[value(name = "usb_a", alias = "usb-a")]
+    UsbA,
+    #[value(name = "usb_c", alias = "usb-c")]
+    UsbC,
+}
+
+impl From<UsbConnectorArg> for UsbConnectorKind {
+    fn from(val: UsbConnectorArg) -> Self {
+        match val {
+            UsbConnectorArg::UsbA => Self::UsbA,
+            UsbConnectorArg::UsbC => Self::UsbC,
         }
     }
 }

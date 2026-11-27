@@ -32,15 +32,19 @@ pub use artwork_io::{
 pub use matcher::{score_candidate, MIN_MATCH_CONFIDENCE};
 pub use pipeline::{
     apply_metadata_candidate, fetch_game_artwork, filter_search_candidates,
-    harvest_game_media_gallery, is_metadata_complete, metadata_missing_fields_count,
-    rank_candidates_for_gaps, resolve_game_metadata, search_metadata_candidates,
+    harvest_game_media_gallery, is_metadata_complete, is_metadata_complete_on_disk,
+    metadata_missing_fields_count, rank_candidates_for_gaps, resolve_game_metadata,
+    search_metadata_candidates,
 };
 pub use providers::{
     has_steamgriddb_api_key, parse_epic_graphql_json, parse_gog_catalog_candidates,
     parse_gog_catalog_json, parse_lutris_search_json, parse_microsoft_displaycatalog_json,
-    parse_pcgamingwiki_cargo_json, parse_steam_appdetails_json, parse_steam_storesearch_appid,
-    parse_steam_storesearch_candidates, parse_steamgriddb_asset_url, parse_steamgriddb_asset_urls,
-    parse_steamgriddb_search_best_id, parse_steamgriddb_search_first_id, save_steamgriddb_api_key,
+    parse_pcgamingwiki_cargo_json, parse_pcgamingwiki_wikitext_infobox,
+    parse_steam_appdetails_json, parse_steam_store_browse_json, parse_steam_storesearch_appid,
+    parse_steam_storesearch_candidates, parse_steamcmd_info_json, parse_steamgriddb_asset_url,
+    parse_steamgriddb_asset_urls, parse_steamgriddb_search_best_id,
+    parse_steamgriddb_search_first_id, save_steamgriddb_api_key, SteamBrowseAssets,
+    SteamCmdAssets,
 };
 pub use steam_local::{
     resolve_local_store_cache_with_roots, select_steam_exact_id_cover_url,
@@ -48,6 +52,6 @@ pub use steam_local::{
     steam_exact_id_portrait_cover_urls,
 };
 pub use types::{
-    metadata_game_key, normalize_title_for_search, ArtworkBundle, GogCatalogMatch,
-    MetadataResolveInput, SteamAppDetails,
+    fold_unicode_to_ascii, generate_search_queries, metadata_game_key, normalize_title_for_search,
+    ArtworkBundle, GogCatalogMatch, MetadataResolveInput, SteamAppDetails,
 };

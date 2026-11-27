@@ -1,14 +1,17 @@
 use super::scan_config_from_settings;
 use crate::state::AppState;
+use chrono::Utc;
 use coldshelf_core::{
-    apply_metadata_candidate, group_library_entries, resolve_game_metadata, scan_all_games,
-    search_metadata_candidates, CatalogStats, ColdShelfCatalog, DedupConfig, GameEntry,
-    GameRichMetadata, GroupedGameEntry, ManualAdapter, ManualGameSpec, MetadataResolveInput,
-    MetadataSearchCandidate, StoreKind, UnifiedGameEntry,
+    apply_metadata_candidate, group_library_entries, metadata_game_key, resolve_game_metadata,
+    scan_all_games, search_metadata_candidates, CatalogStats, ColdShelfCatalog, CoverAspect,
+    DedupConfig, GameEntry, GameRichMetadata, GroupedGameEntry, ManualAdapter, ManualGameSpec,
+    MetadataResolveInput, MetadataSearchCandidate, StoreKind, UnifiedGameEntry,
+    CURRENT_METADATA_SCHEMA_VERSION,
 };
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use tauri::{AppHandle, Emitter, State};
 
@@ -24,11 +27,27 @@ pub struct MetadataUpdatedPayload {
     pub total: usize,
 }
 
-struct AtomicFlagResetGuard(Arc<AtomicBool>);
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ClearMetadataCacheResult {
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub deleted_rows: usize,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub cleared_files: usize,
+}
+
+struct AtomicFlagResetGuard {
+    running: Arc<AtomicBool>,
+    generation: Arc<AtomicU64>,
+    my_generation: u64,
+}
 
 impl Drop for AtomicFlagResetGuard {
     fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
+        if self.generation.load(Ordering::SeqCst) == self.my_generation {
+            self.running.store(false, Ordering::SeqCst);
+        }
     }
 }
 
@@ -265,6 +284,89 @@ pub async fn apply_metadata_match_cmd(
     .map_err(|e| e.to_string())?
 }
 
+fn count_files_recursive(dir: &std::path::Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut count = 0usize;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            count += count_files_recursive(&path);
+        } else {
+            count += 1;
+        }
+    }
+    count
+}
+
+#[tauri::command]
+pub async fn clear_metadata_cache_cmd(
+    state: State<'_, AppState>,
+    include_locked: Option<bool>,
+) -> Result<ClearMetadataCacheResult, String> {
+    // Cancel any active background enrichment worker before wiping DB/artwork files.
+    state
+        .metadata_enrichment_generation
+        .fetch_add(1, Ordering::SeqCst);
+    state
+        .metadata_enrichment_running
+        .store(false, Ordering::SeqCst);
+
+    let catalog_path = state.catalog_path.clone();
+    let artwork_cache_dir = state.cache_dir.join("artwork_cache");
+    let clear_locked = include_locked.unwrap_or(true);
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        let deleted_rows = catalog
+            .clear_metadata_cache(clear_locked)
+            .map_err(|e| e.to_string())?;
+
+        let cleared_files = if artwork_cache_dir.exists() {
+            let count = count_files_recursive(&artwork_cache_dir);
+            std::fs::remove_dir_all(&artwork_cache_dir).map_err(|e| e.to_string())?;
+            count
+        } else {
+            0
+        };
+        std::fs::create_dir_all(&artwork_cache_dir).map_err(|e| e.to_string())?;
+
+        Ok(ClearMetadataCacheResult {
+            deleted_rows,
+            cleared_files,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn metadata_needs_enrichment(meta: Option<&GameRichMetadata>) -> bool {
+    let Some(m) = meta else {
+        return true;
+    };
+    let missing_cover = m.cover_path.as_ref().is_none_or(|p| !p.is_file())
+        || m.cover_aspect != Some(CoverAspect::Portrait);
+    let missing_hero = m.hero_path.as_ref().is_none_or(|p| !p.is_file());
+    let missing_logo = m.logo_path.as_ref().is_none_or(|p| !p.is_file());
+    let missing_info = m.description.is_none()
+        || m.developer.is_none()
+        || m.publisher.is_none()
+        || m.release_year.is_none()
+        || m.genres.is_empty();
+    let missing_gallery = m.gallery_assets.is_empty();
+    let stale_schema = m.schema_version < CURRENT_METADATA_SCHEMA_VERSION;
+    let unresolved = m.source == "no_confident_match";
+
+    missing_cover
+        || missing_hero
+        || missing_logo
+        || missing_info
+        || missing_gallery
+        || stale_schema
+        || unresolved
+}
+
 fn prepare_enrichment_targets(
     cfg: &coldshelf_core::ScanConfig,
     catalog_path: &std::path::Path,
@@ -278,28 +380,27 @@ fn prepare_enrichment_targets(
 
     let mut targets = Vec::new();
     for entry in unified {
-        if entry.metadata.as_ref().is_some_and(|m| m.user_locked) {
+        let is_locked = entry.metadata.as_ref().is_some_and(|m| m.user_locked);
+        let needs_repair = metadata_needs_enrichment(entry.metadata.as_ref());
+
+        if is_locked {
+            // Preserve user's Fix Match identity while repairing missing artwork/info or when forced.
+            if force || needs_repair {
+                targets.push((
+                    entry.status.installed,
+                    MetadataResolveInput {
+                        title: entry.title,
+                        store: entry.store,
+                        store_app_id: entry.store_app_id,
+                        install_path: entry.install_path,
+                    },
+                    entry.metadata,
+                ));
+            }
             continue;
         }
-        let missing_art = entry
-            .metadata
-            .as_ref()
-            .and_then(|m| m.cover_path.as_ref())
-            .is_none_or(|p| !p.is_file())
-            || entry
-                .metadata
-                .as_ref()
-                .and_then(|m| m.hero_path.as_ref())
-                .is_none_or(|p| !p.is_file());
-        let missing_info = entry
-            .metadata
-            .as_ref()
-            .is_none_or(|m| m.description.is_none() || m.developer.is_none());
-        let stale_schema = entry
-            .metadata
-            .as_ref()
-            .is_some_and(|m| m.schema_version < coldshelf_core::CURRENT_METADATA_SCHEMA_VERSION);
-        if force || stale_schema || entry.metadata.is_none() || missing_art || missing_info {
+
+        if force || needs_repair {
             targets.push((
                 entry.status.installed,
                 MetadataResolveInput {
@@ -320,21 +421,141 @@ fn prepare_enrichment_targets(
         .collect())
 }
 
+fn spawn_enrichment_workers(
+    app: AppHandle,
+    state_running: Arc<AtomicBool>,
+    state_generation: Arc<AtomicU64>,
+    my_generation: u64,
+    catalog_path: std::path::PathBuf,
+    cache_dir: std::path::PathBuf,
+    targets: Vec<(MetadataResolveInput, Option<GameRichMetadata>)>,
+    force: bool,
+) {
+    let total = targets.len();
+    let guard = AtomicFlagResetGuard {
+        running: state_running,
+        generation: Arc::clone(&state_generation),
+        my_generation,
+    };
+
+    thread::spawn(move || {
+        let _guard = guard;
+        let queue = Mutex::new(VecDeque::from(targets));
+        let completed = AtomicUsize::new(0);
+        let worker_count = total.clamp(1, 3);
+
+        thread::scope(|scope| {
+            for _ in 0..worker_count {
+                scope.spawn(|| {
+                    let catalog = ColdShelfCatalog::open(&catalog_path).ok();
+                    loop {
+                        if state_generation.load(Ordering::SeqCst) != my_generation {
+                            break;
+                        }
+                        let next_item = {
+                            let Ok(mut q) = queue.lock() else {
+                                break;
+                            };
+                            q.pop_front()
+                        };
+                        let Some((input, existing)) = next_item else {
+                            break;
+                        };
+                        if state_generation.load(Ordering::SeqCst) != my_generation {
+                            break;
+                        }
+
+                        let meta = match resolve_game_metadata(&input, &cache_dir, existing.as_ref()) {
+                            Ok(m) => {
+                                if let Some(cat) = catalog.as_ref() {
+                                    let replace = force && !m.user_locked;
+                                    let _ = cat.upsert_game_metadata_with_replace(&m, replace);
+                                }
+                                m
+                            }
+                            Err(_) => existing.unwrap_or_else(|| GameRichMetadata {
+                                game_key: metadata_game_key(input.store, &input.store_app_id),
+                                title: input.title.clone(),
+                                description: None,
+                                developer: None,
+                                publisher: None,
+                                franchise: None,
+                                canonical_id: None,
+                                release_year: None,
+                                genres: Vec::new(),
+                                cover_path: None,
+                                cover_aspect: None,
+                                cover_width: None,
+                                cover_height: None,
+                                hero_path: None,
+                                logo_path: None,
+                                icon_path: None,
+                                gallery_assets: Vec::new(),
+                                source: "error".to_owned(),
+                                match_confidence: None,
+                                user_locked: false,
+                                schema_version: CURRENT_METADATA_SCHEMA_VERSION,
+                                updated_at: Utc::now(),
+                            }),
+                        };
+
+                        if state_generation.load(Ordering::SeqCst) != my_generation {
+                            break;
+                        }
+                        let done = completed.fetch_add(1, Ordering::SeqCst) + 1;
+                        let _ = app.emit(
+                            "coldshelf://metadata-updated",
+                            MetadataUpdatedPayload {
+                                game_key: meta.game_key.clone(),
+                                metadata: meta,
+                                completed: done,
+                                total,
+                            },
+                        );
+                        thread::sleep(std::time::Duration::from_millis(100));
+                    }
+                });
+            }
+        });
+    });
+}
+
+fn acquire_enrichment_slot(state: &AppState, force: bool) -> Option<u64> {
+    if force {
+        let next_gen = state
+            .metadata_enrichment_generation
+            .fetch_add(1, Ordering::SeqCst)
+            + 1;
+        state
+            .metadata_enrichment_running
+            .store(true, Ordering::SeqCst);
+        Some(next_gen)
+    } else if state
+        .metadata_enrichment_running
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_ok()
+    {
+        Some(state.metadata_enrichment_generation.load(Ordering::SeqCst))
+    } else {
+        None
+    }
+}
+
 /// Spawns non-blocking background metadata enrichment for games missing cached artwork or info.
 pub fn trigger_background_metadata_enrichment(
     app: &AppHandle,
     state: &AppState,
     force: bool,
 ) -> Result<usize, String> {
-    if state
-        .metadata_enrichment_running
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
+    let Some(my_gen) = acquire_enrichment_slot(state, force) else {
         return Ok(0);
-    }
+    };
 
-    let reset_guard = AtomicFlagResetGuard(Arc::clone(&state.metadata_enrichment_running));
+    let guard = AtomicFlagResetGuard {
+        running: Arc::clone(&state.metadata_enrichment_running),
+        generation: Arc::clone(&state.metadata_enrichment_generation),
+        my_generation: my_gen,
+    };
     let settings = state
         .settings
         .lock()
@@ -343,37 +564,25 @@ pub fn trigger_background_metadata_enrichment(
     let cfg = scan_config_from_settings(&settings);
     let catalog_path = state.catalog_path.clone();
     let cache_dir = state.cache_dir.clone();
-    let app_handle = app.clone();
 
     let targets = prepare_enrichment_targets(&cfg, &catalog_path, force)?;
     let total = targets.len();
     if total == 0 {
-        drop(reset_guard);
+        drop(guard);
         return Ok(0);
     }
 
-    thread::spawn(move || {
-        let _guard = reset_guard;
-        let catalog = ColdShelfCatalog::open(&catalog_path).ok();
-        for (idx, (input, existing)) in targets.into_iter().enumerate() {
-            if let Ok(meta) = resolve_game_metadata(&input, &cache_dir, existing.as_ref()) {
-                if let Some(cat) = catalog.as_ref() {
-                    let _ = cat.upsert_game_metadata(&meta);
-                }
-                let _ = app_handle.emit(
-                    "coldshelf://metadata-updated",
-                    MetadataUpdatedPayload {
-                        game_key: meta.game_key.clone(),
-                        metadata: meta,
-                        completed: idx + 1,
-                        total,
-                    },
-                );
-            }
-            thread::sleep(std::time::Duration::from_millis(200));
-        }
-    });
-
+    std::mem::forget(guard);
+    spawn_enrichment_workers(
+        app.clone(),
+        Arc::clone(&state.metadata_enrichment_running),
+        Arc::clone(&state.metadata_enrichment_generation),
+        my_gen,
+        catalog_path,
+        cache_dir,
+        targets,
+        force,
+    );
     Ok(total)
 }
 
@@ -383,15 +592,16 @@ pub async fn start_metadata_enrichment_cmd(
     state: State<'_, AppState>,
     force_refresh: Option<bool>,
 ) -> Result<usize, String> {
-    if state
-        .metadata_enrichment_running
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
+    let force = force_refresh.unwrap_or(false);
+    let Some(my_gen) = acquire_enrichment_slot(&state, force) else {
         return Ok(0);
-    }
+    };
 
-    let reset_guard = AtomicFlagResetGuard(Arc::clone(&state.metadata_enrichment_running));
+    let guard = AtomicFlagResetGuard {
+        running: Arc::clone(&state.metadata_enrichment_running),
+        generation: Arc::clone(&state.metadata_enrichment_generation),
+        my_generation: my_gen,
+    };
     let settings = state
         .settings
         .lock()
@@ -400,42 +610,30 @@ pub async fn start_metadata_enrichment_cmd(
     let cfg = scan_config_from_settings(&settings);
     let catalog_path = state.catalog_path.clone();
     let cache_dir = state.cache_dir.clone();
-    let force = force_refresh.unwrap_or(false);
 
+    let catalog_path_scan = catalog_path.clone();
     let targets = tauri::async_runtime::spawn_blocking(move || {
-        prepare_enrichment_targets(&cfg, &catalog_path, force)
+        prepare_enrichment_targets(&cfg, &catalog_path_scan, force)
     })
     .await
     .map_err(|e| e.to_string())??;
 
     let total = targets.len();
     if total == 0 {
-        drop(reset_guard);
+        drop(guard);
         return Ok(0);
     }
 
-    let catalog_path_bg = state.catalog_path.clone();
-    thread::spawn(move || {
-        let _guard = reset_guard;
-        let catalog = ColdShelfCatalog::open(&catalog_path_bg).ok();
-        for (idx, (input, existing)) in targets.into_iter().enumerate() {
-            if let Ok(meta) = resolve_game_metadata(&input, &cache_dir, existing.as_ref()) {
-                if let Some(cat) = catalog.as_ref() {
-                    let _ = cat.upsert_game_metadata(&meta);
-                }
-                let _ = app.emit(
-                    "coldshelf://metadata-updated",
-                    MetadataUpdatedPayload {
-                        game_key: meta.game_key.clone(),
-                        metadata: meta,
-                        completed: idx + 1,
-                        total,
-                    },
-                );
-            }
-            thread::sleep(std::time::Duration::from_millis(200));
-        }
-    });
-
+    std::mem::forget(guard);
+    spawn_enrichment_workers(
+        app,
+        Arc::clone(&state.metadata_enrichment_running),
+        Arc::clone(&state.metadata_enrichment_generation),
+        my_gen,
+        catalog_path,
+        cache_dir,
+        targets,
+        force,
+    );
     Ok(total)
 }

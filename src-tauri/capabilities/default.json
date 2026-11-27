@@ -1,9 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default ColdShelf capability for the main application window.",
+  "description": "Audited ColdShelf capability strictly scoped to the main application window. Isolated coldshelf-auth-* login windows are intentionally excluded and receive zero IPC permissions.",
   "windows": ["main"],
   "permissions": [
-    "core:default"
+    "core:default",
+    "core:app:default",
+    "core:event:default",
+    "core:path:default",
+    "core:window:default",
+    "core:webview:default"
   ]
 }

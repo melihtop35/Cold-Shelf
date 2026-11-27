@@ -1,6 +1,6 @@
 # Contributing to ColdShelf
 
-Thank you for helping preserve digital games on physical cold storage! Please read these guidelines carefully before opening an issue or submitting a Pull Request.
+ColdShelf is created and maintained by **meganss** ([meganss.com.tr](https://meganss.com.tr)). Thank you for helping preserve digital games on physical cold storage! Please read these guidelines carefully before opening an issue or submitting a Pull Request.
 
 ---
 
@@ -9,7 +9,7 @@ Thank you for helping preserve digital games on physical cold storage! Please re
 ColdShelf is currently **Source-Available (All Rights Reserved — Contribution Only)** as defined in [LICENSE](./LICENSE). You may fork the repository and build it locally solely to prepare and test Pull Requests for the official upstream repository.
 
 **Contributor License Grant:**  
-By submitting a Pull Request (or any patch, code, documentation, or asset) to the ColdShelf repository, you represent that your contribution is your original work (or that you have the right to submit it) and you hereby grant the ColdShelf Project Owner a **perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright and patent license** to use, reproduce, modify, prepare derivative works of, publicly display, distribute, and **re-license your contribution under any future license chosen by the Project Owner**, including an OSI-approved open-source license at v1.0 or final release.
+By submitting a Pull Request (or any patch, code, documentation, or asset) to the ColdShelf repository, you represent that your contribution is your original work (or that you have the right to submit it) and you hereby grant **meganss** ([https://meganss.com.tr](https://meganss.com.tr)), the ColdShelf Project Owner, a **perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright and patent license** to use, reproduce, modify, prepare derivative works of, publicly display, distribute, and **re-license your contribution under any future license chosen by meganss**, including an OSI-approved open-source license at v1.0 or final release.
 
 ---
 

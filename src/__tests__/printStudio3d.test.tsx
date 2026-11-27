@@ -16,11 +16,20 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 import { BoxArt3DViewer } from "../components/print-studio/BoxArt3DViewer";
 import { PrintStudioView } from "../components/print-studio/PrintStudioView";
-import { computeSlotImageRect } from "../components/print-studio/boxArtTextureRenderer";
+import {
+  computeSlotImageRect,
+  serializeSceneToSvgString,
+} from "../components/print-studio/boxArtTextureRenderer";
+import { SceneSvgRenderer } from "../components/print-studio/canvas/SceneSvgRenderer";
 import { applyLightingPresetToScene, LIGHTING_PRESETS } from "../components/print-studio/lightingPresets";
 import { buildPhysicalModelForDesign } from "../components/print-studio/physicalModels3d";
 import { buildAutoDesign, DEFAULT_IMAGE_TRANSFORM } from "../components/print-studio/templates";
-import { saveStudioSnapshotPng, type UnifiedGameEntry } from "../types/ipc";
+import {
+  IpcBridgeUnavailableError,
+  saveStudioSnapshotPng,
+  type BoxArtScene,
+  type UnifiedGameEntry,
+} from "../types/ipc";
 
 const SAMPLE_GAME: UnifiedGameEntry = {
   title: "Portal 2",
@@ -363,5 +372,97 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
     fireEvent.click(fitButtons[0]);
     expect(fitButtons[0].getAttribute("aria-pressed")).toBe("true");
     expect(fillButtons[0].getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("SceneSvgRenderer and serializeSceneToSvgString render unified BoxArtScene primitives and prevent canvas tainting", () => {
+    const design = buildAutoDesign(SAMPLE_GAME, "#008", "bluray_case");
+    const mockScene: BoxArtScene = {
+      template: "bluray_case",
+      widthMm: 297,
+      heightMm: 210,
+      bleedMm: 3,
+      includePrintMarks: false,
+      panels: [{ id: "front", kind: "front", rect: { x: 155.5, y: 20, w: 129.5, h: 161 } }],
+      interactiveSlots: [],
+      primitives: [
+        {
+          kind: "rect",
+          x: 155.5,
+          y: 20,
+          w: 129.5,
+          h: 161,
+          fill: "#090A0D",
+          fillOpacity: 1,
+          stroke: null,
+          strokeWidth: 0,
+          strokeOpacity: 0,
+        },
+        {
+          kind: "clipped_image",
+          clipId: "c1",
+          slot: "cover",
+          x: 155.5,
+          y: 20,
+          w: 129.5,
+          h: 161,
+          transform: DEFAULT_IMAGE_TRANSFORM,
+          defaultFitContain: false,
+        },
+        {
+          kind: "clipped_image",
+          clipId: "c2",
+          slot: "hero",
+          x: 155.5,
+          y: 20,
+          w: 129.5,
+          h: 40,
+          transform: DEFAULT_IMAGE_TRANSFORM,
+          defaultFitContain: false,
+        },
+        {
+          kind: "text_line",
+          x: 160,
+          y: 170,
+          text: "Portal 2 Unified Scene",
+          fontRole: "body_bold",
+          sizeMm: 4,
+          color: "#F3F5F8",
+          opacity: 1,
+          align: "left",
+          rotationDeg: 0,
+        },
+      ],
+    };
+
+    const dataUri = "data:image/png;base64,iVBORw0KGgo=";
+    const svgStr = serializeSceneToSvgString(
+      mockScene,
+      mockScene.panels[0].rect,
+      { cover: dataUri, hero: "https://untrusted.example/hero.png" },
+      {},
+      512,
+      640,
+    );
+    expect(svgStr).toContain("Portal 2 Unified Scene");
+    expect(svgStr).toContain(dataUri);
+    // External non-data URLs must be omitted in SVG-to-Canvas serialization to avoid tainted canvas
+    expect(svgStr).not.toContain("https://untrusted.example/hero.png");
+
+    render(
+      <svg viewBox="0 0 297 210">
+        <SceneSvgRenderer
+          scene={mockScene}
+          design={design}
+          slotUrls={{ cover: dataUri }}
+          naturalSizes={{}}
+          t={i18n.t.bind(i18n)}
+        />
+      </svg>,
+    );
+    expect(screen.getByText("Portal 2 Unified Scene")).toBeTruthy();
+
+    const err = new IpcBridgeUnavailableError("get_grouped_library_cmd");
+    expect(err.command).toBe("get_grouped_library_cmd");
+    expect(err.name).toBe("IpcBridgeUnavailableError");
   });
 });

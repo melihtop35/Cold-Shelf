@@ -11,9 +11,30 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 impl ColdShelfCatalog {
+    /// Clears cached rich metadata rows (`include_locked = true` clears all rows; `false` preserves `user_locked` rows).
+    pub fn clear_metadata_cache(&self, include_locked: bool) -> Result<usize> {
+        let deleted = if include_locked {
+            self.conn.execute("DELETE FROM game_metadata", [])?
+        } else {
+            self.conn
+                .execute("DELETE FROM game_metadata WHERE user_locked = 0", [])?
+        };
+        Ok(deleted)
+    }
+
     /// Inserts or updates cached rich metadata and local artwork paths for a game key.
     /// Respects `user_locked` rows so background sync never overwrites manual Fix Match locks.
     pub fn upsert_game_metadata(&self, meta: &GameRichMetadata) -> Result<()> {
+        self.upsert_game_metadata_with_replace(meta, false)
+    }
+
+    /// Inserts or updates cached rich metadata; when `force_replace` is `true` and the existing row is unlocked,
+    /// replaces previously cached fields cleanly instead of retaining stale non-null values.
+    pub fn upsert_game_metadata_with_replace(
+        &self,
+        meta: &GameRichMetadata,
+        force_replace: bool,
+    ) -> Result<()> {
         if !meta.user_locked {
             let locked: Option<i64> = self
                 .conn
@@ -38,6 +59,7 @@ impl ColdShelfCatalog {
             meta.schema_version
         };
         let user_locked_int: i64 = if meta.user_locked { 1 } else { 0 };
+        let force_int: i64 = if force_replace { 1 } else { 0 };
 
         self.conn.execute(
             "INSERT INTO game_metadata (
@@ -49,63 +71,64 @@ impl ColdShelfCatalog {
              ON CONFLICT(game_key) DO UPDATE SET
                 title = excluded.title,
                 description = CASE
-                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.description
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version OR ?23 = 1 THEN excluded.description
                     ELSE COALESCE(excluded.description, game_metadata.description)
                 END,
                 developer = CASE
-                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.developer
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version OR ?23 = 1 THEN excluded.developer
                     ELSE COALESCE(excluded.developer, game_metadata.developer)
                 END,
                 publisher = CASE
-                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.publisher
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version OR ?23 = 1 THEN excluded.publisher
                     ELSE COALESCE(excluded.publisher, game_metadata.publisher)
                 END,
                 franchise = CASE
-                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.franchise
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version OR ?23 = 1 THEN excluded.franchise
                     ELSE COALESCE(excluded.franchise, game_metadata.franchise)
                 END,
                 canonical_id = CASE
-                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.canonical_id
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version OR ?23 = 1 THEN excluded.canonical_id
                     ELSE COALESCE(excluded.canonical_id, game_metadata.canonical_id)
                 END,
                 release_year = CASE
-                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.release_year
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version OR ?23 = 1 THEN excluded.release_year
                     ELSE COALESCE(excluded.release_year, game_metadata.release_year)
                 END,
                 genres_json = CASE
-                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.genres_json
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version OR ?23 = 1 THEN excluded.genres_json
                     WHEN excluded.genres_json != '[]' THEN excluded.genres_json
                     ELSE game_metadata.genres_json
                 END,
                 cover_path = CASE
-                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.cover_path
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version OR ?23 = 1 THEN excluded.cover_path
                     ELSE COALESCE(excluded.cover_path, game_metadata.cover_path)
                 END,
                 cover_aspect = CASE
-                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.cover_aspect
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version OR ?23 = 1 THEN excluded.cover_aspect
                     ELSE COALESCE(excluded.cover_aspect, game_metadata.cover_aspect)
                 END,
                 cover_width = CASE
-                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.cover_width
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version OR ?23 = 1 THEN excluded.cover_width
                     ELSE COALESCE(excluded.cover_width, game_metadata.cover_width)
                 END,
                 cover_height = CASE
-                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.cover_height
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version OR ?23 = 1 THEN excluded.cover_height
                     ELSE COALESCE(excluded.cover_height, game_metadata.cover_height)
                 END,
                 hero_path = CASE
-                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.hero_path
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version OR ?23 = 1 THEN excluded.hero_path
                     ELSE COALESCE(excluded.hero_path, game_metadata.hero_path)
                 END,
                 logo_path = CASE
-                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.logo_path
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version OR ?23 = 1 THEN excluded.logo_path
                     ELSE COALESCE(excluded.logo_path, game_metadata.logo_path)
                 END,
                 icon_path = CASE
-                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.icon_path
+                    WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version OR ?23 = 1 THEN excluded.icon_path
                     ELSE COALESCE(excluded.icon_path, game_metadata.icon_path)
                 END,
                 gallery_assets_json = CASE
+                    WHEN ?23 = 1 THEN excluded.gallery_assets_json
                     WHEN excluded.gallery_assets_json != '[]' THEN excluded.gallery_assets_json
                     ELSE game_metadata.gallery_assets_json
                 END,
@@ -145,6 +168,7 @@ impl ColdShelfCatalog {
                 schema_version,
                 user_locked_int,
                 meta.updated_at.to_rfc3339(),
+                force_int,
             ],
         )?;
         Ok(())

@@ -4,6 +4,26 @@ use crate::metadata::matcher::score_candidate;
 use crate::metadata::types::{extract_year_from_date, normalize_url, strip_html_tags};
 use crate::model::{MediaAssetKind, MediaAssetOption, MetadataSearchCandidate};
 
+fn is_descriptive_epic_tag(tag_name: &str) -> bool {
+    !matches!(
+        tag_name.to_ascii_lowercase().as_str(),
+        "windows"
+            | "mac os"
+            | "macos"
+            | "linux"
+            | "single player"
+            | "multiplayer"
+            | "co-op"
+            | "controller support"
+            | "achievements"
+            | "cloud saves"
+            | "competitive"
+            | "cross platform"
+            | "online multiplayer"
+            | "local multiplayer"
+    )
+}
+
 /// Parses Epic Games Public Store GraphQL `Catalog.searchStore` JSON response.
 pub fn parse_epic_graphql_json(
     json_str: &str,
@@ -72,6 +92,19 @@ pub fn parse_epic_graphql_json(
             .get("effectiveDate")
             .and_then(|v| v.as_str())
             .and_then(extract_year_from_date);
+        let genres = el
+            .get("tags")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|tag| tag.get("name").and_then(|v| v.as_str()))
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty() && is_descriptive_epic_tag(s))
+                    .take(4)
+                    .map(ToOwned::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
 
         let mut cover_url = None;
         let mut hero_url = None;
@@ -80,18 +113,19 @@ pub fn parse_epic_graphql_json(
         if let Some(images) = el.get("keyImages").and_then(|v| v.as_array()) {
             for (idx, img) in images.iter().enumerate() {
                 let k = img.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                let k_lower = k.to_ascii_lowercase();
                 let Some(u) = img.get("url").and_then(|v| v.as_str()).and_then(normalize_url) else {
                     continue;
                 };
-                let kind = match k {
-                    "DieselGameBoxTall" | "OfferImageTall" | "CodeRedemption_340x440" => {
+                let kind = match k_lower.as_str() {
+                    "dieselgameboxtall" | "offerimagetall" | "coderedemption_340x440" => {
                         MediaAssetKind::Cover
                     }
-                    "DieselGameBox" | "OfferImageWide" | "DieselStoreFrontWide" | "FeaturedMedia" => {
+                    "dieselgamebox" | "offerimagewide" | "dieselstorefrontwide" | "featuredmedia" => {
                         MediaAssetKind::Hero
                     }
-                    "DieselGameBoxLogo" | "ProductLogo" => MediaAssetKind::Logo,
-                    "Thumbnail" => MediaAssetKind::Icon,
+                    "dieselgameboxlogo" | "productlogo" => MediaAssetKind::Logo,
+                    "thumbnail" => MediaAssetKind::Icon,
                     _ => MediaAssetKind::Screenshot,
                 };
                 extra_assets.push(MediaAssetOption {
@@ -105,11 +139,11 @@ pub fn parse_epic_graphql_json(
                     height: None,
                 });
             }
-            for kind in ["DieselGameBoxTall", "OfferImageTall", "Thumbnail"] {
+            for kind in ["dieselgameboxtall", "offerimagetall", "thumbnail"] {
                 if cover_url.is_none() {
                     cover_url = images.iter().find_map(|img| {
                         let k = img.get("type").and_then(|v| v.as_str())?;
-                        if k == kind {
+                        if k.eq_ignore_ascii_case(kind) {
                             img.get("url").and_then(|v| v.as_str()).and_then(normalize_url)
                         } else {
                             None
@@ -117,11 +151,11 @@ pub fn parse_epic_graphql_json(
                     });
                 }
             }
-            for kind in ["DieselGameBox", "OfferImageWide", "DieselStoreFrontWide"] {
+            for kind in ["dieselgamebox", "offerimagewide", "dieselstorefrontwide"] {
                 if hero_url.is_none() {
                     hero_url = images.iter().find_map(|img| {
                         let k = img.get("type").and_then(|v| v.as_str())?;
-                        if k == kind {
+                        if k.eq_ignore_ascii_case(kind) {
                             img.get("url").and_then(|v| v.as_str()).and_then(normalize_url)
                         } else {
                             None
@@ -129,14 +163,18 @@ pub fn parse_epic_graphql_json(
                     });
                 }
             }
-            logo_url = images.iter().find_map(|img| {
-                let k = img.get("type").and_then(|v| v.as_str())?;
-                if k == "DieselGameBoxLogo" {
-                    img.get("url").and_then(|v| v.as_str()).and_then(normalize_url)
-                } else {
-                    None
+            for kind in ["dieselgameboxlogo", "productlogo"] {
+                if logo_url.is_none() {
+                    logo_url = images.iter().find_map(|img| {
+                        let k = img.get("type").and_then(|v| v.as_str())?;
+                        if k.eq_ignore_ascii_case(kind) {
+                            img.get("url").and_then(|v| v.as_str()).and_then(normalize_url)
+                        } else {
+                            None
+                        }
+                    });
                 }
-            });
+            }
         }
 
         let preview_url = cover_url.clone().or_else(|| hero_url.clone());
@@ -148,7 +186,7 @@ pub fn parse_epic_graphql_json(
             developer,
             publisher,
             description,
-            genres: Vec::new(),
+            genres,
             cover_url,
             preview_url,
             hero_url,
@@ -160,14 +198,14 @@ pub fn parse_epic_graphql_json(
     out
 }
 
-/// Queries Epic Games' keyless public GraphQL store catalog.
+/// Queries Epic Games' keyless public GraphQL store catalog (`store.epicgames.com/graphql`).
 pub fn search_epic_store_catalog(
     client: &reqwest::blocking::Client,
     query: &str,
     namespace_hint: Option<&str>,
 ) -> Vec<MetadataSearchCandidate> {
     let gql = serde_json::json!({
-        "query": "query searchStoreQuery($keywords: String!, $count: Int, $country: String!, $locale: String) { Catalog { searchStore(keywords: $keywords, count: $count, country: $country, locale: $locale, category: \"games/edition/base|software/edition/base|games/edition\") { elements { title id namespace description effectiveDate seller { name } keyImages { type url } } } } }",
+        "query": "query searchStoreQuery($keywords: String!, $count: Int, $country: String!, $locale: String) { Catalog { searchStore(keywords: $keywords, count: $count, country: $country, locale: $locale, category: \"games/edition/base|software/edition/base|games/edition\") { elements { title id namespace description effectiveDate seller { name } tags { name } keyImages { type url } } } } }",
         "variables": {
             "keywords": query,
             "count": 8,
@@ -176,7 +214,7 @@ pub fn search_epic_store_catalog(
         }
     });
     let Ok(resp) = client
-        .post("https://graphql.epicgames.com/graphql")
+        .post("https://store.epicgames.com/graphql")
         .json(&gql)
         .send()
     else {

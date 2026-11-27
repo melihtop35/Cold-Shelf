@@ -1,16 +1,16 @@
 use crate::state::AppState;
 use chrono::Utc;
 use coldshelf_core::{
-    cache_remote_media_asset, decode_base64, default_print_output_dir, encode_base64,
-    export_case_stl, extract_palette_from_image, fetch_game_artwork, format_box_art_filename,
-    format_stl_filename, generate_box_art_pdf, generate_case_pdf, generate_qr_matrix,
-    harvest_game_media_gallery, has_steamgriddb_api_key, inspect_image_dimensions_path,
-    metadata_game_key, models_3d_output_dir, resolve_game_metadata, save_steamgriddb_api_key,
-    save_uploaded_media_asset, snapshots_output_dir, ArtworkBundle, BoxArtDesign,
-    BoxArtExportRequest, BoxArtExportResult, BoxArtPalette, ColdShelfCatalog, CoverAspect,
-    GameRichMetadata, MediaAssetOption, MetadataResolveInput, PrintCaseRequest, PrintCaseResult,
-    QrMatrixDto, SavedPrintDesign, StlExportRequest, StlExportResult, StoreKind,
-    StudioSnapshotResult,
+    build_box_art_scene, cache_remote_media_asset, decode_base64, default_physical_specs_catalog,
+    default_print_output_dir, encode_base64, export_case_stl, extract_palette_from_image,
+    fetch_game_artwork, format_box_art_filename, format_stl_filename, generate_box_art_pdf,
+    generate_case_pdf, generate_qr_matrix, harvest_game_media_gallery, has_steamgriddb_api_key,
+    inspect_image_dimensions_path, metadata_game_key, models_3d_output_dir, resolve_game_metadata,
+    save_steamgriddb_api_key, save_uploaded_media_asset, snapshots_output_dir, ArtworkBundle,
+    BoxArtDesign, BoxArtExportRequest, BoxArtExportResult, BoxArtPalette, BoxArtScene,
+    ColdShelfCatalog, CoverAspect, GameRichMetadata, MediaAssetOption, MetadataResolveInput,
+    PhysicalSpecsCatalog, PrintCaseRequest, PrintCaseResult, QrMatrixDto, SavedPrintDesign,
+    SceneBuildOptions, StlExportRequest, StlExportResult, StoreKind, StudioSnapshotResult,
 };
 use serde::Serialize;
 use std::path::PathBuf;
@@ -703,6 +703,68 @@ pub async fn export_case_stl_cmd(
         };
 
         export_case_stl(&request.design, request.mode, &out_path).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn build_box_art_scene_cmd(
+    design: BoxArtDesign,
+    include_print_marks: bool,
+    options: Option<SceneBuildOptions>,
+) -> Result<BoxArtScene, String> {
+    let mut opts = options.unwrap_or_default();
+    opts.include_print_marks = include_print_marks;
+    Ok(build_box_art_scene(&design, &opts))
+}
+
+#[tauri::command]
+pub fn get_physical_specs_cmd() -> PhysicalSpecsCatalog {
+    default_physical_specs_catalog()
+}
+
+#[tauri::command]
+pub async fn open_external_url_cmd(url: String) -> Result<(), String> {
+    let parsed = tauri::Url::parse(url.trim()).map_err(|e| format!("Invalid external URL: {e}"))?;
+    if parsed.scheme() != "https" {
+        return Err("Only HTTPS external URLs are permitted.".to_owned());
+    }
+    let Some(host) = parsed.host_str() else {
+        return Err("External URL must include a valid host.".to_owned());
+    };
+    if host.is_empty() {
+        return Err("External URL host cannot be empty.".to_owned());
+    }
+    let clean_url = parsed.to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            std::process::Command::new("cmd")
+                .args(["/C", "start", "", &clean_url])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map_err(|e| format!("Failed to open browser: {e}"))?;
+            Ok(())
+        }
+        #[cfg(target_os = "macos")]
+        {
+            std::process::Command::new("open")
+                .arg(&clean_url)
+                .spawn()
+                .map_err(|e| format!("Failed to open browser: {e}"))?;
+            Ok(())
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            std::process::Command::new("xdg-open")
+                .arg(&clean_url)
+                .spawn()
+                .map_err(|e| format!("Failed to open browser: {e}"))?;
+            Ok(())
+        }
     })
     .await
     .map_err(|e| e.to_string())?

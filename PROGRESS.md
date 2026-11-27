@@ -498,3 +498,41 @@ Chronological log of architectural decisions, implementation milestones, verific
    - Memoized `screenshotUrls`, separated structural `geometryKey` from texture updates with in-place `updateTextures(...)`, preserved initial hinge/fold state across rebuilds, switched the WebGL loop to dirty-flag + settled-damping rendering, added image decode caching (`IMAGE_CACHE`) + 45 ms texture debounce, and fixed Blu-ray top lip / outer sleeve z-fighting (`depthWrite: false`).
    - Replaced SVG internal `preserveAspectRatio="slice"` truncation and `isLandscapeCover` override with shared uncropped `computeSlotImageRect(...)` geometry (`preserveAspectRatio="none"` masked only by the panel `clipPath`), expanded `offsetX`/`offsetY` range to `±100 mm`, and replaced ambiguous toggle buttons with explicit `Fill (Cover)` / `Fit (Contain)` segmented controls.
 
+
+---
+
+## Phase 2.15 — Single-Source Unified Render Engine, 1:1 Shared 3D Specs, Zero Mock Leakage, Capabilities Audit, CLI/README Parity & Brand Ownership (`2026-11-27`)
+
+### 1. Single-Source Vector Scene IR Engine ([crates/coldshelf-core/src/print_studio/scene.rs](file:///C:/Users/Melih/Desktop/Dijital%20Miras/crates/coldshelf-core/src/print_studio/scene.rs))
+- Eliminated the 3x layout duplication across 2D SVG preview, 3D WebGL canvas drawing, and Vector PDF rendering by introducing `BoxArtScene`, `ScenePrimitive`, `ScenePanelRegion`, `SceneInteractiveSlot`, `SceneBuildOptions`, and `build_box_art_scene(&design, &options)` in Rust (exported to TypeScript via `ts-rs`).
+- **Thin PDF Painter:** Deleted `pdf/panels.rs`, `pdf/wrap_case.rs`, `pdf/cd_jewel.rs`, `pdf/game_card.rs`, `pdf/papercraft.rs`, and `pdf/sticker_sheet.rs`; `pdf/` (`mod.rs`, `fonts.rs`, `primitives.rs`) now iterates `scene.primitives` directly into `krilla` draw calls.
+- **Thin 2D SVG Painter:** Deleted `SvgPanels.tsx`, `WrapCaseSvg.tsx`, `CdJewelSvg.tsx`, `GameCardSvg.tsx`, `PapercraftSvg.tsx`, `StickerSheetSvg.tsx`, and `SvgPrintMarks.tsx`; added `build_box_art_scene_cmd` and `<SceneSvgRenderer />` ([src/components/print-studio/canvas/SceneSvgRenderer.tsx](file:///C:/Users/Melih/Desktop/Dijital%20Miras/src/components/print-studio/canvas/SceneSvgRenderer.tsx)) with 60 FPS `requestAnimationFrame` local drag-to-pan preview in `BoxArtSvgCanvas.tsx`.
+- **Unified 3D SVG-to-Canvas Rasterizer:** Replaced ~30.5 KB of hand-coded Canvas 2D drawing in [src/components/print-studio/boxArtTextureRenderer.ts](file:///C:/Users/Melih/Desktop/Dijital%20Miras/src/components/print-studio/boxArtTextureRenderer.ts) (`12,679` bytes) with `serializeSceneToSvgString` + `rasterizeScenePanelToCanvas` (data-URI safe to prevent canvas tainting), consumed by `BoxArt3DViewer.tsx` with `includePrintMarks = false` (plus `targetDiscOnly = true` for disc labels).
+
+### 2. Sole-Authority `physical_specs.rs` & Zero-Drift Contract
+- Expanded [crates/coldshelf-core/src/print_studio/physical_specs.rs](file:///C:/Users/Melih/Desktop/Dijital%20Miras/crates/coldshelf-core/src/print_studio/physical_specs.rs) into `PhysicalSpecsCatalog` covering all cases, `CdJewelLayoutSpec`, `GameCardSpec`, `StickerSheetSpec`, `CalibrationRulerSpec`, `TriFoldEnvelopeSpec`, `MediaHolderSpec`, and `TemplateGeometryCatalog`.
+- Exposed `get_physical_specs_cmd` and generated deterministic [src/types/generated/physical-specs.json](file:///C:/Users/Melih/Desktop/Dijital%20Miras/src/types/generated/physical-specs.json) verified by `physical_specs_json_matches_rust_authority` in `ipc_contract.rs` (`< 0.01 mm` tolerance).
+- Refactored `templates.ts`, `physicalModels3d.ts`, `layoutMetrics.ts`, and `crates/coldshelf-core/src/print_studio/templates.rs` to read exclusively from `PhysicalSpecsCatalog` / `PHYSICAL_SPECS` with zero duplicated millimeter constants.
+
+### 3. Zero Mock Leakage & Tauri v2 Capabilities Audit
+- Moved preview mocks from `src/types/ipcMocks.ts` to [src/test/ipcMocks.ts](file:///C:/Users/Melih/Desktop/Dijital%20Miras/src/test/ipcMocks.ts) and gated dynamic `await import(...)` strictly behind `import.meta.env.DEV || import.meta.env.MODE === "test"` in [src/types/ipc.ts](file:///C:/Users/Melih/Desktop/Dijital%20Miras/src/types/ipc.ts).
+- Added `IpcBridgeUnavailableError` and surfaced localized connection error + Retry UI in [src/App.tsx](file:///C:/Users/Melih/Desktop/Dijital%20Miras/src/App.tsx) instead of silently falling back to fake games in production.
+- Audited [src-tauri/capabilities/default.json](file:///C:/Users/Melih/Desktop/Dijital%20Miras/src-tauri/capabilities/default.json) (`"windows": ["main"]` strictly isolating `coldshelf-auth-*` windows with zero internal IPC permissions) and [src-tauri/tauri.conf.json](file:///C:/Users/Melih/Desktop/Dijital%20Miras/src-tauri/tauri.conf.json) (`assetProtocol.scope` including `$DOCUMENT/ColdShelf/PrintStudio/**` and `$CONFIG/coldshelf/cache/**`).
+
+### 4. `coldshelf export-stl` CLI Parity, `README.md` Overhaul & Official Ownership (`meganss`)
+- Implemented `coldshelf export-stl` in [crates/coldshelf-cli/src/commands/media.rs](file:///C:/Users/Melih/Desktop/Dijital%20Miras/crates/coldshelf-cli/src/commands/media.rs) with `--template`, `--holder`, `--mode`, `--usb-connector`, `--usb-dims`, `--output` (defaulting to `Documents/ColdShelf/PrintStudio/Models3D/`), and `--json`, verified by [crates/coldshelf-cli/tests/export_stl_cli.rs](file:///C:/Users/Melih/Desktop/Dijital%20Miras/crates/coldshelf-cli/tests/export_stl_cli.rs).
+- Overhauled [README.md](file:///C:/Users/Melih/Desktop/Dijital%20Miras/README.md) with the 8-store matrix, all beta features, and updated CLI quickstart (`export-stl`, `plan-vault`, `pack --parity`, `health --repair`), and synced [SPEC.md](file:///C:/Users/Melih/Desktop/Dijital%20Miras/SPEC.md), [ARCHITECTURE.md](file:///C:/Users/Melih/Desktop/Dijital%20Miras/ARCHITECTURE.md), and [ROADMAP.md](file:///C:/Users/Melih/Desktop/Dijital%20Miras/ROADMAP.md).
+- Established official ownership & attribution under **meganss** (`https://meganss.com.tr`) across [LICENSE](file:///C:/Users/Melih/Desktop/Dijital%20Miras/LICENSE), [Cargo.toml](file:///C:/Users/Melih/Desktop/Dijital%20Miras/Cargo.toml), member crates, [package.json](file:///C:/Users/Melih/Desktop/Dijital%20Miras/package.json), [src-tauri/tauri.conf.json](file:///C:/Users/Melih/Desktop/Dijital%20Miras/src-tauri/tauri.conf.json), [CONTRIBUTING.md](file:///C:/Users/Melih/Desktop/Dijital%20Miras/CONTRIBUTING.md), `GeneralSettings.tsx`, `ConsoleHudFooter.tsx` (via `open_external_url_cmd`), and the outer A4 margin credit (`ColdShelf • meganss.com.tr` in `scene.rs`), with 100% EN/TR i18n parity.
+
+### 5. Verification Gates & Production Build Artifacts (PASSED — 2026-11-27, Uncommitted Working Tree)
+- `UPDATE_TS_BINDINGS=1 cargo test -p coldshelf-app --test ipc_contract` followed by `cargo test -p coldshelf-app --test ipc_contract` (without env var): **4 passed, 0 failed** (`ts_rs_bindings_match_checked_in_file`, `physical_specs_json_matches_rust_authority`, `capabilities_and_tauri_conf_security_and_brand_audit`, `serde_json_contract_round_trip_matches_camel_case_and_manifest_schemas`).
+- `cargo test --workspace -j 1`: **110 Rust tests passed, 0 failed** (`100` `coldshelf-core` unit tests + `5` `roundtrip` integration tests + `1` `export_stl_cli` test + `4` `ipc_contract` tests), strictly inside `tempfile::tempdir()`.
+- `cargo clippy --workspace --all-targets -- -D warnings`: **exit 0 (`0 warnings, 0 errors`)**.
+- `npm run typecheck`: **exit 0 (`0 errors`)**.
+- `npm test` (Vitest): **9 test files, 49 tests passed, 0 failed**.
+- `npm run build` (`vite build`): **exit 0** (`dist/assets/index-CSHkRoCY.js` `1,292.80 kB`, `dist/assets/index-Bjfsdc5N.css` `57.71 kB`).
+- **Zero-Mock Production Bundle Audit (`Select-String` on `dist/assets/*.js`):** `MOCK_LEAK_HITS=0` (0 matches for `Sample Title A`, `Sample Title B`, `Removable USB (Preview)`, `f47ac10b-58cc-4372-a567-0e02b2c3d479`, `ipcMocks`).
+- `npm run tauri build` (Windows x64 Release): **exit 0**
+  - `target/release/coldshelf-app.exe`: **28,527,104 bytes** (`27.21 MiB`)
+  - `target/release/bundle/msi/ColdShelf_0.1.0_x64_en-US.msi`: **10,805,248 bytes** (`10.30 MiB`)
+  - `target/release/bundle/nsis/ColdShelf_0.1.0_x64-setup.exe`: **7,621,032 bytes** (`7.27 MiB`)

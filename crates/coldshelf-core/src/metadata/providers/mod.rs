@@ -49,13 +49,16 @@ pub use crate::metadata::types::{
 pub use epic::{parse_epic_graphql_json, search_epic_store_catalog};
 pub use gog::{fetch_gog_product_by_id, parse_gog_catalog_candidates, parse_gog_catalog_json};
 pub use open_sources::{
-    parse_lutris_search_json, parse_pcgamingwiki_cargo_json, parse_steamgriddb_asset_url,
-    parse_steamgriddb_asset_urls, parse_steamgriddb_search_best_id,
+    parse_lutris_search_json, parse_pcgamingwiki_cargo_json, parse_pcgamingwiki_wikitext_infobox,
+    parse_steamgriddb_asset_url, parse_steamgriddb_asset_urls, parse_steamgriddb_search_best_id,
     parse_steamgriddb_search_first_id, resolve_amazon_local_metadata, search_lutris,
     search_pcgamingwiki, search_wikipedia_fallback,
 };
 pub use steam::{
-    parse_steam_appdetails_json, parse_steam_storesearch_appid, parse_steam_storesearch_candidates,
+    fetch_steam_store_browse_items, fetch_steamcmd_library_assets, parse_steam_appdetails_json,
+    parse_steam_store_browse_json, parse_steam_storesearch_appid,
+    parse_steam_storesearch_candidates, parse_steamcmd_info_json, SteamBrowseAssets,
+    SteamCmdAssets,
 };
 pub use xbox::{
     fetch_microsoft_store_by_id, parse_microsoft_displaycatalog_json, search_microsoft_store,

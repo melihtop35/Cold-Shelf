@@ -3,6 +3,8 @@ name = "coldshelf-cli"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
 publish = false
 description = "Standalone headless CLI for ColdShelf archive, verify, and restore workflows."
 
@@ -14,3 +16,6 @@ path = "src/main.rs"
 coldshelf-core.workspace = true
 clap.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

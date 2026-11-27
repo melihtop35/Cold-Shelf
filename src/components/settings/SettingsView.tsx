@@ -1,4 +1,4 @@
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type SupportedLanguage } from "../../i18n";
@@ -11,7 +11,9 @@ import {
   resetDedupExclusions,
   saveSettings,
   type AccountSyncProgress,
+  type AppInfo,
   type AppSettings,
+  type ClearMetadataCacheResult,
   type OAuthConfigUrls,
   type StoreKind,
 } from "../../types/ipc";
@@ -21,21 +23,25 @@ import { MetadataSettings } from "./MetadataSettings";
 import { StorePathsSettings } from "./StorePathsSettings";
 
 interface SettingsViewProps {
+  appInfo?: AppInfo | null;
   settings: AppSettings;
   initialTab?: "general" | "accounts";
   accountSyncProgress?: Partial<Record<StoreKind, AccountSyncProgress>>;
   onSettingsSaved: (updated: AppSettings) => void;
   onLibraryChanged: () => void;
   onRefreshMetadata?: () => void;
+  onClearMetadataCache?: (includeLocked?: boolean) => Promise<ClearMetadataCacheResult | void>;
 }
 
 export function SettingsView({
+  appInfo,
   settings,
   initialTab,
   accountSyncProgress,
   onSettingsSaved,
   onLibraryChanged,
   onRefreshMetadata,
+  onClearMetadataCache,
 }: SettingsViewProps) {
   const { t, i18n } = useTranslation();
   const currentLang: SupportedLanguage = i18n.language === "tr" ? "tr" : "en";
@@ -66,6 +72,8 @@ export function SettingsView({
   const [accountError, setAccountError] = useState<string | null>(null);
   const [splitOverrideCount, setSplitOverrideCount] = useState(0);
   const [resetNotice, setResetNotice] = useState<string | null>(null);
+  const [clearingCache, setClearingCache] = useState(false);
+  const [cacheNotice, setCacheNotice] = useState<string | null>(null);
 
   useEffect(() => {
     setSteamText(settings.steamPaths.join("\n"));
@@ -165,6 +173,29 @@ export function SettingsView({
     }
   }
 
+  async function handleClearMetadataCacheAction() {
+    if (!onClearMetadataCache || clearingCache) return;
+    setClearingCache(true);
+    setCacheNotice(null);
+    try {
+      const res = await onClearMetadataCache(true);
+      if (res) {
+        setCacheNotice(
+          t("views.settings.accounts.clearCacheDone", {
+            rows: res.deletedRows,
+            files: res.clearedFiles,
+          }),
+        );
+      } else {
+        setCacheNotice(
+          t("views.settings.accounts.clearCacheDone", { rows: 0, files: 0 }),
+        );
+      }
+    } finally {
+      setClearingCache(false);
+    }
+  }
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -193,21 +224,43 @@ export function SettingsView({
           </button>
         </div>
 
-        {onRefreshMetadata && (
-          <button
-            type="button"
-            onClick={onRefreshMetadata}
-            className="inline-flex items-center gap-1.5 rounded-sm border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20"
-          >
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            {t("views.settings.accounts.refreshMetadataButton")}
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {onClearMetadataCache && (
+            <button
+              type="button"
+              disabled={clearingCache}
+              onClick={() => void handleClearMetadataCacheAction()}
+              className="inline-flex items-center gap-1.5 rounded-sm border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              {clearingCache
+                ? t("views.settings.accounts.clearingCacheLabel")
+                : t("views.settings.accounts.clearCacheButton")}
+            </button>
+          )}
+          {onRefreshMetadata && (
+            <button
+              type="button"
+              onClick={onRefreshMetadata}
+              className="inline-flex items-center gap-1.5 rounded-sm border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              {t("views.settings.accounts.refreshMetadataButton")}
+            </button>
+          )}
+        </div>
       </div>
+
+      {cacheNotice && (
+        <p className="rounded-sm border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
+          {cacheNotice}
+        </p>
+      )}
 
       {tab === "general" ? (
         <div className="grid gap-6 lg:grid-cols-2">
           <GeneralSettings
+            appInfo={appInfo}
             currentLang={currentLang}
             hideDuplicates={settings.hideDuplicates ?? true}
             fuzzyDuplicateMatching={settings.fuzzyDuplicateMatching ?? true}
@@ -266,6 +319,9 @@ export function SettingsView({
               onSteamGridConfiguredChange={setSteamGridConfigured}
               accountBusy={accountBusy}
               runAccountAction={runAccountAction}
+              onClearMetadataCache={onClearMetadataCache}
+              clearingCache={clearingCache}
+              onClearCacheClick={() => void handleClearMetadataCacheAction()}
             />
           }
         />

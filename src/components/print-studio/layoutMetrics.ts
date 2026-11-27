@@ -1,4 +1,9 @@
-import type { BoxArtDesign, BoxArtTemplate, TemplateGeometry } from "../../types/ipc";
+import {
+  PHYSICAL_SPECS,
+  type BoxArtDesign,
+  type BoxArtTemplate,
+  type TemplateGeometry,
+} from "../../types/ipc";
 
 export interface RectMm {
   x: number;
@@ -105,14 +110,7 @@ export interface StickerSlotMetrics {
   metaMaxChars: number;
 }
 
-export const CALIBRATION_RULER_SPEC = {
-  xMm: 12,
-  lengthMm: 50,
-  bottomOffsetMm: 5.5,
-  majorTickMm: 2.4,
-  minorTickMm: 1.5,
-  labelOffsetBelowLineMm: 2.7,
-} as const;
+export const CALIBRATION_RULER_SPEC = PHYSICAL_SPECS.calibrationRuler;
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
@@ -120,11 +118,17 @@ function clamp(v: number, lo: number, hi: number): number {
 
 export function getCropMarkBoxes(geom: TemplateGeometry): RectMm[] {
   if (geom.template === "cd_jewel") {
-    const frontX = (geom.pageWidthMm - 120) * 0.5;
-    const trayX = (geom.pageWidthMm - 150) * 0.5;
+    const cdLay = PHYSICAL_SPECS.cdJewelLayout;
+    const frontX = (geom.pageWidthMm - cdLay.bookletSizeMm) * 0.5;
+    const trayX = (geom.pageWidthMm - cdLay.trayWidthMm) * 0.5;
     return [
-      { x: frontX, y: geom.originYMm, w: 120, h: 120 },
-      { x: trayX, y: geom.originYMm + 134, w: 150, h: 118 },
+      { x: frontX, y: geom.originYMm, w: cdLay.bookletSizeMm, h: cdLay.bookletSizeMm },
+      {
+        x: trayX,
+        y: geom.originYMm + cdLay.trayOffsetYMm,
+        w: cdLay.trayWidthMm,
+        h: cdLay.trayHeightMm,
+      },
     ];
   }
   return [
@@ -186,7 +190,8 @@ export function computeFrontLayout(
   originX = 0,
   originY = 0,
 ): FrontLayoutMetrics {
-  const u = clamp(Math.min(panelW / 129.5, panelH / 161.0), 0.48, 1.0);
+  const bd = PHYSICAL_SPECS.templates.blurayCase;
+  const u = clamp(Math.min(panelW / bd.frontWidthMm, panelH / bd.trimHeightMm), 0.48, 1.0);
   const pad = Math.max(3.2, 5.0 * u);
 
   const headerH = design.frontStyle === "header_band" ? Math.max(7.0, 11.5 * u) : 0;
@@ -584,40 +589,44 @@ export function computeStickerSlots(
   design: BoxArtDesign,
   hasCover: boolean,
 ): StickerSlotMetrics[] {
-  const specs: Array<{ kindKey: string; rect: RectMm }> = [
-    { kindKey: "views.print.canvas.stickers.usbSpineA", rect: { x: x0, y: y0, w: 84, h: 38 } },
-    { kindKey: "views.print.canvas.stickers.usbSpineB", rect: { x: x0 + 92, y: y0, w: 84, h: 38 } },
-    { kindKey: "views.print.canvas.stickers.microsdA", rect: { x: x0, y: y0 + 46, w: 84, h: 38 } },
-    { kindKey: "views.print.canvas.stickers.microsdB", rect: { x: x0 + 92, y: y0 + 46, w: 84, h: 38 } },
-    { kindKey: "views.print.canvas.stickers.discSealA", rect: { x: x0, y: y0 + 92, w: 176, h: 68 } },
-    { kindKey: "views.print.canvas.stickers.discSealB", rect: { x: x0, y: y0 + 168, w: 176, h: 68 } },
-  ];
+  const stk = PHYSICAL_SPECS.stickerSheet;
+  const keyMap: Record<string, string> = {
+    usb_spine_a: "views.print.canvas.stickers.usbSpineA",
+    usb_spine_b: "views.print.canvas.stickers.usbSpineB",
+    microsd_a: "views.print.canvas.stickers.microsdA",
+    microsd_b: "views.print.canvas.stickers.microsdB",
+    disc_seal_a: "views.print.canvas.stickers.discSealA",
+    disc_seal_b: "views.print.canvas.stickers.discSealB",
+  };
 
-  return specs.map((s, index) => {
-    const isTall = s.rect.h >= 55;
-    const accentW = 3;
+  return stk.zones.map((zone, index) => {
+    const dx = zone.xMm - stk.originXMm;
+    const dy = zone.yMm - stk.originYMm;
+    const rect: RectMm = { x: x0 + dx, y: y0 + dy, w: zone.wMm, h: zone.hMm };
+    const isTall = rect.h >= 55;
+    const accentW = stk.accentBarWidthMm;
     const coverRect =
       isTall && hasCover
         ? {
-            x: s.rect.x + accentW + 3.5,
-            y: s.rect.y + 6,
-            w: 36,
-            h: 56,
+            x: rect.x + accentW + 3.5,
+            y: rect.y + 6,
+            w: stk.coverThumbWMm,
+            h: stk.coverThumbHMm,
           }
         : null;
-    const qrSize = design.showQrCode ? (isTall ? 28 : 22) : 0;
+    const qrSize = design.showQrCode ? (isTall ? stk.tallQrMm : stk.shortQrMm) : 0;
     const qrRect =
       qrSize > 0
         ? {
-            x: s.rect.x + s.rect.w - qrSize - 4,
-            y: s.rect.y + (s.rect.h - qrSize) * 0.5,
+            x: rect.x + rect.w - qrSize - 4,
+            y: rect.y + (rect.h - qrSize) * 0.5,
             w: qrSize,
             h: qrSize,
           }
         : null;
 
-    const textStartX = coverRect ? coverRect.x + coverRect.w + 4.5 : s.rect.x + accentW + 4;
-    const textEndX = qrRect ? qrRect.x - 3.5 : s.rect.x + s.rect.w - 4;
+    const textStartX = coverRect ? coverRect.x + coverRect.w + 4.5 : rect.x + accentW + 4;
+    const textEndX = qrRect ? qrRect.x - 3.5 : rect.x + rect.w - 4;
     const textMaxW = Math.max(16, textEndX - textStartX);
 
     const kindFont = isTall ? 2.3 : 1.85;
@@ -626,8 +635,8 @@ export function computeStickerSlots(
 
     return {
       index,
-      kindKey: s.kindKey,
-      rect: s.rect,
+      kindKey: keyMap[zone.id] ?? zone.id,
+      rect,
       coverRect,
       qrRect,
       textStartX,

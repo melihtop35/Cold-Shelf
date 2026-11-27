@@ -48,7 +48,8 @@
     "switchTabGamepad": "LB / RB: Sekme Değiştir",
     "searchGamepad": "Y: Ara",
     "navGamepad": "D-Pad: Gezin",
-    "ariaLabel": "Konsol Kontrol Çubuğu"
+    "ariaLabel": "Konsol Kontrol Çubuğu",
+    "byMeganss": "meganss"
   },
   "language": {
     "label": "Dil",
@@ -79,7 +80,9 @@
     "browseHint": "Yerel klasör veya .iso yolu girin",
     "loading": "Yükleniyor...",
     "errorPrefix": "Hata",
-    "unknown": "Bilinmiyor"
+    "unknown": "Bilinmiyor",
+    "retry": "Yeniden Dene",
+    "ipcBridgeError": "ColdShelf yerel çekirdek köprüsü yanıt vermedi. Masaüstü uygulamasını yeniden başlatın veya tekrar deneyin."
   },
   "errorBoundary": {
     "title": "{{view}} görünümünde beklenmeyen bir hata oluştu",
@@ -843,6 +846,10 @@
       "soundEffectsHint": "Fiziksel medya takıldığında sentezlenmiş kaset/disk oturma sesi çalar.",
       "saveButton": "Ayarları Kaydet",
       "savedToast": "Ayarlar kaydedildi.",
+      "aboutSection": "ColdShelf Hakkında ve Sahiplik",
+      "aboutAttribution": "ColdShelf • meganss (meganss.com.tr)",
+      "aboutBody": "Dijitalden Fiziksele Oyun Koruma ve Soğuk Depolama Stüdyosu. On yıllar boyunca açık formatlı kurtarılabilirlik için temiz oda Rust ve TypeScript ile geliştirilmiştir.",
+      "aboutVisitWebsite": "meganss.com.tr Ziyaret Et",
       "accounts": {
         "securityNote": "Uygulama içi doğrudan giriş yalıtılmış mağaza Webview pencerelerini ve işletim sistemi kasasını kullanır; harici tarayıcı çerezleri asla okunmaz.",
         "syncAll": "Tüm Bağlı Hesapları Eşitle",
@@ -878,6 +885,9 @@
         "steamGridSaved": "İşletim Sistemi Kasasında Kayıtlı",
         "steamGridMissing": "Yapılandırılmadı",
         "refreshMetadataButton": "Metadata ve Görsel Önbelleğini Yenile",
+        "clearCacheButton": "Önbelleği Temizle ve Yeniden Eşleştir",
+        "clearingCacheLabel": "Önbellek Temizleniyor...",
+        "clearCacheDone": "{{rows}} metadata kaydı ve {{files}} önbellek görsel dosyası temizlendi; yeniden eşleştirme başlatıldı.",
         "includeXboxGamePass": "PC Game Pass kataloğunu dahil et (~500+ oyun)",
         "defaultAccountLabel": "{{store}} Hesabı",
         "authModes": {

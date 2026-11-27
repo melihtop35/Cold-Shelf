@@ -14,9 +14,15 @@ import {
   Upload,
   ZoomIn,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { computeSlotImageRect, loadHtmlImage } from "../boxArtTextureRenderer";
+import { buildBoxArtScene, type BoxArtScene } from "../../../types/ipc";
+import { BoxArt3DViewer } from "../BoxArt3DViewer";
+import {
+  loadHtmlImage,
+  type NaturalSizeMap,
+  type SlotUrlMap,
+} from "../boxArtTextureRenderer";
 import {
   DEFAULT_IMAGE_TRANSFORM,
   getSlotImagePath,
@@ -26,18 +32,8 @@ import {
   patchSlotTransform,
   type ImageSlotId,
 } from "../templates";
-import { BoxArt3DViewer } from "../BoxArt3DViewer";
-import { CdJewelSvg } from "./CdJewelSvg";
-import { GameCardSvg } from "./GameCardSvg";
-import { PapercraftSvg } from "./PapercraftSvg";
-import { StickerSheetSvg } from "./StickerSheetSvg";
-import {
-  SvgPrintMarks,
-  buildSlotCssFilter,
-  buildSlotSvgTransform,
-} from "./SvgPrintMarks";
-import { WrapCaseSvg } from "./WrapCaseSvg";
-import type { BoxArtSvgCanvasProps, CanvasRenderContext } from "./types";
+import { SceneSvgRenderer, type SceneDragPreview } from "./SceneSvgRenderer";
+import type { BoxArtSvgCanvasProps } from "./types";
 
 export function BoxArtSvgCanvas({
   design,
@@ -50,7 +46,6 @@ export function BoxArtSvgCanvas({
   spineUrl,
   discUrl,
   screenshotUrls,
-  isLandscapeCover = false,
   qrMatrix,
   canUndo,
   canRedo,
@@ -64,25 +59,78 @@ export function BoxArtSvgCanvas({
   onRevealFolder,
 }: BoxArtSvgCanvasProps) {
   const { t } = useTranslation();
-  const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const geom = getTemplateGeometry(design.template);
   const [zoom, setZoom] = useState<"fit" | "100" | "200">("fit");
   const [mode3d, setMode3d] = useState(false);
+  const [scene, setScene] = useState<BoxArtScene | null>(null);
   const [snapActive, setSnapActive] = useState<{ x: boolean; y: boolean }>({
     x: false,
     y: false,
   });
-  const [naturalSizes, setNaturalSizes] = useState<Record<string, { w: number; h: number }>>({});
+  const [dragPreview, setDragPreview] = useState<SceneDragPreview | null>(null);
+  const [naturalSizes, setNaturalSizes] = useState<NaturalSizeMap>({});
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
+  const sceneSeqRef = useRef(0);
 
   const ss0Url = screenshotUrls[0] ?? null;
   const ss1Url = screenshotUrls[1] ?? null;
   const ss2Url = screenshotUrls[2] ?? null;
 
+  const slotUrls: SlotUrlMap = useMemo(
+    () => ({
+      cover: coverUrl,
+      hero: heroUrl,
+      logo: logoUrl,
+      back_bg: backBgUrl,
+      spine: spineUrl,
+      disc: discUrl,
+      screenshot_0: ss0Url,
+      screenshot_1: ss1Url,
+      screenshot_2: ss2Url,
+    }),
+    [coverUrl, heroUrl, logoUrl, backBgUrl, spineUrl, discUrl, ss0Url, ss1Url, ss2Url],
+  );
+
+  // Fetch Single-Source BoxArtScene from Rust core whenever design or slot image presence changes
   useEffect(() => {
-    const urls = [coverUrl, heroUrl, logoUrl, backBgUrl, spineUrl, discUrl, ss0Url, ss1Url, ss2Url].filter(
-      (u): u is string => Boolean(u),
-    );
+    const seq = ++sceneSeqRef.current;
+    let cancelled = false;
+    void buildBoxArtScene(design, true, {
+      includePrintMarks: true,
+      targetDiscOnly: false,
+      hasCoverImage: Boolean(coverUrl),
+      hasHeroImage: Boolean(heroUrl),
+      hasLogoImage: Boolean(logoUrl),
+      hasBackBgImage: Boolean(backBgUrl),
+      hasSpineImage: Boolean(spineUrl),
+      hasDiscImage: Boolean(discUrl),
+      screenshotPresence: [Boolean(ss0Url), Boolean(ss1Url), Boolean(ss2Url)],
+    })
+      .then((nextScene) => {
+        if (!cancelled && seq === sceneSeqRef.current) {
+          setScene(nextScene);
+        }
+      })
+      .catch(() => {
+        // Keep last valid scene frame cleanly
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [design, coverUrl, heroUrl, logoUrl, backBgUrl, spineUrl, discUrl, ss0Url, ss1Url, ss2Url]);
+
+  useEffect(() => {
+    const urls = [
+      coverUrl,
+      heroUrl,
+      logoUrl,
+      backBgUrl,
+      spineUrl,
+      discUrl,
+      ss0Url,
+      ss1Url,
+      ss2Url,
+    ].filter((u): u is string => Boolean(u));
     if (urls.length === 0) return;
     let cancelled = false;
     void Promise.all(
@@ -125,6 +173,8 @@ export function BoxArtSvgCanvas({
     rafId: number | null;
     pendingDx: number;
     pendingDy: number;
+    lastDx: number;
+    lastDy: number;
   }>({
     active: false,
     slot: "cover",
@@ -135,6 +185,8 @@ export function BoxArtSvgCanvas({
     rafId: null,
     pendingDx: 0,
     pendingDy: 0,
+    lastDx: 0,
+    lastDy: 0,
   });
 
   const activeTransform = getSlotTransform(design, activeSlot);
@@ -155,39 +207,37 @@ export function BoxArtSvgCanvas({
       rafId: null,
       pendingDx: 0,
       pendingDy: 0,
+      lastDx: 0,
+      lastDy: 0,
     };
   };
 
   const moveSlotDrag = (e: React.PointerEvent<SVGElement>) => {
     if (!dragRef.current.active) return;
-    const dxMm = (e.clientX - dragRef.current.startX) * 0.35;
-    const dyMm = (e.clientY - dragRef.current.startY) * 0.35;
-    dragRef.current.pendingDx = dxMm;
-    dragRef.current.pendingDy = dyMm;
+    dragRef.current.pendingDx = (e.clientX - dragRef.current.startX) * 0.35;
+    dragRef.current.pendingDy = (e.clientY - dragRef.current.startY) * 0.35;
 
     if (dragRef.current.rafId !== null) return;
     dragRef.current.rafId = window.requestAnimationFrame(() => {
       dragRef.current.rafId = null;
-      let nextX = Math.max(
+      const targetX = Math.max(
         -100,
         Math.min(100, dragRef.current.origOffsetX + dragRef.current.pendingDx),
       );
-      let nextY = Math.max(
+      const targetY = Math.max(
         -100,
         Math.min(100, dragRef.current.origOffsetY + dragRef.current.pendingDy),
       );
-      const snapX = Math.abs(nextX) <= 1.5;
-      const snapY = Math.abs(nextY) <= 1.5;
-      if (snapX) nextX = 0;
-      if (snapY) nextY = 0;
+      const snapX = Math.abs(targetX) <= 1.5;
+      const snapY = Math.abs(targetY) <= 1.5;
+      const nextX = snapX ? 0 : targetX;
+      const nextY = snapY ? 0 : targetY;
+      const dxMm = Number((nextX - dragRef.current.origOffsetX).toFixed(1));
+      const dyMm = Number((nextY - dragRef.current.origOffsetY).toFixed(1));
+      dragRef.current.lastDx = dxMm;
+      dragRef.current.lastDy = dyMm;
       setSnapActive({ x: snapX, y: snapY });
-      onChangeDesign(
-        patchSlotTransform(design, dragRef.current.slot, {
-          offsetX: Number(nextX.toFixed(1)),
-          offsetY: Number(nextY.toFixed(1)),
-        }),
-        false,
-      );
+      setDragPreview({ slot: dragRef.current.slot, dxMm, dyMm });
     });
   };
 
@@ -197,9 +247,19 @@ export function BoxArtSvgCanvas({
       window.cancelAnimationFrame(dragRef.current.rafId);
       dragRef.current.rafId = null;
     }
+    const { slot, origOffsetX, origOffsetY, lastDx, lastDy } = dragRef.current;
     dragRef.current.active = false;
     setSnapActive({ x: false, y: false });
-    onChangeDesign({}, true);
+    setDragPreview(null);
+    if (Math.abs(lastDx) > 0.05 || Math.abs(lastDy) > 0.05) {
+      onChangeDesign(
+        patchSlotTransform(design, slot, {
+          offsetX: Number(Math.max(-100, Math.min(100, origOffsetX + lastDx)).toFixed(1)),
+          offsetY: Number(Math.max(-100, Math.min(100, origOffsetY + lastDy)).toFixed(1)),
+        }),
+        true,
+      );
+    }
   };
 
   const handleSlotWheel = (slot: ImageSlotId, e: React.WheelEvent<SVGElement>) => {
@@ -224,202 +284,6 @@ export function BoxArtSvgCanvas({
       onUploadImageToSlot(slot, file);
     }
   };
-
-  function renderSlotImage(
-    slot: ImageSlotId,
-    url: string | null,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    clipId: string,
-    defaultPreserve: "slice" | "meet" = "slice",
-  ) {
-    if (!url) return null;
-    const tSlot = getSlotTransform(design, slot);
-    const effectiveFitMode: "cover" | "contain" =
-      tSlot.fitMode === "contain" || (defaultPreserve === "meet" && tSlot.fitMode !== "cover")
-        ? "contain"
-        : "cover";
-    const dim = naturalSizes[url];
-
-    if (dim && dim.w > 0 && dim.h > 0) {
-      const rect = computeSlotImageRect(
-        dim.w,
-        dim.h,
-        x,
-        y,
-        w,
-        h,
-        { ...tSlot, fitMode: effectiveFitMode },
-        1,
-      );
-      return (
-        <g clipPath={`url(#${clipId})`} opacity={tSlot.opacity}>
-          <image
-            href={url}
-            x={rect.drawX}
-            y={rect.drawY}
-            width={rect.drawW}
-            height={rect.drawH}
-            preserveAspectRatio="none"
-            transform={buildSlotSvgTransform(rect.cx, rect.cy, tSlot)}
-            style={{ filter: buildSlotCssFilter(tSlot) }}
-          />
-        </g>
-      );
-    }
-
-    const scaledW = w * tSlot.zoom;
-    const scaledH = h * tSlot.zoom;
-    const imgX = x + (w - scaledW) * 0.5 + tSlot.offsetX;
-    const imgY = y + (h - scaledH) * 0.5 + tSlot.offsetY;
-    const cx = x + w * 0.5 + tSlot.offsetX;
-    const cy = y + h * 0.5 + tSlot.offsetY;
-    const preserve = effectiveFitMode === "contain" ? "xMidYMid meet" : "xMidYMid slice";
-
-    return (
-      <g clipPath={`url(#${clipId})`} opacity={tSlot.opacity}>
-        <image
-          href={url}
-          x={imgX}
-          y={imgY}
-          width={scaledW}
-          height={scaledH}
-          preserveAspectRatio={preserve}
-          transform={buildSlotSvgTransform(cx, cy, tSlot)}
-          style={{ filter: buildSlotCssFilter(tSlot) }}
-        />
-      </g>
-    );
-  }
-
-  function renderInteractiveSlotOverlay(
-    slot: ImageSlotId,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    label?: string,
-  ) {
-    const isSelected = activeSlot === slot;
-    return (
-      <g>
-        {isSelected && (
-          <g pointerEvents="none">
-            <rect
-              x={x + 0.4}
-              y={y + 0.4}
-              width={Math.max(1, w - 0.8)}
-              height={Math.max(1, h - 0.8)}
-              fill="none"
-              stroke="#F59E0B"
-              strokeWidth={0.55}
-              strokeDasharray="1.8 1.1"
-            />
-            {snapActive.x && (
-              <line
-                x1={x + w * 0.5}
-                y1={y}
-                x2={x + w * 0.5}
-                y2={y + h}
-                stroke="#10B981"
-                strokeWidth={0.35}
-                strokeDasharray="1.2 1"
-              />
-            )}
-            {snapActive.y && (
-              <line
-                x1={x}
-                y1={y + h * 0.5}
-                x2={x + w}
-                y2={y + h * 0.5}
-                stroke="#10B981"
-                strokeWidth={0.35}
-                strokeDasharray="1.2 1"
-              />
-            )}
-            {label && (
-              <g>
-                <rect
-                  x={x + 1}
-                  y={y + 1}
-                  width={Math.min(w - 2, label.length * 1.5 + 4)}
-                  height={4.2}
-                  fill="#F59E0B"
-                  rx={0.5}
-                />
-                <text
-                  x={x + 2.2}
-                  y={y + 3.8}
-                  fill="#090A0D"
-                  fontSize={2.1}
-                  fontWeight="bold"
-                  fontFamily="monospace"
-                >
-                  {label}
-                </text>
-              </g>
-            )}
-          </g>
-        )}
-        <rect
-          x={x}
-          y={y}
-          width={w}
-          height={h}
-          fill="transparent"
-          className={
-            isSelected ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"
-          }
-          onPointerDown={(e) => startSlotDrag(slot, e)}
-          onPointerMove={moveSlotDrag}
-          onPointerUp={endSlotDrag}
-          onWheel={(e) => handleSlotWheel(slot, e)}
-          onDoubleClick={(e) => {
-            e.stopPropagation();
-            onOpenGalleryForSlot(slot);
-          }}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => handleSlotDrop(slot, e)}
-        />
-      </g>
-    );
-  }
-
-  const ctx: CanvasRenderContext = {
-    design,
-    geom,
-    uid,
-    t,
-    activeSlot,
-    coverUrl,
-    heroUrl,
-    logoUrl,
-    backBgUrl,
-    spineUrl,
-    screenshotUrls,
-    isLandscapeCover,
-    qrMatrix,
-    renderSlotImage,
-    renderInteractiveSlotOverlay,
-  };
-
-  function renderSheetContent() {
-    switch (design.template) {
-      case "bluray_case":
-      case "dvd_case":
-        return <WrapCaseSvg ctx={ctx} />;
-      case "cd_jewel":
-        return <CdJewelSvg ctx={ctx} />;
-      case "game_card":
-        return <GameCardSvg ctx={ctx} />;
-      case "papercraft_insert":
-        return <PapercraftSvg ctx={ctx} />;
-      case "sticker_sheet":
-        return <StickerSheetSvg ctx={ctx} />;
-    }
-  }
 
   return (
     <div className="flex flex-col rounded-md border border-white/[0.08] bg-[#111318]">
@@ -703,7 +567,7 @@ export function BoxArtSvgCanvas({
           />
         ) : (
           <svg
-            viewBox={`0 0 ${geom.pageWidthMm} ${geom.pageHeightMm}`}
+            viewBox={`0 0 ${scene?.widthMm ?? geom.pageWidthMm} ${scene?.heightMm ?? geom.pageHeightMm}`}
             aria-label={t("views.print.title")}
             className="rounded-sm bg-[#FCFCFA] shadow-2xl"
             style={{
@@ -720,12 +584,26 @@ export function BoxArtSvgCanvas({
             <rect
               x={0}
               y={0}
-              width={geom.pageWidthMm}
-              height={geom.pageHeightMm}
+              width={scene?.widthMm ?? geom.pageWidthMm}
+              height={scene?.heightMm ?? geom.pageHeightMm}
               fill="#FCFCFA"
             />
-            {renderSheetContent()}
-            <SvgPrintMarks design={design} geom={geom} t={t} />
+            <SceneSvgRenderer
+              scene={scene}
+              design={design}
+              slotUrls={slotUrls}
+              naturalSizes={naturalSizes}
+              t={t}
+              activeSlot={activeSlot}
+              snapActive={snapActive}
+              dragPreview={dragPreview}
+              onStartSlotDrag={startSlotDrag}
+              onMoveSlotDrag={moveSlotDrag}
+              onEndSlotDrag={endSlotDrag}
+              onWheelSlot={handleSlotWheel}
+              onDoubleClickSlot={onOpenGalleryForSlot}
+              onDropOnSlot={handleSlotDrop}
+            />
           </svg>
         )}
       </div>
@@ -738,8 +616,12 @@ export function BoxArtSvgCanvas({
         <span>
           {t("views.print.canvas.framingStatus", {
             zoom: activeTransform.zoom.toFixed(2),
-            x: activeTransform.offsetX,
-            y: activeTransform.offsetY,
+            x: dragPreview && dragPreview.slot === activeSlot
+              ? Number((activeTransform.offsetX + dragPreview.dxMm).toFixed(1))
+              : activeTransform.offsetX,
+            y: dragPreview && dragPreview.slot === activeSlot
+              ? Number((activeTransform.offsetY + dragPreview.dyMm).toFixed(1))
+              : activeTransform.offsetY,
           })}
         </span>
       </div>

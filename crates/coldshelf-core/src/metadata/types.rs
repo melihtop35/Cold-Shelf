@@ -6,26 +6,36 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const EDITION_SUFFIXES: &[&str] = &[
+    "digital deluxe edition",
     "game of the year edition",
     "definitive edition",
+    "legendary edition",
     "complete edition",
     "ultimate edition",
     "enhanced edition",
     "extended edition",
     "standard edition",
+    "platinum edition",
+    "premium edition",
+    "reloaded edition",
     "deluxe edition",
+    "digital edition",
     "collector's edition",
     "collectors edition",
     "director's cut",
     "directors cut",
     "anniversary edition",
     "special edition",
+    "launch edition",
+    "year one edition",
     "windows edition",
     "pc edition",
     "amazon prime",
     "prime gaming",
     "twitch prime",
+    "complete pack",
     "remastered",
+    "remaster",
     "goty edition",
     "goty",
 ];
@@ -168,9 +178,51 @@ fn strip_delimited_segments(input: &str, open: char, close: char) -> String {
     out
 }
 
+/// Folds common Unicode Latin diacritics and smart punctuation into clean ASCII equivalents.
+pub fn fold_unicode_to_ascii(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '™' | '®' | '©' => out.push(' '),
+            '’' | '‘' | '‛' | '`' | '´' => out.push('\''),
+            '“' | '”' | '„' => out.push('"'),
+            '–' | '—' | '−' => out.push('-'),
+            'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' | 'ā' | 'ă' | 'ą' => out.push('a'),
+            'Á' | 'À' | 'Â' | 'Ä' | 'Ã' | 'Å' | 'Ā' | 'Ă' | 'Ą' => out.push('A'),
+            'é' | 'è' | 'ê' | 'ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => out.push('e'),
+            'É' | 'È' | 'Ê' | 'Ë' | 'Ē' | 'Ĕ' | 'Ė' | 'Ę' | 'Ě' => out.push('E'),
+            'í' | 'ì' | 'î' | 'ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' => out.push('i'),
+            'Í' | 'Ì' | 'Î' | 'Ï' | 'Ĩ' | 'Ī' | 'Ĭ' | 'Į' | 'İ' => out.push('I'),
+            'ó' | 'ò' | 'ô' | 'ö' | 'õ' | 'ø' | 'ō' | 'ŏ' | 'ő' => out.push('o'),
+            'Ó' | 'Ò' | 'Ô' | 'Ö' | 'Õ' | 'Ø' | 'Ō' | 'Ŏ' | 'Ő' => out.push('O'),
+            'ú' | 'ù' | 'û' | 'ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' => out.push('u'),
+            'Ú' | 'Ù' | 'Û' | 'Ü' | 'Ũ' | 'Ū' | 'Ŭ' | 'Ů' | 'Ű' | 'Ų' => out.push('U'),
+            'ñ' | 'ń' | 'ņ' | 'ň' => out.push('n'),
+            'Ñ' | 'Ń' | 'Ņ' | 'Ň' => out.push('N'),
+            'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => out.push('c'),
+            'Ç' | 'Ć' | 'Ĉ' | 'Ċ' | 'Č' => out.push('C'),
+            'ş' | 'ś' | 'ŝ' | 'š' => out.push('s'),
+            'Ş' | 'Ś' | 'Ŝ' | 'Š' => out.push('S'),
+            'ğ' | 'ĝ' | 'ġ' | 'ģ' => out.push('g'),
+            'Ğ' | 'Ĝ' | 'Ġ' | 'Ģ' => out.push('G'),
+            'ž' | 'ź' | 'ż' => out.push('z'),
+            'Ž' | 'Ź' | 'Ż' => out.push('Z'),
+            'ý' | 'ÿ' | 'ŷ' => out.push('y'),
+            'Ý' | 'Ÿ' | 'Ŷ' => out.push('Y'),
+            'æ' => out.push_str("ae"),
+            'Æ' => out.push_str("AE"),
+            'œ' => out.push_str("oe"),
+            'Œ' => out.push_str("OE"),
+            'ß' => out.push_str("ss"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
 /// Strips trademark symbols, parenthetical tags, and edition suffixes for accurate store search.
 pub fn normalize_title_for_search(title: &str) -> String {
-    let mut s = title.replace(['™', '®', '©'], " ");
+    let mut s = fold_unicode_to_ascii(title);
     s = strip_delimited_segments(&s, '(', ')');
     s = strip_delimited_segments(&s, '[', ']');
 
@@ -199,6 +251,110 @@ pub fn normalize_title_for_search(title: &str) -> String {
     cleaned
         .trim_matches(|c: char| c.is_whitespace() || matches!(c, ':' | '-' | '–' | '—'))
         .to_owned()
+}
+
+fn roman_token_to_arabic(tok: &str, idx: usize, len: usize, prev: Option<&str>) -> Option<&'static str> {
+    match tok.to_ascii_lowercase().as_str() {
+        "ii" => Some("2"),
+        "iii" => Some("3"),
+        "iv" => Some("4"),
+        "v" => Some("5"),
+        "vi" => Some("6"),
+        "vii" => Some("7"),
+        "viii" => Some("8"),
+        "ix" => Some("9"),
+        "x" => Some("10"),
+        "xi" => Some("11"),
+        "xii" => Some("12"),
+        "xiii" => Some("13"),
+        "xiv" => Some("14"),
+        "xv" => Some("15"),
+        "xvi" => Some("16"),
+        "xvii" => Some("17"),
+        "xviii" => Some("18"),
+        "xix" => Some("19"),
+        "xx" => Some("20"),
+        "i" => {
+            let is_trailing = idx > 0 && idx + 1 == len;
+            let after_part = prev.is_some_and(|p| {
+                matches!(
+                    p.to_ascii_lowercase().as_str(),
+                    "part" | "episode" | "chapter" | "act" | "vol" | "volume"
+                )
+            });
+            if is_trailing || after_part {
+                Some("1")
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Generates up to 3 generic, deduplicated search query variants (normalized, Roman->Arabic, base prefix).
+pub fn generate_search_queries(raw_title: &str) -> Vec<String> {
+    let mut queries: Vec<String> = Vec::new();
+    let mut push_unique = |cand: String| {
+        let trimmed = cand.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let key = trimmed.to_ascii_lowercase();
+        if !queries.iter().any(|q| q.to_ascii_lowercase() == key) {
+            queries.push(trimmed.to_owned());
+        }
+    };
+
+    let primary = normalize_title_for_search(raw_title);
+    let base = if primary.is_empty() {
+        fold_unicode_to_ascii(raw_title).trim().to_owned()
+    } else {
+        primary
+    };
+    if base.is_empty() {
+        return queries;
+    }
+    push_unique(base.clone());
+
+    // Variant 2: Replace standalone Roman numerals (II..XX) with Arabic digits
+    let words: Vec<&str> = base.split_whitespace().collect();
+    if !words.is_empty() {
+        let mut changed = false;
+        let mut converted = Vec::with_capacity(words.len());
+        for (idx, w) in words.iter().enumerate() {
+            let stripped = w.trim_end_matches(|c: char| matches!(c, ':' | ',' | '.' | '!'));
+            let trailing = &w[stripped.len()..];
+            let prev = idx.checked_sub(1).and_then(|p| words.get(p).copied());
+            if let Some(num) = roman_token_to_arabic(stripped, idx, words.len(), prev) {
+                converted.push(format!("{num}{trailing}"));
+                changed = true;
+            } else {
+                converted.push((*w).to_owned());
+            }
+        }
+        if changed {
+            push_unique(converted.join(" "));
+        }
+    }
+
+    // Variant 3: Base title before ':' or ' - ' when the prefix has >= 2 alphanumeric tokens
+    for sep in [":", " - "] {
+        if let Some((prefix, _)) = base.split_once(sep) {
+            let p_clean = prefix.trim();
+            let token_count = p_clean
+                .split_whitespace()
+                .filter(|t| t.chars().any(|c| c.is_ascii_alphanumeric()))
+                .count();
+            if token_count >= 2 {
+                push_unique(p_clean.to_owned());
+                break;
+            }
+        }
+    }
+
+    queries.truncate(3);
+    queries
 }
 
 pub(crate) fn strip_html_tags(raw: &str) -> String {

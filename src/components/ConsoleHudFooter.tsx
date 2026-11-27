@@ -1,8 +1,8 @@
-import { Gamepad2, Keyboard } from "lucide-react";
+import { ExternalLink, Gamepad2, Keyboard } from "lucide-react";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import type { InputMode } from "../hooks/useInputMode";
-import type { AppInfo } from "../types/ipc";
+import { openExternalUrl, type AppInfo } from "../types/ipc";
 import { localizePlatform } from "../utils/i18nFormat";
 
 interface ConsoleHudFooterProps {
@@ -47,12 +47,23 @@ export const ConsoleHudFooter = memo(function ConsoleHudFooter({
         <span className="hidden md:inline">{t(isPad ? "hud.navGamepad" : "hud.navDesktop")}</span>
       </div>
 
-      {appInfo && (
-        <span className="hidden shrink-0 text-[10px] uppercase tracking-wider text-zinc-500 lg:inline">
-          {localizePlatform(t, appInfo.platform)} · {t("app.specLabel", { version: appInfo.specVersion })} ·{" "}
-          {t("app.coreLabel", { version: appInfo.coreVersion })}
-        </span>
-      )}
+      <div className="hidden shrink-0 items-center gap-2 text-[10px] uppercase tracking-wider text-zinc-500 lg:flex">
+        {appInfo && (
+          <span>
+            {localizePlatform(t, appInfo.platform)} · {t("app.specLabel", { version: appInfo.specVersion })} ·{" "}
+            {t("app.coreLabel", { version: appInfo.coreVersion })}
+          </span>
+        )}
+        <span className="text-white/15">·</span>
+        <button
+          type="button"
+          onClick={() => void openExternalUrl("https://meganss.com.tr")}
+          className="inline-flex items-center gap-1 text-amber-400/80 transition-colors hover:text-amber-300"
+        >
+          <span>{t("hud.byMeganss")}</span>
+          <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
+        </button>
+      </div>
     </footer>
   );
 });

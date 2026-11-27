@@ -1,11 +1,10 @@
-//! Vector primitives, clipped image embedding, QR matrix drawing, crop marks, calibration ruler,
-//! border frames, and background patterns.
+//! Low-level `krilla` vector painting primitives driven directly by `BoxArtScene`.
 
-use super::fonts::draw_text_line;
-use super::{mm, RectMm, RenderCtx, StrokeSpec};
-use crate::print_studio::model::{BoxArtTemplate, ImageSlotTransform, TemplateGeometry};
+use super::fonts::{draw_scene_text, FontBundle};
+use super::{mm, RectMm, StrokeSpec};
+use crate::print_studio::model::ImageSlotTransform;
 use crate::print_studio::palette::parse_hex_rgb;
-use crate::print_studio::qr::generate_qr_matrix;
+use crate::print_studio::scene::{SceneFontRole, SceneTextAlign};
 use krilla::color::rgb;
 use krilla::geom::{PathBuilder, Rect, Size, Transform};
 use krilla::image::Image;
@@ -36,9 +35,9 @@ pub(crate) fn stroke_solid(spec: StrokeSpec) -> Option<Stroke> {
         line_cap: LineCap::Butt,
         line_join: LineJoin::Miter,
         opacity: NormalizedF32::new(spec.alpha.clamp(0.0, 1.0)).unwrap_or(NormalizedF32::ONE),
-        dash: if spec.dashed {
+        dash: if let Some((dash_mm, gap_mm)) = spec.dash {
             Some(StrokeDash {
-                array: vec![mm(1.5), mm(1.2)],
+                array: vec![mm(dash_mm), mm(gap_mm)],
                 offset: 0.0,
             })
         } else {
@@ -47,28 +46,97 @@ pub(crate) fn stroke_solid(spec: StrokeSpec) -> Option<Stroke> {
     })
 }
 
-pub(crate) fn draw_rect_fill(surface: &mut Surface<'_>, r: RectMm, color: rgb::Color, alpha: f32) {
+pub(crate) fn draw_rect_paint(
+    surface: &mut Surface<'_>,
+    r: RectMm,
+    fill: Option<(rgb::Color, f32)>,
+    stroke: Option<StrokeSpec>,
+) {
     let Some(rect) = Rect::from_xywh(mm(r.x), mm(r.y), mm(r.w), mm(r.h)) else {
         return;
     };
     let mut pb = PathBuilder::new();
     pb.push_rect(rect);
     if let Some(path) = pb.finish() {
-        surface.set_fill(fill_solid(color, alpha));
-        surface.set_stroke(None);
+        surface.set_fill(fill.and_then(|(c, a)| fill_solid(c, a)));
+        surface.set_stroke(stroke.and_then(stroke_solid));
         surface.draw_path(&path);
     }
 }
 
-pub(crate) fn draw_rect_stroke(surface: &mut Surface<'_>, r: RectMm, spec: StrokeSpec) {
-    let Some(rect) = Rect::from_xywh(mm(r.x), mm(r.y), mm(r.w), mm(r.h)) else {
+pub(crate) fn draw_rounded_rect_paint(
+    surface: &mut Surface<'_>,
+    r: RectMm,
+    rx_mm: f32,
+    ry_mm: f32,
+    fill: Option<(rgb::Color, f32)>,
+    stroke: Option<StrokeSpec>,
+) {
+    if rx_mm <= 0.05 && ry_mm <= 0.05 {
+        draw_rect_paint(surface, r, fill, stroke);
         return;
-    };
+    }
+    let rx = mm(rx_mm.min(r.w * 0.5));
+    let ry = mm(ry_mm.min(r.h * 0.5));
+    let x = mm(r.x);
+    let y = mm(r.y);
+    let w = mm(r.w);
+    let h = mm(r.h);
+    let k = 0.552_284_8_f32;
+    let kx = rx * k;
+    let ky = ry * k;
+
     let mut pb = PathBuilder::new();
-    pb.push_rect(rect);
+    pb.move_to(x + rx, y);
+    pb.line_to(x + w - rx, y);
+    pb.cubic_to(x + w - rx + kx, y, x + w, y + ry - ky, x + w, y + ry);
+    pb.line_to(x + w, y + h - ry);
+    pb.cubic_to(
+        x + w,
+        y + h - ry + ky,
+        x + w - rx + kx,
+        y + h,
+        x + w - rx,
+        y + h,
+    );
+    pb.line_to(x + rx, y + h);
+    pb.cubic_to(x + rx - kx, y + h, x, y + h - ry + ky, x, y + h - ry);
+    pb.line_to(x, y + ry);
+    pb.cubic_to(x, y + ry - ky, x + rx - kx, y, x + rx, y);
+    pb.close();
+
     if let Some(path) = pb.finish() {
-        surface.set_fill(None);
-        surface.set_stroke(stroke_solid(spec));
+        surface.set_fill(fill.and_then(|(c, a)| fill_solid(c, a)));
+        surface.set_stroke(stroke.and_then(stroke_solid));
+        surface.draw_path(&path);
+    }
+}
+
+pub(crate) fn draw_circle_paint(
+    surface: &mut Surface<'_>,
+    cx_mm: f32,
+    cy_mm: f32,
+    r_mm: f32,
+    fill: Option<(rgb::Color, f32)>,
+    stroke: Option<StrokeSpec>,
+) {
+    if r_mm <= 0.0 {
+        return;
+    }
+    let cx = mm(cx_mm);
+    let cy = mm(cy_mm);
+    let r = mm(r_mm);
+    let k = r * 0.552_284_8;
+    let mut pb = PathBuilder::new();
+    pb.move_to(cx + r, cy);
+    pb.cubic_to(cx + r, cy + k, cx + k, cy + r, cx, cy + r);
+    pb.cubic_to(cx - k, cy + r, cx - r, cy + k, cx - r, cy);
+    pb.cubic_to(cx - r, cy - k, cx - k, cy - r, cx, cy - r);
+    pb.cubic_to(cx + k, cy - r, cx + r, cy - k, cx + r, cy);
+    pb.close();
+    if let Some(path) = pb.finish() {
+        surface.set_fill(fill.and_then(|(c, a)| fill_solid(c, a)));
+        surface.set_stroke(stroke.and_then(stroke_solid));
         surface.draw_path(&path);
     }
 }
@@ -89,45 +157,24 @@ pub(crate) fn draw_line(
     }
 }
 
-pub(crate) fn draw_polygon_fill(
+pub(crate) fn draw_polygon_paint(
     surface: &mut Surface<'_>,
-    pts: &[(f32, f32)],
-    color: rgb::Color,
-    alpha: f32,
+    pts: &[[f32; 2]],
+    fill: Option<(rgb::Color, f32)>,
+    stroke: Option<StrokeSpec>,
 ) {
     if pts.len() < 3 {
         return;
     }
     let mut pb = PathBuilder::new();
-    pb.move_to(mm(pts[0].0), mm(pts[0].1));
-    for &(x, y) in &pts[1..] {
-        pb.line_to(mm(x), mm(y));
+    pb.move_to(mm(pts[0][0]), mm(pts[0][1]));
+    for p in &pts[1..] {
+        pb.line_to(mm(p[0]), mm(p[1]));
     }
     pb.close();
     if let Some(path) = pb.finish() {
-        surface.set_fill(fill_solid(color, alpha));
-        surface.set_stroke(None);
-        surface.draw_path(&path);
-    }
-}
-
-pub(crate) fn draw_polygon_stroke(
-    surface: &mut Surface<'_>,
-    pts: &[(f32, f32)],
-    spec: StrokeSpec,
-) {
-    if pts.len() < 3 {
-        return;
-    }
-    let mut pb = PathBuilder::new();
-    pb.move_to(mm(pts[0].0), mm(pts[0].1));
-    for &(x, y) in &pts[1..] {
-        pb.line_to(mm(x), mm(y));
-    }
-    pb.close();
-    if let Some(path) = pb.finish() {
-        surface.set_fill(None);
-        surface.set_stroke(stroke_solid(spec));
+        surface.set_fill(fill.and_then(|(c, a)| fill_solid(c, a)));
+        surface.set_stroke(stroke.and_then(stroke_solid));
         surface.draw_path(&path);
     }
 }
@@ -213,6 +260,7 @@ pub(crate) fn draw_image_slot_clipped(
     image: &Image,
     r: RectMm,
     t: &ImageSlotTransform,
+    default_fit_contain: bool,
 ) {
     let Some(clip_rect) = Rect::from_xywh(mm(r.x), mm(r.y), mm(r.w), mm(r.h)) else {
         return;
@@ -231,8 +279,10 @@ pub(crate) fn draw_image_slot_clipped(
     let img_aspect = iw as f32 / ih as f32;
     let box_aspect = box_w_pt / box_h_pt;
     let zoom_clamped = t.zoom.clamp(0.35, 3.5);
+    let use_contain =
+        t.fit_mode == "contain" || (default_fit_contain && t.fit_mode != "cover");
 
-    let (draw_w, draw_h) = if t.fit_mode == "contain" {
+    let (draw_w, draw_h) = if use_contain {
         if img_aspect > box_aspect {
             let w = box_w_pt * zoom_clamped;
             (w, w / img_aspect)
@@ -268,17 +318,18 @@ pub(crate) fn draw_image_slot_clipped(
     surface.pop();
 }
 
-pub(crate) fn draw_qr_vector(
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn draw_qr_matrix(
     surface: &mut Surface<'_>,
-    payload: &str,
     x_mm: f32,
     y_mm: f32,
     size_mm: f32,
+    side: usize,
+    modules: &[bool],
+    bg: rgb::Color,
+    fg: rgb::Color,
 ) {
-    let Ok(qr) = generate_qr_matrix(payload) else {
-        return;
-    };
-    draw_rect_fill(
+    draw_rect_paint(
         surface,
         RectMm {
             x: x_mm,
@@ -286,18 +337,20 @@ pub(crate) fn draw_qr_vector(
             w: size_mm,
             h: size_mm,
         },
-        rgb::Color::new(248, 250, 252),
-        1.0,
+        Some((bg, 1.0)),
+        None,
     );
+    if side == 0 {
+        return;
+    }
     let pad = 1.2_f32;
     let inner = (size_mm - pad * 2.0).max(2.0);
-    let mod_size = inner / qr.side as f32;
-    let dark = rgb::Color::new(9, 10, 13);
+    let mod_size = inner / side as f32;
 
-    for row in 0..qr.side {
-        for col in 0..qr.side {
-            if qr.modules[row * qr.side + col] {
-                draw_rect_fill(
+    for row in 0..side {
+        for col in 0..side {
+            if modules.get(row * side + col).copied().unwrap_or(false) {
+                draw_rect_paint(
                     surface,
                     RectMm {
                         x: x_mm + pad + col as f32 * mod_size,
@@ -305,246 +358,69 @@ pub(crate) fn draw_qr_vector(
                         w: mod_size * 1.02,
                         h: mod_size * 1.02,
                     },
-                    dark,
-                    1.0,
+                    Some((fg, 1.0)),
+                    None,
                 );
             }
         }
     }
 }
 
-fn crop_mark_boxes(geom: &TemplateGeometry) -> Vec<RectMm> {
-    if geom.template == BoxArtTemplate::CdJewel {
-        let front_x = (geom.page_width_mm - 120.0) * 0.5;
-        let tray_x = (geom.page_width_mm - 150.0) * 0.5;
-        vec![
-            RectMm {
-                x: front_x,
-                y: geom.origin_y_mm,
-                w: 120.0,
-                h: 120.0,
-            },
-            RectMm {
-                x: tray_x,
-                y: geom.origin_y_mm + 134.0,
-                w: 150.0,
-                h: 118.0,
-            },
-        ]
-    } else {
-        vec![RectMm {
-            x: geom.origin_x_mm,
-            y: geom.origin_y_mm,
-            w: geom.trim_width_mm,
-            h: geom.trim_height_mm,
-        }]
-    }
-}
-
-pub(crate) fn draw_crop_marks_and_ruler(surface: &mut Surface<'_>, ctx: &RenderCtx<'_>) {
-    let mark_color = rgb::Color::new(50, 56, 68);
-    let mark_stroke = StrokeSpec {
-        color: mark_color,
-        width_mm: 0.22,
-        alpha: 0.9,
-        dashed: false,
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn draw_calibration_ruler_primitive(
+    surface: &mut Surface<'_>,
+    fonts: &FontBundle,
+    rx: f32,
+    ry: f32,
+    length_mm: f32,
+    color: rgb::Color,
+    label: &str,
+    major_tick_mm: f32,
+    minor_tick_mm: f32,
+    label_offset_mm: f32,
+) {
+    let ruler_stroke = StrokeSpec {
+        color,
+        width_mm: 0.26,
+        alpha: 0.85,
+        dash: None,
     };
-
-    if ctx.design.show_bleed_and_crop_marks {
-        let b = ctx.geom.bleed_mm;
-        let len = 4.5_f32;
-        for box_r in crop_mark_boxes(ctx.geom) {
-            for (cx, sx) in [(box_r.x, -1.0_f32), (box_r.x + box_r.w, 1.0_f32)] {
-                for (cy, sy) in [(box_r.y, -1.0_f32), (box_r.y + box_r.h, 1.0_f32)] {
-                    draw_line(
-                        surface,
-                        (cx + sx * (b + 1.0), cy),
-                        (cx + sx * (b + 1.0 + len), cy),
-                        mark_stroke,
-                    );
-                    draw_line(
-                        surface,
-                        (cx, cy + sy * (b + 1.0)),
-                        (cx, cy + sy * (b + 1.0 + len)),
-                        mark_stroke,
-                    );
-                }
-            }
-        }
-    }
-
-    if ctx.design.show_calibration_ruler {
-        let rx = 12.0_f32;
-        let ry = ctx.geom.page_height_mm - 5.5;
-        let ruler_stroke = StrokeSpec {
-            color: mark_color,
-            width_mm: 0.26,
-            alpha: 0.85,
-            dashed: false,
+    draw_line(surface, (rx, ry), (rx + length_mm, ry), ruler_stroke);
+    let step = 10;
+    let end = length_mm.round() as i32;
+    for tick in (0..=end).step_by(step) {
+        let tx = rx + tick as f32;
+        let th = if tick % 50 == 0 {
+            major_tick_mm
+        } else {
+            minor_tick_mm
         };
-        draw_line(surface, (rx, ry), (rx + 50.0, ry), ruler_stroke);
-        for tick in (0..=50).step_by(10) {
-            let tx = rx + tick as f32;
-            let th = if tick % 50 == 0 { 2.4 } else { 1.5 };
-            draw_line(surface, (tx, ry - th), (tx, ry), ruler_stroke);
-            draw_text_line(
-                surface,
-                &ctx.fonts.mono,
-                (tx - 1.2, ry + 2.7),
-                5.2,
-                mark_color,
-                &format!("{tick}"),
-            );
-        }
-        draw_text_line(
+        draw_line(surface, (tx, ry - th), (tx, ry), ruler_stroke);
+        draw_scene_text(
             surface,
-            &ctx.fonts.mono,
-            (rx + 53.0, ry + 0.6),
-            5.5,
-            mark_color,
-            &format!(
-                "mm · 100% Scale Calibration · ColdShelf Studio ({})",
-                ctx.design.catalog_number
-            ),
+            fonts,
+            tx - 1.2,
+            ry + label_offset_mm,
+            &format!("{tick}"),
+            SceneFontRole::Mono,
+            1.83,
+            color,
+            1.0,
+            SceneTextAlign::Left,
+            0.0,
         );
     }
-}
-
-pub(crate) fn draw_border_frame(
-    surface: &mut Surface<'_>,
-    frame: &str,
-    accent: rgb::Color,
-    r: RectMm,
-) {
-    match frame {
-        "thin" => {
-            draw_rect_stroke(
-                surface,
-                RectMm {
-                    x: r.x + 2.5,
-                    y: r.y + 2.5,
-                    w: (r.w - 5.0).max(2.0),
-                    h: (r.h - 5.0).max(2.0),
-                },
-                StrokeSpec {
-                    color: accent,
-                    width_mm: 0.35,
-                    alpha: 0.85,
-                    dashed: false,
-                },
-            );
-        }
-        "double" => {
-            draw_rect_stroke(
-                surface,
-                RectMm {
-                    x: r.x + 2.2,
-                    y: r.y + 2.2,
-                    w: (r.w - 4.4).max(2.0),
-                    h: (r.h - 4.4).max(2.0),
-                },
-                StrokeSpec {
-                    color: accent,
-                    width_mm: 0.4,
-                    alpha: 0.85,
-                    dashed: false,
-                },
-            );
-            draw_rect_stroke(
-                surface,
-                RectMm {
-                    x: r.x + 3.8,
-                    y: r.y + 3.8,
-                    w: (r.w - 7.6).max(2.0),
-                    h: (r.h - 7.6).max(2.0),
-                },
-                StrokeSpec {
-                    color: accent,
-                    width_mm: 0.2,
-                    alpha: 0.55,
-                    dashed: false,
-                },
-            );
-        }
-        "retro_corner" => {
-            let m = 2.6_f32;
-            let l = 8.0_f32;
-            let spec = StrokeSpec {
-                color: accent,
-                width_mm: 0.55,
-                alpha: 0.95,
-                dashed: false,
-            };
-            for (cx, sx) in [(r.x + m, 1.0_f32), (r.x + r.w - m, -1.0_f32)] {
-                for (cy, sy) in [(r.y + m, 1.0_f32), (r.y + r.h - m, -1.0_f32)] {
-                    draw_line(surface, (cx, cy), (cx + sx * l, cy), spec);
-                    draw_line(surface, (cx, cy), (cx, cy + sy * l), spec);
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
-pub(crate) fn draw_back_pattern(
-    surface: &mut Surface<'_>,
-    pattern: &str,
-    accent: rgb::Color,
-    r: RectMm,
-) {
-    match pattern {
-        "grid" => {
-            let spec = StrokeSpec {
-                color: accent,
-                width_mm: 0.14,
-                alpha: 0.14,
-                dashed: false,
-            };
-            let mut x = r.x + 8.0;
-            while x < r.x + r.w - 2.0 {
-                draw_line(surface, (x, r.y), (x, r.y + r.h), spec);
-                x += 8.0;
-            }
-            let mut y = r.y + 8.0;
-            while y < r.y + r.h - 2.0 {
-                draw_line(surface, (r.x, y), (r.x + r.w, y), spec);
-                y += 8.0;
-            }
-        }
-        "scanlines" => {
-            let spec = StrokeSpec {
-                color: accent,
-                width_mm: 0.15,
-                alpha: 0.12,
-                dashed: false,
-            };
-            let mut y = r.y + 3.0;
-            while y < r.y + r.h - 2.0 {
-                draw_line(surface, (r.x, y), (r.x + r.w, y), spec);
-                y += 3.0;
-            }
-        }
-        "dots" => {
-            let mut y = r.y + 6.0;
-            while y < r.y + r.h - 4.0 {
-                let mut x = r.x + 6.0;
-                while x < r.x + r.w - 4.0 {
-                    draw_rect_fill(
-                        surface,
-                        RectMm {
-                            x,
-                            y,
-                            w: 0.5,
-                            h: 0.5,
-                        },
-                        accent,
-                        0.18,
-                    );
-                    x += 7.0;
-                }
-                y += 7.0;
-            }
-        }
-        _ => {}
-    }
+    draw_scene_text(
+        surface,
+        fonts,
+        rx + length_mm + 3.0,
+        ry + 0.6,
+        label,
+        SceneFontRole::Mono,
+        1.94,
+        color,
+        1.0,
+        SceneTextAlign::Left,
+        0.0,
+    );
 }

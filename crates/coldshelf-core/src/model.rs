@@ -77,7 +77,7 @@ impl StoreKind {
 }
 
 /// Current metadata schema version; incrementing invalidates stale unlocked SQLite metadata rows.
-pub const CURRENT_METADATA_SCHEMA_VERSION: u32 = 4;
+pub const CURRENT_METADATA_SCHEMA_VERSION: u32 = 5;
 
 /// Visual aspect-ratio classification for cached game cover artwork.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

@@ -1,136 +1,13 @@
 use super::model::{
     BoxArtTemplate, MediaHolderKind, StlExportMode, TemplateGeometry, UsbCradleSpec,
 };
-use super::physical_specs::tri_fold_envelope_spec;
+use super::physical_specs::template_geometry_catalog;
 use std::path::{Path, PathBuf};
 
 /// Returns millimeter coordinates & fold dimensions on A4 for each physical Print Studio template.
+/// Delegates exclusively to `physical_specs::template_geometry_catalog()` (Single Source of Truth).
 pub fn template_geometry(template: BoxArtTemplate) -> TemplateGeometry {
-    match template {
-        BoxArtTemplate::BlurayCase => {
-            let page_width_mm = 297.0;
-            let page_height_mm = 210.0;
-            let trim_width_mm = 273.0;
-            let trim_height_mm = 161.0;
-            let spine_width_mm = 14.0;
-            let half = (trim_width_mm - spine_width_mm) / 2.0;
-            TemplateGeometry {
-                template,
-                page_width_mm,
-                page_height_mm,
-                trim_width_mm,
-                trim_height_mm,
-                bleed_mm: 3.0,
-                spine_width_mm,
-                front_width_mm: half,
-                back_width_mm: half,
-                origin_x_mm: (page_width_mm - trim_width_mm) / 2.0,
-                origin_y_mm: 20.0,
-                landscape: true,
-            }
-        }
-        BoxArtTemplate::DvdCase => {
-            let page_width_mm = 297.0;
-            let page_height_mm = 210.0;
-            let trim_width_mm = 273.0;
-            let trim_height_mm = 183.0;
-            let spine_width_mm = 14.0;
-            let half = (trim_width_mm - spine_width_mm) / 2.0;
-            TemplateGeometry {
-                template,
-                page_width_mm,
-                page_height_mm,
-                trim_width_mm,
-                trim_height_mm,
-                bleed_mm: 3.0,
-                spine_width_mm,
-                front_width_mm: half,
-                back_width_mm: half,
-                origin_x_mm: (page_width_mm - trim_width_mm) / 2.0,
-                origin_y_mm: 9.0,
-                landscape: true,
-            }
-        }
-        BoxArtTemplate::CdJewel => {
-            let page_width_mm = 210.0;
-            let page_height_mm = 297.0;
-            let trim_width_mm = 150.0;
-            let trim_height_mm = 252.0;
-            TemplateGeometry {
-                template,
-                page_width_mm,
-                page_height_mm,
-                trim_width_mm,
-                trim_height_mm,
-                bleed_mm: 3.0,
-                spine_width_mm: 6.5,
-                front_width_mm: 120.0,
-                back_width_mm: 137.0,
-                origin_x_mm: (page_width_mm - trim_width_mm) / 2.0,
-                origin_y_mm: 18.0,
-                landscape: false,
-            }
-        }
-        BoxArtTemplate::GameCard => {
-            let page_width_mm = 210.0;
-            let page_height_mm = 297.0;
-            let trim_width_mm = 126.0;
-            let trim_height_mm = 88.0;
-            TemplateGeometry {
-                template,
-                page_width_mm,
-                page_height_mm,
-                trim_width_mm,
-                trim_height_mm,
-                bleed_mm: 3.0,
-                spine_width_mm: 0.0,
-                front_width_mm: 63.0,
-                back_width_mm: 63.0,
-                origin_x_mm: (page_width_mm - trim_width_mm) / 2.0,
-                origin_y_mm: (page_height_mm - trim_height_mm) / 2.0,
-                landscape: false,
-            }
-        }
-        BoxArtTemplate::PapercraftInsert => {
-            let page_width_mm = 297.0;
-            let page_height_mm = 210.0;
-            let tri = tri_fold_envelope_spec();
-            TemplateGeometry {
-                template,
-                page_width_mm,
-                page_height_mm,
-                trim_width_mm: tri.total_width_mm,
-                trim_height_mm: tri.total_height_mm,
-                bleed_mm: 3.0,
-                spine_width_mm: tri.base_width_mm,
-                front_width_mm: tri.outer_width_mm,
-                back_width_mm: tri.inner_width_mm,
-                origin_x_mm: (page_width_mm - tri.total_width_mm) / 2.0,
-                origin_y_mm: 20.0,
-                landscape: true,
-            }
-        }
-        BoxArtTemplate::StickerSheet => {
-            let page_width_mm = 210.0;
-            let page_height_mm = 297.0;
-            let trim_width_mm = 176.0;
-            let trim_height_mm = 238.0;
-            TemplateGeometry {
-                template,
-                page_width_mm,
-                page_height_mm,
-                trim_width_mm,
-                trim_height_mm,
-                bleed_mm: 2.0,
-                spine_width_mm: 0.0,
-                front_width_mm: 84.0,
-                back_width_mm: 84.0,
-                origin_x_mm: (page_width_mm - trim_width_mm) / 2.0,
-                origin_y_mm: 24.0,
-                landscape: false,
-            }
-        }
-    }
+    template_geometry_catalog().get(template)
 }
 
 /// Persistent user-accessible default Print Studio export directory (`Documents/ColdShelf/PrintStudio`).

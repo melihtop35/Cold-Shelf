@@ -1,45 +1,49 @@
-import type {
-  AppInfo,
-  AppSettings,
-  ArchiveManifest,
-  ArtworkBundle,
-  ArtworkSlot,
-  BestFitRecommendation,
-  BoxArtDesign,
-  BoxArtExportRequest,
-  BoxArtExportResult,
-  BoxArtPalette,
-  CachedMediaAssetDto,
-  CatalogStats,
-  DeleteShelfArchiveResult,
-  ExtraPreviewDto,
-  GameEntry,
-  GameRichMetadata,
-  GroupedGameEntry,
-  JobStartedDto,
-  LinkedAccountInfo,
-  ManualGameSpec,
-  MetadataSearchCandidate,
-  OAuthConfigUrls,
-  PrintCaseRequest,
-  PrintCaseResult,
-  QrMatrixDto,
-  RestoreTargetSuggestion,
-  SavedPrintDesign,
-  ShelfHealthReport,
-  ShelfRepairReport,
-  StlExportRequest,
-  StlExportResult,
-  StorageDeviceDto,
-  StoreKind,
-  StudioSnapshotResult,
-  SyncBackPlan,
-  SyncBackResult,
-  UnifiedGameEntry,
-  VaultBundlePlan,
-  VaultSummary,
-  VerifyReport,
-} from "./generated/ipc-types";
+import {
+  PHYSICAL_SPECS,
+  type AppInfo,
+  type AppSettings,
+  type ArchiveManifest,
+  type ArtworkBundle,
+  type ArtworkSlot,
+  type BestFitRecommendation,
+  type BoxArtDesign,
+  type BoxArtExportRequest,
+  type BoxArtExportResult,
+  type BoxArtPalette,
+  type BoxArtScene,
+  type CachedMediaAssetDto,
+  type CatalogStats,
+  type DeleteShelfArchiveResult,
+  type ExtraPreviewDto,
+  type GameEntry,
+  type GameRichMetadata,
+  type GroupedGameEntry,
+  type JobStartedDto,
+  type LinkedAccountInfo,
+  type ManualGameSpec,
+  type MetadataSearchCandidate,
+  type OAuthConfigUrls,
+  type PhysicalSpecsCatalog,
+  type PrintCaseRequest,
+  type PrintCaseResult,
+  type QrMatrixDto,
+  type RestoreTargetSuggestion,
+  type SavedPrintDesign,
+  type SceneBuildOptions,
+  type ShelfHealthReport,
+  type ShelfRepairReport,
+  type StlExportRequest,
+  type StlExportResult,
+  type StorageDeviceDto,
+  type StoreKind,
+  type StudioSnapshotResult,
+  type SyncBackPlan,
+  type SyncBackResult,
+  type UnifiedGameEntry,
+  type VaultBundlePlan,
+  type VaultSummary,
+  type VerifyReport,
+} from "../types/generated/ipc-types";
 
 const DEFAULT_PRIORITY_ORDER: StoreKind[] = [
   "gog",
@@ -775,6 +779,84 @@ export const mockIpc = {
       bboxDepthMm: 171,
       bboxHeightMm: 7,
       minZMm: 0,
+    };
+  },
+
+  getPhysicalSpecs(): PhysicalSpecsCatalog {
+    return PHYSICAL_SPECS;
+  },
+
+  buildBoxArtScene(
+    design: BoxArtDesign,
+    includePrintMarks: boolean,
+    options?: SceneBuildOptions | null,
+  ): BoxArtScene {
+    const geom =
+      design.template === "dvd_case"
+        ? PHYSICAL_SPECS.templates.dvdCase
+        : design.template === "cd_jewel"
+          ? PHYSICAL_SPECS.templates.cdJewel
+          : design.template === "game_card"
+            ? PHYSICAL_SPECS.templates.gameCard
+            : design.template === "papercraft_insert"
+              ? PHYSICAL_SPECS.templates.papercraftInsert
+              : design.template === "sticker_sheet"
+                ? PHYSICAL_SPECS.templates.stickerSheet
+                : PHYSICAL_SPECS.templates.blurayCase;
+    const isDisc = Boolean(options?.targetDiscOnly);
+    const w = isDisc ? PHYSICAL_SPECS.mediaHolder.discDiameterMm : geom.pageWidthMm;
+    const h = isDisc ? PHYSICAL_SPECS.mediaHolder.discDiameterMm : geom.pageHeightMm;
+    const frontW = isDisc ? w : geom.frontWidthMm;
+    const backW = isDisc ? w : geom.backWidthMm;
+    const spineW = isDisc ? 0 : geom.spineWidthMm;
+    return {
+      template: design.template,
+      widthMm: w,
+      heightMm: h,
+      bleedMm: geom.bleedMm,
+      includePrintMarks,
+      panels: isDisc
+        ? [{ id: "disc", kind: "disc", rect: { x: 0, y: 0, w, h } }]
+        : [
+            { id: "back", kind: "back", rect: { x: geom.originXMm, y: geom.originYMm, w: backW, h: geom.trimHeightMm } },
+            ...(spineW > 0
+              ? [{ id: "spine", kind: "spine" as const, rect: { x: geom.originXMm + backW, y: geom.originYMm, w: spineW, h: geom.trimHeightMm } }]
+              : []),
+            { id: "front", kind: "front", rect: { x: geom.originXMm + backW + spineW, y: geom.originYMm, w: frontW, h: geom.trimHeightMm } },
+          ],
+      interactiveSlots: [
+        {
+          id: "preview-cover-slot",
+          slot: "cover",
+          rect: { x: geom.originXMm + backW + spineW, y: geom.originYMm, w: frontW, h: geom.trimHeightMm },
+        },
+      ],
+      primitives: [
+        {
+          kind: "rect",
+          x: 0,
+          y: 0,
+          w,
+          h,
+          fill: includePrintMarks ? "#FCFCFA" : design.palette.surface,
+          fillOpacity: 1,
+          stroke: null,
+          strokeWidth: 0,
+          strokeOpacity: 0,
+        },
+        {
+          kind: "text_line",
+          x: w * 0.5,
+          y: h * 0.5,
+          text: design.title,
+          fontRole: "body_bold",
+          sizeMm: 4,
+          color: design.palette.textPrimary,
+          opacity: 1,
+          align: "center",
+          rotationDeg: 0,
+        },
+      ],
     };
   },
 };

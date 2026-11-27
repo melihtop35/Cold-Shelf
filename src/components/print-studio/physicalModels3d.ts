@@ -100,10 +100,11 @@ function buildOpticalDiscMesh(
   discTexture: THREE.CanvasTexture,
   radiusMm = PHYSICAL_SPECS.mediaHolder.discDiameterMm * 0.5,
 ): { group: THREE.Group; topMaterial: THREE.MeshPhysicalMaterial } {
+  const mh = PHYSICAL_SPECS.mediaHolder;
   const discGroup = new THREE.Group();
   const outerR = radiusMm * MM_SCALE;
-  const innerR = PHYSICAL_SPECS.mediaHolder.discHoleDiameterMm * 0.5 * MM_SCALE;
-  const thick = 1.2 * MM_SCALE;
+  const innerR = mh.discHoleDiameterMm * 0.5 * MM_SCALE;
+  const thick = mh.discThicknessMm * MM_SCALE;
 
   // Printed top label ring
   const topGeo = new THREE.RingGeometry(innerR * 1.45, outerR, 64);
@@ -359,7 +360,9 @@ function buildModularMediaTray3D(
       g.add(petal);
     }
 
-    const discRadius = isCdJewel ? 57 : mh.discDiameterMm * 0.5;
+    const discRadius = isCdJewel
+      ? PHYSICAL_SPECS.cdJewelLayout.discRadiusMm
+      : mh.discDiameterMm * 0.5;
     const discBuilt = buildOpticalDiscMesh(textures.disc, discRadius);
     discTopMat = discBuilt.topMaterial;
     mediaBaseZ = cavityBaseZ + 2.4 * MM_SCALE;
@@ -388,7 +391,8 @@ function buildModularMediaTray3D(
       const pw = mh.microSdPocketWMm * MM_SCALE;
       const ph = mh.microSdPocketHMm * MM_SCALE;
       const pd = mh.microSdPocketDMm * MM_SCALE;
-      const offsets = design.microSdBackupSlot ? [-9.5 * MM_SCALE, 9.5 * MM_SCALE] : [0];
+      const dualOff = mh.microSdDualOffsetMm * MM_SCALE;
+      const offsets = design.microSdBackupSlot ? [-dualOff, dualOff] : [0];
       mediaBaseZ = cavityBaseZ + deckH + 0.3 * MM_SCALE;
 
       for (const dx of offsets) {
@@ -619,11 +623,12 @@ function buildBlurayOrDvdCase(
 
   // Blu-ray distinctive translucent top banner lip split cleanly on back & lid without coplanar crossing at Z = 0
   if (isBluray) {
+    const lipH = PHYSICAL_SPECS.mediaHolder.blurayBannerLipHMm * MM_SCALE;
     const bdLipBack = new THREE.Mesh(
-      new THREE.BoxGeometry(w + 0.008, 10 * MM_SCALE, halfD - 0.002),
+      new THREE.BoxGeometry(w + 0.008, lipH, halfD - 0.002),
       plasticMat,
     );
-    bdLipBack.position.set(0, h * 0.5 - 5 * MM_SCALE, -halfD * 0.5 - 0.001);
+    bdLipBack.position.set(0, h * 0.5 - lipH * 0.5, -halfD * 0.5 - 0.001);
     backHalf.add(bdLipBack);
   }
 
@@ -694,11 +699,12 @@ function buildBlurayOrDvdCase(
   frontPivot.add(topWallF, botWallF, rightWallF);
 
   if (isBluray) {
+    const lipH = PHYSICAL_SPECS.mediaHolder.blurayBannerLipHMm * MM_SCALE;
     const bdLipFront = new THREE.Mesh(
-      new THREE.BoxGeometry(w + 0.008, 10 * MM_SCALE, halfD - 0.002),
+      new THREE.BoxGeometry(w + 0.008, lipH, halfD - 0.002),
       plasticMat,
     );
-    bdLipFront.position.set(w * 0.5, h * 0.5 - 5 * MM_SCALE, halfD * 0.5 + 0.001);
+    bdLipFront.position.set(w * 0.5, h * 0.5 - lipH * 0.5, halfD * 0.5 + 0.001);
     frontPivot.add(bdLipFront);
   }
 
@@ -810,10 +816,11 @@ function buildCdJewelCase(
   baseRight.position.set(w * 0.5 - wall * 0.5, 0, -d * 0.5 + backD * 0.5);
   baseGroup.add(baseTop, baseBot, baseLeft, baseRight);
 
-  // Back inlay (137x118 mm) + dual 6.5 mm spine paper strips inside clear case
+  // Back inlay & dual spine paper strips inside clear case
+  const cdLay = PHYSICAL_SPECS.cdJewelLayout;
   const backMat = createPaperMaterial(textures.back, design.finishStyle);
   const backInlay = new THREE.Mesh(
-    new THREE.PlaneGeometry(137 * MM_SCALE, 118 * MM_SCALE),
+    new THREE.PlaneGeometry(cdLay.backInlayWidthMm * MM_SCALE, cdLay.trayHeightMm * MM_SCALE),
     backMat,
   );
   backInlay.rotation.y = Math.PI;
@@ -826,7 +833,7 @@ function buildCdJewelCase(
     [w * 0.5 - wall - 0.003, Math.PI * 0.5],
   ] as const) {
     const spine = new THREE.Mesh(
-      new THREE.PlaneGeometry(spec.spineWidthMm * MM_SCALE, 118 * MM_SCALE),
+      new THREE.PlaneGeometry(spec.spineWidthMm * MM_SCALE, cdLay.trayHeightMm * MM_SCALE),
       spineMat,
     );
     spine.rotation.y = rotY;
@@ -881,10 +888,10 @@ function buildCdJewelCase(
   lidLeftHinge.position.set(wall * 0.5, 0, frontD * 0.5);
   frontPivot.add(lidTop, lidBot, lidRight, lidLeftHinge);
 
-  // Square 120x120mm booklet tucked inside front lid rails
+  // Square booklet tucked inside front lid rails
   const frontMat = createPaperMaterial(textures.front, design.finishStyle);
   const booklet = new THREE.Mesh(
-    new THREE.PlaneGeometry(120 * MM_SCALE, 120 * MM_SCALE),
+    new THREE.PlaneGeometry(cdLay.bookletSizeMm * MM_SCALE, cdLay.bookletSizeMm * MM_SCALE),
     frontMat,
   );
   booklet.position.set(w * 0.53, 0, frontD - wall - 0.004);
@@ -923,20 +930,21 @@ function buildGameCardModel(
   textures: PhysicalModelTextures,
   initialState?: PhysicalModelState,
 ): PhysicalModelHandle {
+  const cardSpec = PHYSICAL_SPECS.gameCard;
   const root = new THREE.Group();
   const cardHolder = new THREE.Group();
   root.add(cardHolder);
 
-  const w = 63 * MM_SCALE * 1.6;
-  const h = 88 * MM_SCALE * 1.6;
-  const r = 4 * MM_SCALE * 1.6;
+  const w = cardSpec.widthMm * MM_SCALE * 1.6;
+  const h = cardSpec.heightMm * MM_SCALE * 1.6;
+  const r = cardSpec.cornerRadiusMm * MM_SCALE * 1.6;
   const shape = createRoundedCardShape(w, h, r);
 
   const coreGeo = new THREE.ExtrudeGeometry(shape, {
-    depth: 1.3 * MM_SCALE * 1.6,
+    depth: cardSpec.thicknessMm * MM_SCALE * 1.6,
     bevelEnabled: true,
-    bevelThickness: 0.25 * MM_SCALE,
-    bevelSize: 0.25 * MM_SCALE,
+    bevelThickness: cardSpec.bevelMm * MM_SCALE,
+    bevelSize: cardSpec.bevelMm * MM_SCALE,
     bevelSegments: 3,
   });
   coreGeo.center();
@@ -1049,7 +1057,7 @@ function buildPapercraftInsertModel(
   } else if (design.mediaHolder === "modular_usb") {
     propObj = buildUsbFlashProp(design);
   } else {
-    const builtDisc = buildOpticalDiscMesh(textures.disc, 26);
+    const builtDisc = buildOpticalDiscMesh(textures.disc, tri.discPropRadiusMm);
     discTopMat = builtDisc.topMaterial;
     propObj = builtDisc.group;
   }
@@ -1105,7 +1113,7 @@ function buildPapercraftInsertModel(
   tabPivot.position.set(outerW, 0, 0);
   rightPivot.add(tabPivot);
 
-  const tabMesh = createTaperedFlapMesh(tabH, tabW, 4.5 * MM_SCALE, thick, cardStockMat);
+  const tabMesh = createTaperedFlapMesh(tabH, tabW, tri.tabTaperMm * MM_SCALE, thick, cardStockMat);
   tabMesh.rotation.z = -Math.PI * 0.5;
   tabPivot.add(tabMesh);
 
@@ -1158,13 +1166,14 @@ function buildStickerSheetModel(
   textures: PhysicalModelTextures,
   initialState?: PhysicalModelState,
 ): PhysicalModelHandle {
+  const stk = PHYSICAL_SPECS.stickerSheet;
   const root = new THREE.Group();
 
   const sheetGroup = new THREE.Group();
   root.add(sheetGroup);
 
-  const pageW = 210 * MM_SCALE * 0.85;
-  const pageH = 297 * MM_SCALE * 0.85;
+  const pageW = stk.pageWidthMm * MM_SCALE * 0.85;
+  const pageH = stk.pageHeightMm * MM_SCALE * 0.85;
   const sheetMat = new THREE.MeshPhysicalMaterial({
     map: textures.stickerSheet,
     roughness: 0.35,
@@ -1180,19 +1189,11 @@ function buildStickerSheetModel(
     clearcoat: 1.0,
     depthWrite: false,
   });
-  const stickerZones = [
-    [17, 24, 84, 38],
-    [109, 24, 84, 38],
-    [17, 70, 84, 38],
-    [109, 70, 84, 38],
-    [17, 116, 176, 68],
-    [17, 192, 176, 68],
-  ];
-  for (const [lx, ly, lw, lh] of stickerZones) {
-    const rw = (lw / 210) * pageW;
-    const rh = (lh / 297) * pageH;
-    const cx = ((lx + lw * 0.5) / 210 - 0.5) * pageW;
-    const cy = (0.5 - (ly + lh * 0.5) / 297) * pageH;
+  for (const zone of stk.zones) {
+    const rw = (zone.wMm / stk.pageWidthMm) * pageW;
+    const rh = (zone.hMm / stk.pageHeightMm) * pageH;
+    const cx = ((zone.xMm + zone.wMm * 0.5) / stk.pageWidthMm - 0.5) * pageW;
+    const cy = (0.5 - (zone.yMm + zone.hMm * 0.5) / stk.pageHeightMm) * pageH;
     const decal = new THREE.Mesh(new THREE.BoxGeometry(rw, rh, 0.018), stickerMat);
     decal.position.set(cx, cy, 0.018);
     sheetGroup.add(decal);
@@ -1219,7 +1220,10 @@ function buildStickerSheetModel(
   microSd.position.set(0, -0.35, 0.25);
   appliedGroup.add(microSd);
 
-  const builtDisc = buildOpticalDiscMesh(textures.disc, 58);
+  const builtDisc = buildOpticalDiscMesh(
+    textures.disc,
+    PHYSICAL_SPECS.mediaHolder.discDiameterMm * 0.5,
+  );
   builtDisc.group.scale.setScalar(0.85);
   builtDisc.group.position.set(1.25, 0, 0);
   appliedGroup.add(builtDisc.group);

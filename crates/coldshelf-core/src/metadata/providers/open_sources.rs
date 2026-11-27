@@ -298,6 +298,173 @@ pub fn parse_pcgamingwiki_cargo_json(
     out
 }
 
+fn clean_wikitext_field(raw: &str) -> String {
+    let mut s = raw.to_owned();
+    // Strip HTML comments
+    while let Some(start) = s.find("<!--") {
+        if let Some(end) = s[start..].find("-->") {
+            s.replace_range(start..start + end + 3, " ");
+        } else {
+            break;
+        }
+    }
+    // Strip MediaWiki templates like {{Ref|...}} or {{Availability/row|...}} if short, keeping simple inner text
+    let mut out = String::with_capacity(s.len());
+    let chars: Vec<char> = s.chars().collect();
+    let mut i = 0usize;
+    while i < chars.len() {
+        if i + 1 < chars.len() && chars[i] == '[' && chars[i + 1] == '[' {
+            if let Some(rel_end) = s[s.char_indices().nth(i).map(|(b, _)| b).unwrap_or(0)..].find("]]") {
+                let start_b = s.char_indices().nth(i).map(|(b, _)| b).unwrap_or(0);
+                let inner = &s[start_b + 2..start_b + rel_end];
+                let display = inner.rsplit('|').next().unwrap_or(inner);
+                out.push_str(display);
+                i += inner.chars().count() + 4;
+                continue;
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out.replace("{{", " ")
+        .replace("}}", " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Parses PCGamingWiki MediaWiki Infobox wikitext (`{{Infobox game ...}}`) into a scored candidate.
+pub fn parse_pcgamingwiki_wikitext_infobox(
+    page_title: &str,
+    wikitext: &str,
+    query: &str,
+) -> Option<MetadataSearchCandidate> {
+    let title = page_title.trim();
+    if title.is_empty() {
+        return None;
+    }
+    let mut steam_id: Option<String> = None;
+    let mut gog_id: Option<String> = None;
+    let mut developer: Option<String> = None;
+    let mut publisher: Option<String> = None;
+    let mut release_year: Option<String> = None;
+    let mut genres: Vec<String> = Vec::new();
+
+    for line in wikitext.lines() {
+        let trimmed = line.trim();
+        let Some(rest) = trimmed.strip_prefix('|') else {
+            continue;
+        };
+        let Some((raw_key, raw_val)) = rest.split_once('=') else {
+            continue;
+        };
+        let key = raw_key.trim().to_ascii_lowercase();
+        let val = clean_wikitext_field(raw_val.trim());
+        if val.is_empty() {
+            continue;
+        }
+        match key.as_str() {
+            "steam appid" | "steam_appid" => {
+                if let Some(first) = val
+                    .split([',', ';', ' '])
+                    .map(str::trim)
+                    .find(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
+                {
+                    if steam_id.is_none() {
+                        steam_id = Some(first.to_owned());
+                    }
+                }
+            }
+            "gogcom id" | "gogcom_id" => {
+                if let Some(first) = val
+                    .split([',', ';', ' '])
+                    .map(str::trim)
+                    .find(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
+                {
+                    if gog_id.is_none() {
+                        gog_id = Some(first.to_owned());
+                    }
+                }
+            }
+            "developers" | "developer" => {
+                if developer.is_none() {
+                    developer = val
+                        .split([',', ';'])
+                        .next()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(ToOwned::to_owned);
+                }
+            }
+            "publishers" | "publisher" => {
+                if publisher.is_none() {
+                    publisher = val
+                        .split([',', ';'])
+                        .next()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(ToOwned::to_owned);
+                }
+            }
+            "released" | "release" => {
+                if release_year.is_none() {
+                    release_year = extract_year_from_date(&val);
+                }
+            }
+            "genres" | "genre" => {
+                if genres.is_empty() {
+                    genres = val
+                        .split([',', ';'])
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .take(4)
+                        .map(ToOwned::to_owned)
+                        .collect();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let confidence = score_candidate(query, title);
+    let cover_url = steam_id.as_ref().map(|id| {
+        format!("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/library_600x900.jpg")
+    });
+    let preview_url = steam_id.as_ref().map(|id| {
+        format!("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/header.jpg")
+    });
+    let hero_url = steam_id.as_ref().map(|id| {
+        format!("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/library_hero.jpg")
+    });
+    let logo_url = steam_id.as_ref().map(|id| {
+        format!("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/logo.png")
+    });
+    let provider_id = if let Some(sid) = steam_id {
+        format!("steam:{sid}")
+    } else if let Some(gid) = gog_id {
+        format!("gog:{gid}")
+    } else {
+        title.to_owned()
+    };
+
+    Some(MetadataSearchCandidate {
+        provider: "pcgamingwiki".to_owned(),
+        provider_id,
+        title: title.to_owned(),
+        release_year,
+        developer,
+        publisher,
+        description: None,
+        genres,
+        cover_url,
+        preview_url,
+        hero_url,
+        logo_url,
+        extra_assets: Vec::new(),
+        confidence,
+    })
+}
+
 /// Parses Lutris Public Keyless API (`https://lutris.net/api/games?search=...&format=json`) JSON.
 pub fn parse_lutris_search_json(json_str: &str, query: &str) -> Vec<MetadataSearchCandidate> {
     let Ok(val) = serde_json::from_str::<serde_json::Value>(json_str) else {
@@ -316,22 +483,44 @@ pub fn parse_lutris_search_json(json_str: &str, query: &str) -> Vec<MetadataSear
         else {
             continue;
         };
-        let id = item
-            .get("id")
-            .and_then(|v| v.as_u64().map(|n| n.to_string()))
-            .or_else(|| {
-                item.get("slug")
-                    .and_then(|v| v.as_str())
-                    .map(ToOwned::to_owned)
-            })
-            .unwrap_or_else(|| title.to_owned());
+        let mut steam_id: Option<String> = None;
+        let mut gog_id: Option<String> = None;
+        if let Some(p_games) = item.get("provider_games").and_then(|v| v.as_array()) {
+            for pg in p_games {
+                let svc = pg.get("service").and_then(|v| v.as_str()).unwrap_or("");
+                let slug = pg.get("slug").and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
+                if !slug.is_empty() && slug.chars().all(|c| c.is_ascii_digit()) {
+                    if svc == "steam" && steam_id.is_none() {
+                        steam_id = Some(slug.to_owned());
+                    } else if svc == "gog" && gog_id.is_none() {
+                        gog_id = Some(slug.to_owned());
+                    }
+                }
+            }
+        }
+
+        let id = if let Some(ref sid) = steam_id {
+            format!("steam:{sid}")
+        } else if let Some(ref gid) = gog_id {
+            format!("gog:{gid}")
+        } else {
+            item.get("id")
+                .and_then(|v| v.as_u64().map(|n| n.to_string()))
+                .or_else(|| {
+                    item.get("slug")
+                        .and_then(|v| v.as_str())
+                        .map(ToOwned::to_owned)
+                })
+                .unwrap_or_else(|| title.to_owned())
+        };
         let confidence = score_candidate(query, title);
         let cover_url = item
             .get("coverart")
             .and_then(|v| v.as_str())
             .and_then(normalize_url);
         let hero_url = item
-            .get("banner")
+            .get("banner_url")
+            .or_else(|| item.get("banner"))
             .and_then(|v| v.as_str())
             .and_then(normalize_url);
         let release_year = item.get("year").and_then(|v| {
@@ -439,28 +628,97 @@ pub fn search_lutris(
     parse_lutris_search_json(&body, trimmed)
 }
 
-/// Queries the keyless PCGamingWiki Cargo API (`Infobox_game`).
+/// Queries the keyless PCGamingWiki MediaWiki Search + Infobox wikitext API (`action=query`).
 pub fn search_pcgamingwiki(
     client: &reqwest::blocking::Client,
     query: &str,
 ) -> Vec<MetadataSearchCandidate> {
-    let safe_where: String = query
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == ' ')
-        .collect();
-    let trimmed = safe_where.trim();
+    let trimmed = query.trim();
     if trimmed.is_empty() {
         return Vec::new();
     }
-    let where_clause = format!("_pageName LIKE '%{trimmed}%'");
-    let url = format!(
-        "https://www.pcgamingwiki.com/w/api.php?action=cargoquery&tables=Infobox_game&fields=_pageName%3DTitle,Cover_URL,Developers,Publishers,Released,Steam_AppID,GOGcom_ID&where={}&limit=6&format=json",
-        percent_encode(&where_clause)
+    let search_url = format!(
+        "https://www.pcgamingwiki.com/w/api.php?action=query&list=search&srsearch={}&srlimit=4&format=json",
+        percent_encode(trimmed)
     );
-    let Ok(body) = client.get(&url).send().and_then(|r| r.text()) else {
+    let Some(search_body) = client
+        .get(&search_url)
+        .send()
+        .ok()
+        .filter(|r| r.status().is_success())
+        .and_then(|r| r.text().ok())
+    else {
         return Vec::new();
     };
-    parse_pcgamingwiki_cargo_json(&body, query)
+    let Ok(s_val) = serde_json::from_str::<serde_json::Value>(&search_body) else {
+        return Vec::new();
+    };
+    let Some(hits) = s_val
+        .get("query")
+        .and_then(|q| q.get("search"))
+        .and_then(|v| v.as_array())
+    else {
+        return Vec::new();
+    };
+
+    let candidate_titles: Vec<String> = hits
+        .iter()
+        .filter_map(|h| h.get("title").and_then(|v| v.as_str()).map(str::trim))
+        .filter(|t| !t.is_empty() && score_candidate(trimmed, t) >= 0.55)
+        .take(3)
+        .map(ToOwned::to_owned)
+        .collect();
+    if candidate_titles.is_empty() {
+        return Vec::new();
+    }
+
+    let joined_titles = candidate_titles.join("|");
+    let rev_url = format!(
+        "https://www.pcgamingwiki.com/w/api.php?action=query&prop=revisions&rvprop=content&rvslots=main&rvsection=0&titles={}&format=json",
+        percent_encode(&joined_titles)
+    );
+    let Some(rev_body) = client
+        .get(&rev_url)
+        .send()
+        .ok()
+        .filter(|r| r.status().is_success())
+        .and_then(|r| r.text().ok())
+    else {
+        return Vec::new();
+    };
+    let Ok(r_val) = serde_json::from_str::<serde_json::Value>(&rev_body) else {
+        return Vec::new();
+    };
+    let Some(pages) = r_val
+        .get("query")
+        .and_then(|q| q.get("pages"))
+        .and_then(|v| v.as_object())
+    else {
+        return Vec::new();
+    };
+
+    let mut out = Vec::new();
+    for page in pages.values() {
+        let Some(page_title) = page.get("title").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let Some(wikitext) = page
+            .get("revisions")
+            .and_then(|v| v.as_array())
+            .and_then(|a| a.first())
+            .and_then(|r| r.get("slots"))
+            .and_then(|s| s.get("main"))
+            .and_then(|m| m.get("*").or_else(|| m.get("content")))
+            .and_then(|v| v.as_str())
+        else {
+            continue;
+        };
+        if let Some(cand) = parse_pcgamingwiki_wikitext_infobox(page_title, wikitext, trimmed) {
+            out.push(cand);
+        }
+    }
+    out.sort_by(|a, b| b.confidence.total_cmp(&a.confidence));
+    out
 }
 
 /// Optional keyless Wikipedia search + REST summary fallback strictly gated by `MIN_MATCH_CONFIDENCE`.

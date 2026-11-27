@@ -12,8 +12,10 @@ import type {
   BoxArtExportRequest,
   BoxArtExportResult,
   BoxArtPalette,
+  BoxArtScene,
   CachedMediaAssetDto,
   CatalogStats,
+  ClearMetadataCacheResult,
   DeleteShelfArchiveResult,
   ExtraFileEntry,
   ExtraPreviewDto,
@@ -26,12 +28,14 @@ import type {
   MediaAssetOption,
   MetadataSearchCandidate,
   OAuthConfigUrls,
+  PhysicalSpecsCatalog,
   PrintCaseRequest,
   PrintCaseResult,
   QrMatrixDto,
   RestoreJobRequest,
   RestoreTargetSuggestion,
   SavedPrintDesign,
+  SceneBuildOptions,
   ShelfHealthReport,
   ShelfRepairReport,
   StlExportRequest,
@@ -47,7 +51,6 @@ import type {
   VaultSummary,
   VerifyReport,
 } from "./generated/ipc-types";
-import { mockIpc } from "./ipcMocks";
 
 export { PHYSICAL_SPECS } from "./generated/ipc-types";
 export type * from "./generated/ipc-types";
@@ -56,6 +59,31 @@ declare global {
   interface Window {
     __TAURI_INTERNALS__?: unknown;
   }
+}
+
+export class IpcBridgeUnavailableError extends Error {
+  readonly command: string;
+
+  constructor(command: string) {
+    super(`ColdShelf native IPC bridge unavailable for command '${command}'.`);
+    this.name = "IpcBridgeUnavailableError";
+    this.command = command;
+  }
+}
+
+async function invokeOrDevMock<T>(
+  command: string,
+  args: Record<string, unknown> | undefined,
+  devFallback: (mock: typeof import("../test/ipcMocks").mockIpc) => T | Promise<T>,
+): Promise<T> {
+  if (isTauriRuntime()) {
+    return invoke<T>(command, args);
+  }
+  if (import.meta.env.DEV || import.meta.env.MODE === "test") {
+    const { mockIpc } = await import("../test/ipcMocks");
+    return devFallback(mockIpc);
+  }
+  throw new IpcBridgeUnavailableError(command);
 }
 
 // ============================================================================
@@ -165,114 +193,92 @@ export const DEFAULT_STORE_PRIORITY_ORDER: StoreKind[] = [
 // ============================================================================
 
 export async function getAppInfo(): Promise<AppInfo> {
-  return isTauriRuntime() ? invoke<AppInfo>("get_app_info") : mockIpc.getAppInfo();
+  return invokeOrDevMock("get_app_info", undefined, (m) => m.getAppInfo());
 }
 
 export async function getSettings(): Promise<AppSettings> {
-  return isTauriRuntime() ? invoke<AppSettings>("get_settings") : mockIpc.getSettings();
+  return invokeOrDevMock("get_settings", undefined, (m) => m.getSettings());
 }
 
 export async function saveSettings(settings: AppSettings): Promise<AppSettings> {
-  return isTauriRuntime()
-    ? invoke<AppSettings>("save_settings", { settings })
-    : mockIpc.saveSettings(settings);
+  return invokeOrDevMock("save_settings", { settings }, (m) => m.saveSettings(settings));
 }
 
 export async function getUnifiedLibrary(): Promise<UnifiedGameEntry[]> {
-  return isTauriRuntime()
-    ? invoke<UnifiedGameEntry[]>("get_unified_library")
-    : mockIpc.getUnifiedLibrary();
+  return invokeOrDevMock("get_unified_library", undefined, (m) => m.getUnifiedLibrary());
 }
 
 export async function getGroupedLibrary(): Promise<GroupedGameEntry[]> {
-  return isTauriRuntime()
-    ? invoke<GroupedGameEntry[]>("get_grouped_library_cmd")
-    : mockIpc.getGroupedLibrary();
+  return invokeOrDevMock("get_grouped_library_cmd", undefined, (m) => m.getGroupedLibrary());
 }
 
 export async function unmergeDuplicateCopy(gameKey: string): Promise<string[]> {
-  return isTauriRuntime()
-    ? invoke<string[]>("unmerge_duplicate_copy_cmd", { gameKey })
-    : mockIpc.unmergeDuplicateCopy(gameKey);
+  return invokeOrDevMock("unmerge_duplicate_copy_cmd", { gameKey }, (m) =>
+    m.unmergeDuplicateCopy(gameKey),
+  );
 }
 
 export async function resetDedupExclusions(): Promise<number> {
-  return isTauriRuntime()
-    ? invoke<number>("reset_dedup_exclusions_cmd")
-    : mockIpc.resetDedupExclusions();
+  return invokeOrDevMock("reset_dedup_exclusions_cmd", undefined, (m) =>
+    m.resetDedupExclusions(),
+  );
 }
 
 export async function listDedupExclusions(): Promise<string[]> {
-  return isTauriRuntime()
-    ? invoke<string[]>("list_dedup_exclusions_cmd")
-    : mockIpc.listDedupExclusions();
+  return invokeOrDevMock("list_dedup_exclusions_cmd", undefined, (m) =>
+    m.listDedupExclusions(),
+  );
 }
 
 export async function addManualGame(spec: ManualGameSpec): Promise<GameEntry> {
-  return isTauriRuntime()
-    ? invoke<GameEntry>("add_manual_game", { spec })
-    : mockIpc.addManualGame(spec);
+  return invokeOrDevMock("add_manual_game", { spec }, (m) => m.addManualGame(spec));
 }
 
 export async function recommendBestFit(
   gamePath: string,
   compressionLevel: number,
 ): Promise<BestFitRecommendation> {
-  return isTauriRuntime()
-    ? invoke<BestFitRecommendation>("recommend_best_fit_cmd", { gamePath, compressionLevel })
-    : mockIpc.recommendBestFit();
+  return invokeOrDevMock(
+    "recommend_best_fit_cmd",
+    { gamePath, compressionLevel },
+    (m) => m.recommendBestFit(),
+  );
 }
 
 export async function listStorageDevices(): Promise<StorageDeviceDto[]> {
-  return isTauriRuntime()
-    ? invoke<StorageDeviceDto[]>("list_storage_devices")
-    : mockIpc.listStorageDevices();
+  return invokeOrDevMock("list_storage_devices", undefined, (m) => m.listStorageDevices());
 }
 
 export async function inspectColdShelfMedia(path: string): Promise<ArchiveManifest> {
-  return isTauriRuntime()
-    ? invoke<ArchiveManifest>("inspect_coldshelf_media", { path })
-    : mockIpc.inspectColdShelfMedia();
+  return invokeOrDevMock("inspect_coldshelf_media", { path }, (m) => m.inspectColdShelfMedia());
 }
 
 export async function verifyArchive(path: string): Promise<VerifyReport> {
-  return isTauriRuntime()
-    ? invoke<VerifyReport>("verify_archive_cmd", { path })
-    : mockIpc.verifyArchive();
+  return invokeOrDevMock("verify_archive_cmd", { path }, (m) => m.verifyArchive());
 }
 
 export async function startArchiveJob(request: ArchiveJobRequest): Promise<JobStartedDto> {
-  return isTauriRuntime()
-    ? invoke<JobStartedDto>("start_archive_job", { request })
-    : mockIpc.startArchiveJob();
+  return invokeOrDevMock("start_archive_job", { request }, (m) => m.startArchiveJob());
 }
 
 export async function startRestoreJob(request: RestoreJobRequest): Promise<JobStartedDto> {
-  return isTauriRuntime()
-    ? invoke<JobStartedDto>("start_restore_job", { request })
-    : mockIpc.startRestoreJob();
+  return invokeOrDevMock("start_restore_job", { request }, (m) => m.startRestoreJob());
 }
 
 export async function confirmVolumeSwap(jobId: string, volumePath: string): Promise<void> {
-  if (isTauriRuntime()) {
-    return invoke<void>("confirm_volume_swap", { jobId, volumePath });
-  }
+  return invokeOrDevMock("confirm_volume_swap", { jobId, volumePath }, () => undefined);
 }
 
 export async function cancelJob(jobId: string): Promise<void> {
-  if (isTauriRuntime()) {
-    return invoke<void>("cancel_job", { jobId });
-  }
+  return invokeOrDevMock("cancel_job", { jobId }, () => undefined);
 }
 
 export async function getOAuthUrls(): Promise<OAuthConfigUrls> {
-  return isTauriRuntime() ? invoke<OAuthConfigUrls>("get_oauth_urls") : mockIpc.getOAuthUrls();
+  return invokeOrDevMock("get_oauth_urls", undefined, (m) => m.getOAuthUrls());
 }
 
 export async function startStoreWebviewLogin(store: StoreKind): Promise<void> {
-  if (isTauriRuntime()) {
-    return invoke<void>("start_store_webview_login_cmd", { store });
-  }
+  return invokeOrDevMock("start_store_webview_login_cmd", { store }, () => undefined);
 }
 
 export async function linkSteamAccount(
@@ -291,29 +297,23 @@ export async function linkEpicAccount(authCode: string): Promise<LinkedAccountIn
 }
 
 export async function syncSingleAccount(store: StoreKind): Promise<LinkedAccountInfo> {
-  return isTauriRuntime()
-    ? invoke<LinkedAccountInfo>("sync_single_account_cmd", { store })
-    : mockIpc.syncSingleAccount(store);
+  return invokeOrDevMock("sync_single_account_cmd", { store }, (m) => m.syncSingleAccount(store));
 }
 
 export async function syncAllAccounts(): Promise<LinkedAccountInfo[]> {
-  return isTauriRuntime() ? invoke<LinkedAccountInfo[]>("sync_all_accounts") : [];
+  return invokeOrDevMock("sync_all_accounts", undefined, () => []);
 }
 
 export async function unlinkAccount(store: StoreKind): Promise<void> {
-  if (isTauriRuntime()) {
-    return invoke<void>("unlink_account", { store });
-  }
+  return invokeOrDevMock("unlink_account", { store }, () => undefined);
 }
 
 export async function saveSteamGridDbKey(apiKey: string): Promise<boolean> {
-  return isTauriRuntime()
-    ? invoke<boolean>("save_steamgriddb_key", { apiKey })
-    : Boolean(apiKey.trim());
+  return invokeOrDevMock("save_steamgriddb_key", { apiKey }, () => Boolean(apiKey.trim()));
 }
 
 export async function hasSteamGridDbKey(): Promise<boolean> {
-  return isTauriRuntime() ? invoke<boolean>("has_steamgriddb_key_cmd") : false;
+  return invokeOrDevMock("has_steamgriddb_key_cmd", undefined, () => false);
 }
 
 export async function fetchGameArtwork(
@@ -321,65 +321,81 @@ export async function fetchGameArtwork(
   store: StoreKind,
   appId: string,
 ): Promise<ArtworkBundle> {
-  return isTauriRuntime()
-    ? invoke<ArtworkBundle>("fetch_game_artwork_cmd", { title, store, appId })
-    : mockIpc.fetchGameArtwork(title);
+  return invokeOrDevMock("fetch_game_artwork_cmd", { title, store, appId }, (m) =>
+    m.fetchGameArtwork(title),
+  );
 }
 
 export async function generateCasePdf(request: PrintCaseRequest): Promise<PrintCaseResult> {
-  return isTauriRuntime()
-    ? invoke<PrintCaseResult>("generate_case_pdf_cmd", { request })
-    : mockIpc.generateCasePdf(request);
+  return invokeOrDevMock("generate_case_pdf_cmd", { request }, (m) => m.generateCasePdf(request));
 }
 
 export async function defaultPrintOutputDir(): Promise<string> {
-  return isTauriRuntime()
-    ? invoke<string>("default_print_output_dir_cmd")
-    : "Documents/ColdShelf/PrintStudio";
+  return invokeOrDevMock(
+    "default_print_output_dir_cmd",
+    undefined,
+    () => "Documents/ColdShelf/PrintStudio",
+  );
 }
 
 export async function nextCatalogNumber(): Promise<string> {
-  return isTauriRuntime() ? invoke<string>("next_catalog_number_cmd") : "#001";
+  return invokeOrDevMock("next_catalog_number_cmd", undefined, () => "#001");
 }
 
 export async function extractBoxArtPalette(imagePath: string): Promise<BoxArtPalette> {
-  return isTauriRuntime()
-    ? invoke<BoxArtPalette>("extract_box_art_palette_cmd", { imagePath })
-    : mockIpc.extractBoxArtPalette();
+  return invokeOrDevMock("extract_box_art_palette_cmd", { imagePath }, (m) =>
+    m.extractBoxArtPalette(),
+  );
 }
 
 export async function generateQrMatrix(payload: string): Promise<QrMatrixDto> {
-  return isTauriRuntime()
-    ? invoke<QrMatrixDto>("generate_qr_matrix_cmd", { payload })
-    : mockIpc.generateQrMatrix();
+  return invokeOrDevMock("generate_qr_matrix_cmd", { payload }, (m) => m.generateQrMatrix());
+}
+
+export async function buildBoxArtScene(
+  design: BoxArtDesign,
+  includePrintMarks: boolean,
+  options?: SceneBuildOptions | null,
+): Promise<BoxArtScene> {
+  return invokeOrDevMock(
+    "build_box_art_scene_cmd",
+    {
+      design,
+      includePrintMarks,
+      options: options ?? null,
+    },
+    (m) => m.buildBoxArtScene(design, includePrintMarks, options),
+  );
+}
+
+export async function getPhysicalSpecs(): Promise<PhysicalSpecsCatalog> {
+  return invokeOrDevMock("get_physical_specs_cmd", undefined, (m) => m.getPhysicalSpecs());
 }
 
 export async function savePrintDesign(
   design: BoxArtDesign,
   pdfPath?: string | null,
 ): Promise<SavedPrintDesign> {
-  return isTauriRuntime()
-    ? invoke<SavedPrintDesign>("save_print_design_cmd", {
-        design,
-        pdfPath: pdfPath ?? null,
-      })
-    : mockIpc.savePrintDesign(design, pdfPath);
+  return invokeOrDevMock(
+    "save_print_design_cmd",
+    {
+      design,
+      pdfPath: pdfPath ?? null,
+    },
+    (m) => m.savePrintDesign(design, pdfPath),
+  );
 }
 
 export async function listSavedPrintDesigns(): Promise<SavedPrintDesign[]> {
-  return isTauriRuntime() ? invoke<SavedPrintDesign[]>("list_saved_print_designs_cmd") : [];
+  return invokeOrDevMock("list_saved_print_designs_cmd", undefined, () => []);
 }
 
 export async function deletePrintDesign(designId: string): Promise<boolean> {
-  return isTauriRuntime()
-    ? invoke<boolean>("delete_print_design_cmd", { designId })
-    : true;
+  return invokeOrDevMock("delete_print_design_cmd", { designId }, () => true);
 }
 
 export async function exportBoxArtPdf(request: BoxArtExportRequest): Promise<BoxArtExportResult> {
-  return isTauriRuntime()
-    ? invoke<BoxArtExportResult>("export_box_art_pdf_cmd", { request })
-    : mockIpc.exportBoxArtPdf(request);
+  return invokeOrDevMock("export_box_art_pdf_cmd", { request }, (m) => m.exportBoxArtPdf(request));
 }
 
 export async function saveStudioSnapshotPng(
@@ -387,30 +403,35 @@ export async function saveStudioSnapshotPng(
   pngBase64: string,
   outputDir?: string | null,
 ): Promise<StudioSnapshotResult> {
-  return isTauriRuntime()
-    ? invoke<StudioSnapshotResult>("save_studio_snapshot_png_cmd", {
-        fileName,
-        pngBase64,
-        outputDir: outputDir ?? null,
-      })
-    : mockIpc.saveStudioSnapshotPng(fileName, outputDir);
+  return invokeOrDevMock(
+    "save_studio_snapshot_png_cmd",
+    {
+      fileName,
+      pngBase64,
+      outputDir: outputDir ?? null,
+    },
+    (m) => m.saveStudioSnapshotPng(fileName, outputDir),
+  );
 }
 
 export async function exportCaseStl(request: StlExportRequest): Promise<StlExportResult> {
-  return isTauriRuntime()
-    ? invoke<StlExportResult>("export_case_stl_cmd", { request })
-    : mockIpc.exportCaseStl(request);
+  return invokeOrDevMock("export_case_stl_cmd", { request }, (m) => m.exportCaseStl(request));
 }
 
 export async function openPathInOs(path: string): Promise<void> {
-  if (isTauriRuntime()) {
-    return invoke<void>("open_path_in_os_cmd", { path });
-  }
+  return invokeOrDevMock("open_path_in_os_cmd", { path }, () => undefined);
 }
 
 export async function revealPathInFolder(path: string): Promise<void> {
+  return invokeOrDevMock("reveal_path_in_folder_cmd", { path }, () => undefined);
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
   if (isTauriRuntime()) {
-    return invoke<void>("reveal_path_in_folder_cmd", { path });
+    return invoke<void>("open_external_url_cmd", { url });
+  }
+  if (typeof window !== "undefined" && /^https:\/\//i.test(url)) {
+    window.open(url, "_blank", "noopener,noreferrer");
   }
 }
 
@@ -420,14 +441,16 @@ export async function resolveSingleGameMetadata(
   storeAppId: string,
   installPath?: string | null,
 ): Promise<GameRichMetadata> {
-  return isTauriRuntime()
-    ? invoke<GameRichMetadata>("resolve_single_game_metadata_cmd", {
-        title,
-        store,
-        storeAppId,
-        installPath: installPath ?? null,
-      })
-    : mockIpc.resolveSingleGameMetadata(title, store, storeAppId);
+  return invokeOrDevMock(
+    "resolve_single_game_metadata_cmd",
+    {
+      title,
+      store,
+      storeAppId,
+      installPath: installPath ?? null,
+    },
+    (m) => m.resolveSingleGameMetadata(title, store, storeAppId),
+  );
 }
 
 export async function previewSyncBack(
@@ -435,13 +458,15 @@ export async function previewSyncBack(
   archiveVol1Dir: string,
   liveBuildVersion?: string,
 ): Promise<SyncBackPlan> {
-  return isTauriRuntime()
-    ? invoke<SyncBackPlan>("preview_sync_back_cmd", {
-        installedDir,
-        archiveVol1Dir,
-        liveBuildVersion: liveBuildVersion ?? null,
-      })
-    : mockIpc.previewSyncBack(installedDir, archiveVol1Dir, liveBuildVersion);
+  return invokeOrDevMock(
+    "preview_sync_back_cmd",
+    {
+      installedDir,
+      archiveVol1Dir,
+      liveBuildVersion: liveBuildVersion ?? null,
+    },
+    (m) => m.previewSyncBack(installedDir, archiveVol1Dir, liveBuildVersion),
+  );
 }
 
 export async function runSyncBack(
@@ -450,56 +475,54 @@ export async function runSyncBack(
   compressionLevel: number,
   parityRedundancyPct?: number,
 ): Promise<SyncBackResult> {
-  return isTauriRuntime()
-    ? invoke<SyncBackResult>("run_sync_back_cmd", {
-        game,
-        archiveVol1Dir,
-        compressionLevel,
-        parityRedundancyPct: parityRedundancyPct ?? null,
-      })
-    : mockIpc.runSyncBack(archiveVol1Dir);
+  return invokeOrDevMock(
+    "run_sync_back_cmd",
+    {
+      game,
+      archiveVol1Dir,
+      compressionLevel,
+      parityRedundancyPct: parityRedundancyPct ?? null,
+    },
+    (m) => m.runSyncBack(archiveVol1Dir),
+  );
 }
 
 export async function scanShelfHealth(volumeDir: string): Promise<ShelfHealthReport> {
-  return isTauriRuntime()
-    ? invoke<ShelfHealthReport>("scan_shelf_health_cmd", { volumeDir })
-    : mockIpc.scanShelfHealth(volumeDir);
+  return invokeOrDevMock("scan_shelf_health_cmd", { volumeDir }, (m) =>
+    m.scanShelfHealth(volumeDir),
+  );
 }
 
 export async function repairShelfVolume(volumeDir: string): Promise<ShelfRepairReport> {
-  return isTauriRuntime()
-    ? invoke<ShelfRepairReport>("repair_shelf_volume_cmd", { volumeDir })
-    : mockIpc.repairShelfVolume(volumeDir);
+  return invokeOrDevMock("repair_shelf_volume_cmd", { volumeDir }, (m) =>
+    m.repairShelfVolume(volumeDir),
+  );
 }
 
 export async function getCatalogStats(): Promise<CatalogStats> {
-  return isTauriRuntime()
-    ? invoke<CatalogStats>("get_catalog_stats_cmd")
-    : mockIpc.getCatalogStats();
+  return invokeOrDevMock("get_catalog_stats_cmd", undefined, (m) => m.getCatalogStats());
 }
 
 export async function listArchiveExtras(volumeOnePath: string): Promise<ExtraFileEntry[]> {
-  return isTauriRuntime()
-    ? invoke<ExtraFileEntry[]>("list_archive_extras_cmd", { volumeOnePath })
-    : [];
+  return invokeOrDevMock("list_archive_extras_cmd", { volumeOnePath }, () => []);
 }
 
 export async function readArchiveExtraPreview(
   volumeOnePath: string,
   relativePath: string,
 ): Promise<ExtraPreviewDto> {
-  return isTauriRuntime()
-    ? invoke<ExtraPreviewDto>("read_archive_extra_preview_cmd", {
-        volumeOnePath,
-        relativePath,
-      })
-    : mockIpc.readArchiveExtraPreview(relativePath);
+  return invokeOrDevMock(
+    "read_archive_extra_preview_cmd",
+    {
+      volumeOnePath,
+      relativePath,
+    },
+    (m) => m.readArchiveExtraPreview(relativePath),
+  );
 }
 
 export async function readLocalImageDataUrl(path: string): Promise<string | null> {
-  return isTauriRuntime()
-    ? invoke<string | null>("read_local_image_data_url_cmd", { path })
-    : null;
+  return invokeOrDevMock("read_local_image_data_url_cmd", { path }, () => null);
 }
 
 export async function planVaultBundles(
@@ -507,60 +530,70 @@ export async function planVaultBundles(
   anchorGameKey: string | null,
   compressionLevel: number,
 ): Promise<VaultBundlePlan> {
-  return isTauriRuntime()
-    ? invoke<VaultBundlePlan>("plan_vault_bundles_cmd", {
-        targetMountPath,
-        anchorGameKey,
-        compressionLevel,
-      })
-    : mockIpc.planVaultBundles(targetMountPath, anchorGameKey);
+  return invokeOrDevMock(
+    "plan_vault_bundles_cmd",
+    {
+      targetMountPath,
+      anchorGameKey,
+      compressionLevel,
+    },
+    (m) => m.planVaultBundles(targetMountPath, anchorGameKey),
+  );
 }
 
 export async function startVaultArchiveJob(
   request: VaultArchiveJobRequest,
 ): Promise<JobStartedDto> {
-  return isTauriRuntime()
-    ? invoke<JobStartedDto>("start_vault_archive_job", { request })
-    : mockIpc.startVaultArchiveJob();
+  return invokeOrDevMock("start_vault_archive_job", { request }, (m) => m.startVaultArchiveJob());
 }
 
 export async function inspectColdShelfVault(path: string): Promise<VaultSummary> {
-  return isTauriRuntime()
-    ? invoke<VaultSummary>("inspect_coldshelf_vault_cmd", { path })
-    : mockIpc.inspectColdShelfVault(path);
+  return invokeOrDevMock("inspect_coldshelf_vault_cmd", { path }, (m) =>
+    m.inspectColdShelfVault(path),
+  );
 }
 
 export async function getGameMetadata(gameKey: string): Promise<GameRichMetadata | null> {
-  return isTauriRuntime()
-    ? invoke<GameRichMetadata | null>("get_game_metadata_cmd", { gameKey })
-    : null;
+  return invokeOrDevMock("get_game_metadata_cmd", { gameKey }, () => null);
 }
 
 export async function startMetadataEnrichment(forceRefresh = false): Promise<number> {
-  return isTauriRuntime()
-    ? invoke<number>("start_metadata_enrichment_cmd", { forceRefresh })
-    : 0;
+  return invokeOrDevMock("start_metadata_enrichment_cmd", { forceRefresh }, () => 0);
+}
+
+export async function clearMetadataCache(
+  includeLocked = true,
+): Promise<ClearMetadataCacheResult> {
+  return invokeOrDevMock(
+    "clear_metadata_cache_cmd",
+    { includeLocked },
+    () => ({ deletedRows: 0, clearedFiles: 0 }),
+  );
 }
 
 export async function searchMetadataCandidates(
   query: string,
   store?: StoreKind | null,
 ): Promise<MetadataSearchCandidate[]> {
-  return isTauriRuntime()
-    ? invoke<MetadataSearchCandidate[]>("search_metadata_candidates_cmd", {
-        query,
-        store: store ?? null,
-      })
-    : [];
+  return invokeOrDevMock(
+    "search_metadata_candidates_cmd",
+    {
+      query,
+      store: store ?? null,
+    },
+    () => [],
+  );
 }
 
 export async function applyMetadataMatch(
   gameKey: string,
   candidate: MetadataSearchCandidate,
 ): Promise<GameRichMetadata> {
-  return isTauriRuntime()
-    ? invoke<GameRichMetadata>("apply_metadata_match_cmd", { gameKey, candidate })
-    : mockIpc.applyMetadataMatch(gameKey, candidate);
+  return invokeOrDevMock(
+    "apply_metadata_match_cmd",
+    { gameKey, candidate },
+    (m) => m.applyMetadataMatch(gameKey, candidate),
+  );
 }
 
 export async function logFrontendError(
@@ -587,14 +620,16 @@ export async function resolveRestoreTarget(
   gameTitle: string,
   requiredBytes?: number | null,
 ): Promise<RestoreTargetSuggestion> {
-  return isTauriRuntime()
-    ? invoke<RestoreTargetSuggestion>("resolve_restore_target_cmd", {
-        store,
-        originalInstallDir,
-        gameTitle,
-        requiredBytes: requiredBytes ?? null,
-      })
-    : mockIpc.resolveRestoreTarget(store, originalInstallDir, gameTitle);
+  return invokeOrDevMock(
+    "resolve_restore_target_cmd",
+    {
+      store,
+      originalInstallDir,
+      gameTitle,
+      requiredBytes: requiredBytes ?? null,
+    },
+    (m) => m.resolveRestoreTarget(store, originalInstallDir, gameTitle),
+  );
 }
 
 export async function fetchGameMediaGallery(
@@ -603,14 +638,16 @@ export async function fetchGameMediaGallery(
   storeAppId: string,
   installPath?: string | null,
 ): Promise<MediaAssetOption[]> {
-  return isTauriRuntime()
-    ? invoke<MediaAssetOption[]>("fetch_game_media_gallery_cmd", {
-        title,
-        store,
-        storeAppId,
-        installPath: installPath ?? null,
-      })
-    : [];
+  return invokeOrDevMock(
+    "fetch_game_media_gallery_cmd",
+    {
+      title,
+      store,
+      storeAppId,
+      installPath: installPath ?? null,
+    },
+    () => [],
+  );
 }
 
 export async function cacheRemoteMediaAsset(
@@ -618,13 +655,15 @@ export async function cacheRemoteMediaAsset(
   url: string,
   slotHint: string,
 ): Promise<CachedMediaAssetDto> {
-  return isTauriRuntime()
-    ? invoke<CachedMediaAssetDto>("cache_remote_media_asset_cmd", {
-        gameKey,
-        url,
-        slotHint,
-      })
-    : mockIpc.cacheRemoteMediaAsset(url);
+  return invokeOrDevMock(
+    "cache_remote_media_asset_cmd",
+    {
+      gameKey,
+      url,
+      slotHint,
+    },
+    (m) => m.cacheRemoteMediaAsset(url),
+  );
 }
 
 export async function saveUploadedMediaAsset(
@@ -632,13 +671,15 @@ export async function saveUploadedMediaAsset(
   fileName: string,
   base64Data: string,
 ): Promise<CachedMediaAssetDto> {
-  return isTauriRuntime()
-    ? invoke<CachedMediaAssetDto>("save_uploaded_media_asset_cmd", {
-        gameKey,
-        fileName,
-        base64Data,
-      })
-    : mockIpc.saveUploadedMediaAsset(fileName, base64Data);
+  return invokeOrDevMock(
+    "save_uploaded_media_asset_cmd",
+    {
+      gameKey,
+      fileName,
+      base64Data,
+    },
+    (m) => m.saveUploadedMediaAsset(fileName, base64Data),
+  );
 }
 
 export async function setGameArtworkSlot(
@@ -646,37 +687,43 @@ export async function setGameArtworkSlot(
   slot: ArtworkSlot,
   localPath: string,
 ): Promise<GameRichMetadata> {
-  return isTauriRuntime()
-    ? invoke<GameRichMetadata>("set_game_artwork_slot_cmd", {
-        gameKey,
-        slot,
-        localPath,
-      })
-    : mockIpc.setGameArtworkSlot(gameKey, slot, localPath);
+  return invokeOrDevMock(
+    "set_game_artwork_slot_cmd",
+    {
+      gameKey,
+      slot,
+      localPath,
+    },
+    (m) => m.setGameArtworkSlot(gameKey, slot, localPath),
+  );
 }
 
 export async function deleteShelfArchive(
   archiveId: string,
   deleteFilesOnStorage: boolean,
 ): Promise<DeleteShelfArchiveResult> {
-  return isTauriRuntime()
-    ? invoke<DeleteShelfArchiveResult>("delete_shelf_archive_cmd", {
-        archiveId,
-        deleteFilesOnStorage,
-      })
-    : mockIpc.deleteShelfArchive(archiveId, deleteFilesOnStorage);
+  return invokeOrDevMock(
+    "delete_shelf_archive_cmd",
+    {
+      archiveId,
+      deleteFilesOnStorage,
+    },
+    (m) => m.deleteShelfArchive(archiveId, deleteFilesOnStorage),
+  );
 }
 
 export async function deleteArchiveFromStorage(
   archivePath: string,
   archiveId?: string | null,
 ): Promise<DeleteShelfArchiveResult> {
-  return isTauriRuntime()
-    ? invoke<DeleteShelfArchiveResult>("delete_archive_from_storage_cmd", {
-        archivePath,
-        archiveId: archiveId ?? null,
-      })
-    : mockIpc.deleteArchiveFromStorage(archivePath, archiveId);
+  return invokeOrDevMock(
+    "delete_archive_from_storage_cmd",
+    {
+      archivePath,
+      archiveId: archiveId ?? null,
+    },
+    (m) => m.deleteArchiveFromStorage(archivePath, archiveId),
+  );
 }
 
 export async function subscribeEvent<T>(

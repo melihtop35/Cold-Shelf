@@ -16,6 +16,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import {
+  buildBoxArtScene,
   saveStudioSnapshotPng,
   type BoxArtDesign,
   type QrMatrixDto,
@@ -23,13 +24,9 @@ import {
 } from "../../types/ipc";
 import {
   loadHtmlImage,
-  renderBackCanvas,
-  renderDiscCanvas,
-  renderFrontCanvas,
-  renderPapercraftTrayCanvas,
-  renderSpineCanvas,
-  renderStickerSheetCanvas,
-  type LoadedSlotImages,
+  rasterizeScenePanelToCanvas,
+  type NaturalSizeMap,
+  type SlotUrlMap,
 } from "./boxArtTextureRenderer";
 import {
   applyLightingPresetToScene,
@@ -42,7 +39,6 @@ import {
   type PhysicalModelState,
   type PhysicalModelTextures,
 } from "./physicalModels3d";
-import { getTemplateGeometry } from "./templates";
 
 export interface BoxArt3DViewerProps {
   design: BoxArtDesign;
@@ -430,7 +426,7 @@ export function BoxArt3DViewer({
 
     const timer = window.setTimeout(() => {
       void (async () => {
-        const [cover, hero, logo, backBg, spine, disc, s0, s1, s2] = await Promise.all([
+        const loadedImgs = await Promise.all([
           loadHtmlImage(coverUrl),
           loadHtmlImage(heroUrl),
           loadHtmlImage(logoUrl),
@@ -443,17 +439,75 @@ export function BoxArt3DViewer({
         ]);
         if (cancelled) return;
 
-        const loaded: LoadedSlotImages = {
-          cover,
-          hero,
-          logo,
-          backBg,
-          spine,
-          disc,
-          screenshots: [s0, s1, s2],
+        const [coverImg, heroImg, logoImg, backBgImg, spineImg, discImg, s0Img, s1Img, s2Img] =
+          loadedImgs;
+        const slotUrls: SlotUrlMap = {
+          cover: coverUrl,
+          hero: heroUrl,
+          logo: logoUrl,
+          back_bg: backBgUrl,
+          spine: spineUrl,
+          disc: discUrl,
+          screenshot_0: ss0Url,
+          screenshot_1: ss1Url,
+          screenshot_2: ss2Url,
+        };
+        const naturalSizes: NaturalSizeMap = {};
+        const urlPairs: Array<[string | null, HTMLImageElement | null]> = [
+          [coverUrl, coverImg],
+          [heroUrl, heroImg],
+          [logoUrl, logoImg],
+          [backBgUrl, backBgImg],
+          [spineUrl, spineImg],
+          [discUrl, discImg],
+          [ss0Url, s0Img],
+          [ss1Url, s1Img],
+          [ss2Url, s2Img],
+        ];
+        for (const [u, img] of urlPairs) {
+          if (u && img) {
+            const nw = img.naturalWidth || img.width;
+            const nh = img.naturalHeight || img.height;
+            if (nw > 0 && nh > 0) {
+              naturalSizes[u] = { w: nw, h: nh };
+            }
+          }
+        }
+
+        const sceneOpts = {
+          includePrintMarks: false,
+          targetDiscOnly: false,
+          hasCoverImage: Boolean(coverUrl),
+          hasHeroImage: Boolean(heroUrl),
+          hasLogoImage: Boolean(logoUrl),
+          hasBackBgImage: Boolean(backBgUrl),
+          hasSpineImage: Boolean(spineUrl),
+          hasDiscImage: Boolean(discUrl),
+          screenshotPresence: [Boolean(ss0Url), Boolean(ss1Url), Boolean(ss2Url)],
         };
 
-        const geom = getTemplateGeometry(design.template);
+        const [caseScene, discScene] = await Promise.all([
+          buildBoxArtScene(design, false, sceneOpts),
+          buildBoxArtScene(design, false, { ...sceneOpts, targetDiscOnly: true }),
+        ]);
+        if (cancelled) return;
+
+        const [frontC, backC, spineC, discC, trayC, stickerC] = await Promise.all([
+          rasterizeScenePanelToCanvas(caseScene, "front", slotUrls, naturalSizes, 1024),
+          rasterizeScenePanelToCanvas(caseScene, "back", slotUrls, naturalSizes, 1024),
+          design.template !== "game_card" && design.template !== "sticker_sheet"
+            ? rasterizeScenePanelToCanvas(caseScene, "spine", slotUrls, naturalSizes, 256)
+            : Promise.resolve(null),
+          rasterizeScenePanelToCanvas(discScene, "disc", slotUrls, naturalSizes, 1024),
+          design.template === "papercraft_insert"
+            ? rasterizeScenePanelToCanvas(caseScene, "tray", slotUrls, naturalSizes, 1024)
+            : Promise.resolve(null),
+          design.template === "sticker_sheet"
+            ? rasterizeScenePanelToCanvas(caseScene, "sticker_sheet", slotUrls, naturalSizes, 1024)
+            : Promise.resolve(null),
+        ]);
+        if (cancelled) return;
+
         const makeTex = (canvas: HTMLCanvasElement) => {
           const tex = new THREE.CanvasTexture(canvas);
           tex.colorSpace = THREE.SRGBColorSpace;
@@ -462,25 +516,13 @@ export function BoxArt3DViewer({
           return tex;
         };
 
-        const frontW = design.template === "cd_jewel" ? 120 : geom.frontWidthMm;
-        const frontH = design.template === "cd_jewel" ? 120 : geom.trimHeightMm;
-        const backW = design.template === "cd_jewel" ? 137 : geom.backWidthMm;
-        const backH = design.template === "cd_jewel" ? 118 : geom.trimHeightMm;
-        const spineW = Math.max(6.5, geom.spineWidthMm || 14);
-
         const nextTextures: PhysicalModelTextures = {
-          front: makeTex(renderFrontCanvas(design, loaded, t, frontW, frontH)),
-          back: makeTex(renderBackCanvas(design, loaded, qrMatrix, t, backW, backH)),
-          spine: makeTex(renderSpineCanvas(design, loaded, t, spineW, backH)),
-          disc: makeTex(renderDiscCanvas(design, loaded, t)),
-          tray:
-            design.template === "papercraft_insert"
-              ? makeTex(renderPapercraftTrayCanvas(design, t))
-              : createPlaceholderTexture(),
-          stickerSheet:
-            design.template === "sticker_sheet"
-              ? makeTex(renderStickerSheetCanvas(design, qrMatrix, t, loaded.cover))
-              : createPlaceholderTexture(),
+          front: makeTex(frontC),
+          back: makeTex(backC),
+          spine: spineC ? makeTex(spineC) : createPlaceholderTexture(),
+          disc: makeTex(discC),
+          tray: trayC ? makeTex(trayC) : createPlaceholderTexture(),
+          stickerSheet: stickerC ? makeTex(stickerC) : createPlaceholderTexture(),
         };
 
         const prevTextures = texturesRef.current;

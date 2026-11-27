@@ -192,97 +192,17 @@ export function defaultCasePlasticColor(template: BoxArtTemplate): string {
 export function getTemplateGeometry(template: BoxArtTemplate): TemplateGeometry {
   switch (template) {
     case "bluray_case":
-      return {
-        template,
-        pageWidthMm: 297,
-        pageHeightMm: 210,
-        trimWidthMm: 273,
-        trimHeightMm: 161,
-        bleedMm: 3,
-        spineWidthMm: 14,
-        frontWidthMm: 129.5,
-        backWidthMm: 129.5,
-        originXMm: 12,
-        originYMm: 20,
-        landscape: true,
-      };
+      return PHYSICAL_SPECS.templates.blurayCase;
     case "dvd_case":
-      return {
-        template,
-        pageWidthMm: 297,
-        pageHeightMm: 210,
-        trimWidthMm: 273,
-        trimHeightMm: 183,
-        bleedMm: 3,
-        spineWidthMm: 14,
-        frontWidthMm: 129.5,
-        backWidthMm: 129.5,
-        originXMm: 12,
-        originYMm: 9,
-        landscape: true,
-      };
+      return PHYSICAL_SPECS.templates.dvdCase;
     case "cd_jewel":
-      return {
-        template,
-        pageWidthMm: 210,
-        pageHeightMm: 297,
-        trimWidthMm: 150,
-        trimHeightMm: 252,
-        bleedMm: 3,
-        spineWidthMm: 6.5,
-        frontWidthMm: 120,
-        backWidthMm: 137,
-        originXMm: 30,
-        originYMm: 18,
-        landscape: false,
-      };
+      return PHYSICAL_SPECS.templates.cdJewel;
     case "game_card":
-      return {
-        template,
-        pageWidthMm: 210,
-        pageHeightMm: 297,
-        trimWidthMm: 126,
-        trimHeightMm: 88,
-        bleedMm: 3,
-        spineWidthMm: 0,
-        frontWidthMm: 63,
-        backWidthMm: 63,
-        originXMm: 42,
-        originYMm: 104.5,
-        landscape: false,
-      };
-    case "papercraft_insert": {
-      const tri = PHYSICAL_SPECS.triFold;
-      return {
-        template,
-        pageWidthMm: 297,
-        pageHeightMm: 210,
-        trimWidthMm: tri.totalWidthMm,
-        trimHeightMm: tri.totalHeightMm,
-        bleedMm: 3,
-        spineWidthMm: tri.baseWidthMm,
-        frontWidthMm: tri.outerWidthMm,
-        backWidthMm: tri.innerWidthMm,
-        originXMm: (297 - tri.totalWidthMm) / 2,
-        originYMm: 20,
-        landscape: true,
-      };
-    }
+      return PHYSICAL_SPECS.templates.gameCard;
+    case "papercraft_insert":
+      return PHYSICAL_SPECS.templates.papercraftInsert;
     case "sticker_sheet":
-      return {
-        template,
-        pageWidthMm: 210,
-        pageHeightMm: 297,
-        trimWidthMm: 176,
-        trimHeightMm: 238,
-        bleedMm: 2,
-        spineWidthMm: 0,
-        frontWidthMm: 84,
-        backWidthMm: 84,
-        originXMm: 17,
-        originYMm: 24,
-        landscape: false,
-      };
+      return PHYSICAL_SPECS.templates.stickerSheet;
   }
 }
 

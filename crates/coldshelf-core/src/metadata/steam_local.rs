@@ -4,7 +4,9 @@ use super::artwork_io::{
     download_image_if_valid, inspect_image_dimensions_path, merge_gallery_asset,
     try_download_cover_urls,
 };
-use super::providers::steam::parse_steam_appdetails_json;
+use super::providers::steam::{
+    fetch_steam_store_browse_items, fetch_steamcmd_library_assets, parse_steam_appdetails_json,
+};
 use super::types::{DownloadedCoverCandidate, MetadataResolveInput};
 use crate::model::{CoverAspect, GameRichMetadata, MediaAssetKind, MediaAssetOption, StoreKind};
 use std::fs;
@@ -134,7 +136,9 @@ pub fn resolve_local_store_cache_with_roots(
             let appid_dir = lib_cache.join(appid);
             if cover.is_none() {
                 let flat = [
+                    lib_cache.join(format!("{appid}_library_600x900_2x.jpg")),
                     lib_cache.join(format!("{appid}_library_600x900.jpg")),
+                    lib_cache.join(format!("{appid}_library_capsule_2x.jpg")),
                     lib_cache.join(format!("{appid}_library_capsule.jpg")),
                 ];
                 cover = flat
@@ -143,13 +147,19 @@ pub fn resolve_local_store_cache_with_roots(
                     .or_else(|| {
                         find_in_steam_appid_dir(
                             &appid_dir,
-                            &["library_600x900.jpg", "library_capsule.jpg"],
+                            &[
+                                "library_600x900_2x.jpg",
+                                "library_600x900.jpg",
+                                "library_capsule_2x.jpg",
+                                "library_capsule.jpg",
+                            ],
                         )
                         .and_then(|p| copy_cached_asset(&p, dest_dir, "cover"))
                     });
             }
             if hero.is_none() {
                 let flat = [
+                    lib_cache.join(format!("{appid}_library_hero_2x.jpg")),
                     lib_cache.join(format!("{appid}_library_hero.jpg")),
                     lib_cache.join(format!("{appid}_header.jpg")),
                 ];
@@ -157,17 +167,23 @@ pub fn resolve_local_store_cache_with_roots(
                     .iter()
                     .find_map(|p| copy_cached_asset(p, dest_dir, "hero"))
                     .or_else(|| {
-                        find_in_steam_appid_dir(&appid_dir, &["library_hero.jpg", "header.jpg"])
-                            .and_then(|p| copy_cached_asset(&p, dest_dir, "hero"))
+                        find_in_steam_appid_dir(
+                            &appid_dir,
+                            &["library_hero_2x.jpg", "library_hero.jpg", "header.jpg"],
+                        )
+                        .and_then(|p| copy_cached_asset(&p, dest_dir, "hero"))
                     });
             }
             if logo.is_none() {
-                let flat = [lib_cache.join(format!("{appid}_logo.png"))];
+                let flat = [
+                    lib_cache.join(format!("{appid}_logo_2x.png")),
+                    lib_cache.join(format!("{appid}_logo.png")),
+                ];
                 logo = flat
                     .iter()
                     .find_map(|p| copy_cached_asset(p, dest_dir, "logo"))
                     .or_else(|| {
-                        find_in_steam_appid_dir(&appid_dir, &["logo.png"])
+                        find_in_steam_appid_dir(&appid_dir, &["logo_2x.png", "logo.png"])
                             .and_then(|p| copy_cached_asset(&p, dest_dir, "logo"))
                     });
             }
@@ -379,24 +395,255 @@ pub(crate) fn enrich_steam_appid_exact(
     if meta.canonical_id.is_none() {
         meta.canonical_id = Some(format!("steam:{appid}"));
     }
-    push_steam_cdn_gallery(&mut meta.gallery_assets, appid);
+
+    // Step 1: Query official IStoreBrowseService for hashed Steam CDN URLs & franchise metadata.
+    let browse_map = fetch_steam_store_browse_items(client, &[appid]);
+    let browse = browse_map.get(appid);
+    let mut portrait_urls: Vec<String> = Vec::new();
+    let mut hero_urls: Vec<String> = Vec::new();
+    let mut logo_urls: Vec<String> = Vec::new();
+    let mut banner_urls: Vec<String> = Vec::new();
+    let mut icon_urls: Vec<String> = Vec::new();
+
+    if let Some(b) = browse {
+        if resolved_title.is_none() {
+            resolved_title = b.title.clone();
+        }
+        if meta.description.is_none() {
+            meta.description = b.description.clone();
+        }
+        if meta.developer.is_none() {
+            meta.developer = b.developer.clone();
+        }
+        if meta.publisher.is_none() {
+            meta.publisher = b.publisher.clone();
+        }
+        if meta.franchise.is_none() {
+            meta.franchise = b.franchise.clone();
+        }
+        if meta.release_year.is_none() {
+            meta.release_year = b.release_year.clone();
+        }
+        for u in &b.cover_portrait_urls {
+            portrait_urls.push(u.clone());
+        }
+        for u in &b.hero_urls {
+            hero_urls.push(u.clone());
+        }
+        for u in &b.logo_urls {
+            logo_urls.push(u.clone());
+        }
+        for u in &b.banner_urls {
+            banner_urls.push(u.clone());
+        }
+        if let Some(ref ic) = b.icon_url {
+            icon_urls.push(ic.clone());
+        }
+        for (idx, u) in b.cover_portrait_urls.iter().enumerate() {
+            merge_gallery_asset(
+                &mut meta.gallery_assets,
+                MediaAssetOption {
+                    id: format!("steam-{appid}-browse-cover-{idx}"),
+                    kind: MediaAssetKind::Cover,
+                    provider: "steam".to_owned(),
+                    label: if idx == 0 {
+                        "Steam Poster 2x".to_owned()
+                    } else {
+                        "Steam Poster".to_owned()
+                    },
+                    url: Some(u.clone()),
+                    local_path: None,
+                    width: Some(600),
+                    height: Some(900),
+                },
+            );
+        }
+        for (idx, u) in b.hero_urls.iter().enumerate() {
+            merge_gallery_asset(
+                &mut meta.gallery_assets,
+                MediaAssetOption {
+                    id: format!("steam-{appid}-browse-hero-{idx}"),
+                    kind: MediaAssetKind::Hero,
+                    provider: "steam".to_owned(),
+                    label: if idx == 0 {
+                        "Steam Hero 2x".to_owned()
+                    } else {
+                        "Steam Hero".to_owned()
+                    },
+                    url: Some(u.clone()),
+                    local_path: None,
+                    width: None,
+                    height: None,
+                },
+            );
+        }
+        for (idx, u) in b.banner_urls.iter().take(2).enumerate() {
+            merge_gallery_asset(
+                &mut meta.gallery_assets,
+                MediaAssetOption {
+                    id: format!("steam-{appid}-browse-banner-{idx}"),
+                    kind: MediaAssetKind::Hero,
+                    provider: "steam".to_owned(),
+                    label: "Steam Header Banner".to_owned(),
+                    url: Some(u.clone()),
+                    local_path: None,
+                    width: None,
+                    height: None,
+                },
+            );
+        }
+        for (idx, bg) in b.background_urls.iter().enumerate() {
+            merge_gallery_asset(
+                &mut meta.gallery_assets,
+                MediaAssetOption {
+                    id: format!("steam-{appid}-browse-bg-{idx}"),
+                    kind: MediaAssetKind::Background,
+                    provider: "steam".to_owned(),
+                    label: "Steam Key Art Background".to_owned(),
+                    url: Some(bg.clone()),
+                    local_path: None,
+                    width: None,
+                    height: None,
+                },
+            );
+        }
+        for (idx, ss) in b.screenshots.iter().enumerate() {
+            merge_gallery_asset(
+                &mut meta.gallery_assets,
+                MediaAssetOption {
+                    id: format!("steam-{appid}-ss-{idx}"),
+                    kind: MediaAssetKind::Screenshot,
+                    provider: "steam".to_owned(),
+                    label: format!("Steam Screenshot {}", idx + 1),
+                    url: Some(ss.clone()),
+                    local_path: None,
+                    width: None,
+                    height: None,
+                },
+            );
+        }
+    }
+
+    // Step 2: Query public SteamCMD info API when hashed transparent logo (or capsule/hero/icon) is still needed.
+    if meta.logo_path.is_none()
+        || logo_urls.is_empty()
+        || (meta.cover_aspect != Some(CoverAspect::Portrait) && portrait_urls.is_empty())
+        || (meta.hero_path.is_none() && hero_urls.is_empty())
+        || (meta.icon_path.is_none() && icon_urls.is_empty())
+    {
+        if let Some(cmd) = fetch_steamcmd_library_assets(client, appid) {
+            for u in cmd.logo_urls {
+                if !logo_urls.iter().any(|x| x == &u) {
+                    logo_urls.push(u.clone());
+                }
+                merge_gallery_asset(
+                    &mut meta.gallery_assets,
+                    MediaAssetOption {
+                        id: format!("steam-{appid}-cmd-logo"),
+                        kind: MediaAssetKind::Logo,
+                        provider: "steam".to_owned(),
+                        label: "Steam Transparent Logo".to_owned(),
+                        url: Some(u),
+                        local_path: None,
+                        width: None,
+                        height: None,
+                    },
+                );
+            }
+            for u in cmd.cover_portrait_urls {
+                if !portrait_urls.iter().any(|x| x == &u) {
+                    portrait_urls.push(u);
+                }
+            }
+            for u in cmd.hero_urls {
+                if !hero_urls.iter().any(|x| x == &u) {
+                    hero_urls.push(u);
+                }
+            }
+            for u in cmd.banner_urls {
+                if !banner_urls.iter().any(|x| x == &u) {
+                    banner_urls.push(u);
+                }
+            }
+            if let Some(ic) = cmd.icon_url {
+                if !icon_urls.iter().any(|x| x == &ic) {
+                    icon_urls.push(ic);
+                }
+            }
+        }
+    }
+
+    // Step 3: Append legacy unhashed CDN fallbacks after hashed URLs.
+    for u in steam_exact_id_portrait_cover_urls(appid) {
+        if !portrait_urls.iter().any(|x| x == &u) {
+            portrait_urls.push(u);
+        }
+    }
+    for u in [
+        format!("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appid}/library_hero_2x.jpg"),
+        format!("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appid}/library_hero.jpg"),
+    ] {
+        if !hero_urls.iter().any(|x| x == &u) {
+            hero_urls.push(u);
+        }
+    }
+    for u in [
+        format!("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appid}/logo_2x.png"),
+        format!("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appid}/logo.png"),
+    ] {
+        if !logo_urls.iter().any(|x| x == &u) {
+            logo_urls.push(u);
+        }
+    }
+    if browse.is_none() {
+        push_steam_cdn_gallery(&mut meta.gallery_assets, appid);
+    }
+
     if meta.cover_aspect != Some(CoverAspect::Portrait) {
-        let portrait_urls = steam_exact_id_portrait_cover_urls(appid);
         try_download_cover_urls(client, &portrait_urls, meta, asset_dir, banner_fallback, false);
     }
     if meta.hero_path.is_none() {
-        let hero_url = format!(
-            "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appid}/library_hero.jpg"
-        );
-        meta.hero_path = download_image_if_valid(client, &hero_url, asset_dir, "hero", "jpg");
+        for hero_url in &hero_urls {
+            if let Some(p) = download_image_if_valid(client, hero_url, asset_dir, "hero", "jpg") {
+                meta.hero_path = Some(p);
+                break;
+            }
+        }
     }
     if meta.logo_path.is_none() {
-        let logo_url = format!(
-            "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appid}/logo.png"
-        );
-        meta.logo_path = download_image_if_valid(client, &logo_url, asset_dir, "logo", "png");
+        for logo_url in &logo_urls {
+            if let Some(p) = download_image_if_valid(client, logo_url, asset_dir, "logo", "png") {
+                meta.logo_path = Some(p);
+                break;
+            }
+        }
+    }
+    if meta.icon_path.is_none() {
+        for icon_url in &icon_urls {
+            if let Some(p) = download_image_if_valid(client, icon_url, asset_dir, "icon", "jpg") {
+                meta.icon_path = Some(p.clone());
+                merge_gallery_asset(
+                    &mut meta.gallery_assets,
+                    MediaAssetOption {
+                        id: format!("steam-{appid}-icon"),
+                        kind: MediaAssetKind::Icon,
+                        provider: "steam".to_owned(),
+                        label: "Steam App Icon".to_owned(),
+                        url: Some(icon_url.clone()),
+                        local_path: Some(p),
+                        width: None,
+                        height: None,
+                    },
+                );
+                break;
+            }
+        }
     }
 
+    let has_screenshots = meta
+        .gallery_assets
+        .iter()
+        .any(|a| a.kind == MediaAssetKind::Screenshot);
     if meta.description.is_none()
         || meta.developer.is_none()
         || meta.publisher.is_none()
@@ -404,6 +651,7 @@ pub(crate) fn enrich_steam_appid_exact(
         || meta.genres.is_empty()
         || meta.cover_aspect != Some(CoverAspect::Portrait)
         || meta.hero_path.is_none()
+        || !has_screenshots
     {
         let details_url =
             format!("https://store.steampowered.com/api/appdetails?appids={appid}&l=english");
@@ -414,7 +662,9 @@ pub(crate) fn enrich_steam_appid_exact(
             .and_then(|r| r.text().ok())
         {
             if let Some(details) = parse_steam_appdetails_json(&details_json, appid) {
-                resolved_title = details.title;
+                if resolved_title.is_none() {
+                    resolved_title = details.title;
+                }
                 if meta.description.is_none() {
                     meta.description = details.description;
                 }
@@ -431,11 +681,16 @@ pub(crate) fn enrich_steam_appid_exact(
                     meta.genres = details.genres;
                 }
                 if meta.cover_aspect != Some(CoverAspect::Portrait) {
-                    let fallback_urls: Vec<String> = [details.header_image.clone(), details.capsule_image]
+                    let mut fallback_urls: Vec<String> = banner_urls;
+                    for u in [details.header_image.clone(), details.capsule_image]
                         .into_iter()
                         .flatten()
                         .chain(steam_exact_id_banner_fallback_urls(appid))
-                        .collect();
+                    {
+                        if !fallback_urls.iter().any(|x| x == &u) {
+                            fallback_urls.push(u);
+                        }
+                    }
                     try_download_cover_urls(
                         client,
                         &fallback_urls,

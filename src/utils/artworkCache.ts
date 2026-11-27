@@ -2,29 +2,64 @@ import { useEffect, useState } from "react";
 import { readLocalImageDataUrl } from "../types/ipc";
 
 const MAX_CONCURRENT_READS = 6;
-const dataUrlCache = new Map<string, string | null>();
+const dataUrlCache = new Map<string, string>();
 const inflightRequests = new Map<string, Promise<string | null>>();
+const cacheListeners = new Set<() => void>();
+let cacheEpoch = 0;
 
 let activeReads = 0;
 const pendingQueue: Array<() => void> = [];
 
-function scheduleImageRead(path: string): Promise<string | null> {
+function notifyCacheListeners(): void {
+  cacheEpoch += 1;
+  for (const listener of cacheListeners) {
+    listener();
+  }
+}
+
+export function clearArtworkCache(): void {
+  dataUrlCache.clear();
+  inflightRequests.clear();
+  notifyCacheListeners();
+}
+
+export function invalidateArtworkPaths(paths: Array<string | null | undefined>): void {
+  let changed = false;
+  for (const p of paths) {
+    if (!p) continue;
+    if (dataUrlCache.delete(p)) changed = true;
+    if (inflightRequests.delete(p)) changed = true;
+  }
+  if (changed) {
+    notifyCacheListeners();
+  }
+}
+
+function scheduleImageRead(path: string, getSelf: () => Promise<string | null> | undefined): Promise<string | null> {
+  const scheduledEpoch = cacheEpoch;
   return new Promise((resolve) => {
+    const finish = (url: string | null) => {
+      activeReads -= 1;
+      const self = getSelf();
+      if (!self || inflightRequests.get(path) === self) {
+        inflightRequests.delete(path);
+      }
+      const next = pendingQueue.shift();
+      if (next) next();
+      resolve(url);
+    };
+
     const run = () => {
       activeReads += 1;
       readLocalImageDataUrl(path)
         .then((url) => {
-          dataUrlCache.set(path, url);
-          resolve(url);
+          if (url !== null && cacheEpoch === scheduledEpoch) {
+            dataUrlCache.set(path, url);
+          }
+          finish(url);
         })
         .catch(() => {
-          resolve(null);
-        })
-        .finally(() => {
-          activeReads -= 1;
-          inflightRequests.delete(path);
-          const next = pendingQueue.shift();
-          if (next) next();
+          finish(null);
         });
     };
 
@@ -44,15 +79,25 @@ export function resolveCachedImageDataUrl(path: string | null | undefined): Prom
   const existing = inflightRequests.get(path);
   if (existing) return existing;
 
-  const req = scheduleImageRead(path);
+  let req: Promise<string | null> | undefined;
+  req = scheduleImageRead(path, () => req);
   inflightRequests.set(path, req);
   return req;
 }
 
 export function useCachedImageDataUrl(path: string | null | undefined): string | null {
+  const [tick, setTick] = useState(0);
   const [url, setUrl] = useState<string | null>(() =>
     path && dataUrlCache.has(path) ? (dataUrlCache.get(path) ?? null) : null,
   );
+
+  useEffect(() => {
+    const bump = () => setTick((t) => t + 1);
+    cacheListeners.add(bump);
+    return () => {
+      cacheListeners.delete(bump);
+    };
+  }, []);
 
   useEffect(() => {
     if (!path) {
@@ -70,7 +115,7 @@ export function useCachedImageDataUrl(path: string | null | undefined): string |
     return () => {
       cancelled = true;
     };
-  }, [path]);
+  }, [path, tick]);
 
   return url;
 }

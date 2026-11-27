@@ -215,6 +215,9 @@ Each store adapter implements:
 | **2.12** | `unmerge_duplicate_copy_cmd` / `reset_dedup_exclusions_cmd` / `list_dedup_exclusions_cmd` | `{ gameKey }` / *(none)* | `string[]` / `number` / `string[]` | Persists or clears user "Split Duplicate" overrides in SQLite `dedup_exclusions`. |
 | **2.14** | `save_studio_snapshot_png_cmd` | `{ fileName, pngBase64, outputDir? }` | `StudioSnapshotResult` | Saves high-resolution 3D viewer PNG snapshots directly to `Documents/ColdShelf/PrintStudio/Snapshots/`. |
 | **2.14** | `export_case_stl_cmd` | `StlExportRequest` | `StlExportResult` | Exports watertight 1:1 millimeter Z-up binary STL (`snap_in_adapter` or `full_printable_case`) to `Documents/ColdShelf/PrintStudio/Models3D/`. |
+| **2.15** | `build_box_art_scene_cmd` | `{ design, includePrintMarks, options? }` | `BoxArtScene` | Runs the Single-Source Vector Scene IR builder in-memory (zero disk writes) for 2D SVG and 3D texture rasterization. |
+| **2.15** | `get_physical_specs_cmd` | *(none)* | `PhysicalSpecsCatalog` | Exposes the authoritative millimeter geometry catalog (`physical_specs.rs`). |
+| **2.15** | `open_external_url_cmd` | `{ url }` | `void` | Validates HTTPS scheme/host and opens official external attribution links (e.g. `https://meganss.com.tr`) in the OS browser. |
 
 ### 4.2 Event Streams (`listen`)
 
@@ -229,10 +232,12 @@ Each store adapter implements:
 | `coldshelf://account-auth-result` | `{ store, status, account?, message? }` | Direct Webview store login completion, cancellation, error, or Amazon local fallback. |
 | `coldshelf://account-sync-progress` | `{ store, stage, fetchedCount, totalEstimated?, currentPage?, message? }` | Real-time pagination/fetching progress during store account library sync. |
 
-### 4.3 Rust <-> TypeScript IPC Type Contract Synchronization & Asset Protocol (Phase 2.8)
-- Shared IPC DTOs and enums in `coldshelf-core` and `src-tauri` derive `ts_rs::TS` behind the default `ts-bindings` feature (using explicit `number` mappings for `u64`/`usize` fields).
-- `src-tauri/tests/ipc_contract.rs` deterministically renders [src/types/generated/ipc-types.ts](./src/types/generated/ipc-types.ts) (regenerable via `UPDATE_TS_BINDINGS=1 cargo test -p coldshelf-app --test ipc_contract`) and fails CI if the checked-in TypeScript contract drifts from Rust structs or serde JSON `camelCase` / `snake_case` wire schemas. [src/types/ipc.ts](./src/types/ipc.ts) re-exports all generated types alongside `IPC_EVENTS`, frontend-only UI helpers, and typed `invoke`/`subscribeEvent` wrappers (delegating standalone browser-preview fixtures to [src/types/ipcMocks.ts](./src/types/ipcMocks.ts)).
-- Production Tauri builds enable `protocol-asset` with an explicit `app.security.assetProtocol.scope` in `src-tauri/tauri.conf.json` covering `$APPCONFIG/cache/**`, `$CONFIG/coldshelf/cache/**`, `**/.coldshelf/artwork/**`, and `**/.coldshelf/extras/**`.
+### 4.3 Rust <-> TypeScript IPC Type Contract Synchronization, Zero-Mock Production Boundary & Capabilities (Phase 2.8 & 2.15)
+- Shared IPC DTOs, Scene IR primitives, and `PhysicalSpecsCatalog` in `coldshelf-core` and `src-tauri` derive `ts_rs::TS` behind the default `ts-bindings` feature.
+- `src-tauri/tests/ipc_contract.rs` deterministically renders [src/types/generated/ipc-types.ts](./src/types/generated/ipc-types.ts) AND [src/types/generated/physical-specs.json](./src/types/generated/physical-specs.json) (regenerable via `UPDATE_TS_BINDINGS=1 cargo test -p coldshelf-app --test ipc_contract`) and fails CI if Rust structs, `physical_specs.rs` millimeter specs (`>= 0.01 mm` drift), or `capabilities/default.json` / `tauri.conf.json` security/brand metadata drift.
+- [src/types/ipc.ts](./src/types/ipc.ts) strictly gates browser dev/test fixtures ([src/test/ipcMocks.ts](./src/test/ipcMocks.ts)) behind `import.meta.env.DEV || import.meta.env.MODE === "test"` using dynamic `import(...)`, throwing `IpcBridgeUnavailableError` in production if the Tauri IPC bridge fails so zero mock data enters `dist/assets/*.js`.
+- `src-tauri/capabilities/default.json` scopes `core:default`, `core:app:default`, `core:event:default`, `core:path:default`, `core:window:default`, and `core:webview:default` strictly to `"windows": ["main"]`, ensuring isolated `coldshelf-auth-*` secondary windows have zero access to internal IPC commands.
+- Production Tauri builds enable `protocol-asset` with `app.security.assetProtocol.scope` covering `$APPCONFIG/cache/**`, `$CONFIG/coldshelf/cache/**`, `$DOCUMENT/ColdShelf/PrintStudio/**`, `**/.coldshelf/artwork/**`, and `**/.coldshelf/extras/**`.
 
 ---
 
@@ -243,11 +248,15 @@ Each store adapter implements:
   - Default language: `en` (`src/i18n/locales/en.json`).
   - First-class secondary language: `tr` (`src/i18n/locales/tr.json`).
   - **Zero hardcoded UI strings** in React components; enforced across all views via `i18n.parity.test.ts`.
-- **Modular Library, Wizard, Print Studio & Settings Components (`Phase 2.8`–`2.13`):**
+- **Modular Library, Wizard, Print Studio & Settings Components (`Phase 2.8`–`2.15`):**
   - `src/components/library/`: `LibraryView.tsx`, `LibraryHeroBanner.tsx`, `LibraryFilterBar.tsx`, `GamePosterCard.tsx`, `CloudConnectBanner.tsx`, `types.ts` (with thin re-export at `src/components/LibraryView.tsx`).
   - `src/components/archive-wizard/`: `ArchiveWizard.tsx`, `DriveAndIsoSelector.tsx`, `VaultPlannerPanel.tsx`, `ExtrasSelector.tsx`, `ArchiveProgressPanel.tsx`, `types.ts`, `index.ts`.
   - `src/components/settings/`: `SettingsView.tsx`, `GeneralSettings.tsx`, `StorePathsSettings.tsx`, `AccountsSettings.tsx`, `MetadataSettings.tsx`, `index.ts`.
-  - `src/components/print-studio/`: `PrintStudioView.tsx`, `GamePickerSidebar.tsx`, `SavedDesignsGallery.tsx`, `BoxArt3DViewer.tsx`, `physicalModels3d.ts`, `lightingPresets.ts`, `templates.ts`, `canvas/` (`BoxArtSvgCanvas.tsx`, `SvgPrintMarks.tsx`, `SvgPanels.tsx`, `WrapCaseSvg.tsx`, `CdJewelSvg.tsx`, `GameCardSvg.tsx`, `PapercraftSvg.tsx`, `StickerSheetSvg.tsx`, `types.ts`), and `inspector/` (`CustomizationInspector.tsx`, `TemplatePaletteControls.tsx`, `ArtworkFramingControls.tsx`, `TextAndTelemetryControls.tsx`, `LayoutTogglesControls.tsx`, `types.ts`), with thin re-exports at `BoxArtSvgCanvas.tsx` and `CustomizationInspector.tsx`.
+  - `src/components/print-studio/`: `PrintStudioView.tsx`, `GamePickerSidebar.tsx`, `SavedDesignsGallery.tsx`, `BoxArt3DViewer.tsx`, `boxArtTextureRenderer.ts` (thin SVG-to-Canvas rasterizer over `BoxArtScene`), `physicalModels3d.ts`, `lightingPresets.ts`, `templates.ts`, `layoutMetrics.ts`, `canvas/` (`BoxArtSvgCanvas.tsx`, `SceneSvgRenderer.tsx`, `types.ts`), and `inspector/` (`CustomizationInspector.tsx`, `TemplatePaletteControls.tsx`, `ArtworkFramingControls.tsx`, `TextAndTelemetryControls.tsx`, `LayoutTogglesControls.tsx`, `types.ts`), with thin re-exports at `BoxArtSvgCanvas.tsx` and `CustomizationInspector.tsx`.
+  - **Single-Source Scene Pipeline:** `coldshelf-core::print_studio::scene::build_box_art_scene` drives:
+    1. **2D SVG Preview:** `build_box_art_scene_cmd` -> `<SceneSvgRenderer />` (with local `requestAnimationFrame` drag preview).
+    2. **3D Folded Case Textures:** `build_box_art_scene_cmd` (`includePrintMarks = false`, plus `targetDiscOnly = true` for disc top art) -> `rasterizeScenePanelToCanvas` -> `THREE.CanvasTexture`.
+    3. **300 DPI Vector PDF:** `coldshelf-core::print_studio::pdf` iterating `scene.primitives` directly into `krilla` draw calls.
 - **Console-Inspired Navigation & Visual Polish (`Phase 2.5`–`2.7`):**
   - Keyboard-first focus rings (`focus-visible`) and top console navigation (`Library`, `Cold Storage`, `Physical Shelf`, `Print Box Art`, `Settings`) with slide-over `ArchiveWizard` / `RestoreWizard` hardware drawers.
   - Interactive `useGamepad` + `useInputMode` hooks polling `navigator.getGamepads()` and rendering the adaptive `ConsoleHudFooter.tsx`.

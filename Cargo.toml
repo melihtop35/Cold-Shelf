@@ -9,7 +9,9 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-authors = ["ColdShelf Contributors"]
+authors = ["meganss <https://meganss.com.tr>"]
+homepage = "https://meganss.com.tr"
+repository = "https://github.com/melihtop35/Cold-Shelf"
 
 [workspace.dependencies]
 coldshelf-core = { path = "crates/coldshelf-core" }

@@ -235,6 +235,17 @@
 - [x] **2.14.E Verification Gates (NO-COMMIT Working Tree):**
   - [x] Pass watertightness/exact-mm STL tests, tri-fold clearance math tests, `ipc_contract` TypeScript sync, `cargo test --workspace -j 1`, `cargo clippy --workspace --all-targets -- -D warnings`, `npm run typecheck`, `npm test`, and `npm run build`.
 
+### Phase 2.15 — Single-Source Unified Render Engine, 1:1 Shared 3D Specs, Zero Mock Leakage, Capabilities Audit, CLI/README Parity & Brand Ownership (`meganss`)
+- [x] **2.15.A Single-Source Vector Scene IR (`coldshelf-core::print_studio::scene`):**
+  - [x] Unify 2D SVG (`SceneSvgRenderer.tsx`), 3D Three.js textures (`boxArtTextureRenderer.ts` SVG-to-Canvas rasterizer), and 300 DPI Vector PDF (`pdf/`) behind ONE authoritative `build_box_art_scene(&design, &options)` builder in Rust (`includePrintMarks` toggle + subtle outer-margin `ColdShelf • meganss.com.tr` credit).
+- [x] **2.15.B Sole-Authority `physical_specs.rs` & `physical-specs.json` Contract:**
+  - [x] Export `PhysicalSpecsCatalog` via `get_physical_specs_cmd` and deterministic `src/types/generated/physical-specs.json` verified by `ipc_contract.rs` (`< 0.01 mm` drift guard); remove all duplicated millimeter constants from `templates.ts`, `physicalModels3d.ts`, and `layoutMetrics.ts`.
+- [x] **2.15.C Zero Mock Leakage & Audited Tauri v2 Capabilities:**
+  - [x] Move preview mocks to `src/test/ipcMocks.ts` dynamically imported ONLY under `DEV || test`, throw `IpcBridgeUnavailableError` in production on bridge failure, and verify 0 mock strings in `dist/assets/*.js`.
+  - [x] Audit `src-tauri/capabilities/default.json` (`"windows": ["main"]` strictly excluding `coldshelf-auth-*`) and `tauri.conf.json` (`assetProtocol` scope + `meganss` bundle metadata), and verify `npm run tauri build`.
+- [x] **2.15.D `coldshelf export-stl` CLI Parity, `README.md` Overhaul & Brand Attribution (`meganss`):**
+  - [x] Implement `coldshelf export-stl` with CLI STL integration test inside `tempfile::tempdir()`, rewrite `README.md` for full beta parity, update ownership/copyright across `LICENSE`, `Cargo.toml`, `package.json`, `tauri.conf.json`, `CONTRIBUTING.md`, `SettingsView`, `ConsoleHudFooter`, and Print Studio margins to **meganss** (`https://meganss.com.tr`), and keep 100% EN/TR i18n parity.
+
 ---
 
 ## Phase 3 — Hardware Ecosystem & Direct Optical Burning *(DO NOT IMPLEMENT YET)*

@@ -2,6 +2,11 @@
   "name": "coldshelf",
   "private": true,
   "version": "0.1.0",
+  "author": {
+    "name": "meganss",
+    "url": "https://meganss.com.tr"
+  },
+  "homepage": "https://meganss.com.tr",
   "type": "module",
   "scripts": {
     "dev": "vite",
