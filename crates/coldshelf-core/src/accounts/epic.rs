@@ -1,13 +1,18 @@
-//! Clean-room Epic Games OAuth2 authorization code exchange & paginated library-service client.
+//! Clean-room Epic Games OAuth2 authorization code exchange, paginated library-service client,
+//! and Catalog API metadata/DLC/Fab filtering.
 
 use crate::accounts::{emit_progress, SyncProgressFn};
 use crate::error::{ColdShelfError, Result};
+use crate::metadata::matcher::normalize_for_matching;
 use crate::model::{OwnedCloudGame, Platform, StoreKind};
 use serde::Deserialize;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Mutex;
 
 const EPIC_AUTH_HEADER: &str =
     "MzRhMDJjZjhmNDQxNGUyOWIxNTkyMTg3NmRhMzZmOWE6ZGFhZmJjY2M3Mzc3NDUwMzlkZmZlNTNkOTRmYzc2Y2Y=";
+const CATALOG_BATCH_SIZE: usize = 40;
+const CATALOG_WORKERS: usize = 8;
 
 #[derive(Debug, Deserialize)]
 pub struct EpicTokenResponse {
@@ -52,6 +57,12 @@ struct EpicLibraryRecord {
     sandbox_name: Option<String>,
     record_type: Option<String>,
     #[serde(default)]
+    #[allow(dead_code)]
+    sandbox_type: Option<String>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    product_id: Option<String>,
+    #[serde(default)]
     metadata: Option<EpicRecordMeta>,
 }
 
@@ -60,6 +71,37 @@ struct EpicLibraryRecord {
 struct EpicRecordMeta {
     title: Option<String>,
     display_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EpicCategory {
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EpicCatalogItem {
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub item_type: Option<String>,
+    #[serde(default)]
+    pub categories: Vec<EpicCategory>,
+    #[serde(default)]
+    pub main_game_item: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone)]
+struct EpicLibraryCandidate {
+    namespace: String,
+    catalog_item_id: String,
+    app_name: Option<String>,
+    sandbox_name: String,
+    metadata_title: Option<String>,
+    asset_display_name: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -161,6 +203,52 @@ fn looks_like_hex_uuid(raw: &str) -> bool {
     trimmed.len() >= 24 && trimmed.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
+fn is_hex32(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    trimmed.len() == 32 && trimmed.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+fn is_excluded_epic_sandbox_or_namespace(ns: &str, sandbox: &str) -> bool {
+    let ns_low = ns.trim().to_ascii_lowercase();
+    let sb_low = sandbox.trim().to_ascii_lowercase();
+    ns_low == "ue"
+        || ns_low == "fab"
+        || sb_low == "ue"
+        || sb_low == "fab"
+        || sb_low.starts_with("fab-")
+}
+
+fn is_excluded_record_type(rt: &str) -> bool {
+    matches!(
+        rt.trim().to_ascii_uppercase().as_str(),
+        "ADD_ON"
+            | "DLC"
+            | "DIGITAL_EXTRA"
+            | "CONSUMABLE"
+            | "DEMO"
+            | "TRIAL"
+            | "MOD"
+            | "ENGINE"
+            | "PLUGIN"
+            | "ASSET"
+            | "SUBSCRIPTION"
+    )
+}
+
+fn is_generic_sandbox_label(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || looks_like_hex_uuid(trimmed) {
+        return true;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "live" | "production" | "staging" | "dev" | "default" | "qa" | "test"
+    ) || lower.ends_with(" production")
+        || lower.ends_with(" live")
+        || lower.ends_with(" staging")
+}
+
 /// Fetches Epic Games user `displayName` from the Account Public Service when omitted in token payload.
 pub fn fetch_account_display_name(access_token: &str, account_id: &str) -> Option<String> {
     let id = account_id.trim();
@@ -186,8 +274,9 @@ pub fn fetch_account_display_name(access_token: &str, account_id: &str) -> Optio
         .map(ToOwned::to_owned)
 }
 
-/// Parses one page from Epic's `library-service.live.use1a.on.epicgames.com/library/api/public/items`.
-pub fn parse_library_items_page_json(body: &str) -> Result<EpicLibraryPage> {
+fn parse_library_items_page_candidates(
+    body: &str,
+) -> Result<(Vec<EpicLibraryCandidate>, Option<String>)> {
     let parsed: EpicLibraryItemsResponse = serde_json::from_str(body)?;
     let next_cursor = parsed
         .response_metadata
@@ -195,36 +284,36 @@ pub fn parse_library_items_page_json(body: &str) -> Result<EpicLibraryPage> {
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty());
 
-    let mut games = Vec::new();
+    let mut candidates = Vec::new();
     for rec in parsed.records {
-        let ns = rec.namespace.as_deref().unwrap_or("").trim();
-        let sandbox = rec.sandbox_name.as_deref().unwrap_or("").trim();
-        if ns.eq_ignore_ascii_case("ue") || sandbox.eq_ignore_ascii_case("ue") {
+        let ns = rec.namespace.as_deref().unwrap_or("").trim().to_owned();
+        let sandbox = rec.sandbox_name.as_deref().unwrap_or("").trim().to_owned();
+        if is_excluded_epic_sandbox_or_namespace(&ns, &sandbox) {
             continue;
         }
         if let Some(rt) = rec.record_type.as_deref() {
-            let rt_up = rt.trim().to_ascii_uppercase();
-            if matches!(rt_up.as_str(), "ADD_ON" | "DLC" | "DIGITAL_EXTRA" | "CONSUMABLE") {
+            if is_excluded_record_type(rt) {
                 continue;
             }
         }
-        let app_id = rec
+        let app_name = rec
             .app_name
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .or_else(|| {
-                rec.catalog_item_id
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-            })
             .map(ToOwned::to_owned);
-        let Some(store_app_id) = app_id else {
+        let catalog_item_id = rec
+            .catalog_item_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .or_else(|| app_name.clone())
+            .unwrap_or_default();
+        if catalog_item_id.is_empty() && app_name.is_none() {
             continue;
-        };
-
-        let meta_title = rec.metadata.as_ref().and_then(|m| {
+        }
+        let metadata_title = rec.metadata.as_ref().and_then(|m| {
             m.title
                 .as_deref()
                 .or(m.display_name.as_deref())
@@ -232,17 +321,54 @@ pub fn parse_library_items_page_json(body: &str) -> Result<EpicLibraryPage> {
                 .filter(|s| !s.is_empty())
                 .map(ToOwned::to_owned)
         });
-        let title = meta_title
-            .or_else(|| {
-                let sb = sandbox.trim();
-                if !sb.is_empty() && !looks_like_hex_uuid(sb) {
-                    Some(sb.to_owned())
-                } else {
-                    None
-                }
-            })
-            .unwrap_or_else(|| store_app_id.clone());
+        candidates.push(EpicLibraryCandidate {
+            namespace: ns,
+            catalog_item_id,
+            app_name,
+            sandbox_name: sandbox,
+            metadata_title,
+            asset_display_name: None,
+        });
+    }
 
+    Ok((candidates, next_cursor))
+}
+
+fn resolve_candidate_title(
+    catalog_title: Option<&str>,
+    cand: &EpicLibraryCandidate,
+    store_app_id: &str,
+) -> String {
+    catalog_title
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .or_else(|| cand.metadata_title.clone())
+        .or_else(|| cand.asset_display_name.clone())
+        .or_else(|| {
+            if !is_generic_sandbox_label(&cand.sandbox_name) {
+                Some(cand.sandbox_name.clone())
+            } else {
+                None
+            }
+        })
+        .unwrap_or_else(|| store_app_id.to_owned())
+}
+
+/// Parses one page from Epic's `library-service.live.use1a.on.epicgames.com/library/api/public/items`.
+pub fn parse_library_items_page_json(body: &str) -> Result<EpicLibraryPage> {
+    let (candidates, next_cursor) = parse_library_items_page_candidates(body)?;
+    let mut games = Vec::with_capacity(candidates.len());
+    for cand in candidates {
+        let store_app_id = cand
+            .app_name
+            .clone()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| cand.catalog_item_id.clone());
+        if store_app_id.is_empty() {
+            continue;
+        }
+        let title = resolve_candidate_title(None, &cand, &store_app_id);
         games.push(OwnedCloudGame {
             store: StoreKind::Epic,
             store_app_id,
@@ -250,46 +376,363 @@ pub fn parse_library_items_page_json(body: &str) -> Result<EpicLibraryPage> {
             platform: Platform::current(),
         });
     }
-
     Ok(EpicLibraryPage { games, next_cursor })
 }
 
-/// Parses Epic launcher assets JSON array into `OwnedCloudGame` entries (filtering Unreal Engine `ue` assets).
+/// Parses Epic launcher assets JSON array into `OwnedCloudGame` entries (filtering `ue`/`fab` assets).
 pub fn parse_assets_json(body: &str) -> Result<Vec<OwnedCloudGame>> {
     let rows: Vec<EpicAssetRow> = serde_json::from_str(body)?;
-    let mut games: Vec<OwnedCloudGame> = rows
-        .into_iter()
-        .filter(|row| {
-            !row.namespace
-                .as_deref()
-                .is_some_and(|n| n.trim().eq_ignore_ascii_case("ue"))
-        })
-        .filter_map(|row| {
-            let app_id = row.app_name.or(row.catalog_item_id)?;
-            let title = row
-                .display_name
-                .map(|s| s.trim().to_owned())
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| app_id.clone());
-            Some(OwnedCloudGame {
+    let mut by_id: BTreeMap<String, OwnedCloudGame> = BTreeMap::new();
+    for row in rows {
+        let ns = row.namespace.as_deref().unwrap_or("");
+        if is_excluded_epic_sandbox_or_namespace(ns, "") {
+            continue;
+        }
+        let Some(app_id) = row
+            .app_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                row.catalog_item_id
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            })
+            .map(ToOwned::to_owned)
+        else {
+            continue;
+        };
+        let title = row
+            .display_name
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| app_id.clone());
+        by_id
+            .entry(app_id.clone())
+            .and_modify(|existing| {
+                if existing.title == existing.store_app_id && title != app_id {
+                    existing.title = title.clone();
+                }
+            })
+            .or_insert(OwnedCloudGame {
                 store: StoreKind::Epic,
                 store_app_id: app_id,
                 title,
                 platform: Platform::current(),
-            })
-        })
-        .collect();
+            });
+    }
+    let mut games: Vec<OwnedCloudGame> = by_id.into_values().collect();
     games.sort_by_key(|g| g.title.to_lowercase());
-    games.dedup_by(|a, b| a.store_app_id == b.store_app_id);
     Ok(games)
 }
 
-/// Fetches ALL owned Epic Games items using full `nextCursor` pagination + launcher assets merge.
+fn parse_assets_rows_filtered(body: &str) -> Result<Vec<EpicAssetRow>> {
+    let rows: Vec<EpicAssetRow> = serde_json::from_str(body)?;
+    Ok(rows
+        .into_iter()
+        .filter(|row| {
+            let ns = row.namespace.as_deref().unwrap_or("");
+            !is_excluded_epic_sandbox_or_namespace(ns, "")
+        })
+        .collect())
+}
+
+/// Parses `catalog-public-service-prod06.ol.epicgames.com/catalog/api/shared/namespace/{ns}/bulk/items`
+/// JSON object keyed by `catalogItemId`.
+pub fn parse_catalog_bulk_items_json(body: &str) -> Result<HashMap<String, EpicCatalogItem>> {
+    let map: HashMap<String, Option<EpicCatalogItem>> = serde_json::from_str(body)?;
+    let mut out = HashMap::with_capacity(map.len());
+    for (k, v) in map {
+        if let Some(item) = v {
+            out.insert(k, item);
+        }
+    }
+    Ok(out)
+}
+
+/// Returns `true` only when a catalog item represents an ownable/playable base game rather than
+/// a DLC/add-on (`mainGameItem`), engine plugin, Fab/Unreal asset, soundtrack, or devkit editor.
+pub fn is_catalog_item_base_game(item: &EpicCatalogItem) -> bool {
+    if item.main_game_item.is_some() {
+        return false;
+    }
+    if let Some(ref item_type) = item.item_type {
+        if matches!(
+            item_type.trim().to_ascii_uppercase().as_str(),
+            "ADD_ON" | "DLC" | "CONSUMABLE" | "DIGITAL_EXTRA" | "SUBSCRIPTION"
+        ) {
+            return false;
+        }
+    }
+
+    if item.categories.is_empty() {
+        return true;
+    }
+
+    let mut has_game_category = false;
+    for cat in &item.categories {
+        let p = cat.path.trim().to_ascii_lowercase();
+        if p.is_empty() {
+            continue;
+        }
+        let is_excluded_path = matches!(
+            p.as_str(),
+            "addons"
+                | "dlc"
+                | "engines"
+                | "plugins"
+                | "assets"
+                | "digitalextras"
+                | "soundtracks"
+                | "mods"
+                | "editors"
+                | "fab"
+                | "unreal"
+                | "marketplace"
+        ) || p.starts_with("addons/")
+            || p.starts_with("dlc/")
+            || p.starts_with("engines/")
+            || p.starts_with("plugins/")
+            || p.starts_with("assets/")
+            || p.starts_with("digitalextras/")
+            || p.starts_with("soundtracks/")
+            || p.starts_with("mods/")
+            || p.starts_with("editors/")
+            || p.starts_with("fab/")
+            || p.starts_with("unreal/")
+            || p.contains("/addons")
+            || p.contains("/dlc")
+            || p.contains("/editors");
+        if is_excluded_path {
+            return false;
+        }
+        if p == "games"
+            || p.starts_with("games/")
+            || p == "freegames"
+            || p == "applications"
+            || p.starts_with("applications/")
+        {
+            has_game_category = true;
+        }
+    }
+
+    has_game_category
+}
+
+fn fetch_catalog_bulk_map(
+    client: &reqwest::blocking::Client,
+    access_token: &str,
+    candidates: &[EpicLibraryCandidate],
+    progress: Option<SyncProgressFn<'_>>,
+) -> HashMap<(String, String), EpicCatalogItem> {
+    let mut ids_by_ns: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut seen_pair: HashSet<(String, String)> = HashSet::new();
+
+    for c in candidates {
+        let ns = c.namespace.trim();
+        let cid = c.catalog_item_id.trim();
+        if ns.is_empty() || cid.is_empty() || !is_hex32(cid) {
+            continue;
+        }
+        let key = (ns.to_ascii_lowercase(), cid.to_owned());
+        if seen_pair.insert(key) {
+            ids_by_ns
+                .entry(ns.to_owned())
+                .or_default()
+                .push(cid.to_owned());
+        }
+    }
+
+    let mut tasks: Vec<(String, Vec<String>)> = Vec::new();
+    for (ns, ids) in ids_by_ns {
+        for chunk in ids.chunks(CATALOG_BATCH_SIZE) {
+            tasks.push((ns.clone(), chunk.to_vec()));
+        }
+    }
+    if tasks.is_empty() {
+        return HashMap::new();
+    }
+
+    let total_batches = tasks.len();
+    let queue = Mutex::new(tasks.into_iter().enumerate());
+    let results: Mutex<HashMap<(String, String), EpicCatalogItem>> = Mutex::new(HashMap::new());
+    let worker_count = total_batches.clamp(1, CATALOG_WORKERS);
+    let (tx, rx) = std::sync::mpsc::channel::<(usize, usize)>();
+
+    std::thread::scope(|s| {
+        for _ in 0..worker_count {
+            let tx_worker = tx.clone();
+            let queue_ref = &queue;
+            let results_ref = &results;
+            let client_ref = client;
+            s.spawn(move || loop {
+                let next_task = {
+                    let Ok(mut guard) = queue_ref.lock() else {
+                        break;
+                    };
+                    guard.next()
+                };
+                let Some((idx, (ns, chunk))) = next_task else {
+                    break;
+                };
+
+                let url = format!(
+                    "https://catalog-public-service-prod06.ol.epicgames.com/catalog/api/shared/namespace/{ns}/bulk/items"
+                );
+                let mut query: Vec<(&str, &str)> = Vec::with_capacity(chunk.len() + 4);
+                for id in &chunk {
+                    query.push(("id", id.as_str()));
+                }
+                query.push(("includeDLCDetails", "true"));
+                query.push(("includeMainGameDetails", "true"));
+                query.push(("country", "US"));
+                query.push(("locale", "en-US"));
+
+                if let Ok(resp) = client_ref
+                    .get(&url)
+                    .query(&query)
+                    .bearer_auth(access_token)
+                    .send()
+                {
+                    if resp.status().is_success() {
+                        if let Ok(body) = resp.text() {
+                            if let Ok(parsed) = parse_catalog_bulk_items_json(&body) {
+                                let ns_low = ns.to_ascii_lowercase();
+                                if let Ok(mut out_guard) = results_ref.lock() {
+                                    for (cid, item) in parsed {
+                                        let key_id = item
+                                            .id
+                                            .as_deref()
+                                            .map(str::trim)
+                                            .filter(|s| !s.is_empty())
+                                            .unwrap_or(cid.as_str())
+                                            .to_owned();
+                                        out_guard.insert((ns_low.clone(), key_id), item);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                let resolved_so_far = results_ref.lock().map(|g| g.len()).unwrap_or(0);
+                let _ = tx_worker.send((idx + 1, resolved_so_far));
+            });
+        }
+        drop(tx);
+        for (done_batch, resolved_so_far) in rx {
+            if done_batch == 1 || done_batch % 5 == 0 || done_batch == total_batches {
+                emit_progress(
+                    progress,
+                    StoreKind::Epic,
+                    "resolving_metadata",
+                    resolved_so_far,
+                    Some(candidates.len()),
+                    Some(done_batch as u32),
+                    Some(format!(
+                        "Resolving catalog metadata ({done_batch}/{total_batches})"
+                    )),
+                );
+            }
+        }
+    });
+
+    results.into_inner().unwrap_or_default()
+}
+
+fn finalize_epic_candidates(
+    candidates: Vec<EpicLibraryCandidate>,
+    catalog_map: &HashMap<(String, String), EpicCatalogItem>,
+) -> Vec<OwnedCloudGame> {
+    let mut by_app_id: BTreeMap<String, (String, OwnedCloudGame)> = BTreeMap::new();
+
+    for cand in candidates {
+        let ns_low = cand.namespace.trim().to_ascii_lowercase();
+        let cat_item = catalog_map.get(&(ns_low.clone(), cand.catalog_item_id.clone()));
+        if let Some(cat) = cat_item {
+            if !is_catalog_item_base_game(cat) {
+                continue;
+            }
+        }
+        let store_app_id = cand
+            .app_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(cand.catalog_item_id.as_str())
+            .to_owned();
+        if store_app_id.is_empty() {
+            continue;
+        }
+        let cat_title = cat_item.and_then(|c| c.title.as_deref());
+        let title = resolve_candidate_title(cat_title, &cand, &store_app_id);
+
+        // Drop completely opaque internal-only entries if catalog returned nothing AND label is still generic ("Live")
+        if cat_item.is_none() && is_generic_sandbox_label(&title) {
+            continue;
+        }
+
+        let game = OwnedCloudGame {
+            store: StoreKind::Epic,
+            store_app_id: store_app_id.clone(),
+            title,
+            platform: Platform::current(),
+        };
+        by_app_id
+            .entry(store_app_id)
+            .and_modify(|(existing_ns, existing)| {
+                if existing_ns.is_empty() && !ns_low.is_empty() {
+                    *existing_ns = ns_low.clone();
+                }
+                if (existing.title == existing.store_app_id
+                    || is_generic_sandbox_label(&existing.title))
+                    && !is_generic_sandbox_label(&game.title)
+                {
+                    existing.title = game.title.clone();
+                }
+            })
+            .or_insert((ns_low, game));
+    }
+
+    // Secondary deduplication within the same (namespace, normalized_title):
+    // Prefer entries with an explicit Windows appName (non-32-char hex) over bare catalogItemIds.
+    let mut by_ns_title: HashMap<(String, String), OwnedCloudGame> = HashMap::new();
+    let mut without_ns_title: Vec<OwnedCloudGame> = Vec::new();
+
+    for (ns_low, game) in by_app_id.into_values() {
+        let norm = normalize_for_matching(&game.title);
+        if ns_low.is_empty() || norm.is_empty() {
+            without_ns_title.push(game);
+            continue;
+        }
+        let key = (ns_low, norm);
+        match by_ns_title.get_mut(&key) {
+            Some(existing) => {
+                let existing_is_hex = is_hex32(&existing.store_app_id);
+                let cand_is_hex = is_hex32(&game.store_app_id);
+                if existing_is_hex && !cand_is_hex {
+                    *existing = game;
+                }
+            }
+            None => {
+                by_ns_title.insert(key, game);
+            }
+        }
+    }
+
+    let mut games: Vec<OwnedCloudGame> = by_ns_title.into_values().collect();
+    games.extend(without_ns_title);
+    games.sort_by_key(|g| g.title.to_lowercase());
+    games
+}
+
+/// Fetches ALL owned Epic Games base games using `nextCursor` pagination + Windows assets + Catalog filtering.
 pub fn fetch_owned_games(access_token: &str) -> Result<Vec<OwnedCloudGame>> {
     fetch_owned_games_with_progress(access_token, None)
 }
 
-/// Fetches ALL owned Epic Games items with real-time per-page `AccountSyncProgress` callbacks.
+/// Fetches ALL owned Epic Games base games with real-time per-page `AccountSyncProgress` callbacks.
 pub fn fetch_owned_games_with_progress(
     access_token: &str,
     progress: Option<SyncProgressFn<'_>>,
@@ -299,12 +742,12 @@ pub fn fetch_owned_games_with_progress(
         .build()
         .map_err(|e| ColdShelfError::Http(e.to_string()))?;
 
-    let mut by_id: BTreeMap<String, OwnedCloudGame> = BTreeMap::new();
+    let mut candidates_by_key: BTreeMap<(String, String), EpicLibraryCandidate> = BTreeMap::new();
     let mut cursor: Option<String> = None;
     let mut seen_cursors: HashSet<String> = HashSet::new();
     let mut library_ok = false;
 
-    for page_idx in 1..=100u32 {
+    for page_idx in 1..=200u32 {
         let mut req = client
             .get("https://library-service.live.use1a.on.epicgames.com/library/api/public/items")
             .query(&[("includeMetadata", "true")])
@@ -325,7 +768,6 @@ pub fn fetch_owned_games_with_progress(
 
         if !resp.status().is_success() {
             if page_idx == 1 {
-                // Fall back to launcher assets endpoint if library-service returns non-2xx
                 break;
             }
             return Err(ColdShelfError::AccountError(format!(
@@ -336,35 +778,49 @@ pub fn fetch_owned_games_with_progress(
 
         library_ok = true;
         let body = resp.text().map_err(|e| ColdShelfError::Http(e.to_string()))?;
-        let page = parse_library_items_page_json(&body)?;
-        for g in page.games {
-            by_id
-                .entry(g.store_app_id.clone())
+        let (page_candidates, next_cursor) = parse_library_items_page_candidates(&body)?;
+        for c in page_candidates {
+            let key = (
+                c.namespace.to_ascii_lowercase(),
+                if !c.catalog_item_id.is_empty() {
+                    c.catalog_item_id.clone()
+                } else {
+                    c.app_name.clone().unwrap_or_default()
+                },
+            );
+            candidates_by_key
+                .entry(key)
                 .and_modify(|existing| {
-                    if existing.title == existing.store_app_id && g.title != g.store_app_id {
-                        existing.title = g.title.clone();
+                    if existing.app_name.is_none() && c.app_name.is_some() {
+                        existing.app_name = c.app_name.clone();
+                    }
+                    if existing.metadata_title.is_none() && c.metadata_title.is_some() {
+                        existing.metadata_title = c.metadata_title.clone();
                     }
                 })
-                .or_insert(g);
+                .or_insert(c);
         }
 
         emit_progress(
             progress,
             StoreKind::Epic,
             "fetching_pages",
-            by_id.len(),
+            candidates_by_key.len(),
             None,
             Some(page_idx),
-            Some(format!("Fetched page {page_idx} ({} titles)", by_id.len())),
+            Some(format!(
+                "Fetched page {page_idx} ({} raw records)",
+                candidates_by_key.len()
+            )),
         );
 
-        match page.next_cursor {
+        match next_cursor {
             Some(next) if seen_cursors.insert(next.clone()) => cursor = Some(next),
             _ => break,
         }
     }
 
-    // Merge launcher assets endpoint for any missing titles / Windows appName mappings.
+    // Merge Windows launcher assets to enrich `app_name` and Windows-only titles before Catalog filtering.
     if let Ok(assets_resp) = client
         .get("https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/public/assets/Windows")
         .bearer_auth(access_token)
@@ -372,9 +828,45 @@ pub fn fetch_owned_games_with_progress(
     {
         if assets_resp.status().is_success() {
             if let Ok(body) = assets_resp.text() {
-                if let Ok(assets) = parse_assets_json(&body) {
-                    for g in assets {
-                        by_id.entry(g.store_app_id.clone()).or_insert(g);
+                if let Ok(asset_rows) = parse_assets_rows_filtered(&body) {
+                    for row in asset_rows {
+                        let ns = row.namespace.unwrap_or_default().trim().to_owned();
+                        let app_name = row
+                            .app_name
+                            .map(|s| s.trim().to_owned())
+                            .filter(|s| !s.is_empty());
+                        let catalog_item_id = row
+                            .catalog_item_id
+                            .map(|s| s.trim().to_owned())
+                            .filter(|s| !s.is_empty())
+                            .or_else(|| app_name.clone())
+                            .unwrap_or_default();
+                        if catalog_item_id.is_empty() && app_name.is_none() {
+                            continue;
+                        }
+                        let display_name = row
+                            .display_name
+                            .map(|s| s.trim().to_owned())
+                            .filter(|s| !s.is_empty());
+                        let key = (ns.to_ascii_lowercase(), catalog_item_id.clone());
+                        candidates_by_key
+                            .entry(key)
+                            .and_modify(|existing| {
+                                if existing.app_name.is_none() && app_name.is_some() {
+                                    existing.app_name = app_name.clone();
+                                }
+                                if existing.asset_display_name.is_none() && display_name.is_some() {
+                                    existing.asset_display_name = display_name.clone();
+                                }
+                            })
+                            .or_insert(EpicLibraryCandidate {
+                                namespace: ns,
+                                catalog_item_id,
+                                app_name,
+                                sandbox_name: String::new(),
+                                metadata_title: None,
+                                asset_display_name: display_name,
+                            });
                     }
                 }
             }
@@ -390,8 +882,10 @@ pub fn fetch_owned_games_with_progress(
         ));
     }
 
-    let mut games: Vec<OwnedCloudGame> = by_id.into_values().collect();
-    games.sort_by_key(|g| g.title.to_lowercase());
+    let candidates: Vec<EpicLibraryCandidate> = candidates_by_key.into_values().collect();
+    let catalog_map = fetch_catalog_bulk_map(&client, access_token, &candidates, progress);
+    let games = finalize_epic_candidates(candidates, &catalog_map);
+
     emit_progress(
         progress,
         StoreKind::Epic,
@@ -409,14 +903,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_epic_assets_payload() {
+    fn parses_epic_assets_payload_and_deduplicates_non_adjacent_ids() {
         let json = r#"[
-            {"appName":"Salt","catalogItemId":"cat-1","namespace":"ns-celeste"},
-            {"appName":"Cuckoo","catalogItemId":"cat-2","namespace":"ns-twd"}
+            {"appName":"Salt","catalogItemId":"cat-1","namespace":"ns-celeste","displayName":"Celeste"},
+            {"appName":"Cuckoo","catalogItemId":"cat-2","namespace":"ns-twd"},
+            {"appName":"Salt","catalogItemId":"cat-1","namespace":"ns-celeste","displayName":"Zzz Dup"}
         ]"#;
         let list = parse_assets_json(json).unwrap();
         assert_eq!(list.len(), 2);
-        assert_eq!(list[0].store_app_id, "Cuckoo");
+        assert_eq!(list[0].store_app_id, "Salt");
+        assert_eq!(list[0].title, "Celeste");
+        assert_eq!(list[1].store_app_id, "Cuckoo");
     }
 
     #[test]
@@ -434,7 +931,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_3_page_next_cursor_library_items_filters_ue_and_extracts_display_name() {
+    fn parses_3_page_next_cursor_library_items_filters_ue_and_fab_and_extracts_display_name() {
         let token_json = r#"{
             "access_token": "tok_123",
             "refresh_token": "ref_123",
@@ -447,7 +944,8 @@ mod tests {
         let page1 = r#"{
             "records": [
                 {"namespace":"ns-1","catalogItemId":"cid-1","appName":"AppOne","sandboxName":"Alpha Quest","recordType":"APPLICATION","metadata":{"title":"Alpha Quest"}},
-                {"namespace":"ue","catalogItemId":"ue-asset","appName":"UEPlugin","sandboxName":"ue"}
+                {"namespace":"ue","catalogItemId":"ue-asset","appName":"UEPlugin","sandboxName":"ue"},
+                {"namespace":"89efe5924d3d467c839449ab6ab52e7f","catalogItemId":"fab-1","appName":"AncientGame_5.0","sandboxName":"fab-listing-live","recordType":"APPLICATION"}
             ],
             "responseMetadata": {"nextCursor": "cursor_2"}
         }"#;
@@ -481,5 +979,114 @@ mod tests {
         assert_eq!(merged[0].title, "Alpha Quest");
         assert_eq!(merged[1].title, "Beta Drift");
         assert_eq!(merged[2].title, "Gamma Station");
+    }
+
+    #[test]
+    fn catalog_resolution_filters_dlcs_editors_and_deduplicates_live_and_production_editions() {
+        let base_id = "02855a2f4c044aa1a813b19f8c447fe1".to_owned();
+        let dup_hex_id = "81ed1e946da54050af4b3be7774ea038".to_owned();
+        let dlc_id = "03855a2f4c044aa1a813b19f8c447fe2".to_owned();
+        let devkit_id = "04855a2f4c044aa1a813b19f8c447fe3".to_owned();
+        let live_game_id = "05855a2f4c044aa1a813b19f8c447fe4".to_owned();
+
+        let candidates = vec![
+            EpicLibraryCandidate {
+                namespace: "77f2b98e2cef40c8a7437518bf420e47".to_owned(),
+                catalog_item_id: base_id.clone(),
+                app_name: Some("Ginger".to_owned()),
+                sandbox_name: "uniform Production".to_owned(),
+                metadata_title: None,
+                asset_display_name: None,
+            },
+            EpicLibraryCandidate {
+                namespace: "77f2b98e2cef40c8a7437518bf420e47".to_owned(),
+                catalog_item_id: dup_hex_id.clone(),
+                app_name: None,
+                sandbox_name: "Live".to_owned(),
+                metadata_title: None,
+                asset_display_name: None,
+            },
+            EpicLibraryCandidate {
+                namespace: "77f2b98e2cef40c8a7437518bf420e47".to_owned(),
+                catalog_item_id: dlc_id.clone(),
+                app_name: Some("GingerPhantom".to_owned()),
+                sandbox_name: "Live".to_owned(),
+                metadata_title: None,
+                asset_display_name: None,
+            },
+            EpicLibraryCandidate {
+                namespace: "arkns".to_owned(),
+                catalog_item_id: devkit_id.clone(),
+                app_name: Some("ARKDevKit".to_owned()),
+                sandbox_name: "Live".to_owned(),
+                metadata_title: None,
+                asset_display_name: None,
+            },
+            EpicLibraryCandidate {
+                namespace: "subnautica".to_owned(),
+                catalog_item_id: live_game_id.clone(),
+                app_name: Some("Jaguar".to_owned()),
+                sandbox_name: "Live".to_owned(),
+                metadata_title: None,
+                asset_display_name: None,
+            },
+        ];
+
+        let catalog_json = format!(
+            r#"{{
+                "{base_id}": {{
+                    "id": "{base_id}",
+                    "title": "Cyberpunk 2077",
+                    "itemType": "BASE_GAME",
+                    "categories": [{{"path": "games"}}, {{"path": "games/edition/base"}}],
+                    "mainGameItem": null
+                }},
+                "{dup_hex_id}": {{
+                    "id": "{dup_hex_id}",
+                    "title": "Cyberpunk 2077",
+                    "itemType": "BASE_GAME",
+                    "categories": [{{"path": "games"}}],
+                    "mainGameItem": null
+                }},
+                "{dlc_id}": {{
+                    "id": "{dlc_id}",
+                    "title": "Cyberpunk 2077: Phantom Liberty",
+                    "itemType": "BASE_GAME",
+                    "categories": [{{"path": "addons"}}],
+                    "mainGameItem": {{"id": "{base_id}"}}
+                }},
+                "{devkit_id}": {{
+                    "id": "{devkit_id}",
+                    "title": "ARK Dev Kit",
+                    "categories": [{{"path": "editors"}}],
+                    "mainGameItem": null
+                }},
+                "{live_game_id}": {{
+                    "id": "{live_game_id}",
+                    "title": "Subnautica",
+                    "categories": [{{"path": "games"}}],
+                    "mainGameItem": null
+                }}
+            }}"#
+        );
+        let parsed = parse_catalog_bulk_items_json(&catalog_json).unwrap();
+        let mut catalog_map = HashMap::new();
+        for (cid, item) in parsed {
+            let ns = if cid == devkit_id {
+                "arkns"
+            } else if cid == live_game_id {
+                "subnautica"
+            } else {
+                "77f2b98e2cef40c8a7437518bf420e47"
+            };
+            catalog_map.insert((ns.to_owned(), cid), item);
+        }
+
+        let games = finalize_epic_candidates(candidates, &catalog_map);
+        assert_eq!(games.len(), 2);
+        assert_eq!(games[0].title, "Cyberpunk 2077");
+        assert_eq!(games[0].store_app_id, "Ginger");
+        assert_eq!(games[1].title, "Subnautica");
+        assert_eq!(games[1].store_app_id, "Jaguar");
     }
 }

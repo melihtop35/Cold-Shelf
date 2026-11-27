@@ -33,7 +33,7 @@ export type LinkedAccountInfo = { store: StoreKind, linked: boolean, accountLabe
 
 export type OAuthConfigUrls = { gogAuthUrl: string, epicAuthUrl: string, };
 
-export type AppSettings = { language: string, steamPaths: Array<string>, gogPaths: Array<string>, epicPaths: Array<string>, amazonPaths: Array<string>, eaPaths: Array<string>, ubisoftPaths: Array<string>, manualGames: Array<ManualGameSpec>, tempDir: string, defaultCompressionLevel: number, linkedAccounts: Array<LinkedAccountInfo>, dynamicAmbientLighting: boolean, uiSoundEffects: boolean, printOutputDir: string | null, hideDuplicates: boolean, fuzzyDuplicateMatching: boolean, storePriorityOrder: Array<StoreKind>, };
+export type AppSettings = { language: string, steamPaths: Array<string>, gogPaths: Array<string>, epicPaths: Array<string>, amazonPaths: Array<string>, eaPaths: Array<string>, ubisoftPaths: Array<string>, manualGames: Array<ManualGameSpec>, tempDir: string, defaultCompressionLevel: number, linkedAccounts: Array<LinkedAccountInfo>, dynamicAmbientLighting: boolean, uiSoundEffects: boolean, printOutputDir: string | null, hideDuplicates: boolean, fuzzyDuplicateMatching: boolean, storePriorityOrder: Array<StoreKind>, includeXboxGamePass: boolean, };
 
 export type ExtraFileEntry = { relativePath: string, fileName: string, sizeBytes: number, mimeType: string, blake3: string, };
 
@@ -145,11 +145,33 @@ export type TemplateGeometry = { template: BoxArtTemplate, pageWidthMm: number, 
 
 export type ImageSlotTransform = { zoom: number, offsetX: number, offsetY: number, rotationDeg: number, flipX: boolean, flipY: boolean, fitMode: string, brightness: number, contrast: number, saturation: number, opacity: number, };
 
-export type BoxArtDesign = { schemaVersion: number, designId: string | null, gameKey: string, template: BoxArtTemplate, paletteMode: PaletteMode, palette: BoxArtPalette, frontStyle: FrontCoverStyle, coverImagePath: string | null, heroImagePath: string | null, logoImagePath: string | null, coverZoom: number, coverOffsetX: number, coverOffsetY: number, heroZoom: number, heroOffsetX: number, heroOffsetY: number, spineAlignment: SpineAlignment, spineTitleBold: boolean, showCatalogNumber: boolean, showStoreBadge: boolean, showHeroStrip: boolean, showDescription: boolean, showSpecsTable: boolean, showQrCode: boolean, showBleedAndCropMarks: boolean, showFoldGuides: boolean, showCalibrationRuler: boolean, title: string, subtitle: string | null, store: StoreKind, catalogNumber: string, developer: string | null, publisher: string | null, releaseYear: string | null, genres: Array<string>, description: string | null, buildVersion: string, archiveId: string | null, mediaLabel: string | null, volumeIndex: number, totalVolumes: number, originalSizeBytes: number, compressedSizeBytes: number, qrPayload: string, coverTransform: ImageSlotTransform, heroTransform: ImageSlotTransform, logoTransform: ImageSlotTransform, showLogo: boolean, backBgImagePath: string | null, backBgTransform: ImageSlotTransform, screenshotPaths: Array<string>, screenshotTransforms: Array<ImageSlotTransform>, showScreenshots: boolean, spineImagePath: string | null, spineTransform: ImageSlotTransform, discImagePath: string | null, discTransform: ImageSlotTransform, fontFamily: string, frontOverlayStyle: string, frontOverlayOpacity: number, ageRating: string | null, editionBadge: string | null, featureTags: Array<string>, casePlasticColor: string, finishStyle: string, borderFrame: string, backPattern: string, };
+export type MediaHolderKind = "optical_disc" | "micro_sd" | "full_sd" | "modular_usb";
+
+export type UsbConnectorKind = "usb_a" | "usb_c";
+
+export type UsbCradleSpec = { connector: UsbConnectorKind, bodyWidthMm: number, bodyThicknessMm: number, bodyLengthMm: number, };
+
+export type StlExportMode = "snap_in_adapter" | "full_printable_case";
+
+export type PhysicalCaseSpec = { template: BoxArtTemplate, outerWidthMm: number, outerHeightMm: number, outerDepthMm: number, wallThicknessMm: number, backDepthMm: number, frontDepthMm: number, flatHingeGapMm: number, wrapWidthMm: number, wrapHeightMm: number, spineWidthMm: number, };
+
+export type TriFoldEnvelopeSpec = { baseWidthMm: number, innerWidthMm: number, outerWidthMm: number, tuckTabWidthMm: number, tuckTabHeightMm: number, bodyHeightMm: number, topFlapHeightMm: number, bottomFlapHeightMm: number, flapTaperMm: number, totalWidthMm: number, totalHeightMm: number, cardstockThicknessMm: number, };
+
+export type MediaHolderSpec = { discDiameterMm: number, discCavityDiameterMm: number, discHoleDiameterMm: number, hubRosetteDiameterMm: number, hubInnerBoreMm: number, hubHeightMm: number, thumbNotchRadiusMm: number, microSdCardWMm: number, microSdCardHMm: number, microSdCardTMm: number, microSdPocketWMm: number, microSdPocketHMm: number, microSdPocketDMm: number, microSdNotchWMm: number, microSdNotchHMm: number, fullSdCardWMm: number, fullSdCardHMm: number, fullSdCardTMm: number, fullSdPocketWMm: number, fullSdPocketHMm: number, fullSdPocketDMm: number, fullSdChamferMm: number, fullSdNotchWMm: number, fullSdNotchHMm: number, usbASocketWMm: number, usbASocketTMm: number, usbASocketDMm: number, usbCSocketWMm: number, usbCSocketTMm: number, usbCSocketDMm: number, usbClearanceMm: number, usbRibProtrusionMm: number, usbWidthMinMm: number, usbWidthMaxMm: number, usbThicknessMinMm: number, usbThicknessMaxMm: number, usbLengthMinMm: number, usbLengthMaxMm: number, usbDefaultWidthMm: number, usbDefaultThicknessMm: number, usbDefaultLengthMm: number, minWallMm: number, adapterFloorMm: number, };
+
+export type PhysicalSpecsBundle = { bluray: PhysicalCaseSpec, dvd: PhysicalCaseSpec, cdJewel: PhysicalCaseSpec, triFold: TriFoldEnvelopeSpec, mediaHolder: MediaHolderSpec, };
+
+export type BoxArtDesign = { schemaVersion: number, designId: string | null, gameKey: string, template: BoxArtTemplate, paletteMode: PaletteMode, palette: BoxArtPalette, frontStyle: FrontCoverStyle, coverImagePath: string | null, heroImagePath: string | null, logoImagePath: string | null, coverZoom: number, coverOffsetX: number, coverOffsetY: number, heroZoom: number, heroOffsetX: number, heroOffsetY: number, spineAlignment: SpineAlignment, spineTitleBold: boolean, showCatalogNumber: boolean, showStoreBadge: boolean, showHeroStrip: boolean, showDescription: boolean, showSpecsTable: boolean, showQrCode: boolean, showBleedAndCropMarks: boolean, showFoldGuides: boolean, showCalibrationRuler: boolean, title: string, subtitle: string | null, store: StoreKind, catalogNumber: string, developer: string | null, publisher: string | null, releaseYear: string | null, genres: Array<string>, description: string | null, buildVersion: string, archiveId: string | null, mediaLabel: string | null, volumeIndex: number, totalVolumes: number, originalSizeBytes: number, compressedSizeBytes: number, qrPayload: string, coverTransform: ImageSlotTransform, heroTransform: ImageSlotTransform, logoTransform: ImageSlotTransform, showLogo: boolean, backBgImagePath: string | null, backBgTransform: ImageSlotTransform, screenshotPaths: Array<string>, screenshotTransforms: Array<ImageSlotTransform>, showScreenshots: boolean, spineImagePath: string | null, spineTransform: ImageSlotTransform, discImagePath: string | null, discTransform: ImageSlotTransform, fontFamily: string, frontOverlayStyle: string, frontOverlayOpacity: number, ageRating: string | null, editionBadge: string | null, featureTags: Array<string>, casePlasticColor: string, finishStyle: string, borderFrame: string, backPattern: string, mediaHolder: MediaHolderKind, usbCradle: UsbCradleSpec, microSdBackupSlot: boolean, };
 
 export type BoxArtExportRequest = { design: BoxArtDesign, outputPdfPath: string | null, outputDir: string | null, };
 
 export type BoxArtExportResult = { designId: string, outputPdfPath: string, template: BoxArtTemplate, pageWidthMm: number, pageHeightMm: number, bytesWritten: number, embeddedCoverImage: boolean, embeddedHeroImage: boolean, embeddedLogoImage: boolean, };
+
+export type StlExportRequest = { design: BoxArtDesign, mode: StlExportMode, outputStlPath: string | null, outputDir: string | null, };
+
+export type StlExportResult = { outputStlPath: string, template: BoxArtTemplate, mode: StlExportMode, mediaHolder: MediaHolderKind, triangleCount: number, bytesWritten: number, bboxWidthMm: number, bboxDepthMm: number, bboxHeightMm: number, minZMm: number, };
+
+export type StudioSnapshotResult = { outputPngPath: string, bytesWritten: number, };
 
 export type SavedPrintDesign = { designId: string, gameKey: string, gameTitle: string, templateKind: BoxArtTemplate, designJson: string, pdfPath: string | null, previewThumbPath: string | null, createdAt: string, updatedAt: string, };
 
@@ -184,3 +206,104 @@ export type MediaRemovedPayload = { mountPath: string, };
 export type JobProgressEvent = JobProgressPayload;
 export type VolumeSwapEvent = VolumeSwapRequiredPayload;
 export type StorageDeviceDto = ClassifiedStorageVolume;
+
+export const PHYSICAL_SPECS: PhysicalSpecsBundle = {
+  "bluray": {
+    "template": "bluray_case",
+    "outerWidthMm": 135.0,
+    "outerHeightMm": 171.0,
+    "outerDepthMm": 14.0,
+    "wallThicknessMm": 1.8,
+    "backDepthMm": 7.0,
+    "frontDepthMm": 7.0,
+    "flatHingeGapMm": 4.0,
+    "wrapWidthMm": 273.0,
+    "wrapHeightMm": 161.0,
+    "spineWidthMm": 14.0
+  },
+  "dvd": {
+    "template": "dvd_case",
+    "outerWidthMm": 135.0,
+    "outerHeightMm": 190.0,
+    "outerDepthMm": 14.0,
+    "wallThicknessMm": 1.8,
+    "backDepthMm": 7.0,
+    "frontDepthMm": 7.0,
+    "flatHingeGapMm": 4.0,
+    "wrapWidthMm": 273.0,
+    "wrapHeightMm": 183.0,
+    "spineWidthMm": 14.0
+  },
+  "cdJewel": {
+    "template": "cd_jewel",
+    "outerWidthMm": 142.0,
+    "outerHeightMm": 125.0,
+    "outerDepthMm": 10.4,
+    "wallThicknessMm": 1.6,
+    "backDepthMm": 6.4,
+    "frontDepthMm": 4.0,
+    "flatHingeGapMm": 4.0,
+    "wrapWidthMm": 150.0,
+    "wrapHeightMm": 118.0,
+    "spineWidthMm": 6.5
+  },
+  "triFold": {
+    "baseWidthMm": 78.0,
+    "innerWidthMm": 76.0,
+    "outerWidthMm": 79.5,
+    "tuckTabWidthMm": 12.0,
+    "tuckTabHeightMm": 36.0,
+    "bodyHeightMm": 124.0,
+    "topFlapHeightMm": 16.0,
+    "bottomFlapHeightMm": 16.0,
+    "flapTaperMm": 6.0,
+    "totalWidthMm": 245.5,
+    "totalHeightMm": 156.0,
+    "cardstockThicknessMm": 0.45
+  },
+  "mediaHolder": {
+    "discDiameterMm": 120.0,
+    "discCavityDiameterMm": 122.0,
+    "discHoleDiameterMm": 15.0,
+    "hubRosetteDiameterMm": 14.7,
+    "hubInnerBoreMm": 6.0,
+    "hubHeightMm": 4.2,
+    "thumbNotchRadiusMm": 9.0,
+    "microSdCardWMm": 11.0,
+    "microSdCardHMm": 15.0,
+    "microSdCardTMm": 1.0,
+    "microSdPocketWMm": 11.5,
+    "microSdPocketHMm": 15.4,
+    "microSdPocketDMm": 1.5,
+    "microSdNotchWMm": 9.0,
+    "microSdNotchHMm": 7.0,
+    "fullSdCardWMm": 24.0,
+    "fullSdCardHMm": 32.0,
+    "fullSdCardTMm": 2.1,
+    "fullSdPocketWMm": 24.6,
+    "fullSdPocketHMm": 32.6,
+    "fullSdPocketDMm": 2.6,
+    "fullSdChamferMm": 3.5,
+    "fullSdNotchWMm": 14.0,
+    "fullSdNotchHMm": 9.0,
+    "usbASocketWMm": 12.5,
+    "usbASocketTMm": 5.0,
+    "usbASocketDMm": 12.0,
+    "usbCSocketWMm": 8.9,
+    "usbCSocketTMm": 3.1,
+    "usbCSocketDMm": 7.5,
+    "usbClearanceMm": 0.4,
+    "usbRibProtrusionMm": 0.35,
+    "usbWidthMinMm": 12.0,
+    "usbWidthMaxMm": 30.0,
+    "usbThicknessMinMm": 4.0,
+    "usbThicknessMaxMm": 15.0,
+    "usbLengthMinMm": 18.0,
+    "usbLengthMaxMm": 75.0,
+    "usbDefaultWidthMm": 18.0,
+    "usbDefaultThicknessMm": 8.0,
+    "usbDefaultLengthMm": 45.0,
+    "minWallMm": 1.6,
+    "adapterFloorMm": 1.8
+  }
+};

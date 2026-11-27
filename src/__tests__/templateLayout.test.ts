@@ -10,6 +10,7 @@ import {
   type RectMm,
 } from "../components/print-studio/layoutMetrics";
 import { ALL_TEMPLATES, buildAutoDesign, getTemplateGeometry } from "../components/print-studio/templates";
+import { PHYSICAL_SPECS } from "../types/ipc";
 
 function rectsOverlap(a: RectMm, b: RectMm): boolean {
   return (
@@ -58,7 +59,7 @@ describe("Print Studio Template Geometry & Non-Overlapping Layouts", () => {
       [129.5, 161],
       [129.5, 183],
       [120, 120],
-      [90, 150],
+      [PHYSICAL_SPECS.triFold.outerWidthMm, PHYSICAL_SPECS.triFold.bodyHeightMm],
       [63, 88],
     ];
 
@@ -87,7 +88,7 @@ describe("Print Studio Template Geometry & Non-Overlapping Layouts", () => {
       [129.5, 161],
       [129.5, 183],
       [137, 118],
-      [90, 150],
+      [PHYSICAL_SPECS.triFold.innerWidthMm, PHYSICAL_SPECS.triFold.bodyHeightMm],
       [63, 88],
     ];
 
@@ -150,5 +151,20 @@ describe("Print Studio Template Geometry & Non-Overlapping Layouts", () => {
         expect(rectsOverlap(a.rect, slots[j].rect)).toBe(false);
       }
     }
+  });
+
+  it("enforces tri-fold envelope panel clearances (inner < base < outer) matching PHYSICAL_SPECS", () => {
+    const tri = PHYSICAL_SPECS.triFold;
+    expect(tri.innerWidthMm).toBeLessThan(tri.baseWidthMm);
+    expect(tri.baseWidthMm).toBeLessThan(tri.outerWidthMm);
+    expect(tri.baseWidthMm - tri.innerWidthMm).toBeCloseTo(2.0, 3);
+    expect(tri.outerWidthMm - tri.baseWidthMm).toBeCloseTo(1.5, 3);
+
+    const geom = getTemplateGeometry("papercraft_insert");
+    expect(geom.trimWidthMm).toBeCloseTo(tri.totalWidthMm, 3);
+    expect(geom.trimHeightMm).toBeCloseTo(tri.totalHeightMm, 3);
+    expect(geom.backWidthMm).toBeCloseTo(tri.innerWidthMm, 3);
+    expect(geom.spineWidthMm).toBeCloseTo(tri.baseWidthMm, 3);
+    expect(geom.frontWidthMm).toBeCloseTo(tri.outerWidthMm, 3);
   });
 });

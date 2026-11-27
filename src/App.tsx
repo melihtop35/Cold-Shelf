@@ -70,6 +70,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   hideDuplicates: true,
   fuzzyDuplicateMatching: true,
   storePriorityOrder: DEFAULT_STORE_PRIORITY_ORDER,
+  includeXboxGamePass: false,
 };
 
 const EMPTY_STATS: CatalogStats = {

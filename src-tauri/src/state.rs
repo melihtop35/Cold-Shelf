@@ -42,6 +42,8 @@ pub struct AppSettings {
     pub fuzzy_duplicate_matching: bool,
     #[serde(default = "coldshelf_core::default_store_priority_order")]
     pub store_priority_order: Vec<StoreKind>,
+    #[serde(default)]
+    pub include_xbox_game_pass: bool,
 }
 
 impl Default for AppSettings {
@@ -64,6 +66,7 @@ impl Default for AppSettings {
             hide_duplicates: true,
             fuzzy_duplicate_matching: true,
             store_priority_order: coldshelf_core::default_store_priority_order(),
+            include_xbox_game_pass: false,
         }
     }
 }

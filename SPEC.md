@@ -250,5 +250,19 @@ In-place incremental/delta synchronization (`coldshelf-core::syncback`) updates 
 | `dvd_case` | Landscape (`297 x 210`) | `273 x 183` | `14.0` | `129.5` / `129.5` | `3.0` |
 | `cd_jewel` | Portrait (`210 x 297`) | `150 x 252` | `6.5` | `120.0` / `137.0` | `3.0` |
 | `game_card` | Portrait (`210 x 297`) | `126 x 88` | `0.0` | `63.0` / `63.0` | `3.0` |
-| `papercraft_insert` | Landscape (`297 x 210`) | `240 x 150` | `60.0` | `90.0` / `90.0` | `3.0` |
+| `papercraft_insert` | Landscape (`297 x 210`) | `245.5 x 156` | `78.0` *(Base)* | `79.5` *(Outer)* / `76.0` *(Inner)* + `12.0` Tab + `16.0` Flaps | `3.0` |
 | `sticker_sheet` | Portrait (`210 x 297`) | `176 x 238` | `0.0` | `84.0` / `84.0` | `2.0` |
+
+### 9.1 1:1 Physical Case Geometry, Modular Media Holders & Binary STL Export (Phase 2.14)
+- **Single Source of Truth (`coldshelf-core::print_studio::physical_specs` -> `PHYSICAL_SPECS`):**
+  - **Blu-ray Case:** `135.0 × 171.0 × 14.0 mm` (`wall >= 1.8 mm`, `back = 7.0`, `front = 7.0`, `wrap = 273 × 161 mm`).
+  - **Standard DVD Case:** `135.0 × 190.0 × 14.0 mm` (`wall >= 1.8 mm`, `back = 7.0`, `front = 7.0`, `wrap = 273 × 183 mm`).
+  - **CD Jewel Case:** `142.0 × 125.0 × 10.4 mm` (`wall >= 1.6 mm`, `back = 6.4`, `front = 4.0`, `booklet = 120 × 120 mm`, `inlay = 150 × 118 mm`).
+  - **Tri-Fold Papercraft Envelope:** `inner = 76.0 mm` (`W - 2.0`), `base = 78.0 mm` (`W`), `outer = 79.5 mm` (`W + 1.5`), `body = 124.0 mm` + `16.0 mm` top/bottom tapered flaps + `12.0 × 36.0 mm` tuck tab.
+- **Modular Internal Media Holders (`MediaHolderKind`):**
+  - `optical_disc`: `122.0 mm` recessed disc cavity (`120.0 mm` disc) + `14.7 mm` 6-petal spring-flex rosette hub (`15.0 mm` disc hole).
+  - `micro_sd`: `11.5 × 15.4 × 1.5 mm` pocket (`11.0 × 15.0 × 1.0 mm` card) + thumb scoop + optional secondary backup slot.
+  - `full_sd`: `24.6 × 32.6 × 2.6 mm` pocket (`24.0 × 32.0 × 2.1 mm` card) + `3.5 mm` corner chamfer + finger-pull cutout.
+  - `modular_usb`: Selectable `usb_a` (`12.5 × 5.0 × 12.0 mm`) or `usb_c` (`8.9 × 3.1 × 7.5 mm`) connector dock + parametric cradle (`12..30 × 4..15 × 18..75 mm`, `+0.4 mm` clearance, `0.35 mm` spring-grip ribs).
+- **Slicer-Ready Binary STL (`coldshelf-core::print_studio::stl`):**
+  - Standard IEEE-754 little-endian binary STL (`80`-byte header + `u32` triangle count + `N × 50` bytes = `84 + 50 × N`), `1.0 unit = 1.0 mm`, Z-up with flat bed alignment (`min_z == 0.0 mm`), minimum wall `>= 1.6 mm`, and closed 2-manifold topology in both `snap_in_adapter` (Mode A) and `full_printable_case` (Mode B) exported to `Documents/ColdShelf/PrintStudio/Models3D/`.

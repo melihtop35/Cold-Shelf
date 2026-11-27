@@ -1,6 +1,8 @@
 import {
   Camera,
+  CheckCircle2,
   Disc3,
+  ExternalLink,
   FlipHorizontal2,
   FolderOpen,
   Layers,
@@ -8,12 +10,17 @@ import {
   RotateCw,
   Sun,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import type { BoxArtDesign, QrMatrixDto } from "../../types/ipc";
+import {
+  saveStudioSnapshotPng,
+  type BoxArtDesign,
+  type QrMatrixDto,
+  type StudioSnapshotResult,
+} from "../../types/ipc";
 import {
   loadHtmlImage,
   renderBackCanvas,
@@ -24,6 +31,11 @@ import {
   renderStickerSheetCanvas,
   type LoadedSlotImages,
 } from "./boxArtTextureRenderer";
+import {
+  applyLightingPresetToScene,
+  LIGHTING_PRESETS,
+  type LightingPresetId,
+} from "./lightingPresets";
 import {
   buildPhysicalModelForDesign,
   type PhysicalModelHandle,
@@ -42,10 +54,18 @@ export interface BoxArt3DViewerProps {
   discUrl?: string | null;
   screenshotUrls?: Array<string | null>;
   qrMatrix: QrMatrixDto | null;
+  outputDir?: string;
+  onOpenPath?: (path: string) => void;
+  onRevealFolder?: (path: string) => void;
 }
 
 type CameraAnglePreset = "hero" | "front" | "spine" | "back" | "top";
-type LightingMood = "studio" | "warm" | "vault";
+
+const LIGHTING_PRESET_IDS: readonly LightingPresetId[] = [
+  "studio",
+  "warm_shelf",
+  "cold_vault",
+];
 
 function canCreateWebGLContext(): boolean {
   if (typeof document === "undefined") return false;
@@ -74,6 +94,15 @@ function getCameraPresetPosition(preset: CameraAnglePreset): [number, number, nu
   }
 }
 
+function createPlaceholderTexture(): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 2;
+  c.height = 2;
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export function BoxArt3DViewer({
   design,
   coverUrl,
@@ -84,6 +113,9 @@ export function BoxArt3DViewer({
   discUrl = null,
   screenshotUrls = [],
   qrMatrix,
+  outputDir,
+  onOpenPath,
+  onRevealFolder,
 }: BoxArt3DViewerProps) {
   const { t } = useTranslation();
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -93,39 +125,72 @@ export function BoxArt3DViewer({
   const modelHandleRef = useRef<PhysicalModelHandle | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const texturesRef = useRef<PhysicalModelTextures | null>(null);
+  const lastGeometryKeyRef = useRef<string | null>(null);
+  const dirtyRef = useRef(true);
+  const lastSizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
+
+  const ambientLightRef = useRef<THREE.AmbientLight | null>(null);
+  const hemiLightRef = useRef<THREE.HemisphereLight | null>(null);
   const keyLightRef = useRef<THREE.DirectionalLight | null>(null);
+  const fillLightRef = useRef<THREE.DirectionalLight | null>(null);
   const rimLightRef = useRef<THREE.PointLight | null>(null);
+  const counterRimLightRef = useRef<THREE.PointLight | null>(null);
+  const stageMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
   const cameraTweenRef = useRef<THREE.Vector3 | null>(null);
 
   const [webglSupported] = useState<boolean>(() => canCreateWebGLContext());
-  const [isOpen, setIsOpen] = useState(false);
+  const [openAngleDeg, setOpenAngleDeg] = useState(0);
   const [discPopped, setDiscPopped] = useState(false);
   const [isFlipped, setIsFlipped] = useState(false);
   const [foldProgress, setFoldProgress] = useState(0.35);
   const [appliedStickers, setAppliedStickers] = useState(false);
   const [autoRotate, setAutoRotate] = useState(false);
-  const [lightingMood, setLightingMood] = useState<LightingMood>("studio");
+  const [lightingMood, setLightingMood] = useState<LightingPresetId>("studio");
+  const [snapshotBusy, setSnapshotBusy] = useState(false);
+  const [snapshotSaved, setSnapshotSaved] = useState<StudioSnapshotResult | null>(null);
+  const [snapshotError, setSnapshotError] = useState<string | null>(null);
+
+  const isCaseOpen = openAngleDeg > 10;
 
   const stateRef = useRef<PhysicalModelState>({
-    isOpen,
+    openAngleDeg,
     discPopped,
     isFlipped,
     foldProgress,
     appliedStickers,
   });
-  stateRef.current = { isOpen, discPopped, isFlipped, foldProgress, appliedStickers };
+  stateRef.current = {
+    openAngleDeg,
+    discPopped,
+    isFlipped,
+    foldProgress,
+    appliedStickers,
+  };
 
   const autoRotateRef = useRef(autoRotate);
   autoRotateRef.current = autoRotate;
 
-  // Reset contextual toggles when switching template
+  const lightingMoodRef = useRef(lightingMood);
+  lightingMoodRef.current = lightingMood;
+
+  const markDirty = useCallback(() => {
+    dirtyRef.current = true;
+  }, []);
+
+  // Reset contextual toggles only when template changes
   useEffect(() => {
-    setIsOpen(false);
+    setOpenAngleDeg(0);
     setDiscPopped(false);
     setIsFlipped(false);
     setFoldProgress(0.35);
     setAppliedStickers(false);
+    dirtyRef.current = true;
   }, [design.template]);
+
+  // Mark scene dirty whenever interactive 3D control state changes
+  useEffect(() => {
+    dirtyRef.current = true;
+  }, [openAngleDeg, discPopped, isFlipped, foldProgress, appliedStickers, autoRotate]);
 
   // Initialize Three.js WebGL scene once
   useEffect(() => {
@@ -135,6 +200,7 @@ export function BoxArt3DViewer({
 
     const width = Math.max(320, container.clientWidth || 640);
     const height = Math.max(320, container.clientHeight || 460);
+    lastSizeRef.current = { w: width, h: height };
 
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -145,7 +211,6 @@ export function BoxArt3DViewer({
     renderer.setSize(width, height);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.1;
     rendererRef.current = renderer;
 
     container.innerHTML = "";
@@ -171,53 +236,95 @@ export function BoxArt3DViewer({
     controls.target.set(0, 0, 0);
     controlsRef.current = controls;
 
-    const ambient = new THREE.AmbientLight(0xffffff, 0.45);
-    scene.add(ambient);
+    const onControlsStart = () => {
+      cameraTweenRef.current = null;
+      dirtyRef.current = true;
+    };
+    const onControlsChange = () => {
+      dirtyRef.current = true;
+    };
+    controls.addEventListener("start", onControlsStart);
+    controls.addEventListener("change", onControlsChange);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.45);
-    keyLight.position.set(4, 6, 5);
+    const ambient = new THREE.AmbientLight(0xffffff, 0.42);
+    scene.add(ambient);
+    ambientLightRef.current = ambient;
+
+    const hemi = new THREE.HemisphereLight(0xf8fafc, 0x1e293b, 0.55);
+    scene.add(hemi);
+    hemiLightRef.current = hemi;
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.75);
     scene.add(keyLight);
     keyLightRef.current = keyLight;
 
-    const rimLight = new THREE.PointLight(0xf59e0b, 1.8, 18);
-    rimLight.position.set(-4, 2.5, -3.5);
+    const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.72);
+    scene.add(fillLight);
+    fillLightRef.current = fillLight;
+
+    const rimLight = new THREE.PointLight(0xe2e8f0, 2.1, 22);
     scene.add(rimLight);
     rimLightRef.current = rimLight;
 
-    // Subtle reflective pedestal disc under the physical object
-    const stageGeo = new THREE.CircleGeometry(2.6, 48);
+    const counterRimLight = new THREE.PointLight(0xfef3c7, 0.9, 22);
+    scene.add(counterRimLight);
+    counterRimLightRef.current = counterRimLight;
+
+    const stageGeo = new THREE.CircleGeometry(2.75, 48);
     const stageMat = new THREE.MeshStandardMaterial({
-      color: 0x0b0d12,
-      roughness: 0.72,
-      metalness: 0.18,
+      color: 0x11141c,
+      roughness: 0.58,
+      metalness: 0.22,
     });
+    stageMatRef.current = stageMat;
     const stage = new THREE.Mesh(stageGeo, stageMat);
     stage.rotation.x = -Math.PI * 0.5;
     stage.position.y = -2.15;
     scene.add(stage);
+
+    applyLightingPresetToScene(lightingMoodRef.current, {
+      scene,
+      renderer,
+      ambient,
+      hemisphere: hemi,
+      key: keyLight,
+      fill: fillLight,
+      rim: rimLight,
+      counterRim: counterRimLight,
+      stageMaterial: stageMat,
+    });
 
     const ro = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (!entry) return;
       const nw = Math.max(240, Math.round(entry.contentRect.width));
       const nh = Math.max(240, Math.round(entry.contentRect.height));
+      if (nw === lastSizeRef.current.w && nh === lastSizeRef.current.h) return;
+      lastSizeRef.current = { w: nw, h: nh };
       camera.aspect = nw / nh;
       camera.updateProjectionMatrix();
       renderer.setSize(nw, nh);
+      dirtyRef.current = true;
     });
     ro.observe(container);
 
     let rafId = 0;
     let lastTime = performance.now();
+    const prevCamPos = camera.position.clone();
+    const prevCamQuat = camera.quaternion.clone();
+
     const animate = (now: number) => {
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
+      let tweenMoving = false;
       if (cameraTweenRef.current) {
+        tweenMoving = true;
         camera.position.lerp(cameraTweenRef.current, Math.min(1, dt * 7));
-        if (camera.position.distanceTo(cameraTweenRef.current) < 0.02) {
+        if (camera.position.distanceTo(cameraTweenRef.current) < 0.015) {
           camera.position.copy(cameraTweenRef.current);
           cameraTweenRef.current = null;
+          tweenMoving = false;
         }
       }
 
@@ -225,8 +332,20 @@ export function BoxArt3DViewer({
       controls.autoRotateSpeed = 1.6;
       controls.update();
 
-      modelHandleRef.current?.updateAnimation(dt, stateRef.current);
-      renderer.render(scene, camera);
+      const camChanged =
+        prevCamPos.distanceToSquared(camera.position) > 1e-8 ||
+        Math.abs(1 - Math.abs(prevCamQuat.dot(camera.quaternion))) > 1e-8;
+      if (camChanged) {
+        prevCamPos.copy(camera.position);
+        prevCamQuat.copy(camera.quaternion);
+      }
+
+      const animMoving = modelHandleRef.current?.updateAnimation(dt, stateRef.current) ?? false;
+      if (dirtyRef.current || tweenMoving || camChanged || autoRotateRef.current || animMoving) {
+        renderer.render(scene, camera);
+        dirtyRef.current = false;
+      }
+
       rafId = window.requestAnimationFrame(animate);
     };
     rafId = window.requestAnimationFrame(animate);
@@ -234,9 +353,12 @@ export function BoxArt3DViewer({
     return () => {
       window.cancelAnimationFrame(rafId);
       ro.disconnect();
+      controls.removeEventListener("start", onControlsStart);
+      controls.removeEventListener("change", onControlsChange);
       controls.dispose();
       modelHandleRef.current?.dispose();
       modelHandleRef.current = null;
+      lastGeometryKeyRef.current = null;
       if (texturesRef.current) {
         Object.values(texturesRef.current).forEach((tex) => tex.dispose());
         texturesRef.current = null;
@@ -250,101 +372,147 @@ export function BoxArt3DViewer({
     };
   }, [webglSupported]);
 
-  // Apply lighting mood changes
+  // Apply lighting mood changes live to every scene light, environment, and exposure
   useEffect(() => {
-    const key = keyLightRef.current;
-    const rim = rimLightRef.current;
-    if (!key || !rim) return;
-    if (lightingMood === "warm") {
-      key.color.setHex(0xfff1d6);
-      key.intensity = 1.55;
-      rim.color.setHex(0xf59e0b);
-      rim.intensity = 2.4;
-    } else if (lightingMood === "vault") {
-      key.color.setHex(0xdbeafe);
-      key.intensity = 1.2;
-      rim.color.setHex(0x10b981);
-      rim.intensity = 2.8;
-    } else {
-      key.color.setHex(0xffffff);
-      key.intensity = 1.45;
-      rim.color.setHex(0xf59e0b);
-      rim.intensity = 1.6;
-    }
+    applyLightingPresetToScene(lightingMood, {
+      scene: sceneRef.current,
+      renderer: rendererRef.current,
+      ambient: ambientLightRef.current,
+      hemisphere: hemiLightRef.current,
+      key: keyLightRef.current,
+      fill: fillLightRef.current,
+      rim: rimLightRef.current,
+      counterRim: counterRimLightRef.current,
+      stageMaterial: stageMatRef.current,
+    });
+    dirtyRef.current = true;
   }, [lightingMood]);
 
-  // Rebuild physical 3D mesh & textures whenever design/images change
+  // Stabilize individual screenshot URLs so parent re-renders with new array instances do not thrash 3D state
+  const ss0Url = screenshotUrls[0] ?? null;
+  const ss1Url = screenshotUrls[1] ?? null;
+  const ss2Url = screenshotUrls[2] ?? null;
+
+  const geometryKey = useMemo(
+    () =>
+      JSON.stringify({
+        template: design.template,
+        mediaHolder: design.mediaHolder,
+        microSdBackupSlot: design.microSdBackupSlot,
+        usbCradle: design.usbCradle,
+        casePlasticColor: design.casePlasticColor,
+        finishStyle: design.finishStyle,
+        surfaceAlt: design.palette.surfaceAlt,
+        accent: design.palette.accent,
+      }),
+    [
+      design.template,
+      design.mediaHolder,
+      design.microSdBackupSlot,
+      design.usbCradle,
+      design.casePlasticColor,
+      design.finishStyle,
+      design.palette.surfaceAlt,
+      design.palette.accent,
+    ],
+  );
+
+  // Swap textures in-place for artwork/text/transform edits, and rebuild 3D geometry only on structural changes
   useEffect(() => {
     if (!webglSupported) return;
     const scene = sceneRef.current;
     if (!scene) return;
 
     let cancelled = false;
-    void (async () => {
-      const [cover, hero, logo, backBg, spine, disc, ...shots] = await Promise.all([
-        loadHtmlImage(coverUrl),
-        loadHtmlImage(heroUrl),
-        loadHtmlImage(logoUrl),
-        loadHtmlImage(backBgUrl),
-        loadHtmlImage(spineUrl),
-        loadHtmlImage(discUrl),
-        ...screenshotUrls.slice(0, 3).map((u) => loadHtmlImage(u)),
-      ]);
-      if (cancelled) return;
+    const needsGeometryRebuild =
+      !modelHandleRef.current || lastGeometryKeyRef.current !== geometryKey;
+    const delayMs = needsGeometryRebuild ? 0 : 45;
 
-      const loaded: LoadedSlotImages = {
-        cover,
-        hero,
-        logo,
-        backBg,
-        spine,
-        disc,
-        screenshots: shots,
-      };
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        const [cover, hero, logo, backBg, spine, disc, s0, s1, s2] = await Promise.all([
+          loadHtmlImage(coverUrl),
+          loadHtmlImage(heroUrl),
+          loadHtmlImage(logoUrl),
+          loadHtmlImage(backBgUrl),
+          loadHtmlImage(spineUrl),
+          loadHtmlImage(discUrl),
+          loadHtmlImage(ss0Url),
+          loadHtmlImage(ss1Url),
+          loadHtmlImage(ss2Url),
+        ]);
+        if (cancelled) return;
 
-      const geom = getTemplateGeometry(design.template);
-      const makeTex = (canvas: HTMLCanvasElement) => {
-        const tex = new THREE.CanvasTexture(canvas);
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = 4;
-        tex.needsUpdate = true;
-        return tex;
-      };
+        const loaded: LoadedSlotImages = {
+          cover,
+          hero,
+          logo,
+          backBg,
+          spine,
+          disc,
+          screenshots: [s0, s1, s2],
+        };
 
-      const frontW = design.template === "cd_jewel" ? 120 : geom.frontWidthMm;
-      const frontH = design.template === "cd_jewel" ? 120 : geom.trimHeightMm;
-      const backW = design.template === "cd_jewel" ? 137 : geom.backWidthMm;
-      const backH = design.template === "cd_jewel" ? 118 : geom.trimHeightMm;
-      const spineW = Math.max(6.5, geom.spineWidthMm || 14);
+        const geom = getTemplateGeometry(design.template);
+        const makeTex = (canvas: HTMLCanvasElement) => {
+          const tex = new THREE.CanvasTexture(canvas);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = 4;
+          tex.needsUpdate = true;
+          return tex;
+        };
 
-      const textures: PhysicalModelTextures = {
-        front: makeTex(renderFrontCanvas(design, loaded, t, frontW, frontH)),
-        back: makeTex(renderBackCanvas(design, loaded, qrMatrix, t, backW, backH)),
-        spine: makeTex(renderSpineCanvas(design, loaded, t, spineW, backH)),
-        disc: makeTex(renderDiscCanvas(design, loaded, t)),
-        tray: makeTex(renderPapercraftTrayCanvas(design, t)),
-        stickerSheet: makeTex(renderStickerSheetCanvas(design, qrMatrix, t, loaded.cover)),
-      };
+        const frontW = design.template === "cd_jewel" ? 120 : geom.frontWidthMm;
+        const frontH = design.template === "cd_jewel" ? 120 : geom.trimHeightMm;
+        const backW = design.template === "cd_jewel" ? 137 : geom.backWidthMm;
+        const backH = design.template === "cd_jewel" ? 118 : geom.trimHeightMm;
+        const spineW = Math.max(6.5, geom.spineWidthMm || 14);
 
-      if (modelHandleRef.current) {
-        scene.remove(modelHandleRef.current.group);
-        modelHandleRef.current.dispose();
-      }
-      if (texturesRef.current) {
-        Object.values(texturesRef.current).forEach((tex) => tex.dispose());
-      }
+        const nextTextures: PhysicalModelTextures = {
+          front: makeTex(renderFrontCanvas(design, loaded, t, frontW, frontH)),
+          back: makeTex(renderBackCanvas(design, loaded, qrMatrix, t, backW, backH)),
+          spine: makeTex(renderSpineCanvas(design, loaded, t, spineW, backH)),
+          disc: makeTex(renderDiscCanvas(design, loaded, t)),
+          tray:
+            design.template === "papercraft_insert"
+              ? makeTex(renderPapercraftTrayCanvas(design, t))
+              : createPlaceholderTexture(),
+          stickerSheet:
+            design.template === "sticker_sheet"
+              ? makeTex(renderStickerSheetCanvas(design, qrMatrix, t, loaded.cover))
+              : createPlaceholderTexture(),
+        };
 
-      const handle = buildPhysicalModelForDesign(design, textures);
-      texturesRef.current = textures;
-      modelHandleRef.current = handle;
-      scene.add(handle.group);
-    })();
+        const prevTextures = texturesRef.current;
+        if (modelHandleRef.current && lastGeometryKeyRef.current === geometryKey) {
+          modelHandleRef.current.updateTextures(nextTextures);
+          texturesRef.current = nextTextures;
+        } else {
+          if (modelHandleRef.current) {
+            scene.remove(modelHandleRef.current.group);
+            modelHandleRef.current.dispose();
+          }
+          const handle = buildPhysicalModelForDesign(design, nextTextures, stateRef.current);
+          texturesRef.current = nextTextures;
+          modelHandleRef.current = handle;
+          lastGeometryKeyRef.current = geometryKey;
+          scene.add(handle.group);
+        }
+
+        if (prevTextures) {
+          Object.values(prevTextures).forEach((tex) => tex.dispose());
+        }
+        markDirty();
+      })();
+    }, delayMs);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [
     webglSupported,
+    geometryKey,
     design,
     coverUrl,
     heroUrl,
@@ -352,31 +520,64 @@ export function BoxArt3DViewer({
     backBgUrl,
     spineUrl,
     discUrl,
-    screenshotUrls,
+    ss0Url,
+    ss1Url,
+    ss2Url,
     qrMatrix,
     t,
+    markDirty,
   ]);
 
   function handleCameraPreset(preset: CameraAnglePreset) {
     const [x, y, z] = getCameraPresetPosition(preset);
     cameraTweenRef.current = new THREE.Vector3(x, y, z);
     controlsRef.current?.target.set(0, 0, 0);
+    dirtyRef.current = true;
   }
 
-  function handleSaveSnapshot() {
+  async function handleSaveSnapshot() {
     const renderer = rendererRef.current;
-    if (!renderer) return;
-    const url = renderer.domElement.toDataURL("image/png");
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${design.title.replace(/[^a-z0-9-_]+/gi, "_")}_3D.png`;
-    a.click();
+    const scene = sceneRef.current;
+    const camera = cameraRef.current;
+    if (!renderer || !scene || !camera) return;
+
+    setSnapshotBusy(true);
+    setSnapshotError(null);
+    try {
+      const sizeVec = new THREE.Vector2();
+      renderer.getSize(sizeVec);
+      const prevPixelRatio = renderer.getPixelRatio();
+      const prevBg = scene.background;
+
+      // Render high-resolution opaque frame synchronously right before toDataURL
+      const cfg = LIGHTING_PRESETS[lightingMood];
+      scene.background = new THREE.Color(cfg.bgHex);
+      renderer.setPixelRatio(2);
+      renderer.render(scene, camera);
+      const dataUrl = renderer.domElement.toDataURL("image/png");
+
+      scene.background = prevBg;
+      renderer.setPixelRatio(prevPixelRatio);
+      renderer.setSize(sizeVec.x, sizeVec.y);
+      renderer.render(scene, camera);
+
+      const safeTitle = design.title.replace(/[^a-z0-9-_]+/gi, "_") || "ColdShelf";
+      const fileName = `${design.catalogNumber.replace(/[^0-9]/g, "") || "000"}_${safeTitle}_${design.template}_3D.png`;
+      const saved = await saveStudioSnapshotPng(fileName, dataUrl, outputDir || null);
+      setSnapshotSaved(saved);
+    } catch (err) {
+      setSnapshotError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSnapshotBusy(false);
+    }
   }
 
   const isCaseTemplate =
     design.template === "bluray_case" ||
     design.template === "dvd_case" ||
     design.template === "cd_jewel";
+
+  const activePresetCfg = LIGHTING_PRESETS[lightingMood];
 
   return (
     <div className="flex w-full flex-col gap-3">
@@ -400,21 +601,36 @@ export function BoxArt3DViewer({
             <>
               <button
                 type="button"
-                onClick={() => setIsOpen((v) => !v)}
+                onClick={() => setOpenAngleDeg((deg) => (deg > 10 ? 0 : 110))}
                 className={`inline-flex items-center gap-1 rounded-sm border px-2.5 py-1 text-[11px] font-semibold ${
-                  isOpen
+                  isCaseOpen
                     ? "border-amber-400 bg-amber-500 text-zinc-950"
                     : "border-white/15 bg-[#181B22] text-zinc-200 hover:border-amber-400"
                 }`}
               >
                 <FolderOpen className="h-3 w-3" aria-hidden="true" />
-                {isOpen
+                {isCaseOpen
                   ? t("views.print.viewer3d.closeCase")
                   : t("views.print.viewer3d.openCase")}
               </button>
+              <label className="inline-flex items-center gap-1.5 rounded-sm border border-white/10 bg-[#181B22] px-2 py-1 text-[10px] text-zinc-200">
+                <span>{t("views.print.viewer3d.openAngleLabel")}</span>
+                <input
+                  type="range"
+                  aria-label={t("views.print.viewer3d.openAngleLabel")}
+                  min={0}
+                  max={120}
+                  value={openAngleDeg}
+                  onChange={(e) => setOpenAngleDeg(Number(e.target.value))}
+                  className="w-16 accent-amber-500"
+                />
+                <span className="w-7 text-right font-mono text-amber-300">
+                  {openAngleDeg}°
+                </span>
+              </label>
               <button
                 type="button"
-                disabled={!isOpen}
+                disabled={!isCaseOpen}
                 onClick={() => setDiscPopped((v) => !v)}
                 className={`inline-flex items-center gap-1 rounded-sm border px-2.5 py-1 text-[11px] font-semibold disabled:opacity-40 ${
                   discPopped
@@ -423,7 +639,9 @@ export function BoxArt3DViewer({
                 }`}
               >
                 <Disc3 className="h-3 w-3" aria-hidden="true" />
-                {t("views.print.viewer3d.popDisc")}
+                {design.mediaHolder === "optical_disc"
+                  ? t("views.print.viewer3d.popDisc")
+                  : t("views.print.viewer3d.popMedia")}
               </button>
             </>
           )}
@@ -454,6 +672,9 @@ export function BoxArt3DViewer({
                 onChange={(e) => setFoldProgress(Number(e.target.value) / 100)}
                 className="w-24 accent-amber-500"
               />
+              <span className="w-8 text-right font-mono text-amber-300">
+                {Math.round(foldProgress * 100)}%
+              </span>
             </label>
           )}
 
@@ -487,18 +708,29 @@ export function BoxArt3DViewer({
             {t("views.print.viewer3d.autoRotate")}
           </button>
 
-          <button
-            type="button"
-            onClick={() =>
-              setLightingMood((m) =>
-                m === "studio" ? "warm" : m === "warm" ? "vault" : "studio",
-              )
-            }
-            className="inline-flex items-center gap-1 rounded-sm border border-white/10 bg-[#181B22] px-2 py-1 text-[10px] text-zinc-300 hover:border-amber-400"
+          {/* Direct Selectable Lighting Presets */}
+          <div
+            role="group"
+            aria-label={t("views.print.viewer3d.lightingGroupLabel")}
+            className="inline-flex items-center rounded-sm border border-white/10 bg-[#090A0D] p-0.5"
           >
-            <Sun className="h-3 w-3 text-amber-400" aria-hidden="true" />
-            {t(`views.print.viewer3d.lighting.${lightingMood}`)}
-          </button>
+            <Sun className="mx-1 h-3 w-3 text-amber-400" aria-hidden="true" />
+            {LIGHTING_PRESET_IDS.map((presetId) => (
+              <button
+                key={presetId}
+                type="button"
+                aria-pressed={lightingMood === presetId}
+                onClick={() => setLightingMood(presetId)}
+                className={`rounded-sm px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                  lightingMood === presetId
+                    ? "bg-amber-500 font-bold text-zinc-950"
+                    : "text-zinc-300 hover:text-white"
+                }`}
+              >
+                {t(`views.print.viewer3d.lighting.${presetId}`)}
+              </button>
+            ))}
+          </div>
 
           <button
             type="button"
@@ -509,16 +741,15 @@ export function BoxArt3DViewer({
             <RotateCcw className="h-3 w-3" aria-hidden="true" />
           </button>
 
-          {webglSupported && (
-            <button
-              type="button"
-              onClick={handleSaveSnapshot}
-              className="inline-flex items-center gap-1 rounded-sm border border-white/10 bg-[#181B22] px-2 py-1 text-[10px] text-zinc-300 hover:border-emerald-400 hover:text-white"
-            >
-              <Camera className="h-3 w-3 text-emerald-400" aria-hidden="true" />
-              {t("views.print.viewer3d.snapshot")}
-            </button>
-          )}
+          <button
+            type="button"
+            disabled={!webglSupported || snapshotBusy}
+            onClick={() => void handleSaveSnapshot()}
+            className="inline-flex items-center gap-1 rounded-sm border border-white/10 bg-[#181B22] px-2 py-1 text-[10px] text-zinc-300 hover:border-emerald-400 hover:text-white disabled:opacity-40"
+          >
+            <Camera className="h-3 w-3 text-emerald-400" aria-hidden="true" />
+            {t("views.print.viewer3d.snapshot")}
+          </button>
         </div>
       </div>
 
@@ -527,7 +758,8 @@ export function BoxArt3DViewer({
         <div
           ref={mountRef}
           data-testid="threejs-3d-stage"
-          className="relative h-[460px] w-full cursor-grab overflow-hidden rounded-sm border border-white/10 bg-[radial-gradient(circle_at_50%_35%,#1a1f2c_0%,#08090d_75%)] active:cursor-grabbing"
+          className="relative h-[460px] w-full cursor-grab overflow-hidden rounded-sm border border-white/10 active:cursor-grabbing"
+          style={{ background: activePresetCfg.stageCssBackground }}
         />
       ) : (
         <div
@@ -542,6 +774,45 @@ export function BoxArt3DViewer({
             {t("views.print.viewer3d.webglUnavailable")}
           </p>
         </div>
+      )}
+
+      {snapshotSaved && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
+          <span className="inline-flex items-center gap-1.5 font-mono">
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            {t("views.print.viewer3d.snapshotSavedToast", {
+              path: snapshotSaved.outputPngPath,
+            })}
+          </span>
+          <div className="flex items-center gap-1.5">
+            {onOpenPath && (
+              <button
+                type="button"
+                onClick={() => onOpenPath(snapshotSaved.outputPngPath)}
+                className="inline-flex items-center gap-1 rounded-sm bg-emerald-500 px-2.5 py-1 text-[11px] font-bold text-zinc-950 hover:bg-emerald-400"
+              >
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                {t("views.print.viewer3d.openImage")}
+              </button>
+            )}
+            {onRevealFolder && (
+              <button
+                type="button"
+                onClick={() => onRevealFolder(snapshotSaved.outputPngPath)}
+                className="inline-flex items-center gap-1 rounded-sm border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/20"
+              >
+                <FolderOpen className="h-3 w-3" aria-hidden="true" />
+                {t("views.print.actions.showInFolder")}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {snapshotError && (
+        <p className="text-xs text-rose-400">
+          {t("common.errorPrefix")}: {snapshotError}
+        </p>
       )}
 
       <p className="text-center font-mono text-[10px] text-zinc-500">

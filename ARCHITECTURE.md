@@ -1,7 +1,7 @@
 # ColdShelf System Architecture (`ARCHITECTURE.md`)
 
-**Architecture Version:** `1.6`  
-**Status:** Phase 2.13 Active  
+**Architecture Version:** `1.7`  
+**Status:** Phase 2.14 Active  
 
 ---
 
@@ -82,8 +82,10 @@ crates/coldshelf-core/src/
 │   └── mod.rs        # Thin compatibility facade re-exporting unified metadata/artwork APIs
 ├── print_studio/
 │   ├── mod.rs        # Facade exports, legacy CLI compatibility & integration tests
-│   ├── model.rs      # Parametric BoxArtDesign, BoxArtPalette, 6 BoxArtTemplates, SavedPrintDesign (ts-rs)
-│   ├── templates.rs  # Exact-mm A4 geometries & persistent Documents/ColdShelf/PrintStudio paths
+│   ├── model.rs      # Parametric BoxArtDesign, MediaHolderKind, UsbCradleSpec, StlExportMode/Result, StudioSnapshotResult (ts-rs)
+│   ├── physical_specs.rs # Single source of truth for 1:1 mm cases, tri-fold envelope & media holder clearances (exported as PHYSICAL_SPECS)
+│   ├── stl.rs        # Z-sliced watertight 2-manifold 1:1 mm Z-up binary STL exporter (Snap-In Adapter & Full Printable Case)
+│   ├── templates.rs  # Exact-mm A4 geometries & persistent Documents/ColdShelf/PrintStudio/{Snapshots,Models3D} paths
 │   ├── palette.rs    # Algorithmic image color quantization & WCAG 2.1 contrast verifier
 │   ├── qr.rs         # Deterministic pure-Rust QR matrix generator (PDF/SVG parity)
 │   └── pdf/          # Modular 300 DPI UTF-8/DejaVu vector PDF renderer (mod.rs, fonts.rs, primitives.rs, panels.rs, wrap_case.rs, cd_jewel.rs, game_card.rs, papercraft.rs, sticker_sheet.rs)
@@ -211,6 +213,8 @@ Each store adapter implements:
 | **2.10** | `log_frontend_error_cmd` | `{ source, message, stack? }` | `void` | Appends frontend ErrorBoundary / unhandled exceptions to rotating `coldshelf.log`. |
 | **2.12** | `get_grouped_library_cmd` | *(none)* | `GroupedGameEntry[]` | Groups `UnifiedGameEntry` items via multi-tier Duplicate Hider & configured store priority order. |
 | **2.12** | `unmerge_duplicate_copy_cmd` / `reset_dedup_exclusions_cmd` / `list_dedup_exclusions_cmd` | `{ gameKey }` / *(none)* | `string[]` / `number` / `string[]` | Persists or clears user "Split Duplicate" overrides in SQLite `dedup_exclusions`. |
+| **2.14** | `save_studio_snapshot_png_cmd` | `{ fileName, pngBase64, outputDir? }` | `StudioSnapshotResult` | Saves high-resolution 3D viewer PNG snapshots directly to `Documents/ColdShelf/PrintStudio/Snapshots/`. |
+| **2.14** | `export_case_stl_cmd` | `StlExportRequest` | `StlExportResult` | Exports watertight 1:1 millimeter Z-up binary STL (`snap_in_adapter` or `full_printable_case`) to `Documents/ColdShelf/PrintStudio/Models3D/`. |
 
 ### 4.2 Event Streams (`listen`)
 
@@ -243,7 +247,7 @@ Each store adapter implements:
   - `src/components/library/`: `LibraryView.tsx`, `LibraryHeroBanner.tsx`, `LibraryFilterBar.tsx`, `GamePosterCard.tsx`, `CloudConnectBanner.tsx`, `types.ts` (with thin re-export at `src/components/LibraryView.tsx`).
   - `src/components/archive-wizard/`: `ArchiveWizard.tsx`, `DriveAndIsoSelector.tsx`, `VaultPlannerPanel.tsx`, `ExtrasSelector.tsx`, `ArchiveProgressPanel.tsx`, `types.ts`, `index.ts`.
   - `src/components/settings/`: `SettingsView.tsx`, `GeneralSettings.tsx`, `StorePathsSettings.tsx`, `AccountsSettings.tsx`, `MetadataSettings.tsx`, `index.ts`.
-  - `src/components/print-studio/`: `PrintStudioView.tsx`, `GamePickerSidebar.tsx`, `SavedDesignsGallery.tsx`, `templates.ts`, `canvas/` (`BoxArtSvgCanvas.tsx`, `SvgPrintMarks.tsx`, `SvgPanels.tsx`, `WrapCaseSvg.tsx`, `CdJewelSvg.tsx`, `GameCardSvg.tsx`, `PapercraftSvg.tsx`, `StickerSheetSvg.tsx`, `types.ts`), and `inspector/` (`CustomizationInspector.tsx`, `TemplatePaletteControls.tsx`, `ArtworkFramingControls.tsx`, `TextAndTelemetryControls.tsx`, `LayoutTogglesControls.tsx`, `types.ts`), with thin re-exports at `BoxArtSvgCanvas.tsx` and `CustomizationInspector.tsx`.
+  - `src/components/print-studio/`: `PrintStudioView.tsx`, `GamePickerSidebar.tsx`, `SavedDesignsGallery.tsx`, `BoxArt3DViewer.tsx`, `physicalModels3d.ts`, `lightingPresets.ts`, `templates.ts`, `canvas/` (`BoxArtSvgCanvas.tsx`, `SvgPrintMarks.tsx`, `SvgPanels.tsx`, `WrapCaseSvg.tsx`, `CdJewelSvg.tsx`, `GameCardSvg.tsx`, `PapercraftSvg.tsx`, `StickerSheetSvg.tsx`, `types.ts`), and `inspector/` (`CustomizationInspector.tsx`, `TemplatePaletteControls.tsx`, `ArtworkFramingControls.tsx`, `TextAndTelemetryControls.tsx`, `LayoutTogglesControls.tsx`, `types.ts`), with thin re-exports at `BoxArtSvgCanvas.tsx` and `CustomizationInspector.tsx`.
 - **Console-Inspired Navigation & Visual Polish (`Phase 2.5`–`2.7`):**
   - Keyboard-first focus rings (`focus-visible`) and top console navigation (`Library`, `Cold Storage`, `Physical Shelf`, `Print Box Art`, `Settings`) with slide-over `ArchiveWizard` / `RestoreWizard` hardware drawers.
   - Interactive `useGamepad` + `useInputMode` hooks polling `navigator.getGamepads()` and rendering the adaptive `ConsoleHudFooter.tsx`.

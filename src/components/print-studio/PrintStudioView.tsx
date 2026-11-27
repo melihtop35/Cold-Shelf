@@ -1,11 +1,12 @@
-import { CheckCircle2, ExternalLink, FolderOpen, Printer, Save, Sparkles } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Box, CheckCircle2, ExternalLink, FolderOpen, Printer, Save, Sparkles } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   cacheRemoteMediaAsset,
   defaultPrintOutputDir,
   deletePrintDesign,
   exportBoxArtPdf,
+  exportCaseStl,
   extractBoxArtPalette,
   fetchGameMediaGallery,
   generateQrMatrix,
@@ -24,6 +25,8 @@ import {
   type PaletteMode,
   type QrMatrixDto,
   type SavedPrintDesign,
+  type StlExportMode,
+  type StlExportResult,
   type UnifiedGameEntry,
 } from "../../types/ipc";
 import { resolveCachedImageDataUrl } from "../../utils/artworkCache";
@@ -81,6 +84,8 @@ export function PrintStudioView({
 
   const [hydrating, setHydrating] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [stlMode, setStlMode] = useState<StlExportMode>("snap_in_adapter");
+  const [lastStlExport, setLastStlExport] = useState<StlExportResult | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lastExport, setLastExport] = useState<BoxArtExportResult | null>(null);
@@ -297,6 +302,14 @@ export function PrintStudioView({
   const coverUrl = slotUrls.cover ?? null;
   const heroUrl = slotUrls.hero ?? null;
   const logoUrl = slotUrls.logo ?? null;
+  const screenshotUrls = useMemo(
+    () => [
+      slotUrls.screenshot_0 ?? null,
+      slotUrls.screenshot_1 ?? null,
+      slotUrls.screenshot_2 ?? null,
+    ],
+    [slotUrls.screenshot_0, slotUrls.screenshot_1, slotUrls.screenshot_2],
+  );
 
   useEffect(() => {
     if (selectedGame?.metadata?.coverAspect === "landscape") {
@@ -496,6 +509,34 @@ export function PrintStudioView({
     }
   }
 
+  const supportsFullCaseStl =
+    design.template === "bluray_case" ||
+    design.template === "dvd_case" ||
+    design.template === "cd_jewel";
+  const effectiveStlMode: StlExportMode = supportsFullCaseStl ? stlMode : "snap_in_adapter";
+
+  async function handleExportStl() {
+    setBusy(true);
+    setError(null);
+    setStatusMessage(null);
+    try {
+      const result = await exportCaseStl({
+        design,
+        mode: effectiveStlMode,
+        outputStlPath: null,
+        outputDir: outputDir.trim() || null,
+      });
+      setLastStlExport(result);
+      setStatusMessage(
+        t("views.print.stl.exportedTo", { path: result.outputStlPath }),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="space-y-4">
       {hydrating && (
@@ -571,11 +612,7 @@ export function PrintStudioView({
           backBgUrl={slotUrls.back_bg ?? null}
           spineUrl={slotUrls.spine ?? null}
           discUrl={slotUrls.disc ?? null}
-          screenshotUrls={[
-            slotUrls.screenshot_0 ?? null,
-            slotUrls.screenshot_1 ?? null,
-            slotUrls.screenshot_2 ?? null,
-          ]}
+          screenshotUrls={screenshotUrls}
           isLandscapeCover={isLandscapeCover}
           qrMatrix={qrMatrix}
           canUndo={historyPast.length > 0}
@@ -588,6 +625,9 @@ export function PrintStudioView({
             setInspectorTab("gallery");
           }}
           onUploadImageToSlot={handleUploadImageToSlot}
+          outputDir={outputDir}
+          onOpenPath={(p) => void handleOpenPath(p)}
+          onRevealFolder={(p) => void handleRevealFolder(p)}
         />
 
         <CustomizationInspector
@@ -670,6 +710,75 @@ export function PrintStudioView({
               </button>
             </>
           )}
+        </div>
+
+        {/* 1:1 Millimeter 3D-Printable STL Export Row */}
+        <div className="flex w-full flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              {t("views.print.stl.sectionTitle")}
+            </span>
+            <div className="inline-flex rounded-sm border border-white/10 bg-[#090A0D] p-0.5 text-[11px]">
+              <button
+                type="button"
+                aria-pressed={effectiveStlMode === "snap_in_adapter"}
+                onClick={() => setStlMode("snap_in_adapter")}
+                className={`rounded-sm px-2.5 py-1 font-medium ${
+                  effectiveStlMode === "snap_in_adapter"
+                    ? "bg-amber-500 font-bold text-zinc-950"
+                    : "text-zinc-300 hover:text-white"
+                }`}
+              >
+                {t("views.print.stl.modes.snap_in_adapter")}
+              </button>
+              <button
+                type="button"
+                disabled={!supportsFullCaseStl}
+                aria-pressed={effectiveStlMode === "full_printable_case"}
+                onClick={() => setStlMode("full_printable_case")}
+                className={`rounded-sm px-2.5 py-1 font-medium disabled:opacity-40 ${
+                  effectiveStlMode === "full_printable_case"
+                    ? "bg-amber-500 font-bold text-zinc-950"
+                    : "text-zinc-300 hover:text-white"
+                }`}
+              >
+                {t("views.print.stl.modes.full_printable_case")}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleExportStl()}
+              className="inline-flex items-center gap-1.5 rounded-sm border border-cyan-500/40 bg-cyan-500/15 px-3.5 py-2 text-xs font-bold text-cyan-200 hover:bg-cyan-500 hover:text-zinc-950 disabled:opacity-50"
+            >
+              <Box className="h-3.5 w-3.5" aria-hidden="true" />
+              {t("views.print.stl.exportButton")}
+            </button>
+
+            {lastStlExport && (
+              <>
+                <span className="rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 font-mono text-[11px] text-zinc-300">
+                  {t("views.print.stl.telemetry", {
+                    w: lastStlExport.bboxWidthMm.toFixed(1),
+                    d: lastStlExport.bboxDepthMm.toFixed(1),
+                    h: lastStlExport.bboxHeightMm.toFixed(1),
+                    tris: lastStlExport.triangleCount,
+                  })}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleRevealFolder(lastStlExport.outputStlPath)}
+                  className="inline-flex items-center gap-1.5 rounded-sm border border-cyan-500/40 bg-cyan-500/10 px-3 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/20"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t("views.print.actions.showInFolder")}
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </form>
 

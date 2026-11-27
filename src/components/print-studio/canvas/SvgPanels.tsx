@@ -6,8 +6,8 @@ import {
   computeSpineLayout,
   wrapPlainLines,
 } from "../layoutMetrics";
-import { getSlotTransform, type ImageSlotId } from "../templates";
-import { buildSlotCssFilter, QrSvgBlock } from "./SvgPrintMarks";
+import { type ImageSlotId } from "../templates";
+import { QrSvgBlock } from "./SvgPrintMarks";
 import type { CanvasRenderContext } from "./types";
 
 function renderBorderFrameSvg(ctx: CanvasRenderContext, x: number, y: number, w: number, h: number) {
@@ -85,14 +85,12 @@ export function renderFrontGroup(
     t,
     coverUrl,
     logoUrl,
-    isLandscapeCover,
     renderSlotImage,
     renderInteractiveSlotOverlay,
   } = ctx;
   const pal = design.palette;
   const storeText = t(`stores.${design.store}`);
   const L = computeFrontLayout(w, h, design, storeText, x, y);
-  const coverT = getSlotTransform(design, "cover");
   const fontFamilyCss =
     design.fontFamily === "mono" ? "monospace" : design.fontFamily === "serif" ? "serif" : "sans-serif";
   const ovAlpha = Math.max(0, Math.min(1, design.frontOverlayOpacity ?? 0.72));
@@ -140,30 +138,7 @@ export function renderFrontGroup(
       <rect x={x} y={L.artY} width={w} height={L.artH} fill={pal.surface} />
       {coverUrl ? (
         <g clipPath={`url(#${clipId})`}>
-          {isLandscapeCover && coverT.zoom === 1 && coverT.rotationDeg === 0 && coverT.fitMode === "cover" ? (
-            <>
-              <image
-                href={coverUrl}
-                x={x}
-                y={L.artY}
-                width={w}
-                height={L.artH}
-                opacity={0.28}
-                preserveAspectRatio="xMidYMid slice"
-              />
-              <image
-                href={coverUrl}
-                x={x + L.pad + coverT.offsetX}
-                y={L.artY + L.pad + coverT.offsetY}
-                width={Math.max(10, w - L.pad * 2)}
-                height={Math.max(10, L.artH - L.footerH - L.pad * 2)}
-                preserveAspectRatio="xMidYMid meet"
-                style={{ filter: buildSlotCssFilter(coverT) }}
-              />
-            </>
-          ) : (
-            renderSlotImage("cover", coverUrl, x, L.artY, w, L.artH, clipId)
-          )}
+          {renderSlotImage("cover", coverUrl, x, L.artY, w, L.artH, clipId)}
           {design.frontOverlayStyle === "minimal" && (
             <rect x={x} y={y + h - L.overlayH} width={w} height={L.overlayH} fill="#090A0D" fillOpacity={ovAlpha * 0.72} />
           )}

@@ -94,6 +94,7 @@ pub fn handle_scan(args: ScanArgs) -> coldshelf_core::Result<()> {
         ea_paths: args.ea_path,
         ubisoft_paths: args.ubisoft_path,
         manual_games: Vec::new(),
+        include_xbox_game_pass: false,
     });
     if args.json {
         println!("{}", serde_json::to_string_pretty(&games)?);

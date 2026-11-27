@@ -1,12 +1,13 @@
 import i18n from "../../i18n";
-import type {
-  BoxArtDesign,
-  BoxArtPalette,
-  BoxArtTemplate,
-  ImageSlotTransform,
-  PaletteMode,
-  TemplateGeometry,
-  UnifiedGameEntry,
+import {
+  PHYSICAL_SPECS,
+  type BoxArtDesign,
+  type BoxArtPalette,
+  type BoxArtTemplate,
+  type ImageSlotTransform,
+  type PaletteMode,
+  type TemplateGeometry,
+  type UnifiedGameEntry,
 } from "../../types/ipc";
 
 export const ALL_TEMPLATES: BoxArtTemplate[] = [
@@ -250,21 +251,23 @@ export function getTemplateGeometry(template: BoxArtTemplate): TemplateGeometry 
         originYMm: 104.5,
         landscape: false,
       };
-    case "papercraft_insert":
+    case "papercraft_insert": {
+      const tri = PHYSICAL_SPECS.triFold;
       return {
         template,
         pageWidthMm: 297,
         pageHeightMm: 210,
-        trimWidthMm: 240,
-        trimHeightMm: 150,
+        trimWidthMm: tri.totalWidthMm,
+        trimHeightMm: tri.totalHeightMm,
         bleedMm: 3,
-        spineWidthMm: 60,
-        frontWidthMm: 90,
-        backWidthMm: 90,
-        originXMm: 28.5,
-        originYMm: 25,
+        spineWidthMm: tri.baseWidthMm,
+        frontWidthMm: tri.outerWidthMm,
+        backWidthMm: tri.innerWidthMm,
+        originXMm: (297 - tri.totalWidthMm) / 2,
+        originYMm: 20,
         landscape: true,
       };
+    }
     case "sticker_sheet":
       return {
         template,
@@ -356,6 +359,18 @@ export function normalizeBoxArtDesign(raw: Partial<BoxArtDesign>): BoxArtDesign 
     finishStyle: raw.finishStyle ?? "glossy",
     borderFrame: raw.borderFrame ?? "none",
     backPattern: raw.backPattern ?? "none",
+    mediaHolder: raw.mediaHolder ?? "optical_disc",
+    usbCradle: {
+      connector: raw.usbCradle?.connector ?? "usb_a",
+      bodyWidthMm:
+        raw.usbCradle?.bodyWidthMm ?? PHYSICAL_SPECS.mediaHolder.usbDefaultWidthMm,
+      bodyThicknessMm:
+        raw.usbCradle?.bodyThicknessMm ??
+        PHYSICAL_SPECS.mediaHolder.usbDefaultThicknessMm,
+      bodyLengthMm:
+        raw.usbCradle?.bodyLengthMm ?? PHYSICAL_SPECS.mediaHolder.usbDefaultLengthMm,
+    },
+    microSdBackupSlot: raw.microSdBackupSlot ?? false,
   };
 }
 
@@ -571,5 +586,13 @@ export function buildAutoDesign(
     finishStyle: "glossy",
     borderFrame: "none",
     backPattern: "none",
+    mediaHolder: "optical_disc",
+    usbCradle: {
+      connector: "usb_a",
+      bodyWidthMm: PHYSICAL_SPECS.mediaHolder.usbDefaultWidthMm,
+      bodyThicknessMm: PHYSICAL_SPECS.mediaHolder.usbDefaultThicknessMm,
+      bodyLengthMm: PHYSICAL_SPECS.mediaHolder.usbDefaultLengthMm,
+    },
+    microSdBackupSlot: false,
   };
 }

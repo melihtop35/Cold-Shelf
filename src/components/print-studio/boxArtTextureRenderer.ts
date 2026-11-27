@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import {
   formatBytes,
+  PHYSICAL_SPECS,
   type BoxArtDesign,
   type ImageSlotTransform,
   type QrMatrixDto,
@@ -25,15 +26,89 @@ export interface LoadedSlotImages {
   screenshots: Array<HTMLImageElement | null>;
 }
 
+const IMAGE_CACHE = new Map<string, Promise<HTMLImageElement | null>>();
+const IMAGE_CACHE_MAX = 64;
+
 export function loadHtmlImage(src: string | null | undefined): Promise<HTMLImageElement | null> {
   if (!src || typeof Image === "undefined") return Promise.resolve(null);
-  return new Promise((resolve) => {
+  const cached = IMAGE_CACHE.get(src);
+  if (cached) return cached;
+
+  const promise = new Promise<HTMLImageElement | null>((resolve) => {
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
+    img.onerror = () => {
+      IMAGE_CACHE.delete(src);
+      resolve(null);
+    };
     img.src = src;
   });
+
+  if (IMAGE_CACHE.size >= IMAGE_CACHE_MAX) {
+    const oldestKey = IMAGE_CACHE.keys().next().value;
+    if (oldestKey !== undefined) {
+      IMAGE_CACHE.delete(oldestKey);
+    }
+  }
+  IMAGE_CACHE.set(src, promise);
+  return promise;
+}
+
+export interface ComputedSlotImageRect {
+  drawX: number;
+  drawY: number;
+  drawW: number;
+  drawH: number;
+  cx: number;
+  cy: number;
+}
+
+export function computeSlotImageRect(
+  iw: number,
+  ih: number,
+  rx: number,
+  ry: number,
+  rw: number,
+  rh: number,
+  t: ImageSlotTransform,
+  mmToUnit = 1,
+): ComputedSlotImageRect {
+  const safeW = Math.max(1, iw);
+  const safeH = Math.max(1, ih);
+  const imgAspect = safeW / safeH;
+  const boxAspect = Math.max(0.01, rw / Math.max(0.01, rh));
+  const zoom = Math.max(0.35, Math.min(3.5, t.zoom || 1));
+
+  let drawW: number;
+  let drawH: number;
+  if (t.fitMode === "contain") {
+    if (imgAspect > boxAspect) {
+      drawW = rw * zoom;
+      drawH = drawW / imgAspect;
+    } else {
+      drawH = rh * zoom;
+      drawW = drawH * imgAspect;
+    }
+  } else if (imgAspect > boxAspect) {
+    drawH = rh * zoom;
+    drawW = drawH * imgAspect;
+  } else {
+    drawW = rw * zoom;
+    drawH = drawW / imgAspect;
+  }
+
+  const cx = rx + rw * 0.5 + (t.offsetX || 0) * mmToUnit;
+  const cy = ry + rh * 0.5 + (t.offsetY || 0) * mmToUnit;
+
+  return {
+    drawX: cx - drawW * 0.5,
+    drawY: cy - drawH * 0.5,
+    drawW,
+    drawH,
+    cx,
+    cy,
+  };
 }
 
 function resolveFontStack(fontFamily: string): string {
@@ -63,30 +138,7 @@ export function drawTransformedImageToCanvas(
   const ih = img.naturalHeight || img.height;
   if (iw <= 0 || ih <= 0) return;
 
-  const imgAspect = iw / ih;
-  const boxAspect = rw / rh;
-  const zoom = Math.max(0.35, Math.min(3.5, t.zoom || 1));
-
-  let drawW: number;
-  let drawH: number;
-  if (t.fitMode === "contain") {
-    if (imgAspect > boxAspect) {
-      drawW = rw * zoom;
-      drawH = drawW / imgAspect;
-    } else {
-      drawH = rh * zoom;
-      drawW = drawH * imgAspect;
-    }
-  } else if (imgAspect > boxAspect) {
-    drawH = rh * zoom;
-    drawW = drawH * imgAspect;
-  } else {
-    drawW = rw * zoom;
-    drawH = drawW / imgAspect;
-  }
-
-  const cx = rx + rw * 0.5 + (t.offsetX || 0) * mmToPx;
-  const cy = ry + rh * 0.5 + (t.offsetY || 0) * mmToPx;
+  const { drawW, drawH, cx, cy } = computeSlotImageRect(iw, ih, rx, ry, rw, rh, t, mmToPx);
 
   ctx.save();
   ctx.beginPath();
@@ -657,9 +709,14 @@ export function renderBackCanvas(
 }
 
 export function renderPapercraftTrayCanvas(design: BoxArtDesign, t: TFunction): HTMLCanvasElement {
+  const tri = PHYSICAL_SPECS.triFold;
+  const mh = PHYSICAL_SPECS.mediaHolder;
+  const panelW = tri.baseWidthMm;
+  const panelH = tri.bodyHeightMm;
   const w = 640;
-  const h = Math.round((150 / 60) * w);
-  const s = w / 60;
+  const h = Math.round((panelH / panelW) * w);
+  const s = w / panelW;
+  const cx = panelW * 0.5;
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
@@ -673,30 +730,72 @@ export function renderPapercraftTrayCanvas(design: BoxArtDesign, t: TFunction): 
 
   ctx.textAlign = "center";
   ctx.fillStyle = pal.accent;
-  ctx.font = `bold ${2.6 * s}px ${font}`;
-  ctx.fillText(t("views.print.canvas.papercraft.title"), 30 * s, 11 * s);
+  ctx.font = `bold ${2.5 * s}px ${font}`;
+  ctx.fillText(t("views.print.canvas.papercraft.title"), cx * s, 10 * s);
   ctx.fillStyle = pal.textMuted;
-  ctx.font = `${1.8 * s}px monospace`;
-  const instrLines = wrapPlainLines(t("views.print.canvas.papercraft.instruction"), 26, 2);
-  instrLines.forEach((line, i) => {
-    ctx.fillText(line, 30 * s, (16.5 + i * 3.2) * s);
-  });
+  ctx.font = `${1.7 * s}px monospace`;
+  ctx.fillText(
+    `${tri.innerWidthMm.toFixed(1)} / ${tri.baseWidthMm.toFixed(1)} / ${tri.outerWidthMm.toFixed(1)} mm`,
+    cx * s,
+    15 * s,
+  );
 
   ctx.strokeStyle = pal.accent;
-  ctx.lineWidth = 0.45 * s;
+  ctx.lineWidth = 0.42 * s;
   ctx.setLineDash([2 * s, 1.4 * s]);
-  ctx.strokeRect(18 * s, 28 * s, 24 * s, 24 * s);
-  ctx.strokeRect(19 * s, 62 * s, 22 * s, 58 * s);
-  ctx.setLineDash([]);
 
-  ctx.fillStyle = pal.textPrimary;
-  ctx.font = `bold ${2.2 * s}px monospace`;
-  ctx.fillText(t("views.print.canvas.papercraft.microsd"), 30 * s, 40.5 * s);
-  ctx.fillText(t("views.print.canvas.papercraft.usbVault"), 30 * s, 91.5 * s);
+  const midY = panelH * 0.48;
+  if (design.mediaHolder === "micro_sd") {
+    const sw = mh.microSdPocketWMm;
+    const sh = mh.microSdPocketHMm;
+    const offsets = design.microSdBackupSlot ? [-10, 10] : [0];
+    for (const dx of offsets) {
+      ctx.strokeRect((cx + dx - sw * 0.5) * s, (midY - sh * 0.5) * s, sw * s, sh * s);
+    }
+    ctx.setLineDash([]);
+    ctx.fillStyle = pal.textPrimary;
+    ctx.font = `bold ${1.9 * s}px monospace`;
+    ctx.fillText(`MICROSD (${sw.toFixed(1)}x${sh.toFixed(1)} mm)`, cx * s, (midY + sh * 0.5 + 7) * s);
+  } else if (design.mediaHolder === "full_sd") {
+    const sw = mh.fullSdPocketWMm;
+    const sh = mh.fullSdPocketHMm;
+    ctx.strokeRect((cx - sw * 0.5) * s, (midY - sh * 0.5) * s, sw * s, sh * s);
+    ctx.setLineDash([]);
+    ctx.fillStyle = pal.textPrimary;
+    ctx.font = `bold ${1.9 * s}px monospace`;
+    ctx.fillText(`FULL SD (${sw.toFixed(1)}x${sh.toFixed(1)} mm)`, cx * s, (midY + sh * 0.5 + 7) * s);
+  } else if (design.mediaHolder === "modular_usb") {
+    const usb = design.usbCradle;
+    const bw = usb.bodyWidthMm + mh.usbClearanceMm;
+    const bl = usb.bodyLengthMm + mh.usbClearanceMm;
+    const dockW = usb.connector === "usb_c" ? mh.usbCSocketWMm : mh.usbASocketWMm;
+    const dockD = usb.connector === "usb_c" ? mh.usbCSocketDMm : mh.usbASocketDMm;
+    const topY = (panelH - (bl + dockD)) * 0.5;
+    ctx.strokeRect((cx - dockW * 0.5) * s, topY * s, dockW * s, dockD * s);
+    ctx.strokeRect((cx - bw * 0.5) * s, (topY + dockD) * s, bw * s, bl * s);
+    ctx.setLineDash([]);
+    ctx.fillStyle = pal.textPrimary;
+    ctx.font = `bold ${1.8 * s}px monospace`;
+    ctx.fillText(
+      `USB ${usb.bodyWidthMm}x${usb.bodyThicknessMm}x${usb.bodyLengthMm}mm`,
+      cx * s,
+      (topY + dockD + bl * 0.5) * s,
+    );
+  } else {
+    ctx.strokeRect((cx - 32) * s, (panelH * 0.5 - 32) * s, 64 * s, 64 * s);
+    ctx.setLineDash([]);
+    ctx.fillStyle = pal.textPrimary;
+    ctx.font = `bold ${1.9 * s}px monospace`;
+    ctx.fillText(t("views.print.canvas.papercraft.pocketLabel"), cx * s, panelH * 0.5 * s);
+  }
 
   ctx.fillStyle = pal.textMuted;
-  ctx.font = `${1.9 * s}px monospace`;
-  ctx.fillText(`${design.catalogNumber} · VOL ${design.volumeIndex}/${design.totalVolumes}`, 30 * s, h - 6 * s);
+  ctx.font = `${1.85 * s}px monospace`;
+  ctx.fillText(
+    `${design.catalogNumber} · VOL ${design.volumeIndex}/${design.totalVolumes}`,
+    cx * s,
+    h - 6 * s,
+  );
   ctx.textAlign = "left";
   return canvas;
 }

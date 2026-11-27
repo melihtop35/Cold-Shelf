@@ -548,6 +548,7 @@
       "dragToPanHint": "Click any artwork slot to select, drag to pan, scroll to zoom, or drop an image file onto it",
       "sections": {
         "template": "Template Geometry",
+        "mediaHolder": "Internal Media Holder",
         "stylePresets": "Collector Style Presets",
         "palette": "Adaptive Color Palette",
         "physicalMaterial": "Physical Case & Finish",
@@ -660,7 +661,22 @@
         "opacity": "Opacity ({{val}}%)",
         "editionBadge": "Edition Ribbon Badge",
         "ageRating": "Age / Content Rating",
-        "featureTags": "Feature Tags (comma separated)"
+        "featureTags": "Feature Tags (comma separated)",
+        "microSdBackupSlot": "Include Secondary Backup MicroSD Slot",
+        "usbConnector": "USB Connector Dock",
+        "usbBodyWidth": "USB Body Width (mm)",
+        "usbBodyThickness": "USB Body Thickness (mm)",
+        "usbBodyLength": "USB Body Length (mm)"
+      },
+      "mediaHolders": {
+        "optical_disc": "Optical Disc Hub",
+        "micro_sd": "MicroSD Card Bay",
+        "full_sd": "Full SD Card Bay",
+        "modular_usb": "Modular USB Cradle"
+      },
+      "usbConnectors": {
+        "usb_a": "USB-A",
+        "usb_c": "USB-C"
       },
       "toggles": {
         "spineBold": "Bold Spine Title",
@@ -715,23 +731,38 @@
           "back": "Back",
           "top": "Top"
         },
+        "lightingGroupLabel": "3D Lighting Presets",
         "lighting": {
           "studio": "Studio",
-          "warm": "Warm Shelf",
-          "vault": "Cold Vault"
+          "warm_shelf": "Warm Shelf",
+          "cold_vault": "Cold Vault"
         },
         "openCase": "Open Case",
         "closeCase": "Close Case",
+        "openAngleLabel": "Open Angle",
         "popDisc": "Pop Disc Out",
+        "popMedia": "Lift Media Out",
         "flipCard": "Flip Card 180°",
         "foldAngle": "Fold Tray",
         "sheetView": "Flat A4 Sheet",
         "appliedOnMedia": "Applied on USB / SD / Disc",
         "autoRotate": "Turntable",
         "resetCamera": "Reset Camera",
-        "snapshot": "Snapshot PNG",
+        "snapshot": "Capture PNG",
+        "snapshotSavedToast": "Saved 3D PNG snapshot: {{path}}",
+        "openImage": "Open Image",
         "webglUnavailable": "Hardware WebGL 3D context is unavailable in this environment; showing physical dimensions summary.",
         "orbitHint": "Drag to orbit · Scroll to zoom · Right-drag to pan"
+      },
+      "stl": {
+        "sectionTitle": "1:1 mm 3D Print (STL)",
+        "modes": {
+          "snap_in_adapter": "Snap-In Media Adapter",
+          "full_printable_case": "Full Printable Case + Tray"
+        },
+        "exportButton": "Export 1:1 STL",
+        "telemetry": "Bounding Box: {{w}} × {{d}} × {{h}} mm · Triangles: {{tris}}",
+        "exportedTo": "Exported 1:1 STL: {{path}}"
       },
       "savedEmpty": "No saved print designs yet. Export or save a box art design to see it here.",
       "designSavedOk": "Design saved to Print Studio catalog.",
@@ -755,10 +786,13 @@
           "archive": "ARCHIVE"
         },
         "papercraft": {
-          "title": "PHYSICAL HOLDER TRAY",
+          "title": "TRI-FOLD MEDIA POCKET",
           "instruction": "Cut dashed slots for USB/MicroSD",
           "microsd": "MICROSD",
-          "usbVault": "USB VAULT"
+          "usbVault": "USB VAULT",
+          "topFlap": "FOLD / TUCK FLAP",
+          "bottomFlap": "FOLD / GLUE LIP",
+          "pocketLabel": "MEDIA POCKET"
         },
         "stickers": {
           "usbSpineA": "USB SPINE LABEL A",
@@ -844,6 +878,7 @@
         "steamGridSaved": "Configured in OS Keyring",
         "steamGridMissing": "Not Configured",
         "refreshMetadataButton": "Refresh Metadata & Artwork Cache",
+        "includeXboxGamePass": "Include PC Game Pass catalog (~500+ titles)",
         "defaultAccountLabel": "{{store}} Account",
         "authModes": {
           "webview_session": "In-App Session",

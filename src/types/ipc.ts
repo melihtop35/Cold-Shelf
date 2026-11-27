@@ -34,8 +34,11 @@ import type {
   SavedPrintDesign,
   ShelfHealthReport,
   ShelfRepairReport,
+  StlExportRequest,
+  StlExportResult,
   StorageDeviceDto,
   StoreKind,
+  StudioSnapshotResult,
   SyncBackPlan,
   SyncBackResult,
   UnifiedGameEntry,
@@ -46,6 +49,7 @@ import type {
 } from "./generated/ipc-types";
 import { mockIpc } from "./ipcMocks";
 
+export { PHYSICAL_SPECS } from "./generated/ipc-types";
 export type * from "./generated/ipc-types";
 
 declare global {
@@ -376,6 +380,26 @@ export async function exportBoxArtPdf(request: BoxArtExportRequest): Promise<Box
   return isTauriRuntime()
     ? invoke<BoxArtExportResult>("export_box_art_pdf_cmd", { request })
     : mockIpc.exportBoxArtPdf(request);
+}
+
+export async function saveStudioSnapshotPng(
+  fileName: string,
+  pngBase64: string,
+  outputDir?: string | null,
+): Promise<StudioSnapshotResult> {
+  return isTauriRuntime()
+    ? invoke<StudioSnapshotResult>("save_studio_snapshot_png_cmd", {
+        fileName,
+        pngBase64,
+        outputDir: outputDir ?? null,
+      })
+    : mockIpc.saveStudioSnapshotPng(fileName, outputDir);
+}
+
+export async function exportCaseStl(request: StlExportRequest): Promise<StlExportResult> {
+  return isTauriRuntime()
+    ? invoke<StlExportResult>("export_case_stl_cmd", { request })
+    : mockIpc.exportCaseStl(request);
 }
 
 export async function openPathInOs(path: string): Promise<void> {

@@ -36,12 +36,17 @@ pub use parity::{
     ShelfHealthReport, ShelfHealthStatus, ShelfRepairReport,
 };
 pub use print_studio::{
-    default_pdf_filename, default_print_output_dir, extract_palette_from_image,
-    format_box_art_filename, generate_box_art_pdf, generate_case_pdf, generate_qr_matrix,
-    preset_palette, template_geometry, BoxArtDesign, BoxArtExportRequest, BoxArtExportResult,
-    BoxArtPalette, BoxArtTemplate, CaseTemplate, FrontCoverStyle, ImageSlotTransform, PaletteMode,
-    PrintCaseRequest, PrintCaseResult, QrMatrixDto, SavedPrintDesign, SpineAlignment,
-    TemplateGeometry,
+    bluray_case_spec, cd_jewel_case_spec, default_pdf_filename, default_physical_specs_bundle,
+    default_print_output_dir, dvd_case_spec, export_case_stl, extract_palette_from_image,
+    format_box_art_filename, format_snapshot_filename, format_stl_filename, generate_box_art_pdf,
+    generate_case_pdf, generate_qr_matrix, media_holder_spec, models_3d_output_dir,
+    physical_case_spec, preset_palette, snapshots_output_dir, template_geometry,
+    tri_fold_envelope_spec, BoxArtDesign, BoxArtExportRequest, BoxArtExportResult, BoxArtPalette,
+    BoxArtTemplate, CaseTemplate, FrontCoverStyle, ImageSlotTransform, MediaHolderKind,
+    MediaHolderSpec, PaletteMode, PhysicalCaseSpec, PhysicalSpecsBundle, PrintCaseRequest,
+    PrintCaseResult, QrMatrixDto, SavedPrintDesign, SpineAlignment, StlExportMode,
+    StlExportRequest, StlExportResult, StudioSnapshotResult, TemplateGeometry, TriFoldEnvelopeSpec,
+    UsbConnectorKind, UsbCradleSpec,
 };
 pub use syncback::{apply_sync_back, compute_sync_diff, SyncBackPlan, SyncBackResult};
 pub use vault::{

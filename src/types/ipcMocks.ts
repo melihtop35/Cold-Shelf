@@ -28,8 +28,11 @@ import type {
   SavedPrintDesign,
   ShelfHealthReport,
   ShelfRepairReport,
+  StlExportRequest,
+  StlExportResult,
   StorageDeviceDto,
   StoreKind,
+  StudioSnapshotResult,
   SyncBackPlan,
   SyncBackResult,
   UnifiedGameEntry,
@@ -68,6 +71,7 @@ let mockSettings: AppSettings = {
   hideDuplicates: true,
   fuzzyDuplicateMatching: true,
   storePriorityOrder: DEFAULT_PRIORITY_ORDER,
+  includeXboxGamePass: false,
 };
 
 let mockDedupExclusions: string[] = [];
@@ -743,5 +747,34 @@ export const mockIpc = {
     base64Data: string,
   ): CachedMediaAssetDto {
     return { localPath: `uploaded:${fileName}`, dataUrl: base64Data };
+  },
+
+  saveStudioSnapshotPng(
+    fileName: string,
+    outputDir?: string | null,
+  ): StudioSnapshotResult {
+    const base = outputDir?.trim() || "Documents/ColdShelf/PrintStudio";
+    return {
+      outputPngPath: `${base}/Snapshots/${fileName}`,
+      bytesWritten: 32_768,
+    };
+  },
+
+  exportCaseStl(request: StlExportRequest): StlExportResult {
+    const base = request.outputDir?.trim() || "Documents/ColdShelf/PrintStudio";
+    return {
+      outputStlPath:
+        request.outputStlPath ??
+        `${base}/Models3D/ColdShelf_001_${request.design.template}_${request.design.mediaHolder}.stl`,
+      template: request.design.template,
+      mode: request.mode,
+      mediaHolder: request.design.mediaHolder,
+      triangleCount: 1840,
+      bytesWritten: 92_084,
+      bboxWidthMm: 135,
+      bboxDepthMm: 171,
+      bboxHeightMm: 7,
+      minZMm: 0,
+    };
   },
 };

@@ -1,7 +1,7 @@
 //! Isolated WebviewWindow lifecycle, SSO popup handling, deferred close, and session cleanup.
 
 use super::oauth_stores::{finalize_auth_in_background, store_launch_config};
-use super::{emit_auth_result, AccountAuthEventPayload, AUTH_CALLBACK_HOST, MODERN_DESKTOP_UA};
+use super::{emit_auth_result, AccountAuthEventPayload, AUTH_CALLBACK_HOST};
 use crate::diagnostics::append_log;
 use coldshelf_core::accounts::{amazon, ea, gog, xbox};
 use coldshelf_core::StoreKind;
@@ -133,7 +133,6 @@ pub(crate) async fn open_store_login_webview(
                 .title(title)
                 .inner_size(980.0, 760.0)
                 .center()
-                .user_agent(MODERN_DESKTOP_UA)
                 .data_directory(session_dir)
                 .on_new_window(move |url, features| {
                     let seq = popup_seq.fetch_add(1, Ordering::Relaxed);
@@ -148,7 +147,6 @@ pub(crate) async fn open_store_login_webview(
                     )
                     .window_features(features)
                     .title(url.as_str())
-                    .user_agent(MODERN_DESKTOP_UA)
                     .data_directory(session_dir_popup.clone());
                     match popup_builder.build() {
                         Ok(window) => NewWindowResponse::Create { window },

@@ -1,9 +1,12 @@
 import { useTranslation } from "react-i18next";
-import type {
-  BoxArtDesign,
-  FrontCoverStyle,
-  PaletteMode,
-  SpineAlignment,
+import {
+  PHYSICAL_SPECS,
+  type BoxArtDesign,
+  type FrontCoverStyle,
+  type MediaHolderKind,
+  type PaletteMode,
+  type SpineAlignment,
+  type UsbConnectorKind,
 } from "../../../types/ipc";
 import {
   ALL_TEMPLATES,
@@ -27,12 +30,25 @@ interface TemplatePaletteControlsProps {
   onSelectPaletteMode: (mode: PaletteMode, customAccent?: string) => void;
 }
 
+const MEDIA_HOLDERS: readonly MediaHolderKind[] = [
+  "optical_disc",
+  "micro_sd",
+  "full_sd",
+  "modular_usb",
+];
+
 export function TemplatePaletteControls({
   design,
   onChangeDesign,
   onSelectPaletteMode,
 }: TemplatePaletteControlsProps) {
   const { t } = useTranslation();
+  const mh = PHYSICAL_SPECS.mediaHolder;
+  const supportsMediaHolder =
+    design.template === "bluray_case" ||
+    design.template === "dvd_case" ||
+    design.template === "cd_jewel" ||
+    design.template === "papercraft_insert";
 
   return (
     <>
@@ -58,6 +74,131 @@ export function TemplatePaletteControls({
           ))}
         </select>
       </label>
+
+      {supportsMediaHolder && (
+        <div className="space-y-2 border-t border-white/[0.06] pt-3">
+          <div className="text-xs font-semibold text-white">
+            {t("views.print.sections.mediaHolder")}
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {MEDIA_HOLDERS.map((holder) => (
+              <button
+                key={holder}
+                type="button"
+                aria-pressed={design.mediaHolder === holder}
+                onClick={() => onChangeDesign({ mediaHolder: holder })}
+                className={`rounded-sm border px-2 py-1.5 text-left text-[10px] font-semibold transition-colors ${
+                  design.mediaHolder === holder
+                    ? "border-amber-400 bg-amber-500 text-zinc-950"
+                    : "border-white/10 bg-[#090A0D] text-zinc-300 hover:border-amber-400"
+                }`}
+              >
+                {t(`views.print.mediaHolders.${holder}`)}
+              </button>
+            ))}
+          </div>
+
+          {design.mediaHolder === "micro_sd" && (
+            <label className="flex items-center gap-2 text-[11px] text-zinc-300">
+              <input
+                type="checkbox"
+                checked={design.microSdBackupSlot}
+                onChange={(e) =>
+                  onChangeDesign({ microSdBackupSlot: e.target.checked })
+                }
+                className="accent-amber-500"
+              />
+              <span>{t("views.print.fields.microSdBackupSlot")}</span>
+            </label>
+          )}
+
+          {design.mediaHolder === "modular_usb" && (
+            <div className="space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-2.5">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-zinc-300">
+                  {t("views.print.fields.usbConnector")}
+                </span>
+                <div className="inline-flex rounded-sm border border-white/10 bg-[#111318] p-0.5">
+                  {(["usb_a", "usb_c"] as const).map((conn: UsbConnectorKind) => (
+                    <button
+                      key={conn}
+                      type="button"
+                      aria-pressed={design.usbCradle.connector === conn}
+                      onClick={() =>
+                        onChangeDesign({
+                          usbCradle: { ...design.usbCradle, connector: conn },
+                        })
+                      }
+                      className={`rounded-sm px-2 py-0.5 font-mono text-[10px] font-bold ${
+                        design.usbCradle.connector === conn
+                          ? "bg-amber-500 text-zinc-950"
+                          : "text-zinc-300 hover:text-white"
+                      }`}
+                    >
+                      {t(`views.print.usbConnectors.${conn}`)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {(
+                [
+                  [
+                    "bodyWidthMm",
+                    "usbBodyWidth",
+                    mh.usbWidthMinMm,
+                    mh.usbWidthMaxMm,
+                  ],
+                  [
+                    "bodyThicknessMm",
+                    "usbBodyThickness",
+                    mh.usbThicknessMinMm,
+                    mh.usbThicknessMaxMm,
+                  ],
+                  [
+                    "bodyLengthMm",
+                    "usbBodyLength",
+                    mh.usbLengthMinMm,
+                    mh.usbLengthMaxMm,
+                  ],
+                ] as const
+              ).map(([prop, labelKey, minVal, maxVal]) => (
+                <label
+                  key={prop}
+                  className="block space-y-0.5 text-[11px] text-zinc-400"
+                >
+                  <div className="flex items-center justify-between font-mono">
+                    <span>{t(`views.print.fields.${labelKey}`)}</span>
+                    <span className="text-amber-300">
+                      {design.usbCradle[prop]} mm
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label={t(`views.print.fields.${labelKey}`)}
+                    min={minVal}
+                    max={maxVal}
+                    step={0.5}
+                    value={design.usbCradle[prop]}
+                    onChange={(e) =>
+                      onChangeDesign(
+                        {
+                          usbCradle: {
+                            ...design.usbCradle,
+                            [prop]: Number(e.target.value),
+                          },
+                        },
+                        false,
+                      )
+                    }
+                    className="w-full accent-amber-500"
+                  />
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 1-Click Style Presets */}
       <div className="space-y-1.5 border-t border-white/[0.06] pt-3">

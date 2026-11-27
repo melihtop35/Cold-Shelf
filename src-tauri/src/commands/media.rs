@@ -2,13 +2,15 @@ use crate::state::AppState;
 use chrono::Utc;
 use coldshelf_core::{
     cache_remote_media_asset, decode_base64, default_print_output_dir, encode_base64,
-    extract_palette_from_image, fetch_game_artwork, format_box_art_filename, generate_box_art_pdf,
-    generate_case_pdf, generate_qr_matrix, harvest_game_media_gallery, has_steamgriddb_api_key,
-    inspect_image_dimensions_path, metadata_game_key, resolve_game_metadata,
-    save_steamgriddb_api_key, save_uploaded_media_asset, ArtworkBundle, BoxArtDesign,
+    export_case_stl, extract_palette_from_image, fetch_game_artwork, format_box_art_filename,
+    format_stl_filename, generate_box_art_pdf, generate_case_pdf, generate_qr_matrix,
+    harvest_game_media_gallery, has_steamgriddb_api_key, inspect_image_dimensions_path,
+    metadata_game_key, models_3d_output_dir, resolve_game_metadata, save_steamgriddb_api_key,
+    save_uploaded_media_asset, snapshots_output_dir, ArtworkBundle, BoxArtDesign,
     BoxArtExportRequest, BoxArtExportResult, BoxArtPalette, ColdShelfCatalog, CoverAspect,
     GameRichMetadata, MediaAssetOption, MetadataResolveInput, PrintCaseRequest, PrintCaseResult,
-    QrMatrixDto, SavedPrintDesign, StoreKind,
+    QrMatrixDto, SavedPrintDesign, StlExportRequest, StlExportResult, StoreKind,
+    StudioSnapshotResult,
 };
 use serde::Serialize;
 use std::path::PathBuf;
@@ -589,6 +591,118 @@ pub async fn set_game_artwork_slot_cmd(
             .upsert_game_metadata(&meta)
             .map_err(|e| e.to_string())?;
         Ok(meta)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn sanitize_snapshot_stem(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut prev_us = false;
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '-' {
+            out.push(ch);
+            prev_us = false;
+        } else if !prev_us && !out.is_empty() {
+            out.push('_');
+            prev_us = true;
+        }
+    }
+    let trimmed = out.trim_matches('_');
+    if trimmed.is_empty() {
+        "ColdShelf_3D_Snapshot".to_owned()
+    } else {
+        trimmed.chars().take(64).collect()
+    }
+}
+
+#[tauri::command]
+pub async fn save_studio_snapshot_png_cmd(
+    state: State<'_, AppState>,
+    file_name: String,
+    png_base64: String,
+    output_dir: Option<PathBuf>,
+) -> Result<StudioSnapshotResult, String> {
+    let configured_dir = state
+        .settings
+        .lock()
+        .ok()
+        .and_then(|s| s.print_output_dir.clone())
+        .filter(|p| !p.as_os_str().is_empty());
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let b64_clean = png_base64
+            .split_once("base64,")
+            .map(|(_, rest)| rest)
+            .unwrap_or(&png_base64)
+            .trim();
+        let bytes = decode_base64(b64_clean).map_err(|e| e.to_string())?;
+        if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            return Err("Invalid PNG snapshot payload".to_owned());
+        }
+
+        let base_dir = output_dir
+            .filter(|p| !p.as_os_str().is_empty())
+            .or(configured_dir)
+            .unwrap_or_else(default_print_output_dir);
+        let snap_dir = snapshots_output_dir(&base_dir);
+        std::fs::create_dir_all(&snap_dir).map_err(|e| e.to_string())?;
+
+        let raw_stem = std::path::Path::new(&file_name)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(&file_name);
+        let stem = sanitize_snapshot_stem(raw_stem);
+        let stamp = Utc::now().format("%Y%m%d_%H%M%S");
+        let out_path = snap_dir.join(format!("{stem}_{stamp}.png"));
+        std::fs::write(&out_path, &bytes).map_err(|e| e.to_string())?;
+
+        Ok(StudioSnapshotResult {
+            output_png_path: out_path,
+            bytes_written: bytes.len() as u64,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn export_case_stl_cmd(
+    state: State<'_, AppState>,
+    request: StlExportRequest,
+) -> Result<StlExportResult, String> {
+    let configured_dir = state
+        .settings
+        .lock()
+        .ok()
+        .and_then(|s| s.print_output_dir.clone())
+        .filter(|p| !p.as_os_str().is_empty());
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let base_dir = request
+            .output_dir
+            .clone()
+            .filter(|p| !p.as_os_str().is_empty())
+            .or(configured_dir)
+            .unwrap_or_else(default_print_output_dir);
+        let models_dir = models_3d_output_dir(&base_dir);
+
+        let out_path = match request
+            .output_stl_path
+            .clone()
+            .filter(|p| !p.as_os_str().is_empty())
+        {
+            Some(p) => p,
+            None => models_dir.join(format_stl_filename(
+                &request.design.catalog_number,
+                request.design.template,
+                request.mode,
+                request.design.media_holder,
+                &request.design.usb_cradle,
+            )),
+        };
+
+        export_case_stl(&request.design, request.mode, &out_path).map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?

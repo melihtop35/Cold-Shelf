@@ -19,9 +19,15 @@ struct EaGameRow {
     name: Option<String>,
 }
 
-/// Official EA login URL (`ORIGIN_JS_SDK` -> `nucleus:rest`) opened inside ColdShelf's isolated auth webview.
+/// Official EA web login URL (`EADOTCOM-WEB-SERVER`) opened inside ColdShelf's isolated auth webview,
+/// followed by silent `ORIGIN_JS_SDK` `prompt=none` bearer token exchange once EA session cookies are set.
 pub fn login_url() -> &'static str {
-    "https://accounts.ea.com/connect/auth?client_id=ORIGIN_JS_SDK&response_type=token&redirect_uri=nucleus:rest&prompt=login"
+    "https://accounts.ea.com/connect/auth?client_id=EADOTCOM-WEB-SERVER&response_type=code&redirect_uri=https%3A%2F%2Fwww.ea.com%2Flogin_check&locale=en_US"
+}
+
+/// Silent EA token exchange URL used immediately after EA web sign-in sets `remid`/`sid` session cookies.
+pub fn silent_token_url() -> &'static str {
+    "https://accounts.ea.com/connect/auth?client_id=ORIGIN_JS_SDK&response_type=token&redirect_uri=nucleus:rest&prompt=none"
 }
 
 /// Extracts an EA OAuth `access_token` from `nucleus:rest#access_token=...`, query params, or JSON.
@@ -68,7 +74,8 @@ fn url_form_pairs(raw: &str) -> Vec<(String, String)> {
 }
 
 /// Parses EA App 3.0 `service-aggregation-layer.juno.ea.com/graphql` response JSON.
-pub fn parse_ea_juno_graphql_json(raw_json: &str) -> Result<(Option<String>, Vec<OwnedCloudGame>)> {
+/// Returns `(display_name, deduplicated_games, raw_item_count)`.
+fn parse_ea_juno_graphql_page_json(raw_json: &str) -> Result<(Option<String>, Vec<OwnedCloudGame>, usize)> {
     let val: serde_json::Value = serde_json::from_str(raw_json)?;
     let me = val.get("data").and_then(|d| d.get("me"));
     let display_name = me
@@ -89,15 +96,19 @@ pub fn parse_ea_juno_graphql_json(raw_json: &str) -> Result<(Option<String>, Vec
         .and_then(|v| v.as_array())
         .cloned()
         .unwrap_or_default();
+    let raw_count = items.len();
 
-    let mut out = Vec::new();
+    let mut by_id: BTreeMap<String, OwnedCloudGame> = BTreeMap::new();
     for item in items {
         let game_type = item
             .get("baseItem")
             .and_then(|b| b.get("gameType"))
             .and_then(|v| v.as_str())
             .unwrap_or("");
-        if game_type.eq_ignore_ascii_case("DLC") || game_type.eq_ignore_ascii_case("EXTRA_CONTENT") {
+        if game_type.eq_ignore_ascii_case("DLC")
+            || game_type.eq_ignore_ascii_case("EXTRA_CONTENT")
+            || game_type.eq_ignore_ascii_case("ADDON")
+        {
             continue;
         }
         let product = item.get("product").unwrap_or(&item);
@@ -121,16 +132,29 @@ pub fn parse_ea_juno_graphql_json(raw_json: &str) -> Result<(Option<String>, Vec
             .filter(|s| !s.is_empty())
             .unwrap_or(&store_app_id)
             .to_owned();
-        out.push(OwnedCloudGame {
-            store: StoreKind::Ea,
-            store_app_id,
-            title,
-            platform: Platform::Windows,
-        });
+        by_id
+            .entry(store_app_id.clone())
+            .and_modify(|existing| {
+                if existing.title == existing.store_app_id && title != store_app_id {
+                    existing.title = title.clone();
+                }
+            })
+            .or_insert(OwnedCloudGame {
+                store: StoreKind::Ea,
+                store_app_id,
+                title,
+                platform: Platform::Windows,
+            });
     }
+    let mut out: Vec<OwnedCloudGame> = by_id.into_values().collect();
     out.sort_by_key(|g| g.title.to_lowercase());
-    out.dedup_by(|a, b| a.store_app_id == b.store_app_id);
-    Ok((display_name, out))
+    Ok((display_name, out, raw_count))
+}
+
+/// Parses EA App 3.0 `service-aggregation-layer.juno.ea.com/graphql` response JSON.
+pub fn parse_ea_juno_graphql_json(raw_json: &str) -> Result<(Option<String>, Vec<OwnedCloudGame>)> {
+    let (name, games, _) = parse_ea_juno_graphql_page_json(raw_json)?;
+    Ok((name, games))
 }
 
 /// Parses Origin/EA legacy `consolidatedentitlements` JSON payload.
@@ -141,7 +165,7 @@ pub fn parse_ea_consolidated_entitlements_json(raw_json: &str) -> Result<Vec<Own
         .and_then(|v| v.as_array())
         .cloned()
         .unwrap_or_default();
-    let mut out = Vec::new();
+    let mut by_id: BTreeMap<String, OwnedCloudGame> = BTreeMap::new();
     for ent in arr {
         let ent_type = ent
             .get("entitlementType")
@@ -168,15 +192,22 @@ pub fn parse_ea_consolidated_entitlements_json(raw_json: &str) -> Result<Vec<Own
             .filter(|s| !s.is_empty())
             .unwrap_or(&store_app_id)
             .to_owned();
-        out.push(OwnedCloudGame {
-            store: StoreKind::Ea,
-            store_app_id,
-            title,
-            platform: Platform::Windows,
-        });
+        by_id
+            .entry(store_app_id.clone())
+            .and_modify(|existing| {
+                if existing.title == existing.store_app_id && title != store_app_id {
+                    existing.title = title.clone();
+                }
+            })
+            .or_insert(OwnedCloudGame {
+                store: StoreKind::Ea,
+                store_app_id,
+                title,
+                platform: Platform::Windows,
+            });
     }
+    let mut out: Vec<OwnedCloudGame> = by_id.into_values().collect();
     out.sort_by_key(|g| g.title.to_lowercase());
-    out.dedup_by(|a, b| a.store_app_id == b.store_app_id);
     Ok(out)
 }
 
@@ -191,43 +222,81 @@ pub fn fetch_owned_games_with_progress(
         .build()
         .map_err(|e| ColdShelfError::Http(e.to_string()))?;
 
-    emit_progress(
-        progress,
-        StoreKind::Ea,
-        "fetching_pages",
-        0,
-        None,
-        Some(1),
-        Some("Querying EA Juno GraphQL ownedGameProducts".to_owned()),
-    );
+    let mut display_name: Option<String> = None;
+    let mut by_id: BTreeMap<String, OwnedCloudGame> = BTreeMap::new();
+    let mut juno_ok = false;
+    let mut juno_err: Option<String> = None;
+    const PAGE_LIMIT: usize = 200;
 
-    let gql = serde_json::json!({
-        "query": "query getOwnedGames { me { player { displayName } ownedGameProducts(paging: { limit: 500 }) { items { originOfferId baseItem { gameType } product { id name } } } } }"
-    });
-    if let Ok(resp) = client
-        .post("https://service-aggregation-layer.juno.ea.com/graphql")
-        .bearer_auth(access_token)
-        .json(&gql)
-        .send()
-    {
-        if resp.status().is_success() {
-            if let Ok(body) = resp.text() {
-                if let Ok((name, games)) = parse_ea_juno_graphql_json(&body) {
-                    if !games.is_empty() || name.is_some() {
-                        emit_progress(
-                            progress,
-                            StoreKind::Ea,
-                            "merging_catalog",
-                            games.len(),
-                            Some(games.len()),
-                            Some(1),
-                            None,
-                        );
-                        return Ok((name, games));
+    for page_idx in 0..10usize {
+        let offset = page_idx * PAGE_LIMIT;
+        emit_progress(
+            progress,
+            StoreKind::Ea,
+            "fetching_pages",
+            by_id.len(),
+            None,
+            Some((page_idx + 1) as u32),
+            Some("Querying EA Juno GraphQL ownedGameProducts".to_owned()),
+        );
+
+        let gql = serde_json::json!({
+            "query": format!(
+                "query getOwnedGames {{ me {{ player {{ displayName }} ownedGameProducts(paging: {{ limit: {PAGE_LIMIT}, offset: {offset} }}) {{ items {{ originOfferId baseItem {{ gameType }} product {{ id name }} }} }} }} }}"
+            )
+        });
+        match client
+            .post("https://service-aggregation-layer.juno.ea.com/graphql")
+            .bearer_auth(access_token)
+            .json(&gql)
+            .send()
+        {
+            Ok(resp) if resp.status().is_success() => {
+                if let Ok(body) = resp.text() {
+                    if let Ok((name, page_games, raw_count)) = parse_ea_juno_graphql_page_json(&body)
+                    {
+                        if display_name.is_none() {
+                            display_name = name;
+                        }
+                        let before = by_id.len();
+                        for g in page_games {
+                            by_id.entry(g.store_app_id.clone()).or_insert(g);
+                        }
+                        juno_ok = true;
+                        let added = by_id.len() - before;
+                        if raw_count < PAGE_LIMIT || (page_idx > 0 && added == 0) {
+                            break;
+                        }
+                        continue;
                     }
                 }
+                juno_err = Some("EA Juno GraphQL returned unparseable body".to_owned());
+                break;
+            }
+            Ok(resp) => {
+                juno_err = Some(format!("EA Juno GraphQL returned HTTP {}", resp.status()));
+                break;
+            }
+            Err(err) => {
+                juno_err = Some(format!("EA Juno GraphQL failed: {err}"));
+                break;
             }
         }
+    }
+
+    if juno_ok && (!by_id.is_empty() || display_name.is_some()) {
+        let mut games: Vec<OwnedCloudGame> = by_id.into_values().collect();
+        games.sort_by_key(|g| g.title.to_lowercase());
+        emit_progress(
+            progress,
+            StoreKind::Ea,
+            "merging_catalog",
+            games.len(),
+            Some(games.len()),
+            None,
+            None,
+        );
+        return Ok((display_name, games));
     }
 
     // Fallback: identity pid + consolidatedentitlements
@@ -237,8 +306,11 @@ pub fn fetch_owned_games_with_progress(
         .send()
         .map_err(|e| ColdShelfError::Http(e.to_string()))?;
     if !pid_resp.status().is_success() {
+        let juno_ctx = juno_err
+            .map(|e| format!(" ({e})"))
+            .unwrap_or_default();
         return Err(ColdShelfError::AccountError(format!(
-            "EA identity request failed: HTTP {}",
+            "EA identity request failed: HTTP {}{juno_ctx}",
             pid_resp.status()
         )));
     }
@@ -296,25 +368,25 @@ pub fn parse_ea_games_json(raw_json: &str) -> Result<Vec<OwnedCloudGame>> {
         return Ok(Vec::new());
     }
     let rows: Vec<EaGameRow> = serde_json::from_str(trimmed)?;
-    let mut out: Vec<OwnedCloudGame> = rows
-        .into_iter()
-        .filter_map(|r| {
-            let id = r.id.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())?;
-            let title = r
-                .name
-                .map(|s| s.trim().to_owned())
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| id.clone());
-            Some(OwnedCloudGame {
-                store: StoreKind::Ea,
-                store_app_id: id,
-                title,
-                platform: Platform::current(),
-            })
-        })
-        .collect();
+    let mut by_id: BTreeMap<String, OwnedCloudGame> = BTreeMap::new();
+    for r in rows {
+        let Some(id) = r.id.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let title = r
+            .name
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| id.clone());
+        by_id.entry(id.clone()).or_insert(OwnedCloudGame {
+            store: StoreKind::Ea,
+            store_app_id: id,
+            title,
+            platform: Platform::current(),
+        });
+    }
+    let mut out: Vec<OwnedCloudGame> = by_id.into_values().collect();
     out.sort_by_key(|g| g.title.to_lowercase());
-    out.dedup_by(|a, b| a.store_app_id == b.store_app_id);
     Ok(out)
 }
 
@@ -420,7 +492,17 @@ mod tests {
         assert_eq!(games.len(), 1);
         assert_eq!(games[0].title, "Mass Effect Trilogy");
 
-        let ent_json = r#"{"entitlements":[{"offerId":"OFB-202","entitlementType":"DEFAULT","title":"Titanfall 2"}]}"#;
+        assert_eq!(
+            login_url(),
+            "https://accounts.ea.com/connect/auth?client_id=EADOTCOM-WEB-SERVER&response_type=code&redirect_uri=https%3A%2F%2Fwww.ea.com%2Flogin_check&locale=en_US"
+        );
+        assert!(silent_token_url().contains("client_id=ORIGIN_JS_SDK"));
+        assert!(silent_token_url().contains("prompt=none"));
+
+        let ent_json = r#"{"entitlements":[
+            {"offerId":"OFB-202","entitlementType":"DEFAULT","title":"Titanfall 2"},
+            {"offerId":"OFB-202","entitlementType":"DEFAULT","title":"Zzz Duplicate Offer"}
+        ]}"#;
         let ent_games = parse_ea_consolidated_entitlements_json(ent_json).unwrap();
         assert_eq!(ent_games.len(), 1);
         assert_eq!(ent_games[0].title, "Titanfall 2");

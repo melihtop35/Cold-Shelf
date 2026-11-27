@@ -548,6 +548,7 @@
       "dragToPanHint": "Seçmek için herhangi bir görsele tıklayın, kaydırmak için sürükleyin, tekerlekle yakınlaştırın veya dosya bırakın",
       "sections": {
         "template": "Şablon Geometrisi",
+        "mediaHolder": "İç Medya Yuvası",
         "stylePresets": "Koleksiyon Hazır Stilleri",
         "palette": "Uyarlanabilir Renk Paleti",
         "physicalMaterial": "Fiziksel Kutu ve Kaplama",
@@ -660,7 +661,22 @@
         "opacity": "Opaklık (%{{val}})",
         "editionBadge": "Sürüm Kurdele Rozeti",
         "ageRating": "Yaş / İçerik Derecesi",
-        "featureTags": "Özellik Etiketleri (virgülle ayırın)"
+        "featureTags": "Özellik Etiketleri (virgülle ayırın)",
+        "microSdBackupSlot": "İkinci Yedek MicroSD Yuvası Ekle",
+        "usbConnector": "USB Soket Tipi",
+        "usbBodyWidth": "USB Gövde Genişliği (mm)",
+        "usbBodyThickness": "USB Gövde Kalınlığı (mm)",
+        "usbBodyLength": "USB Gövde Uzunluğu (mm)"
+      },
+      "mediaHolders": {
+        "optical_disc": "Optik Disk Göbeği",
+        "micro_sd": "MicroSD Kart Yuvası",
+        "full_sd": "Tam Boy SD Kart Yuvası",
+        "modular_usb": "Modüler USB Kızağı"
+      },
+      "usbConnectors": {
+        "usb_a": "USB-A",
+        "usb_c": "USB-C"
       },
       "toggles": {
         "spineBold": "Kalın Sırt Başlığı",
@@ -715,14 +731,17 @@
           "back": "Arka",
           "top": "Üst"
         },
+        "lightingGroupLabel": "3B Aydınlatma Önayarları",
         "lighting": {
           "studio": "Stüdyo",
-          "warm": "Sıcak Raf",
-          "vault": "Soğuk Kasa"
+          "warm_shelf": "Sıcak Raf",
+          "cold_vault": "Soğuk Kasa"
         },
         "openCase": "Kutuyu Aç",
         "closeCase": "Kutuyu Kapat",
+        "openAngleLabel": "Açılma Açısı",
         "popDisc": "Diski Çıkar",
+        "popMedia": "Medyayı Kaldır",
         "flipCard": "Kartı 180° Çevir",
         "foldAngle": "Katlama Açısı",
         "sheetView": "Düz A4 Sayfa",
@@ -730,8 +749,20 @@
         "autoRotate": "Döndür",
         "resetCamera": "Kamerayı Sıfırla",
         "snapshot": "PNG Fotoğraf Çek",
+        "snapshotSavedToast": "3B PNG görüntüsü kaydedildi: {{path}}",
+        "openImage": "Görseli Aç",
         "webglUnavailable": "Bu ortamda donanımsal WebGL 3B bağlamı kullanılamıyor; fiziksel boyut özeti gösteriliyor.",
         "orbitHint": "Döndürmek için sürükleyin · Yakınlaştırmak için tekerlek · Kaydırmak için sağ tık"
+      },
+      "stl": {
+        "sectionTitle": "1:1 mm 3B Baskı (STL)",
+        "modes": {
+          "snap_in_adapter": "Tak-Çıkar Medya Adaptörü",
+          "full_printable_case": "Tam Basılabilir Kutu + Yuva"
+        },
+        "exportButton": "1:1 STL Dışa Aktar",
+        "telemetry": "Sınır Kutusu: {{w}} × {{d}} × {{h}} mm · Üçgen: {{tris}}",
+        "exportedTo": "1:1 STL kaydedildi: {{path}}"
       },
       "savedEmpty": "Henüz kayıtlı kutu tasarımı yok. Buradan erişmek için bir tasarım kaydedin veya PDF üretin.",
       "designSavedOk": "Tasarım Baskı Stüdyosu kataloğuna kaydedildi.",
@@ -755,10 +786,13 @@
           "archive": "ARŞİV"
         },
         "papercraft": {
-          "title": "FİZİKSEL MEDYA YUVASI",
+          "title": "ÜÇ KATLI MEDYA ZARFI",
           "instruction": "USB/MicroSD için kesikli yuvaları kesin",
           "microsd": "MICROSD",
-          "usbVault": "USB KASA"
+          "usbVault": "USB KASA",
+          "topFlap": "ÜST KATLAMALI KULAK",
+          "bottomFlap": "ALT KATLAMALI KULAK",
+          "pocketLabel": "MEDYA CEBİ"
         },
         "stickers": {
           "usbSpineA": "USB SIRT ETİKETİ A",
@@ -844,6 +878,7 @@
         "steamGridSaved": "İşletim Sistemi Kasasında Kayıtlı",
         "steamGridMissing": "Yapılandırılmadı",
         "refreshMetadataButton": "Metadata ve Görsel Önbelleğini Yenile",
+        "includeXboxGamePass": "PC Game Pass kataloğunu dahil et (~500+ oyun)",
         "defaultAccountLabel": "{{store}} Hesabı",
         "authModes": {
           "webview_session": "Uygulama İçi Oturum",

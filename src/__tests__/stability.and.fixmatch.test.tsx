@@ -159,6 +159,7 @@ describe("Phase 2.10 Stability, StrictMode Cleanup & Fix Match Flows", () => {
             hideDuplicates: true,
             fuzzyDuplicateMatching: true,
             storePriorityOrder: ["gog", "steam", "epic", "amazon", "ea", "ubisoft", "xbox", "playstation", "manual"],
+            includeXboxGamePass: false,
           };
         case "get_unified_library":
         case "get_grouped_library_cmd":
@@ -391,6 +392,7 @@ describe("Phase 2.10 Stability, StrictMode Cleanup & Fix Match Flows", () => {
             hideDuplicates: true,
             fuzzyDuplicateMatching: true,
             storePriorityOrder: ["gog", "steam", "epic", "amazon", "ea", "ubisoft", "xbox", "playstation", "manual"],
+            includeXboxGamePass: false,
           };
         case "get_unified_library":
         case "get_grouped_library_cmd":
@@ -789,6 +791,7 @@ describe("Phase 2.10 Stability, StrictMode Cleanup & Fix Match Flows", () => {
             hideDuplicates: true,
             fuzzyDuplicateMatching: true,
             storePriorityOrder: ["gog", "steam", "epic", "amazon", "ea", "ubisoft", "xbox", "playstation", "manual"],
+            includeXboxGamePass: false,
           };
         case "get_grouped_library_cmd":
           return [SAMPLE_GROUP, secondGroup];

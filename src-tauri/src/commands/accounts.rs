@@ -137,6 +137,19 @@ pub async fn sync_single_account_cmd(
     .await
     .map_err(|e| e.to_string())??;
 
+    if refreshed.status_note.is_some() || store == StoreKind::Xbox {
+        crate::diagnostics::append_log(
+            "INFO",
+            "account_sync",
+            &format!(
+                "store={} count={} note={}",
+                store.as_str(),
+                refreshed.owned_count,
+                refreshed.status_note.as_deref().unwrap_or("none")
+            ),
+        );
+    }
+
     state.upsert_linked_account(refreshed.clone())?;
     let _ = trigger_background_metadata_enrichment(&app, &state, false);
     Ok(refreshed)

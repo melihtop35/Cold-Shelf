@@ -195,9 +195,9 @@ export function ArtworkFramingControls({
           </span>
           <input
             type="range"
-            min={0.4}
-            max={3.0}
-            step={0.05}
+            min={0.35}
+            max={3.5}
+            step={0.02}
             value={activeTransform.zoom}
             onChange={(e) =>
               onChangeDesign(
@@ -217,8 +217,8 @@ export function ArtworkFramingControls({
             </span>
             <input
               type="range"
-              min={-50}
-              max={50}
+              min={-100}
+              max={100}
               step={0.5}
               value={activeTransform.offsetX}
               onChange={(e) =>
@@ -237,8 +237,8 @@ export function ArtworkFramingControls({
             </span>
             <input
               type="range"
-              min={-50}
-              max={50}
+              min={-100}
+              max={100}
               step={0.5}
               value={activeTransform.offsetY}
               onChange={(e) =>
@@ -277,22 +277,35 @@ export function ArtworkFramingControls({
         </label>
 
         <div className="flex flex-wrap gap-1.5">
-          <button
-            type="button"
-            onClick={() =>
-              onChangeDesign(
-                patchSlotTransform(design, activeSlot, {
-                  fitMode:
-                    activeTransform.fitMode === "contain" ? "cover" : "contain",
-                }),
-              )
-            }
-            className="rounded-sm border border-white/10 bg-[#090A0D] px-2 py-1 text-[10px] text-zinc-200 hover:border-amber-400"
+          <div
+            role="group"
+            className="inline-flex rounded-sm border border-white/10 bg-[#090A0D] p-0.5 text-[10px]"
           >
-            {activeTransform.fitMode === "contain"
-              ? t("views.print.slotBar.fitContain")
-              : t("views.print.slotBar.fitCover")}
-          </button>
+            {(["cover", "contain"] as const).map((mode) => {
+              const isActive = (activeTransform.fitMode || "cover") === mode;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() =>
+                    onChangeDesign(
+                      patchSlotTransform(design, activeSlot, { fitMode: mode }),
+                    )
+                  }
+                  className={`rounded-xs px-2 py-0.5 font-medium transition-colors ${
+                    isActive
+                      ? "bg-amber-500 font-bold text-zinc-950"
+                      : "text-zinc-300 hover:text-white"
+                  }`}
+                >
+                  {mode === "contain"
+                    ? t("views.print.slotBar.fitContain")
+                    : t("views.print.slotBar.fitCover")}
+                </button>
+              );
+            })}
+          </div>
           <button
             type="button"
             onClick={() =>

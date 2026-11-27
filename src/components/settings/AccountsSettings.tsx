@@ -17,6 +17,7 @@ import {
   linkEpicAccount,
   linkGogAccount,
   linkSteamAccount,
+  saveSettings,
   startStoreWebviewLogin,
   subscribeEvent,
   syncAllAccounts,
@@ -273,6 +274,38 @@ export function AccountsSettings({
                   <p className="text-xs text-zinc-400">
                     {t("views.settings.accounts.webviewHint", { store: storeLabel })}
                   </p>
+                )}
+
+                {store === "xbox" && (
+                  <label className="flex cursor-pointer items-center gap-2 rounded-sm border border-white/[0.06] bg-[#090A0D] px-3 py-2 text-xs text-zinc-300">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(settings.includeXboxGamePass)}
+                      disabled={accountBusy}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        void runAccountAction(async () => {
+                          const saved = await saveSettings({
+                            ...settings,
+                            includeXboxGamePass: checked,
+                          });
+                          onSettingsSaved(saved);
+                          if (connected) {
+                            const refreshed = await syncSingleAccount("xbox");
+                            onSettingsSaved({
+                              ...saved,
+                              linkedAccounts: [
+                                ...saved.linkedAccounts.filter((a) => a.store !== "xbox"),
+                                refreshed,
+                              ],
+                            });
+                          }
+                        });
+                      }}
+                      className="h-3.5 w-3.5 accent-amber-500"
+                    />
+                    <span>{t("views.settings.accounts.includeXboxGamePass")}</span>
+                  </label>
                 )}
 
                 {isSyncingNow && activeSync && (

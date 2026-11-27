@@ -3,23 +3,36 @@
 pub mod model;
 pub mod palette;
 pub mod pdf;
+pub mod physical_specs;
 pub mod qr;
+pub mod stl;
 pub mod templates;
 
 pub use pdf as pdf_vector;
 
 pub use model::{
     BoxArtDesign, BoxArtExportRequest, BoxArtExportResult, BoxArtPalette, BoxArtTemplate,
-    CaseTemplate, FrontCoverStyle, ImageSlotTransform, PaletteMode, PrintCaseRequest,
-    PrintCaseResult, QrMatrixDto, SavedPrintDesign, SpineAlignment, TemplateGeometry,
+    CaseTemplate, FrontCoverStyle, ImageSlotTransform, MediaHolderKind, PaletteMode,
+    PrintCaseRequest, PrintCaseResult, QrMatrixDto, SavedPrintDesign, SpineAlignment,
+    StlExportMode, StlExportRequest, StlExportResult, StudioSnapshotResult, TemplateGeometry,
+    UsbConnectorKind, UsbCradleSpec,
 };
 pub use palette::{
     contrast_ratio, ensure_readable_text, extract_palette_from_image, preset_palette,
     relative_luminance,
 };
 pub use pdf::generate_box_art_pdf;
+pub use physical_specs::{
+    bluray_case_spec, cd_jewel_case_spec, default_physical_specs_bundle, dvd_case_spec,
+    media_holder_spec, physical_case_spec, tri_fold_envelope_spec, MediaHolderSpec,
+    PhysicalCaseSpec, PhysicalSpecsBundle, TriFoldEnvelopeSpec,
+};
 pub use qr::generate_qr_matrix;
-pub use templates::{default_print_output_dir, format_box_art_filename, template_geometry};
+pub use stl::export_case_stl;
+pub use templates::{
+    default_print_output_dir, format_box_art_filename, format_snapshot_filename,
+    format_stl_filename, models_3d_output_dir, snapshots_output_dir, template_geometry,
+};
 
 use crate::error::Result;
 use crate::model::StoreKind;
@@ -109,6 +122,9 @@ pub fn generate_case_pdf(request: &PrintCaseRequest) -> Result<PrintCaseResult> 
         finish_style: "glossy".to_owned(),
         border_frame: "none".to_owned(),
         back_pattern: "none".to_owned(),
+        media_holder: MediaHolderKind::OpticalDisc,
+        usb_cradle: UsbCradleSpec::default(),
+        micro_sd_backup_slot: false,
     };
 
     let exported = generate_box_art_pdf(&design, &request.output_pdf_path)?;
@@ -256,6 +272,9 @@ mod tests {
             finish_style: "glossy".to_owned(),
             border_frame: "double".to_owned(),
             back_pattern: "grid".to_owned(),
+            media_holder: MediaHolderKind::OpticalDisc,
+            usb_cradle: UsbCradleSpec::default(),
+            micro_sd_backup_slot: false,
         };
 
         let round_trip: BoxArtDesign =

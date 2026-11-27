@@ -83,6 +83,8 @@ pub fn run() {
             commands::media::cache_remote_media_asset_cmd,
             commands::media::save_uploaded_media_asset_cmd,
             commands::media::set_game_artwork_slot_cmd,
+            commands::media::save_studio_snapshot_png_cmd,
+            commands::media::export_case_stl_cmd,
             commands::vault::plan_vault_bundles_cmd,
             commands::vault::start_vault_archive_job,
             commands::vault::inspect_coldshelf_vault_cmd,

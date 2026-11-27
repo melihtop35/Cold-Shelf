@@ -148,6 +148,7 @@ pub(crate) fn scan_config_from_settings(settings: &AppSettings) -> ScanConfig {
         ea_paths: settings.ea_paths.clone(),
         ubisoft_paths: settings.ubisoft_paths.clone(),
         manual_games: settings.manual_games.clone(),
+        include_xbox_game_pass: settings.include_xbox_game_pass,
     }
 }
 

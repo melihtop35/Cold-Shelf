@@ -14,7 +14,7 @@ use uuid::Uuid;
 pub const AMAZON_DEVICE_TYPE: &str = "A2UMVHOX7UP4V7";
 pub const AMAZON_APP_NAME: &str = "AGSLauncher for Windows";
 pub const AMAZON_APP_VERSION: &str = "1.0.0";
-const AMAZON_RETURN_TO: &str = "https://www.amazon.com/";
+const AMAZON_RETURN_TO: &str = "https://www.amazon.com/ap/maplanding";
 
 /// PKCE + Device Registration parameters for opening the official Amazon login page.
 #[derive(Debug, Clone)]
@@ -93,15 +93,20 @@ pub fn build_pkce_challenge() -> AmazonPkceChallenge {
             ("openid.claimed_id", "http://specs.openid.net/auth/2.0/identifier_select"),
             ("openid.identity", "http://specs.openid.net/auth/2.0/identifier_select"),
             ("openid.mode", "checkid_setup"),
+            ("openid.ns.oa2", "http://www.amazon.com/ap/ext/oauth/2"),
+            ("openid.ns.pape", "http://specs.openid.net/extensions/pape/1.0"),
+            ("openid.oa2.scope", "device_auth_access"),
+            ("openid.oa2.response_type", "code"),
+            ("openid.oa2.code_challenge_method", "S256"),
+            ("openid.oa2.code_challenge", challenge.as_str()),
+            ("openid.oa2.client_id", oa2_client_id.as_str()),
             ("openid.assoc_handle", "amzn_sonic_games_launcher"),
             ("openid.return_to", AMAZON_RETURN_TO),
             ("pageId", "amzn_sonic_games_launcher"),
+            ("accountStatusPolicy", "P1"),
             ("openid.pape.max_auth_age", "0"),
-            ("openid.oa2.response_type", "code"),
-            ("openid.oa2.scope", "device_auth_access"),
-            ("openid.oa2.client_id", oa2_client_id.as_str()),
-            ("openid.oa2.code_challenge", challenge.as_str()),
-            ("openid.oa2.code_challenge_method", "S256"),
+            ("disableLoginPrepopulate", "1"),
+            ("forceMobileLayout", "0"),
             ("language", "en_US"),
         ],
     )
@@ -122,8 +127,9 @@ pub fn extract_amazon_auth_result(url: &str) -> AmazonRedirectOutcome {
     let Ok(parsed) = reqwest::Url::parse(url) else {
         return AmazonRedirectOutcome::NotFinal;
     };
-    let host = parsed.host_str().unwrap_or_default();
-    let is_amazon_host = host == "www.amazon.com" || host.ends_with(".amazon.com");
+    let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
+    let is_amazon_host =
+        host == "www.amazon.com" || host.ends_with(".amazon.com") || host.contains(".amazon.");
     if !is_amazon_host {
         return AmazonRedirectOutcome::NotFinal;
     }
@@ -293,6 +299,12 @@ pub fn parse_entitlements_page_json(body: &str) -> Result<AmazonEntitlementsPage
     let mut games = Vec::new();
     for item in arr {
         let product = item.get("product").unwrap_or(&item);
+        if let Some(product_line) = product.get("productLine").and_then(|v| v.as_str()) {
+            let pl = product_line.trim().to_ascii_lowercase();
+            if matches!(pl.as_str(), "addon" | "dlc" | "consumable" | "in_game_content" | "ingame") {
+                continue;
+            }
+        }
         let id = product
             .get("id")
             .or_else(|| item.get("id"))
@@ -322,6 +334,17 @@ pub fn parse_entitlements_page_json(body: &str) -> Result<AmazonEntitlementsPage
     Ok(AmazonEntitlementsPage { games, next_token })
 }
 
+fn amazon_hardware_hash(device_serial: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(device_serial.trim().as_bytes());
+    let digest = hasher.finalize();
+    let mut out = String::with_capacity(digest.len() * 2);
+    for b in digest {
+        out.push_str(&format!("{b:02X}"));
+    }
+    out
+}
+
 /// Fetches ALL owned Amazon Games entitlements via `NextToken` pagination.
 pub fn fetch_entitlements_with_progress(
     access_token: &str,
@@ -330,9 +353,11 @@ pub fn fetch_entitlements_with_progress(
 ) -> Result<Vec<OwnedCloudGame>> {
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
+        .user_agent("com.amazon.agslauncher.win/3.0.9202.1")
         .build()
         .map_err(|e| ColdShelfError::Http(e.to_string()))?;
 
+    let hardware_hash = amazon_hardware_hash(device_serial);
     let mut by_id: BTreeMap<String, OwnedCloudGame> = BTreeMap::new();
     let mut next_token: Option<String> = None;
     let mut seen_tokens: HashSet<String> = HashSet::new();
@@ -342,7 +367,7 @@ pub fn fetch_entitlements_with_progress(
             "Operation": "GetEntitlements",
             "clientId": "Sonic",
             "syncPoint": serde_json::Value::Null,
-            "hardwareHash": device_serial,
+            "hardwareHash": hardware_hash,
             "maxResults": 500,
         });
         if let Some(ref tok) = next_token {
@@ -354,7 +379,6 @@ pub fn fetch_entitlements_with_progress(
             .header("x-amz-target", "com.amazon.animusdistributionservice.entitlement.AnimusEntitlementsService.GetEntitlements")
             .header("Content-Encoding", "amz-1.0")
             .header("x-amzn-token", access_token)
-            .bearer_auth(access_token)
             .json(&body)
             .send()
             .map_err(|e| ColdShelfError::Http(e.to_string()))?;
@@ -427,14 +451,26 @@ mod tests {
         let pkce = build_pkce_challenge();
         assert!(pkce.auth_url.contains("openid.oa2.code_challenge_method=S256"));
         assert!(pkce.auth_url.contains("openid.oa2.client_id=device%3A"));
+        assert!(pkce
+            .auth_url
+            .contains("openid.ns.oa2=http%3A%2F%2Fwww.amazon.com%2Fap%2Fext%2Foauth%2F2"));
+        assert!(pkce
+            .auth_url
+            .contains("openid.return_to=https%3A%2F%2Fwww.amazon.com%2Fap%2Fmaplanding"));
         assert!(!pkce.verifier.is_empty());
         assert!(!pkce.challenge.contains('='));
 
         assert_eq!(
             extract_amazon_auth_result(
-                "https://www.amazon.com/?openid.oa2.authorization_code=amzn_code_42"
+                "https://www.amazon.com/ap/maplanding?openid.oa2.authorization_code=amzn_code_42"
             ),
             AmazonRedirectOutcome::Code("amzn_code_42".to_owned())
+        );
+        assert_eq!(
+            extract_amazon_auth_result(
+                "https://www.amazon.com.tr/ap/maplanding?openid.oa2.authorization_code=amzn_code_tr"
+            ),
+            AmazonRedirectOutcome::Code("amzn_code_tr".to_owned())
         );
         assert_eq!(
             extract_amazon_auth_result(

@@ -216,6 +216,119 @@ fn print_designs_crud_and_catalog_numbering_in_tempdir() {
 }
 
 #[test]
+fn persists_modular_usb_media_holder_and_cradle_dimensions_in_print_designs() {
+    use crate::print_studio::{
+        preset_palette, BoxArtDesign, FrontCoverStyle, ImageSlotTransform, MediaHolderKind,
+        PaletteMode, SpineAlignment, UsbConnectorKind, UsbCradleSpec,
+    };
+
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join("catalog.sqlite");
+    let catalog = ColdShelfCatalog::open(&db_path).unwrap();
+
+    let design = BoxArtDesign {
+        schema_version: 2,
+        design_id: Some("design-usb-1".to_owned()),
+        game_key: "steam:220".to_owned(),
+        template: BoxArtTemplate::BlurayCase,
+        palette_mode: PaletteMode::TactileObsidian,
+        palette: preset_palette(PaletteMode::TactileObsidian, None),
+        front_style: FrontCoverStyle::FullBleed,
+        cover_image_path: None,
+        hero_image_path: None,
+        logo_image_path: None,
+        cover_zoom: 1.0,
+        cover_offset_x: 0.0,
+        cover_offset_y: 0.0,
+        hero_zoom: 1.0,
+        hero_offset_x: 0.0,
+        hero_offset_y: 0.0,
+        spine_alignment: SpineAlignment::Center,
+        spine_title_bold: true,
+        show_catalog_number: true,
+        show_store_badge: true,
+        show_hero_strip: true,
+        show_description: true,
+        show_specs_table: true,
+        show_qr_code: true,
+        show_bleed_and_crop_marks: true,
+        show_fold_guides: true,
+        show_calibration_ruler: true,
+        title: "Half-Life 2".to_owned(),
+        subtitle: None,
+        store: StoreKind::Steam,
+        catalog_number: "#007".to_owned(),
+        developer: None,
+        publisher: None,
+        release_year: None,
+        genres: vec![],
+        description: None,
+        build_version: "1.0".to_owned(),
+        archive_id: None,
+        media_label: None,
+        volume_index: 1,
+        total_volumes: 1,
+        original_size_bytes: 0,
+        compressed_size_bytes: 0,
+        qr_payload: "coldshelf://steam/220".to_owned(),
+        cover_transform: ImageSlotTransform::default(),
+        hero_transform: ImageSlotTransform::default(),
+        logo_transform: ImageSlotTransform::default(),
+        show_logo: true,
+        back_bg_image_path: None,
+        back_bg_transform: ImageSlotTransform::default(),
+        screenshot_paths: vec![],
+        screenshot_transforms: vec![],
+        show_screenshots: true,
+        spine_image_path: None,
+        spine_transform: ImageSlotTransform::default(),
+        disc_image_path: None,
+        disc_transform: ImageSlotTransform::default(),
+        font_family: "sans".to_owned(),
+        front_overlay_style: "gradient".to_owned(),
+        front_overlay_opacity: 0.72,
+        age_rating: None,
+        edition_badge: None,
+        feature_tags: vec![],
+        case_plastic_color: "#0b3d91".to_owned(),
+        finish_style: "glossy".to_owned(),
+        border_frame: "none".to_owned(),
+        back_pattern: "none".to_owned(),
+        media_holder: MediaHolderKind::ModularUsb,
+        usb_cradle: UsbCradleSpec {
+            connector: UsbConnectorKind::UsbC,
+            body_width_mm: 22.0,
+            body_thickness_mm: 11.0,
+            body_length_mm: 52.0,
+        },
+        micro_sd_backup_slot: false,
+    };
+
+    let now = Utc::now();
+    let record = SavedPrintDesign {
+        design_id: "design-usb-1".to_owned(),
+        game_key: design.game_key.clone(),
+        game_title: design.title.clone(),
+        template_kind: design.template,
+        design_json: serde_json::to_string(&design).unwrap(),
+        pdf_path: None,
+        preview_thumb_path: None,
+        created_at: now,
+        updated_at: now,
+    };
+    catalog.upsert_print_design(&record).unwrap();
+
+    let loaded = catalog.get_print_design("design-usb-1").unwrap().unwrap();
+    let parsed: BoxArtDesign = serde_json::from_str(&loaded.design_json).unwrap();
+    assert_eq!(parsed.media_holder, MediaHolderKind::ModularUsb);
+    assert_eq!(parsed.usb_cradle.connector, UsbConnectorKind::UsbC);
+    assert_eq!(parsed.usb_cradle.body_width_mm, 22.0);
+    assert_eq!(parsed.usb_cradle.body_thickness_mm, 11.0);
+    assert_eq!(parsed.usb_cradle.body_length_mm, 52.0);
+    assert!(!parsed.micro_sd_backup_slot);
+}
+
+#[test]
 fn enables_wal_mode_and_invalidates_stale_unlocked_metadata_schema() {
     let dir = tempdir().unwrap();
     let db_path = dir.path().join("catalog.sqlite");

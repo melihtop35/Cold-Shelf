@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { BoxArtDesign } from "../../types/ipc";
+import { PHYSICAL_SPECS, type BoxArtDesign } from "../../types/ipc";
 
 export interface PhysicalModelTextures {
   front: THREE.CanvasTexture;
@@ -11,7 +11,7 @@ export interface PhysicalModelTextures {
 }
 
 export interface PhysicalModelState {
-  isOpen: boolean;
+  openAngleDeg: number; // 0..120
   discPopped: boolean;
   isFlipped: boolean;
   foldProgress: number; // 0..1
@@ -20,11 +20,39 @@ export interface PhysicalModelState {
 
 export interface PhysicalModelHandle {
   group: THREE.Group;
-  updateAnimation: (dt: number, state: PhysicalModelState) => void;
+  updateAnimation: (dt: number, state: PhysicalModelState) => boolean;
+  updateTextures: (textures: PhysicalModelTextures) => void;
   dispose: () => void;
 }
 
 const MM_SCALE = 0.02;
+
+function stepDamp(cur: number, target: number, dt: number, speed: number): [number, boolean] {
+  const diff = target - cur;
+  if (Math.abs(diff) < 0.0005) {
+    return [target, cur !== target];
+  }
+  const next = cur + diff * Math.min(1, dt * speed);
+  if (Math.abs(target - next) < 0.0005) {
+    return [target, true];
+  }
+  return [next, true];
+}
+
+function swapMaterialTexture(
+  mat: THREE.MeshPhysicalMaterial | THREE.MeshStandardMaterial | undefined,
+  tex: THREE.CanvasTexture,
+) {
+  if (mat && mat.map !== tex) {
+    mat.map = tex;
+    mat.needsUpdate = true;
+  }
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
 
 function createPaperMaterial(
   texture: THREE.CanvasTexture,
@@ -70,11 +98,11 @@ function createPaperMaterial(
 
 function buildOpticalDiscMesh(
   discTexture: THREE.CanvasTexture,
-  radiusMm = 58,
-): THREE.Group {
+  radiusMm = PHYSICAL_SPECS.mediaHolder.discDiameterMm * 0.5,
+): { group: THREE.Group; topMaterial: THREE.MeshPhysicalMaterial } {
   const discGroup = new THREE.Group();
   const outerR = radiusMm * MM_SCALE;
-  const innerR = 7.5 * MM_SCALE;
+  const innerR = PHYSICAL_SPECS.mediaHolder.discHoleDiameterMm * 0.5 * MM_SCALE;
   const thick = 1.2 * MM_SCALE;
 
   // Printed top label ring
@@ -116,8 +144,7 @@ function buildOpticalDiscMesh(
     clearcoat: 1.0,
     side: THREE.DoubleSide,
   });
-  const hubMesh = new THREE.Mesh(hubGeo, hubMat);
-  discGroup.add(hubMesh);
+  discGroup.add(new THREE.Mesh(hubGeo, hubMat));
 
   // Outer rim cylinder
   const rimGeo = new THREE.CylinderGeometry(outerR, outerR, thick, 64, 1, true);
@@ -129,67 +156,377 @@ function buildOpticalDiscMesh(
   });
   discGroup.add(new THREE.Mesh(rimGeo, rimMat));
 
-  return discGroup;
+  return { group: discGroup, topMaterial: topMat };
 }
 
-function buildUsbFlashProp(labelTex?: THREE.CanvasTexture): THREE.Group {
+function buildUsbFlashProp(
+  design?: BoxArtDesign,
+  labelTex?: THREE.CanvasTexture,
+  onLabelMat?: (mat: THREE.MeshPhysicalMaterial) => void,
+): THREE.Group {
+  const mh = PHYSICAL_SPECS.mediaHolder;
+  const usb = design?.usbCradle;
+  const bw = (usb?.bodyWidthMm ?? mh.usbDefaultWidthMm) * MM_SCALE;
+  const bt = (usb?.bodyThicknessMm ?? mh.usbDefaultThicknessMm) * MM_SCALE;
+  const bl = (usb?.bodyLengthMm ?? mh.usbDefaultLengthMm) * MM_SCALE;
+  const isUsbC = usb?.connector === "usb_c";
+
+  const connW = (isUsbC ? mh.usbCSocketWMm - 0.5 : mh.usbASocketWMm - 0.5) * MM_SCALE;
+  const connT = (isUsbC ? mh.usbCSocketTMm - 0.5 : mh.usbASocketTMm - 0.5) * MM_SCALE;
+  const connL = (isUsbC ? mh.usbCSocketDMm : mh.usbASocketDMm) * MM_SCALE;
+
   const g = new THREE.Group();
-  const bodyGeo = new THREE.BoxGeometry(16 * MM_SCALE, 44 * MM_SCALE, 7 * MM_SCALE);
   const bodyMat = new THREE.MeshStandardMaterial({
     color: 0x181b22,
-    roughness: 0.45,
-    metalness: 0.2,
+    roughness: 0.42,
+    metalness: 0.28,
   });
-  const body = new THREE.Mesh(bodyGeo, bodyMat);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(bw, bl, bt), bodyMat);
+  body.position.y = -connL * 0.5;
   g.add(body);
 
-  const metalGeo = new THREE.BoxGeometry(12 * MM_SCALE, 12 * MM_SCALE, 4.5 * MM_SCALE);
   const metalMat = new THREE.MeshStandardMaterial({
     color: 0xd1d5db,
-    roughness: 0.22,
-    metalness: 0.88,
+    roughness: 0.2,
+    metalness: 0.9,
   });
-  const connector = new THREE.Mesh(metalGeo, metalMat);
-  connector.position.y = 28 * MM_SCALE;
+  const connector = new THREE.Mesh(new THREE.BoxGeometry(connW, connL, connT), metalMat);
+  connector.position.y = bl * 0.5;
   g.add(connector);
 
+  // Subtle amber LED / collar trim
+  const trim = new THREE.Mesh(
+    new THREE.BoxGeometry(bw * 1.01, 2 * MM_SCALE, bt * 1.01),
+    new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35, metalness: 0.4 }),
+  );
+  trim.position.y = bl * 0.5 - connL * 0.5 - 3 * MM_SCALE;
+  g.add(trim);
+
   if (labelTex) {
-    const lblGeo = new THREE.PlaneGeometry(14 * MM_SCALE, 34 * MM_SCALE);
     const lblMat = createPaperMaterial(labelTex, "glossy");
-    const lbl = new THREE.Mesh(lblGeo, lblMat);
-    lbl.position.z = 3.55 * MM_SCALE;
+    onLabelMat?.(lblMat);
+    const lbl = new THREE.Mesh(
+      new THREE.PlaneGeometry(bw * 0.85, bl * 0.72),
+      lblMat,
+    );
+    lbl.position.set(0, -connL * 0.5, bt * 0.5 + 0.004);
     g.add(lbl);
   }
   return g;
 }
 
-function buildMicroSdProp(labelTex?: THREE.CanvasTexture): THREE.Group {
-  const g = new THREE.Group();
-  const cardGeo = new THREE.BoxGeometry(13 * MM_SCALE, 16 * MM_SCALE, 1.4 * MM_SCALE);
-  const cardMat = new THREE.MeshStandardMaterial({
-    color: 0x111318,
-    roughness: 0.5,
-    metalness: 0.15,
-  });
-  g.add(new THREE.Mesh(cardGeo, cardMat));
+function buildMicroSdProp(
+  labelTex?: THREE.CanvasTexture,
+  onLabelMat?: (mat: THREE.MeshPhysicalMaterial) => void,
+): THREE.Group {
+  const mh = PHYSICAL_SPECS.mediaHolder;
+  const w = mh.microSdCardWMm * MM_SCALE;
+  const h = mh.microSdCardHMm * MM_SCALE;
+  const t = mh.microSdCardTMm * MM_SCALE;
 
-  const stripeGeo = new THREE.BoxGeometry(11 * MM_SCALE, 3.2 * MM_SCALE, 1.5 * MM_SCALE);
-  const stripeMat = new THREE.MeshStandardMaterial({
-    color: 0xf59e0b,
-    roughness: 0.3,
-    metalness: 0.5,
-  });
-  const stripe = new THREE.Mesh(stripeGeo, stripeMat);
-  stripe.position.y = -4.5 * MM_SCALE;
+  const g = new THREE.Group();
+  g.add(
+    new THREE.Mesh(
+      new THREE.BoxGeometry(w, h, t),
+      new THREE.MeshStandardMaterial({ color: 0x111318, roughness: 0.5, metalness: 0.15 }),
+    ),
+  );
+
+  const stripe = new THREE.Mesh(
+    new THREE.BoxGeometry(w * 0.86, 2.8 * MM_SCALE, t * 1.08),
+    new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.3, metalness: 0.5 }),
+  );
+  stripe.position.y = -h * 0.3;
   g.add(stripe);
 
   if (labelTex) {
-    const lblGeo = new THREE.PlaneGeometry(11 * MM_SCALE, 10 * MM_SCALE);
-    const lbl = new THREE.Mesh(lblGeo, createPaperMaterial(labelTex, "glossy"));
-    lbl.position.set(0, 1.5 * MM_SCALE, 0.78 * MM_SCALE);
+    const lblMat = createPaperMaterial(labelTex, "glossy");
+    onLabelMat?.(lblMat);
+    const lbl = new THREE.Mesh(
+      new THREE.PlaneGeometry(w * 0.82, h * 0.58),
+      lblMat,
+    );
+    lbl.position.set(0, h * 0.12, t * 0.5 + 0.002);
     g.add(lbl);
   }
   return g;
+}
+
+function buildFullSdProp(): THREE.Group {
+  const mh = PHYSICAL_SPECS.mediaHolder;
+  const w = mh.fullSdCardWMm * MM_SCALE;
+  const h = mh.fullSdCardHMm * MM_SCALE;
+  const t = mh.fullSdCardTMm * MM_SCALE;
+  const c = mh.fullSdChamferMm * MM_SCALE;
+
+  const shape = new THREE.Shape();
+  shape.moveTo(-w * 0.5, -h * 0.5);
+  shape.lineTo(w * 0.5, -h * 0.5);
+  shape.lineTo(w * 0.5, h * 0.5 - c);
+  shape.lineTo(w * 0.5 - c, h * 0.5);
+  shape.lineTo(-w * 0.5, h * 0.5);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: t, bevelEnabled: false });
+  geo.center();
+
+  const g = new THREE.Group();
+  g.add(
+    new THREE.Mesh(
+      geo,
+      new THREE.MeshStandardMaterial({ color: 0x161922, roughness: 0.42, metalness: 0.18 }),
+    ),
+  );
+
+  // Label sticker face + write-protect slider
+  const label = new THREE.Mesh(
+    new THREE.PlaneGeometry(w * 0.8, h * 0.56),
+    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35 }),
+  );
+  label.position.set(0, -h * 0.06, t * 0.5 + 0.002);
+  g.add(label);
+
+  const stripe = new THREE.Mesh(
+    new THREE.PlaneGeometry(w * 0.8, 3.2 * MM_SCALE),
+    new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.3 }),
+  );
+  stripe.position.set(0, h * 0.16, t * 0.5 + 0.003);
+  g.add(stripe);
+
+  const lockTab = new THREE.Mesh(
+    new THREE.BoxGeometry(2.2 * MM_SCALE, 5.2 * MM_SCALE, t * 1.06),
+    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35 }),
+  );
+  lockTab.position.set(-w * 0.48, h * 0.12, 0);
+  g.add(lockTab);
+
+  return g;
+}
+
+interface ModularTrayHandle {
+  group: THREE.Group;
+  updatePop: (dt: number, isOpen: boolean, popped: boolean) => boolean;
+  updateDiscTexture: (discTex: THREE.CanvasTexture) => void;
+}
+
+function buildModularMediaTray3D(
+  design: BoxArtDesign,
+  textures: PhysicalModelTextures,
+  trayMat: THREE.Material,
+  cavityW: number,
+  cavityH: number,
+  cavityBaseZ: number,
+  maxCavityDepth: number,
+  isCdJewel = false,
+  initialState?: PhysicalModelState,
+): ModularTrayHandle {
+  const mh = PHYSICAL_SPECS.mediaHolder;
+  const g = new THREE.Group();
+  const mediaProps: THREE.Object3D[] = [];
+  let discTopMat: THREE.MeshPhysicalMaterial | undefined;
+  let mediaBaseZ = cavityBaseZ + 2 * MM_SCALE;
+
+  if (design.mediaHolder === "optical_disc") {
+    const wellR = mh.discCavityDiameterMm * 0.5 * MM_SCALE;
+    const wellDepth = 1.6 * MM_SCALE;
+    const ringMat = new THREE.MeshStandardMaterial({
+      color: 0x0d1017,
+      roughness: 0.62,
+      metalness: 0.1,
+    });
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(wellR, Math.min(cavityW, cavityH) * 0.49, 48),
+      ringMat,
+    );
+    ring.position.set(0.04, 0, cavityBaseZ + wellDepth * 0.5);
+    g.add(ring);
+
+    // 6-petal spring-flex 14.7mm rosette hub
+    const hubR = mh.hubRosetteDiameterMm * 0.5 * MM_SCALE;
+    const hubH = mh.hubHeightMm * MM_SCALE;
+    for (let i = 0; i < 6; i++) {
+      const ang = (i * Math.PI) / 3;
+      const petal = new THREE.Mesh(
+        new THREE.BoxGeometry(hubR * 0.55, hubR * 0.35, hubH),
+        trayMat,
+      );
+      petal.position.set(
+        0.04 + Math.cos(ang) * hubR * 0.58,
+        Math.sin(ang) * hubR * 0.58,
+        cavityBaseZ + hubH * 0.5,
+      );
+      petal.rotation.z = ang;
+      g.add(petal);
+    }
+
+    const discRadius = isCdJewel ? 57 : mh.discDiameterMm * 0.5;
+    const discBuilt = buildOpticalDiscMesh(textures.disc, discRadius);
+    discTopMat = discBuilt.topMaterial;
+    mediaBaseZ = cavityBaseZ + 2.4 * MM_SCALE;
+    discBuilt.group.position.set(0.04, 0, mediaBaseZ);
+    g.add(discBuilt.group);
+    mediaProps.push(discBuilt.group);
+  } else {
+    // Solid molded insert bed filling cavity
+    const deckH = Math.min(maxCavityDepth * 0.72, 4.2 * MM_SCALE);
+    const insertW = cavityW * 0.86;
+    const insertH = cavityH * 0.78;
+    const insertDeck = new THREE.Mesh(
+      new THREE.BoxGeometry(insertW, insertH, deckH),
+      trayMat,
+    );
+    insertDeck.position.z = cavityBaseZ + deckH * 0.5;
+    g.add(insertDeck);
+
+    const pocketFloorMat = new THREE.MeshStandardMaterial({
+      color: 0x090b10,
+      roughness: 0.78,
+      metalness: 0.08,
+    });
+
+    if (design.mediaHolder === "micro_sd") {
+      const pw = mh.microSdPocketWMm * MM_SCALE;
+      const ph = mh.microSdPocketHMm * MM_SCALE;
+      const pd = mh.microSdPocketDMm * MM_SCALE;
+      const offsets = design.microSdBackupSlot ? [-9.5 * MM_SCALE, 9.5 * MM_SCALE] : [0];
+      mediaBaseZ = cavityBaseZ + deckH + 0.3 * MM_SCALE;
+
+      for (const dx of offsets) {
+        const pocketRim = new THREE.Mesh(
+          new THREE.BoxGeometry(pw + 3.2 * MM_SCALE, ph + 3.2 * MM_SCALE, pd),
+          trayMat,
+        );
+        pocketRim.position.set(dx, 0, cavityBaseZ + deckH + pd * 0.35);
+        g.add(pocketRim);
+
+        const pocketWell = new THREE.Mesh(
+          new THREE.BoxGeometry(pw, ph, pd * 0.4),
+          pocketFloorMat,
+        );
+        pocketWell.position.set(dx, 0, cavityBaseZ + deckH + pd * 0.72);
+        g.add(pocketWell);
+
+        const card = buildMicroSdProp();
+        card.position.set(dx, 0, mediaBaseZ + pd * 0.65);
+        g.add(card);
+        mediaProps.push(card);
+      }
+    } else if (design.mediaHolder === "full_sd") {
+      const pw = mh.fullSdPocketWMm * MM_SCALE;
+      const ph = mh.fullSdPocketHMm * MM_SCALE;
+      const pd = mh.fullSdPocketDMm * MM_SCALE;
+      mediaBaseZ = cavityBaseZ + deckH + 0.5 * MM_SCALE;
+
+      const rim = new THREE.Mesh(
+        new THREE.BoxGeometry(pw + 4.4 * MM_SCALE, ph + 4.4 * MM_SCALE, pd),
+        trayMat,
+      );
+      rim.position.set(0, 0, cavityBaseZ + deckH + pd * 0.35);
+      g.add(rim);
+
+      const well = new THREE.Mesh(
+        new THREE.BoxGeometry(pw, ph, pd * 0.45),
+        pocketFloorMat,
+      );
+      well.position.set(0, 0, cavityBaseZ + deckH + pd * 0.72);
+      g.add(well);
+
+      const sd = buildFullSdProp();
+      sd.position.set(0, 0, mediaBaseZ + pd * 0.65);
+      g.add(sd);
+      mediaProps.push(sd);
+    } else {
+      // Modular USB dynamic cradle + compliant spring-grip ribs
+      const usb = design.usbCradle;
+      const bw = (usb.bodyWidthMm + mh.usbClearanceMm) * MM_SCALE;
+      const bl = (usb.bodyLengthMm + mh.usbClearanceMm) * MM_SCALE;
+      const bt = usb.bodyThicknessMm * MM_SCALE;
+      const isUsbC = usb.connector === "usb_c";
+      const sockW = (isUsbC ? mh.usbCSocketWMm : mh.usbASocketWMm) * MM_SCALE;
+      const sockD = (isUsbC ? mh.usbCSocketDMm : mh.usbASocketDMm) * MM_SCALE;
+      const wallT = 2.2 * MM_SCALE;
+      const cradleH = Math.min(maxCavityDepth * 0.85, Math.max(3.5 * MM_SCALE, bt * 0.68));
+      const totalL = bl + sockD;
+      const bodyCenterY = -sockD * 0.5;
+      const dockCenterY = totalL * 0.5 - sockD * 0.5;
+
+      // Left & Right cradle walls + spring-grip ribs
+      for (const side of [-1, 1] as const) {
+        const wall = new THREE.Mesh(
+          new THREE.BoxGeometry(wallT, bl + wallT, cradleH),
+          trayMat,
+        );
+        wall.position.set(
+          side * (bw * 0.5 + wallT * 0.5),
+          bodyCenterY,
+          cavityBaseZ + deckH + cradleH * 0.45,
+        );
+        g.add(wall);
+
+        const rib = new THREE.Mesh(
+          new THREE.BoxGeometry(0.6 * MM_SCALE, bl * 0.25, cradleH * 0.85),
+          new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4 }),
+        );
+        rib.position.set(
+          side * (bw * 0.5 - 0.15 * MM_SCALE),
+          bodyCenterY,
+          cavityBaseZ + deckH + cradleH * 0.5,
+        );
+        g.add(rib);
+      }
+
+      // Connector dock collar
+      const dockCollar = new THREE.Mesh(
+        new THREE.BoxGeometry(sockW + wallT * 2, sockD + wallT, cradleH),
+        trayMat,
+      );
+      dockCollar.position.set(0, dockCenterY, cavityBaseZ + deckH + cradleH * 0.45);
+      g.add(dockCollar);
+
+      const dockVoid = new THREE.Mesh(
+        new THREE.BoxGeometry(sockW, sockD, cradleH * 0.35),
+        pocketFloorMat,
+      );
+      dockVoid.position.set(0, dockCenterY, cavityBaseZ + deckH + cradleH * 0.82);
+      g.add(dockVoid);
+
+      mediaBaseZ = cavityBaseZ + deckH + bt * 0.5 + 0.3 * MM_SCALE;
+      const usbProp = buildUsbFlashProp(design);
+      usbProp.position.set(0, 0, mediaBaseZ);
+      g.add(usbProp);
+      mediaProps.push(usbProp);
+    }
+  }
+
+  const initOpen = (initialState?.openAngleDeg ?? 0) > 15;
+  let curZ = initOpen && initialState?.discPopped ? mediaBaseZ + 12 * MM_SCALE : mediaBaseZ;
+  for (const prop of mediaProps) {
+    prop.position.z = curZ;
+  }
+  let curRot = 0;
+
+  return {
+    group: g,
+    updatePop(dt, isOpen, popped) {
+      const targetZ = isOpen && popped ? mediaBaseZ + 12 * MM_SCALE : mediaBaseZ;
+      const [nextZ, movedZ] = stepDamp(curZ, targetZ, dt, 8);
+      curZ = nextZ;
+      const spinning = design.mediaHolder === "optical_disc" && isOpen && popped;
+      if (spinning) {
+        curRot = (curRot + dt * 0.55) % (Math.PI * 2);
+      }
+      for (const prop of mediaProps) {
+        prop.position.z = curZ;
+        if (spinning) {
+          prop.rotation.z = curRot;
+        }
+      }
+      return movedZ || spinning;
+    },
+    updateDiscTexture(discTex) {
+      swapMaterialTexture(discTopMat, discTex);
+    },
+  };
 }
 
 function createRoundedCardShape(w: number, h: number, r: number): THREE.Shape {
@@ -212,158 +549,204 @@ function buildBlurayOrDvdCase(
   isBluray: boolean,
   design: BoxArtDesign,
   textures: PhysicalModelTextures,
+  initialState?: PhysicalModelState,
 ): PhysicalModelHandle {
+  const spec = isBluray ? PHYSICAL_SPECS.bluray : PHYSICAL_SPECS.dvd;
   const root = new THREE.Group();
-  const wMm = 135;
-  const hMm = isBluray ? 171 : 190;
-  const dMm = 14;
-  const w = wMm * MM_SCALE;
-  const h = hMm * MM_SCALE;
-  const d = dMm * MM_SCALE;
+  const w = spec.outerWidthMm * MM_SCALE;
+  const h = spec.outerHeightMm * MM_SCALE;
+  const d = spec.outerDepthMm * MM_SCALE;
   const halfD = d * 0.5;
+  const wall = spec.wallThicknessMm * MM_SCALE;
+  const backPlateT = wall;
+  const frontPlateT = wall;
 
-  const plasticColor = new THREE.Color(design.casePlasticColor || (isBluray ? "#0b3d91" : "#14161c"));
+  const plasticColor = new THREE.Color(
+    design.casePlasticColor || (isBluray ? "#0b3d91" : "#14161c"),
+  );
   const plasticMat = new THREE.MeshPhysicalMaterial({
     color: plasticColor,
-    roughness: 0.25,
-    metalness: 0.02,
+    roughness: 0.28,
+    metalness: 0.03,
     clearcoat: 0.65,
     clearcoatRoughness: 0.2,
     transparent: isBluray,
-    opacity: isBluray ? 0.88 : 0.98,
+    opacity: isBluray ? 0.92 : 0.99,
   });
 
-  // Back half anchored at center
-  const backHalf = new THREE.Group();
-  root.add(backHalf);
-
-  const backWall = new THREE.Mesh(
-    new THREE.BoxGeometry(w, h, halfD * 0.35),
-    plasticMat,
-  );
-  backWall.position.z = -halfD + halfD * 0.175;
-  backHalf.add(backWall);
-
-  // Back outer artwork
-  const backArt = new THREE.Mesh(
-    new THREE.PlaneGeometry(w * 0.96, h * 0.94),
-    createPaperMaterial(textures.back, design.finishStyle),
-  );
-  backArt.rotation.y = Math.PI;
-  backArt.position.z = -halfD - 0.004;
-  backHalf.add(backArt);
-
-  // Outer spine wall + spine artwork
-  const spineWall = new THREE.Mesh(
-    new THREE.BoxGeometry(0.03, h, d),
-    plasticMat,
-  );
-  spineWall.position.set(-w * 0.5, 0, 0);
-  backHalf.add(spineWall);
-
-  const spineArt = new THREE.Mesh(
-    new THREE.PlaneGeometry(d * 0.92, h * 0.94),
-    createPaperMaterial(textures.spine, design.finishStyle),
-  );
-  spineArt.rotation.y = -Math.PI * 0.5;
-  spineArt.position.set(-w * 0.5 - 0.018, 0, 0);
-  backHalf.add(spineArt);
-
-  // Top & Bottom plastic rails
-  const railGeo = new THREE.BoxGeometry(w, 0.05, halfD);
-  const topRail = new THREE.Mesh(railGeo, plasticMat);
-  topRail.position.set(0, h * 0.5 - 0.025, -halfD * 0.5);
-  const botRail = new THREE.Mesh(railGeo, plasticMat);
-  botRail.position.set(0, -h * 0.5 + 0.025, -halfD * 0.5);
-  backHalf.add(topRail, botRail);
-
-  // Raised disc hub rosette inside back tray
-  const rosette = new THREE.Mesh(
-    new THREE.CylinderGeometry(7.2 * MM_SCALE, 8 * MM_SCALE, 3 * MM_SCALE, 32),
-    plasticMat,
-  );
-  rosette.rotation.x = Math.PI * 0.5;
-  rosette.position.set(0.05, -0.05, -halfD + 0.055);
-  backHalf.add(rosette);
-
-  // Optical disc seated inside tray
-  const discMesh = buildOpticalDiscMesh(textures.disc, 56);
-  const discBaseZ = -halfD + 0.072;
-  discMesh.position.set(0.05, -0.05, discBaseZ);
-  backHalf.add(discMesh);
-
-  // Blu-ray translucent top banner lip
-  if (isBluray) {
-    const lip = new THREE.Mesh(
-      new THREE.BoxGeometry(w * 0.99, 10 * MM_SCALE, d * 1.02),
-      plasticMat,
-    );
-    lip.position.set(0, h * 0.5 - 5 * MM_SCALE, 0);
-    backHalf.add(lip);
-  }
-
-  // Hinged Front Lid pivoted on left spine edge (-w * 0.5, 0, 0)
-  const frontPivot = new THREE.Group();
-  frontPivot.position.set(-w * 0.5, 0, halfD * 0.25);
-  root.add(frontPivot);
-
-  const lidShell = new THREE.Mesh(
-    new THREE.BoxGeometry(w, h, halfD * 0.35),
-    plasticMat,
-  );
-  lidShell.position.set(w * 0.5, 0, halfD * 0.55);
-  frontPivot.add(lidShell);
-
-  const frontArt = new THREE.Mesh(
-    new THREE.PlaneGeometry(w * 0.96, h * 0.94),
-    createPaperMaterial(textures.front, design.finishStyle),
-  );
-  frontArt.position.set(w * 0.5, 0, halfD * 0.74);
-  frontPivot.add(frontArt);
-
-  // Clear protective sleeve film over front art
   const sleeveMat = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     transparent: true,
-    opacity: 0.08,
-    roughness: 0.05,
+    opacity: 0.09,
+    roughness: 0.06,
     clearcoat: 1.0,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
   });
-  const sleeve = new THREE.Mesh(
-    new THREE.PlaneGeometry(w * 0.98, h * 0.96),
-    sleeveMat,
-  );
-  sleeve.position.set(w * 0.5, 0, halfD * 0.76);
-  frontPivot.add(sleeve);
 
-  // Interior clip tabs on inside of front lid
-  for (const cy of [-h * 0.28, h * 0.28]) {
-    const clip = new THREE.Mesh(
-      new THREE.BoxGeometry(10 * MM_SCALE, 5 * MM_SCALE, 2 * MM_SCALE),
+  // 1. Solid Back Tray Half (Z in [-halfD, 0]) — zero open perimeter gaps
+  const backHalf = new THREE.Group();
+  root.add(backHalf);
+
+  const backPlate = new THREE.Mesh(new THREE.BoxGeometry(w, h, backPlateT), plasticMat);
+  backPlate.position.set(0, 0, -halfD + backPlateT * 0.5);
+  backHalf.add(backPlate);
+
+  // Enclosed perimeter walls on Back Half (top, bottom, right, spine-side inner rib)
+  const backWallD = halfD;
+  const topWallB = new THREE.Mesh(new THREE.BoxGeometry(w, wall, backWallD), plasticMat);
+  topWallB.position.set(0, h * 0.5 - wall * 0.5, -backWallD * 0.5);
+  const botWallB = new THREE.Mesh(new THREE.BoxGeometry(w, wall, backWallD), plasticMat);
+  botWallB.position.set(0, -h * 0.5 + wall * 0.5, -backWallD * 0.5);
+  const rightWallB = new THREE.Mesh(
+    new THREE.BoxGeometry(wall, h - wall * 2, backWallD),
+    plasticMat,
+  );
+  rightWallB.position.set(w * 0.5 - wall * 0.5, 0, -backWallD * 0.5);
+  const leftRimB = new THREE.Mesh(
+    new THREE.BoxGeometry(wall, h - wall * 2, backWallD * 0.85),
+    plasticMat,
+  );
+  leftRimB.position.set(-w * 0.5 + wall * 0.5, 0, -backWallD * 0.575);
+  backHalf.add(topWallB, botWallB, rightWallB, leftRimB);
+
+  // Solid full-depth outer Spine wall bridging [-halfD, +halfD]
+  const spineWall = new THREE.Mesh(new THREE.BoxGeometry(wall, h, d), plasticMat);
+  spineWall.position.set(-w * 0.5 + wall * 0.5, 0, 0);
+  backHalf.add(spineWall);
+
+  // Blu-ray distinctive translucent top banner lip split cleanly on back & lid without coplanar crossing at Z = 0
+  if (isBluray) {
+    const bdLipBack = new THREE.Mesh(
+      new THREE.BoxGeometry(w + 0.008, 10 * MM_SCALE, halfD - 0.002),
       plasticMat,
     );
-    clip.position.set(w * 0.85, cy, halfD * 0.34);
+    bdLipBack.position.set(0, h * 0.5 - 5 * MM_SCALE, -halfD * 0.5 - 0.001);
+    backHalf.add(bdLipBack);
+  }
+
+  // Back & Spine recessed artwork + protective outer clear sleeve
+  const backMat = createPaperMaterial(textures.back, design.finishStyle);
+  const backArt = new THREE.Mesh(
+    new THREE.PlaneGeometry(w - wall * 1.4, h - wall * 1.4),
+    backMat,
+  );
+  backArt.rotation.y = Math.PI;
+  backArt.position.set(0, 0, -halfD - 0.005);
+  backHalf.add(backArt);
+
+  const backSleeve = new THREE.Mesh(new THREE.PlaneGeometry(w, h), sleeveMat);
+  backSleeve.rotation.y = Math.PI;
+  backSleeve.position.set(0, 0, -halfD - 0.01);
+  backSleeve.renderOrder = 2;
+  backHalf.add(backSleeve);
+
+  const spineMat = createPaperMaterial(textures.spine, design.finishStyle);
+  const spineArt = new THREE.Mesh(
+    new THREE.PlaneGeometry(d - 2 * MM_SCALE, h - wall * 1.4),
+    spineMat,
+  );
+  spineArt.rotation.y = -Math.PI * 0.5;
+  spineArt.position.set(-w * 0.5 - 0.005, 0, 0);
+  backHalf.add(spineArt);
+
+  const spineSleeve = new THREE.Mesh(new THREE.PlaneGeometry(d, h), sleeveMat);
+  spineSleeve.rotation.y = -Math.PI * 0.5;
+  spineSleeve.position.set(-w * 0.5 - 0.01, 0, 0);
+  spineSleeve.renderOrder = 2;
+  backHalf.add(spineSleeve);
+
+  // Modular internal media tray seated inside Back Half
+  const trayHandle = buildModularMediaTray3D(
+    design,
+    textures,
+    plasticMat,
+    w - wall * 2.5,
+    h - wall * 2.5,
+    -halfD + backPlateT,
+    halfD - backPlateT,
+    false,
+    initialState,
+  );
+  backHalf.add(trayHandle.group);
+
+  // 2. Solid Hinged Front Lid Half (Z in [0, +halfD]), pivoted cleanly at left spine edge (-w/2, 0, 0)
+  const frontPivot = new THREE.Group();
+  frontPivot.position.set(-w * 0.5, 0, 0);
+  root.add(frontPivot);
+
+  const lidPlate = new THREE.Mesh(new THREE.BoxGeometry(w, h, frontPlateT), plasticMat);
+  lidPlate.position.set(w * 0.5, 0, halfD - frontPlateT * 0.5);
+  frontPivot.add(lidPlate);
+
+  // Enclosed perimeter walls on Front Lid meeting Back Half flush at Z = 0
+  const topWallF = new THREE.Mesh(new THREE.BoxGeometry(w, wall, halfD), plasticMat);
+  topWallF.position.set(w * 0.5, h * 0.5 - wall * 0.5, halfD * 0.5);
+  const botWallF = new THREE.Mesh(new THREE.BoxGeometry(w, wall, halfD), plasticMat);
+  botWallF.position.set(w * 0.5, -h * 0.5 + wall * 0.5, halfD * 0.5);
+  const rightWallF = new THREE.Mesh(
+    new THREE.BoxGeometry(wall, h - wall * 2, halfD),
+    plasticMat,
+  );
+  rightWallF.position.set(w - wall * 0.5, 0, halfD * 0.5);
+  frontPivot.add(topWallF, botWallF, rightWallF);
+
+  if (isBluray) {
+    const bdLipFront = new THREE.Mesh(
+      new THREE.BoxGeometry(w + 0.008, 10 * MM_SCALE, halfD - 0.002),
+      plasticMat,
+    );
+    bdLipFront.position.set(w * 0.5, h * 0.5 - 5 * MM_SCALE, halfD * 0.5 + 0.001);
+    frontPivot.add(bdLipFront);
+  }
+
+  // Interior booklet/manual retention clips inside front lid
+  for (const cy of [-h * 0.28, h * 0.28]) {
+    const clip = new THREE.Mesh(
+      new THREE.BoxGeometry(12 * MM_SCALE, 5 * MM_SCALE, 2.2 * MM_SCALE),
+      plasticMat,
+    );
+    clip.position.set(w * 0.86, cy, halfD - frontPlateT - 1.1 * MM_SCALE);
     frontPivot.add(clip);
   }
 
-  let curOpenAngle = 0;
-  let curDiscZ = discBaseZ;
-  let curDiscRot = 0;
+  // Front wrap artwork + outer clear protective film
+  const frontMat = createPaperMaterial(textures.front, design.finishStyle);
+  const frontArt = new THREE.Mesh(
+    new THREE.PlaneGeometry(w - wall * 1.4, h - wall * 1.4),
+    frontMat,
+  );
+  frontArt.position.set(w * 0.5, 0, halfD + 0.005);
+  frontPivot.add(frontArt);
+
+  const frontSleeve = new THREE.Mesh(new THREE.PlaneGeometry(w, h), sleeveMat);
+  frontSleeve.position.set(w * 0.5, 0, halfD + 0.01);
+  frontSleeve.renderOrder = 2;
+  frontPivot.add(frontSleeve);
+
+  const clampedInitDeg = Math.max(0, Math.min(120, initialState?.openAngleDeg ?? 0));
+  let curOpenAngle = -(clampedInitDeg * Math.PI) / 180;
+  frontPivot.rotation.y = curOpenAngle;
 
   return {
     group: root,
     updateAnimation(dt, state) {
-      const targetAngle = state.isOpen ? -1.85 : 0;
-      curOpenAngle += (targetAngle - curOpenAngle) * Math.min(1, dt * 8);
+      const clampedDeg = Math.max(0, Math.min(120, state.openAngleDeg));
+      const targetAngle = -(clampedDeg * Math.PI) / 180;
+      const [nextAngle, movedAngle] = stepDamp(curOpenAngle, targetAngle, dt, 8);
+      curOpenAngle = nextAngle;
       frontPivot.rotation.y = curOpenAngle;
 
-      const targetZ = state.isOpen && state.discPopped ? halfD + 0.45 : discBaseZ;
-      curDiscZ += (targetZ - curDiscZ) * Math.min(1, dt * 8);
-      discMesh.position.z = curDiscZ;
-      if (state.isOpen && state.discPopped) {
-        curDiscRot += dt * 0.6;
-        discMesh.rotation.z = curDiscRot;
-      }
+      const movedTray = trayHandle.updatePop(dt, clampedDeg > 15, state.discPopped);
+      return movedAngle || movedTray;
+    },
+    updateTextures(next) {
+      swapMaterialTexture(frontMat, next.front);
+      swapMaterialTexture(backMat, next.back);
+      swapMaterialTexture(spineMat, next.spine);
+      trayHandle.updateDiscTexture(next.disc);
     },
     dispose() {
       disposeGroup(root);
@@ -374,18 +757,24 @@ function buildBlurayOrDvdCase(
 function buildCdJewelCase(
   design: BoxArtDesign,
   textures: PhysicalModelTextures,
+  initialState?: PhysicalModelState,
 ): PhysicalModelHandle {
+  const spec = PHYSICAL_SPECS.cdJewel;
   const root = new THREE.Group();
-  const w = 142 * MM_SCALE;
-  const h = 125 * MM_SCALE;
-  const d = 10.4 * MM_SCALE;
+  const w = spec.outerWidthMm * MM_SCALE;
+  const h = spec.outerHeightMm * MM_SCALE;
+  const d = spec.outerDepthMm * MM_SCALE;
+  const backD = spec.backDepthMm * MM_SCALE;
+  const frontD = spec.frontDepthMm * MM_SCALE;
+  const wall = spec.wallThicknessMm * MM_SCALE;
+  const splitZ = -d * 0.5 + backD; // Exact flush seam between enclosed base and lid
 
   const acrylicMat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(design.casePlasticColor || "#e2e8f0"),
     transparent: true,
-    opacity: 0.28,
+    opacity: 0.34,
     roughness: 0.06,
-    metalness: 0.05,
+    metalness: 0.04,
     clearcoat: 1.0,
     clearcoatRoughness: 0.04,
   });
@@ -393,83 +782,135 @@ function buildCdJewelCase(
   const trayPlasticMat = new THREE.MeshStandardMaterial({
     color: 0x161922,
     roughness: 0.52,
-    metalness: 0.1,
+    metalness: 0.12,
   });
 
-  // Back tray + clear outer frame
+  // 1. Completely Enclosed Clear Acrylic Base (Z in [-d/2, splitZ])
   const baseGroup = new THREE.Group();
   root.add(baseGroup);
 
-  const clearBack = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.03), acrylicMat);
-  clearBack.position.z = -d * 0.5;
-  baseGroup.add(clearBack);
+  const backPlate = new THREE.Mesh(new THREE.BoxGeometry(w, h, wall), acrylicMat);
+  backPlate.position.set(0, 0, -d * 0.5 + wall * 0.5);
+  baseGroup.add(backPlate);
 
-  // Back inlay (137x118mm)
+  // Solid clear perimeter walls on Base
+  const baseTop = new THREE.Mesh(new THREE.BoxGeometry(w, wall, backD), acrylicMat);
+  baseTop.position.set(0, h * 0.5 - wall * 0.5, -d * 0.5 + backD * 0.5);
+  const baseBot = new THREE.Mesh(new THREE.BoxGeometry(w, wall, backD), acrylicMat);
+  baseBot.position.set(0, -h * 0.5 + wall * 0.5, -d * 0.5 + backD * 0.5);
+  const baseLeft = new THREE.Mesh(
+    new THREE.BoxGeometry(wall, h - wall * 2, backD),
+    acrylicMat,
+  );
+  baseLeft.position.set(-w * 0.5 + wall * 0.5, 0, -d * 0.5 + backD * 0.5);
+  const baseRight = new THREE.Mesh(
+    new THREE.BoxGeometry(wall, h - wall * 2, backD),
+    acrylicMat,
+  );
+  baseRight.position.set(w * 0.5 - wall * 0.5, 0, -d * 0.5 + backD * 0.5);
+  baseGroup.add(baseTop, baseBot, baseLeft, baseRight);
+
+  // Back inlay (137x118 mm) + dual 6.5 mm spine paper strips inside clear case
+  const backMat = createPaperMaterial(textures.back, design.finishStyle);
   const backInlay = new THREE.Mesh(
     new THREE.PlaneGeometry(137 * MM_SCALE, 118 * MM_SCALE),
-    createPaperMaterial(textures.back, design.finishStyle),
+    backMat,
   );
   backInlay.rotation.y = Math.PI;
-  backInlay.position.z = -d * 0.5 - 0.017;
+  backInlay.position.set(0, 0, -d * 0.5 + wall + 0.002);
   baseGroup.add(backInlay);
 
-  // Dual side 6.5mm spine strips
+  const spineMat = createPaperMaterial(textures.spine, design.finishStyle);
   for (const [sx, rotY] of [
-    [-w * 0.5 - 0.005, -Math.PI * 0.5],
-    [w * 0.5 + 0.005, Math.PI * 0.5],
+    [-w * 0.5 + wall + 0.003, -Math.PI * 0.5],
+    [w * 0.5 - wall - 0.003, Math.PI * 0.5],
   ] as const) {
     const spine = new THREE.Mesh(
-      new THREE.PlaneGeometry(d * 0.9, 118 * MM_SCALE),
-      createPaperMaterial(textures.spine, design.finishStyle),
+      new THREE.PlaneGeometry(spec.spineWidthMm * MM_SCALE, 118 * MM_SCALE),
+      spineMat,
     );
     spine.rotation.y = rotY;
-    spine.position.set(sx, 0, 0);
+    spine.position.set(sx, 0, -d * 0.5 + backD * 0.5);
     baseGroup.add(spine);
   }
 
-  // Interior disc tray well
-  const innerTray = new THREE.Mesh(
-    new THREE.BoxGeometry(w * 0.92, h * 0.94, d * 0.35),
+  // Opaque Inner Tray Base + Modular Media Holder
+  const innerTrayFloor = new THREE.Mesh(
+    new THREE.BoxGeometry(w - wall * 2.2, h - wall * 2.2, wall),
     trayPlasticMat,
   );
-  innerTray.position.z = -d * 0.22;
-  baseGroup.add(innerTray);
+  innerTrayFloor.position.set(0, 0, -d * 0.5 + wall * 1.6);
+  baseGroup.add(innerTrayFloor);
 
-  const discMesh = buildOpticalDiscMesh(textures.disc, 57);
-  const discBaseZ = -d * 0.02;
-  discMesh.position.set(0.08, 0, discBaseZ);
-  baseGroup.add(discMesh);
+  const trayHandle = buildModularMediaTray3D(
+    design,
+    textures,
+    trayPlasticMat,
+    w - wall * 2.6,
+    h - wall * 2.6,
+    -d * 0.5 + wall * 2.1,
+    backD - wall * 2.2,
+    true,
+    initialState,
+  );
+  baseGroup.add(trayHandle.group);
 
-  // Hinged clear acrylic front lid
+  // 2. Enclosed Hinged Clear Acrylic Front Lid (Z in [splitZ, +d/2])
   const frontPivot = new THREE.Group();
-  frontPivot.position.set(-w * 0.5, 0, d * 0.15);
+  frontPivot.position.set(-w * 0.5, 0, splitZ);
   root.add(frontPivot);
 
-  const clearLid = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.03), acrylicMat);
-  clearLid.position.set(w * 0.5, 0, d * 0.35);
-  frontPivot.add(clearLid);
+  const lidPlate = new THREE.Mesh(new THREE.BoxGeometry(w, h, wall), acrylicMat);
+  lidPlate.position.set(w * 0.5, 0, frontD - wall * 0.5);
+  frontPivot.add(lidPlate);
 
-  // Square 120x120mm booklet inside front lid
+  // Solid perimeter flanges on lid closing flush against base
+  const lidTop = new THREE.Mesh(new THREE.BoxGeometry(w, wall, frontD), acrylicMat);
+  lidTop.position.set(w * 0.5, h * 0.5 - wall * 0.5, frontD * 0.5);
+  const lidBot = new THREE.Mesh(new THREE.BoxGeometry(w, wall, frontD), acrylicMat);
+  lidBot.position.set(w * 0.5, -h * 0.5 + wall * 0.5, frontD * 0.5);
+  const lidRight = new THREE.Mesh(
+    new THREE.BoxGeometry(wall, h - wall * 2, frontD),
+    acrylicMat,
+  );
+  lidRight.position.set(w - wall * 0.5, 0, frontD * 0.5);
+  const lidLeftHinge = new THREE.Mesh(
+    new THREE.BoxGeometry(wall, h - wall * 2, frontD),
+    acrylicMat,
+  );
+  lidLeftHinge.position.set(wall * 0.5, 0, frontD * 0.5);
+  frontPivot.add(lidTop, lidBot, lidRight, lidLeftHinge);
+
+  // Square 120x120mm booklet tucked inside front lid rails
+  const frontMat = createPaperMaterial(textures.front, design.finishStyle);
   const booklet = new THREE.Mesh(
     new THREE.PlaneGeometry(120 * MM_SCALE, 120 * MM_SCALE),
-    createPaperMaterial(textures.front, design.finishStyle),
+    frontMat,
   );
-  booklet.position.set(w * 0.53, 0, d * 0.33);
+  booklet.position.set(w * 0.53, 0, frontD - wall - 0.004);
   frontPivot.add(booklet);
 
-  let curOpenAngle = 0;
-  let curDiscZ = discBaseZ;
+  const clampedInitDeg = Math.max(0, Math.min(120, initialState?.openAngleDeg ?? 0));
+  let curOpenAngle = -(clampedInitDeg * Math.PI) / 180;
+  frontPivot.rotation.y = curOpenAngle;
 
   return {
     group: root,
     updateAnimation(dt, state) {
-      const targetAngle = state.isOpen ? -1.85 : 0;
-      curOpenAngle += (targetAngle - curOpenAngle) * Math.min(1, dt * 8);
+      const clampedDeg = Math.max(0, Math.min(120, state.openAngleDeg));
+      const targetAngle = -(clampedDeg * Math.PI) / 180;
+      const [nextAngle, movedAngle] = stepDamp(curOpenAngle, targetAngle, dt, 8);
+      curOpenAngle = nextAngle;
       frontPivot.rotation.y = curOpenAngle;
 
-      const targetZ = state.isOpen && state.discPopped ? d + 0.42 : discBaseZ;
-      curDiscZ += (targetZ - curDiscZ) * Math.min(1, dt * 8);
-      discMesh.position.z = curDiscZ;
+      const movedTray = trayHandle.updatePop(dt, clampedDeg > 15, state.discPopped);
+      return movedAngle || movedTray;
+    },
+    updateTextures(next) {
+      swapMaterialTexture(frontMat, next.front);
+      swapMaterialTexture(backMat, next.back);
+      swapMaterialTexture(spineMat, next.spine);
+      trayHandle.updateDiscTexture(next.disc);
     },
     dispose() {
       disposeGroup(root);
@@ -480,6 +921,7 @@ function buildCdJewelCase(
 function buildGameCardModel(
   design: BoxArtDesign,
   textures: PhysicalModelTextures,
+  initialState?: PhysicalModelState,
 ): PhysicalModelHandle {
   const root = new THREE.Group();
   const cardHolder = new THREE.Group();
@@ -505,35 +947,38 @@ function buildGameCardModel(
     metalness: 0.72,
     clearcoat: 0.9,
   });
-  const coreMesh = new THREE.Mesh(coreGeo, edgeMat);
-  cardHolder.add(coreMesh);
+  cardHolder.add(new THREE.Mesh(coreGeo, edgeMat));
 
   const cardW = w * 0.96;
   const cardH = h * 0.96;
   const zOff = 0.9 * MM_SCALE * 1.6;
 
-  const frontFace = new THREE.Mesh(
-    new THREE.PlaneGeometry(cardW, cardH),
-    createPaperMaterial(textures.front, design.finishStyle),
-  );
+  const frontMat = createPaperMaterial(textures.front, design.finishStyle);
+  const frontFace = new THREE.Mesh(new THREE.PlaneGeometry(cardW, cardH), frontMat);
   frontFace.position.z = zOff;
   cardHolder.add(frontFace);
 
-  const backFace = new THREE.Mesh(
-    new THREE.PlaneGeometry(cardW, cardH),
-    createPaperMaterial(textures.back, design.finishStyle),
-  );
+  const backMat = createPaperMaterial(textures.back, design.finishStyle);
+  const backFace = new THREE.Mesh(new THREE.PlaneGeometry(cardW, cardH), backMat);
   backFace.rotation.y = Math.PI;
   backFace.position.z = -zOff;
   cardHolder.add(backFace);
 
-  let curRotY = 0;
+  let curRotY = initialState?.isFlipped ? Math.PI : 0;
+  cardHolder.rotation.y = curRotY;
+
   return {
     group: root,
     updateAnimation(dt, state) {
       const targetRot = state.isFlipped ? Math.PI : 0;
-      curRotY += (targetRot - curRotY) * Math.min(1, dt * 7);
+      const [nextRot, moved] = stepDamp(curRotY, targetRot, dt, 7);
+      curRotY = nextRot;
       cardHolder.rotation.y = curRotY;
+      return moved;
+    },
+    updateTextures(next) {
+      swapMaterialTexture(frontMat, next.front);
+      swapMaterialTexture(backMat, next.back);
     },
     dispose() {
       disposeGroup(root);
@@ -541,16 +986,43 @@ function buildGameCardModel(
   };
 }
 
+function createTaperedFlapMesh(
+  baseW: number,
+  flapH: number,
+  taper: number,
+  thick: number,
+  mat: THREE.Material,
+): THREE.Mesh {
+  const shape = new THREE.Shape();
+  shape.moveTo(-baseW * 0.5, 0);
+  shape.lineTo(baseW * 0.5, 0);
+  shape.lineTo(baseW * 0.5 - taper, flapH);
+  shape.lineTo(-baseW * 0.5 + taper, flapH);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false });
+  geo.translate(0, 0, -thick * 0.5);
+  return new THREE.Mesh(geo, mat);
+}
+
 function buildPapercraftInsertModel(
   design: BoxArtDesign,
   textures: PhysicalModelTextures,
+  initialState?: PhysicalModelState,
 ): PhysicalModelHandle {
+  const tri = PHYSICAL_SPECS.triFold;
   const root = new THREE.Group();
-  const leftW = 90 * MM_SCALE;
-  const centerW = 60 * MM_SCALE;
-  const rightW = 90 * MM_SCALE;
-  const h = 150 * MM_SCALE;
-  const thick = 0.8 * MM_SCALE;
+
+  const innerW = tri.innerWidthMm * MM_SCALE; // 76.0 mm
+  const baseW = tri.baseWidthMm * MM_SCALE; // 78.0 mm
+  const outerW = tri.outerWidthMm * MM_SCALE; // 79.5 mm
+  const tabW = tri.tuckTabWidthMm * MM_SCALE;
+  const tabH = tri.tuckTabHeightMm * MM_SCALE;
+  const h = tri.bodyHeightMm * MM_SCALE;
+  const topFlapH = tri.topFlapHeightMm * MM_SCALE;
+  const botFlapH = tri.bottomFlapHeightMm * MM_SCALE;
+  const taper = tri.flapTaperMm * MM_SCALE;
+  const thick = tri.cardstockThicknessMm * MM_SCALE;
 
   const cardStockMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(design.palette.surfaceAlt || "#181b22"),
@@ -558,66 +1030,122 @@ function buildPapercraftInsertModel(
     metalness: 0.04,
   });
 
-  // Center physical media holder tray
-  const centerPanel = new THREE.Mesh(new THREE.BoxGeometry(centerW, h, thick), cardStockMat);
+  // 1. Center Base Panel (Holds chosen internal media cutout + prop)
+  const centerPanel = new THREE.Mesh(new THREE.BoxGeometry(baseW, h, thick), cardStockMat);
   root.add(centerPanel);
 
-  const centerFace = new THREE.Mesh(
-    new THREE.PlaneGeometry(centerW, h),
-    createPaperMaterial(textures.tray, "matte"),
-  );
-  centerFace.position.z = thick * 0.5 + 0.002;
+  const trayMat = createPaperMaterial(textures.tray, "matte");
+  const centerFace = new THREE.Mesh(new THREE.PlaneGeometry(baseW, h), trayMat);
+  centerFace.position.z = thick * 0.5 + 0.003;
   root.add(centerFace);
 
-  // Miniature 3D microSD & USB flash props mounted in the tray slots
-  const microSd = buildMicroSdProp();
-  microSd.position.set(0, 36 * MM_SCALE, thick * 0.5 + 2 * MM_SCALE);
-  root.add(microSd);
+  // Miniature 3D media prop matching selected design.mediaHolder
+  let propObj: THREE.Object3D;
+  let discTopMat: THREE.MeshPhysicalMaterial | undefined;
+  if (design.mediaHolder === "micro_sd") {
+    propObj = buildMicroSdProp();
+  } else if (design.mediaHolder === "full_sd") {
+    propObj = buildFullSdProp();
+  } else if (design.mediaHolder === "modular_usb") {
+    propObj = buildUsbFlashProp(design);
+  } else {
+    const builtDisc = buildOpticalDiscMesh(textures.disc, 26);
+    discTopMat = builtDisc.topMaterial;
+    propObj = builtDisc.group;
+  }
+  propObj.position.set(0, 0, thick * 0.5 + 1.8 * MM_SCALE);
+  root.add(propObj);
 
-  const usbProp = buildUsbFlashProp();
-  usbProp.position.set(0, -18 * MM_SCALE, thick * 0.5 + 4 * MM_SCALE);
-  root.add(usbProp);
+  // 2. Top & Bottom Envelope Tuck Flaps pivoted on top/bottom edges of Center Base
+  const topFlapPivot = new THREE.Group();
+  topFlapPivot.position.set(0, h * 0.5, 0);
+  root.add(topFlapPivot);
+  topFlapPivot.add(createTaperedFlapMesh(baseW, topFlapH, taper, thick, cardStockMat));
 
-  // Left Wing Pivot (Front Cover)
+  const botFlapPivot = new THREE.Group();
+  botFlapPivot.position.set(0, -h * 0.5, 0);
+  root.add(botFlapPivot);
+  const botFlap = createTaperedFlapMesh(baseW, botFlapH, taper, thick, cardStockMat);
+  botFlap.rotation.x = Math.PI;
+  botFlapPivot.add(botFlap);
+
+  // 3. Left Inner Tuck Panel (folds inward first onto Center Base; outer face shows Back Cover)
   const leftPivot = new THREE.Group();
-  leftPivot.position.set(-centerW * 0.5, 0, 0);
+  leftPivot.position.set(-baseW * 0.5, 0, 0);
   root.add(leftPivot);
 
-  const leftBoard = new THREE.Mesh(new THREE.BoxGeometry(leftW, h, thick), cardStockMat);
-  leftBoard.position.set(-leftW * 0.5, 0, 0);
+  const leftBoard = new THREE.Mesh(new THREE.BoxGeometry(innerW, h, thick), cardStockMat);
+  leftBoard.position.set(-innerW * 0.5, 0, 0);
   leftPivot.add(leftBoard);
 
-  const leftOuterArt = new THREE.Mesh(
-    new THREE.PlaneGeometry(leftW, h),
-    createPaperMaterial(textures.front, design.finishStyle),
-  );
-  leftOuterArt.position.set(-leftW * 0.5, 0, thick * 0.5 + 0.002);
-  leftPivot.add(leftOuterArt);
+  const backMat = createPaperMaterial(textures.back, design.finishStyle);
+  const leftBackArt = new THREE.Mesh(new THREE.PlaneGeometry(innerW, h), backMat);
+  leftBackArt.position.set(-innerW * 0.5, 0, -thick * 0.5 - 0.003);
+  leftBackArt.rotation.y = Math.PI;
+  leftPivot.add(leftBackArt);
 
-  // Right Wing Pivot (Back Panel)
+  // 4. Right Outer Cover Flap (folds on top of stacked inner panel; outer face shows Front Cover)
   const rightPivot = new THREE.Group();
-  rightPivot.position.set(centerW * 0.5, 0, 0);
+  rightPivot.position.set(baseW * 0.5, 0, 0);
   root.add(rightPivot);
 
-  const rightBoard = new THREE.Mesh(new THREE.BoxGeometry(rightW, h, thick), cardStockMat);
-  rightBoard.position.set(rightW * 0.5, 0, 0);
+  const rightBoard = new THREE.Mesh(new THREE.BoxGeometry(outerW, h, thick), cardStockMat);
+  rightBoard.position.set(outerW * 0.5, 0, 0);
   rightPivot.add(rightBoard);
 
-  const rightOuterArt = new THREE.Mesh(
-    new THREE.PlaneGeometry(rightW, h),
-    createPaperMaterial(textures.back, design.finishStyle),
-  );
-  rightOuterArt.position.set(rightW * 0.5, 0, thick * 0.5 + 0.002);
-  rightPivot.add(rightOuterArt);
+  const frontMat = createPaperMaterial(textures.front, design.finishStyle);
+  const rightFrontArt = new THREE.Mesh(new THREE.PlaneGeometry(outerW, h), frontMat);
+  // When folded 180 deg onto +Z, -Z becomes the outward-facing front cover!
+  rightFrontArt.position.set(outerW * 0.5, 0, -thick * 0.5 - 0.003);
+  rightFrontArt.rotation.y = Math.PI;
+  rightPivot.add(rightFrontArt);
 
-  let curFold = 0.35;
+  // 5. Interlocking Tuck Tab pivoted at outer right edge of Right Cover Flap
+  const tabPivot = new THREE.Group();
+  tabPivot.position.set(outerW, 0, 0);
+  rightPivot.add(tabPivot);
+
+  const tabMesh = createTaperedFlapMesh(tabH, tabW, 4.5 * MM_SCALE, thick, cardStockMat);
+  tabMesh.rotation.z = -Math.PI * 0.5;
+  tabPivot.add(tabMesh);
+
+  function applyFoldPose(f: number) {
+    const tInner = smoothstep(0.0, 0.45, f);
+    const tFlaps = smoothstep(0.35, 0.72, f);
+    const tOuter = smoothstep(0.5, 0.92, f);
+    const tTab = smoothstep(0.84, 1.0, f);
+
+    leftPivot.rotation.y = tInner * Math.PI;
+    leftPivot.position.z = tInner * (1.8 * MM_SCALE);
+
+    topFlapPivot.rotation.x = tFlaps * Math.PI * 0.98;
+    topFlapPivot.position.z = tFlaps * (2.6 * MM_SCALE);
+    botFlapPivot.rotation.x = -tFlaps * Math.PI * 0.98;
+    botFlapPivot.position.z = tFlaps * (2.6 * MM_SCALE);
+
+    rightPivot.rotation.y = -tOuter * Math.PI;
+    rightPivot.position.z = tOuter * (3.8 * MM_SCALE);
+
+    tabPivot.rotation.y = -tTab * Math.PI * 0.92;
+  }
+
+  let curFold = Math.max(0, Math.min(1, initialState?.foldProgress ?? 0.35));
+  applyFoldPose(curFold);
+
   return {
     group: root,
     updateAnimation(dt, state) {
-      curFold += (state.foldProgress - curFold) * Math.min(1, dt * 8);
-      // Fold inward toward viewer (+Z) up to ~95 deg
-      leftPivot.rotation.y = curFold * 1.55;
-      rightPivot.rotation.y = -curFold * 1.55;
+      const targetFold = Math.max(0, Math.min(1, state.foldProgress));
+      const [nextFold, moved] = stepDamp(curFold, targetFold, dt, 8);
+      curFold = nextFold;
+      applyFoldPose(curFold);
+      return moved;
+    },
+    updateTextures(next) {
+      swapMaterialTexture(frontMat, next.front);
+      swapMaterialTexture(backMat, next.back);
+      swapMaterialTexture(trayMat, next.tray);
+      swapMaterialTexture(discTopMat, next.disc);
     },
     dispose() {
       disposeGroup(root);
@@ -628,10 +1156,10 @@ function buildPapercraftInsertModel(
 function buildStickerSheetModel(
   design: BoxArtDesign,
   textures: PhysicalModelTextures,
+  initialState?: PhysicalModelState,
 ): PhysicalModelHandle {
   const root = new THREE.Group();
 
-  // Sheet Mode Group
   const sheetGroup = new THREE.Group();
   root.add(sheetGroup);
 
@@ -642,16 +1170,15 @@ function buildStickerSheetModel(
     roughness: 0.35,
     clearcoat: 0.5,
   });
-  const sheetBase = new THREE.Mesh(new THREE.BoxGeometry(pageW, pageH, 0.02), sheetMat);
-  sheetGroup.add(sheetBase);
+  sheetGroup.add(new THREE.Mesh(new THREE.BoxGeometry(pageW, pageH, 0.02), sheetMat));
 
-  // Raised vinyl die-cut relief decals over the 6 sticker zones
   const stickerMat = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     transparent: true,
     opacity: 0.14,
     roughness: 0.08,
     clearcoat: 1.0,
+    depthWrite: false,
   });
   const stickerZones = [
     [17, 24, 84, 38],
@@ -671,35 +1198,52 @@ function buildStickerSheetModel(
     sheetGroup.add(decal);
   }
 
-  // Applied on Physical Media Group (USB + microSD + Disc wearing stickers!)
   const appliedGroup = new THREE.Group();
-  appliedGroup.visible = false;
+  appliedGroup.visible = Boolean(initialState?.appliedStickers);
+  sheetGroup.visible = !appliedGroup.visible;
   root.add(appliedGroup);
 
-  const usb = buildUsbFlashProp(textures.spine);
+  let usbLblMat: THREE.MeshPhysicalMaterial | undefined;
+  const usb = buildUsbFlashProp(design, textures.spine, (m) => {
+    usbLblMat = m;
+  });
   usb.scale.setScalar(2.4);
   usb.position.set(-1.3, 0, 0);
   appliedGroup.add(usb);
 
-  const microSd = buildMicroSdProp(textures.front);
+  let sdLblMat: THREE.MeshPhysicalMaterial | undefined;
+  const microSd = buildMicroSdProp(textures.front, (m) => {
+    sdLblMat = m;
+  });
   microSd.scale.setScalar(3.4);
   microSd.position.set(0, -0.35, 0.25);
   appliedGroup.add(microSd);
 
-  const disc = buildOpticalDiscMesh(textures.disc, 58);
-  disc.scale.setScalar(0.85);
-  disc.position.set(1.25, 0, 0);
-  appliedGroup.add(disc);
+  const builtDisc = buildOpticalDiscMesh(textures.disc, 58);
+  builtDisc.group.scale.setScalar(0.85);
+  builtDisc.group.position.set(1.25, 0, 0);
+  appliedGroup.add(builtDisc.group);
+
+  let lastApplied = Boolean(initialState?.appliedStickers);
 
   return {
     group: root,
     updateAnimation(dt, state) {
+      const toggled = lastApplied !== state.appliedStickers;
+      lastApplied = state.appliedStickers;
       sheetGroup.visible = !state.appliedStickers;
       appliedGroup.visible = state.appliedStickers;
       if (state.appliedStickers) {
-        disc.rotation.z += dt * 0.25;
+        builtDisc.group.rotation.z = (builtDisc.group.rotation.z + dt * 0.25) % (Math.PI * 2);
+        return true;
       }
-      void design;
+      return toggled;
+    },
+    updateTextures(next) {
+      swapMaterialTexture(sheetMat, next.stickerSheet);
+      swapMaterialTexture(usbLblMat, next.spine);
+      swapMaterialTexture(sdLblMat, next.front);
+      swapMaterialTexture(builtDisc.topMaterial, next.disc);
     },
     dispose() {
       disposeGroup(root);
@@ -723,19 +1267,20 @@ function disposeGroup(group: THREE.Object3D) {
 export function buildPhysicalModelForDesign(
   design: BoxArtDesign,
   textures: PhysicalModelTextures,
+  initialState?: PhysicalModelState,
 ): PhysicalModelHandle {
   switch (design.template) {
     case "bluray_case":
-      return buildBlurayOrDvdCase(true, design, textures);
+      return buildBlurayOrDvdCase(true, design, textures, initialState);
     case "dvd_case":
-      return buildBlurayOrDvdCase(false, design, textures);
+      return buildBlurayOrDvdCase(false, design, textures, initialState);
     case "cd_jewel":
-      return buildCdJewelCase(design, textures);
+      return buildCdJewelCase(design, textures, initialState);
     case "game_card":
-      return buildGameCardModel(design, textures);
+      return buildGameCardModel(design, textures, initialState);
     case "papercraft_insert":
-      return buildPapercraftInsertModel(design, textures);
+      return buildPapercraftInsertModel(design, textures, initialState);
     case "sticker_sheet":
-      return buildStickerSheetModel(design, textures);
+      return buildStickerSheetModel(design, textures, initialState);
   }
 }

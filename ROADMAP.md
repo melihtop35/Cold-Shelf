@@ -221,6 +221,20 @@
 - [x] **2.13.D Verification Gates:**
   - [x] Pass `cargo test -p coldshelf-app --test ipc_contract` (no `UPDATE_TS_BINDINGS`), `cargo test --workspace -j 1`, `cargo clippy --workspace --all-targets -- -D warnings`, `npm run typecheck`, `npm test`, `npm run build`, and confirm zero changes under `.github/workflows/`.
 
+### Phase 2.14 — True-to-Life Closed 3D Cases, Tri-Fold Papercraft, Modular Media Trays, Fixed 3D Controls & 1:1 STL Export
+- [x] **2.14.A Single Source of Truth & Completely Closed 1:1 mm 3D Case Geometry (`physical_specs.rs`, `physicalModels3d.ts`):**
+  - [x] Centralize all case (`Blu-ray 135×171×14 mm`, `DVD 135×190×14 mm`, `CD Jewel 142×125×10.4 mm`), tri-fold papercraft, and media holder clearance specs in `coldshelf-core::print_studio::physical_specs`, exported via `ts-rs` as `PHYSICAL_SPECS`.
+  - [x] Rebuild Blu-ray, DVD, and CD Jewel 3D models as completely enclosed shells with perimeter walls, clear wrap film, interior clips, and smooth `0°–120°` open angle slider/toggle.
+- [x] **2.14.B True Tri-Fold Envelope Papercraft (`papercraft.rs`, `PapercraftSvg.tsx`, `physicalModels3d.ts`):**
+  - [x] Redesign `papercraft_insert` as a 3-panel tri-fold envelope (`76.0 mm` inner tuck `< 78.0 mm` base `< 79.5 mm` outer cover + `12 mm` interlocking tuck tab + `16 mm` top/bottom tapered flaps) with synchronized 4-phase 3D fold animation.
+- [x] **2.14.C Modular Internal Media Holders (`MediaHolderKind`, `TemplatePaletteControls`, `PrintStudioView`):**
+  - [x] Support `optical_disc` (`14.7 mm` spring-flex rosette), `micro_sd` (`11.5 × 15.4 × 1.5 mm` + optional backup slot), `full_sd` (`24.6 × 32.6 × 2.6 mm` + corner chamfer), and `modular_usb` (`USB-A`/`USB-C` dock + live `12..30 × 4..15 × 18..75 mm` parametric cradle) across SQLite `print_designs`, 2D/PDF papercraft, 3D viewer, and STL export.
+- [x] **2.14.D Fixed 3D Snapshot & Lighting Presets + Watertight 1:1 Binary STL Export (`stl.rs`, `lightingPresets.ts`, `BoxArt3DViewer.tsx`):**
+  - [x] Wire `Studio` (`6500K`), `Warm Shelf` (`3000K`), and `Cold Vault` (`8500K`) presets across ambient, hemisphere, key, fill, rim, counter-rim, environment, exposure, and stage backdrop; fix high-res opaque PNG snapshot capture saving to `Documents/ColdShelf/PrintStudio/Snapshots/` via `save_studio_snapshot_png_cmd` with **Open Image** / **Show in Folder**.
+  - [x] Implement Z-sliced 2-manifold binary STL exporter (`export_case_stl` / `export_case_stl_cmd`) supporting **Snap-In Media Adapter** and **Full Printable Case + Tray** saved to `Documents/ColdShelf/PrintStudio/Models3D/` with bounding-box & triangle telemetry.
+- [x] **2.14.E Verification Gates (NO-COMMIT Working Tree):**
+  - [x] Pass watertightness/exact-mm STL tests, tri-fold clearance math tests, `ipc_contract` TypeScript sync, `cargo test --workspace -j 1`, `cargo clippy --workspace --all-targets -- -D warnings`, `npm run typecheck`, `npm test`, and `npm run build`.
+
 ---
 
 ## Phase 3 — Hardware Ecosystem & Direct Optical Burning *(DO NOT IMPLEMENT YET)*

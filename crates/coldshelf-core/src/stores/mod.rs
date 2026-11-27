@@ -82,6 +82,8 @@ pub struct ScanConfig {
     pub ubisoft_paths: Vec<PathBuf>,
     #[serde(default)]
     pub manual_games: Vec<ManualGameSpec>,
+    #[serde(default)]
+    pub include_xbox_game_pass: bool,
 }
 
 /// Scans all supported storefronts and returns sorted game entries.

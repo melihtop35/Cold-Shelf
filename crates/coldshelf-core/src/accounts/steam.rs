@@ -33,25 +33,30 @@ struct SteamOwnedGameRow {
 }
 
 fn map_steam_rows(rows: Vec<SteamOwnedGameRow>) -> Vec<OwnedCloudGame> {
-    let mut out: Vec<OwnedCloudGame> = rows
-        .into_iter()
-        .map(|row| {
-            let app_id = row.appid.to_string();
-            let title = row
-                .name
-                .map(|s| s.trim().to_owned())
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| format!("Steam App {app_id}"));
-            OwnedCloudGame {
+    let mut by_id = std::collections::BTreeMap::new();
+    for row in rows {
+        let app_id = row.appid.to_string();
+        let title = row
+            .name
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| format!("Steam App {app_id}"));
+        by_id
+            .entry(app_id.clone())
+            .and_modify(|existing: &mut OwnedCloudGame| {
+                if existing.title.starts_with("Steam App ") && !title.starts_with("Steam App ") {
+                    existing.title = title.clone();
+                }
+            })
+            .or_insert(OwnedCloudGame {
                 store: StoreKind::Steam,
                 store_app_id: app_id,
                 title,
                 platform: Platform::current(),
-            }
-        })
-        .collect();
+            });
+    }
+    let mut out: Vec<OwnedCloudGame> = by_id.into_values().collect();
     out.sort_by_key(|g| g.title.to_lowercase());
-    out.dedup_by(|a, b| a.store_app_id == b.store_app_id);
     out
 }
 
@@ -351,10 +356,11 @@ mod tests {
     fn parses_steam_get_owned_games_payload() {
         let json = r#"{
             "response": {
-                "game_count": 2,
+                "game_count": 3,
                 "games": [
                     { "appid": 620, "name": "Portal 2" },
-                    { "appid": 400, "name": "Portal" }
+                    { "appid": 400, "name": "Portal" },
+                    { "appid": 620, "name": "Zzz Duplicate AppId" }
                 ]
             }
         }"#;
@@ -362,6 +368,7 @@ mod tests {
         assert_eq!(games.len(), 2);
         assert_eq!(games[0].title, "Portal");
         assert_eq!(games[1].store_app_id, "620");
+        assert_eq!(games[1].title, "Portal 2");
     }
 
     #[test]

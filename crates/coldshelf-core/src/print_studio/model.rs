@@ -1,3 +1,4 @@
+use super::physical_specs::media_holder_spec;
 use crate::model::StoreKind;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -126,6 +127,112 @@ pub enum FrontCoverStyle {
 pub enum SpineAlignment {
     Top,
     Center,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum MediaHolderKind {
+    #[default]
+    OpticalDisc,
+    MicroSd,
+    FullSd,
+    ModularUsb,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum UsbConnectorKind {
+    #[default]
+    UsbA,
+    UsbC,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase", default)]
+pub struct UsbCradleSpec {
+    pub connector: UsbConnectorKind,
+    pub body_width_mm: f32,
+    pub body_thickness_mm: f32,
+    pub body_length_mm: f32,
+}
+
+impl Default for UsbCradleSpec {
+    fn default() -> Self {
+        let mh = media_holder_spec();
+        Self {
+            connector: UsbConnectorKind::UsbA,
+            body_width_mm: mh.usb_default_width_mm,
+            body_thickness_mm: mh.usb_default_thickness_mm,
+            body_length_mm: mh.usb_default_length_mm,
+        }
+    }
+}
+
+impl UsbCradleSpec {
+    /// Returns a clamped copy guaranteed to stay within printable physical bounds.
+    pub fn clamped(&self) -> Self {
+        let mh = media_holder_spec();
+        Self {
+            connector: self.connector,
+            body_width_mm: self
+                .body_width_mm
+                .clamp(mh.usb_width_min_mm, mh.usb_width_max_mm),
+            body_thickness_mm: self
+                .body_thickness_mm
+                .clamp(mh.usb_thickness_min_mm, mh.usb_thickness_max_mm),
+            body_length_mm: self
+                .body_length_mm
+                .clamp(mh.usb_length_min_mm, mh.usb_length_max_mm),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum StlExportMode {
+    #[default]
+    SnapInAdapter,
+    FullPrintableCase,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct StlExportRequest {
+    pub design: BoxArtDesign,
+    pub mode: StlExportMode,
+    pub output_stl_path: Option<PathBuf>,
+    pub output_dir: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct StlExportResult {
+    pub output_stl_path: PathBuf,
+    pub template: BoxArtTemplate,
+    pub mode: StlExportMode,
+    pub media_holder: MediaHolderKind,
+    pub triangle_count: u32,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub bytes_written: u64,
+    pub bbox_width_mm: f32,
+    pub bbox_depth_mm: f32,
+    pub bbox_height_mm: f32,
+    pub min_z_mm: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct StudioSnapshotResult {
+    pub output_png_path: PathBuf,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub bytes_written: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -316,6 +423,12 @@ pub struct BoxArtDesign {
     pub border_frame: String,
     #[serde(default = "default_none_str")]
     pub back_pattern: String,
+    #[serde(default)]
+    pub media_holder: MediaHolderKind,
+    #[serde(default)]
+    pub usb_cradle: UsbCradleSpec,
+    #[serde(default)]
+    pub micro_sd_backup_slot: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

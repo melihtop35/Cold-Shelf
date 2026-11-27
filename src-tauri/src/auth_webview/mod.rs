@@ -12,7 +12,6 @@ use std::path::PathBuf;
 use tauri::{AppHandle, Emitter};
 
 pub(crate) const AUTH_CALLBACK_HOST: &str = "coldshelf.internal";
-pub(crate) const MODERN_DESKTOP_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]

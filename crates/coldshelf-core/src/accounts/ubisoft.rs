@@ -10,7 +10,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
-pub const UBI_APP_ID: &str = "314d4fef-e568-454a-ae06-43e3bece12a6";
+pub const UBI_APP_ID: &str = "f35adcb5-1911-440c-b1c9-48fdc1701c68";
+pub const UBI_GENOME_ID: &str = "5b36b900-65d8-47f3-93c8-86bdaa48ab50";
+const UBI_LEGACY_CLUB_APP_ID: &str = "314d4fef-e568-454a-ae06-43e3bece12a6";
 pub const UBI_PLATFORM_TYPE: &str = "uplay";
 
 #[derive(Debug, Deserialize)]
@@ -24,7 +26,7 @@ struct UbisoftGameRow {
 
 /// Official Ubisoft Connect login URL opened inside ColdShelf's isolated auth webview.
 pub fn login_url() -> &'static str {
-    "https://connect.ubisoft.com/login?appId=314d4fef-e568-454a-ae06-43e3bece12a6&genomeId=85c31714-0941-4876-a18d-2c7e9dce8d40&lang=en-US&nextUrl=https%3A%2F%2Fconnect.ubisoft.com%2Fready"
+    "https://connect.ubisoft.com/login?appId=f35adcb5-1911-440c-b1c9-48fdc1701c68&genomeId=5b36b900-65d8-47f3-93c8-86bdaa48ab50&lang=en-US&nextUrl=https%3A%2F%2Fconnect.ubisoft.com%2Fready"
 }
 
 /// Parses Ubisoft `public-ubiservices.ubi.com` owned applications/games JSON payload.
@@ -45,7 +47,7 @@ pub fn parse_ubisoft_applications_json(raw_json: &str) -> Result<Vec<OwnedCloudG
         .cloned()
         .unwrap_or_default();
 
-    let mut out = Vec::new();
+    let mut by_id: BTreeMap<String, OwnedCloudGame> = BTreeMap::new();
     for item in arr {
         let app_type = item.get("type").and_then(|v| v.as_str()).unwrap_or("");
         if app_type.eq_ignore_ascii_case("Dlc") || app_type.eq_ignore_ascii_case("Package") {
@@ -73,16 +75,49 @@ pub fn parse_ubisoft_applications_json(raw_json: &str) -> Result<Vec<OwnedCloudG
             .filter(|s| !s.is_empty())
             .unwrap_or(&store_app_id)
             .to_owned();
-        out.push(OwnedCloudGame {
-            store: StoreKind::Ubisoft,
-            store_app_id,
-            title,
-            platform: Platform::Windows,
-        });
+        by_id
+            .entry(store_app_id.clone())
+            .and_modify(|existing| {
+                if existing.title == existing.store_app_id && title != store_app_id {
+                    existing.title = title.clone();
+                }
+            })
+            .or_insert(OwnedCloudGame {
+                store: StoreKind::Ubisoft,
+                store_app_id,
+                title,
+                platform: Platform::Windows,
+            });
     }
+    let mut out: Vec<OwnedCloudGame> = by_id.into_values().collect();
     out.sort_by_key(|g| g.title.to_lowercase());
-    out.dedup_by(|a, b| a.store_app_id == b.store_app_id);
     Ok(out)
+}
+
+fn query_ubisoft_endpoint(
+    client: &reqwest::blocking::Client,
+    endpoint: &str,
+    clean_ticket: &str,
+    app_id: &str,
+    session_id: Option<&str>,
+) -> std::result::Result<Vec<OwnedCloudGame>, (u16, String)> {
+    let mut req = client
+        .get(endpoint)
+        .header("Authorization", format!("Ubi_v1 t={clean_ticket}"))
+        .header("Ubi-AppId", app_id)
+        .header("Ubi-RequestedPlatformType", UBI_PLATFORM_TYPE);
+    if let Some(sid) = session_id.map(str::trim).filter(|s| !s.is_empty()) {
+        req = req.header("Ubi-SessionId", sid);
+    }
+    let resp = req.send().map_err(|e| (0, e.to_string()))?;
+    if !resp.status().is_success() {
+        let code = resp.status().as_u16();
+        let detail = resp.text().unwrap_or_default();
+        let snippet: String = detail.chars().take(120).collect();
+        return Err((code, format!("HTTP {code}: {snippet}")));
+    }
+    let body = resp.text().map_err(|e| (0, e.to_string()))?;
+    parse_ubisoft_applications_json(&body).map_err(|e| (0, e.to_string()))
 }
 
 /// Fetches owned Ubisoft Connect applications using `Ubi_v1` ticket + required headers.
@@ -114,31 +149,75 @@ pub fn fetch_owned_games_with_progress(
         Some("Querying Ubisoft Services owned applications".to_owned()),
     );
 
-    let endpoint = match user_id.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(uid) => format!("https://public-ubiservices.ubi.com/v2/profiles/{uid}/applications"),
-        None => "https://public-ubiservices.ubi.com/v1/profiles/me/applications".to_owned(),
-    };
+    let clean_uid = user_id.map(str::trim).filter(|s| !s.is_empty());
+    let mut candidates: Vec<(String, &str)> = Vec::new();
+    if let Some(uid) = clean_uid {
+        candidates.push((
+            format!("https://public-ubiservices.ubi.com/v2/profiles/{uid}/applications"),
+            UBI_APP_ID,
+        ));
+        candidates.push((
+            format!("https://public-ubiservices.ubi.com/v2/profiles/{uid}/applications"),
+            UBI_LEGACY_CLUB_APP_ID,
+        ));
+    }
+    candidates.push((
+        "https://public-ubiservices.ubi.com/v1/profiles/me/applications".to_owned(),
+        UBI_APP_ID,
+    ));
+    candidates.push((
+        "https://public-ubiservices.ubi.com/v1/profiles/me/applications".to_owned(),
+        UBI_LEGACY_CLUB_APP_ID,
+    ));
 
-    let mut req = client
-        .get(&endpoint)
-        .header("Authorization", format!("Ubi_v1 t={clean_ticket}"))
-        .header("Ubi-AppId", UBI_APP_ID)
-        .header("Ubi-RequestedPlatformType", UBI_PLATFORM_TYPE);
-    if let Some(sid) = session_id.map(str::trim).filter(|s| !s.is_empty()) {
-        req = req.header("Ubi-SessionId", sid);
+    let mut by_id: BTreeMap<String, OwnedCloudGame> = BTreeMap::new();
+    let mut any_ok = false;
+    let mut last_err: Option<(String, String)> = None;
+
+    for (endpoint, app_id) in &candidates {
+        match query_ubisoft_endpoint(&client, endpoint, clean_ticket, app_id, session_id) {
+            Ok(games) => {
+                any_ok = true;
+                for g in games {
+                    by_id.entry(g.store_app_id.clone()).or_insert(g);
+                }
+                if !by_id.is_empty() {
+                    break;
+                }
+            }
+            Err((code, msg)) => {
+                last_err = Some((endpoint.clone(), msg));
+                if code != 401 && code != 403 && code != 404 && code != 0 {
+                    break;
+                }
+            }
+        }
     }
 
-    let resp = req.send().map_err(|e| ColdShelfError::Http(e.to_string()))?;
-    if !resp.status().is_success() {
-        let status = resp.status();
-        let detail = resp.text().unwrap_or_default();
-        let snippet: String = detail.chars().take(120).collect();
+    if by_id.is_empty() {
+        let owned_endpoint = match clean_uid {
+            Some(uid) => format!("https://public-ubiservices.ubi.com/v1/profiles/{uid}/ownedgames"),
+            None => "https://public-ubiservices.ubi.com/v1/profiles/me/ownedgames".to_owned(),
+        };
+        if let Ok(owned) =
+            query_ubisoft_endpoint(&client, &owned_endpoint, clean_ticket, UBI_APP_ID, session_id)
+        {
+            any_ok = true;
+            for g in owned {
+                by_id.entry(g.store_app_id.clone()).or_insert(g);
+            }
+        }
+    }
+
+    if !any_ok {
+        let (ep, msg) = last_err.unwrap_or_else(|| ("ubiservices".to_owned(), "Unknown error".to_owned()));
         return Err(ColdShelfError::AccountError(format!(
-            "Ubisoft Services ({endpoint}) returned HTTP {status}: {snippet}"
+            "Ubisoft Services ({ep}) returned {msg}"
         )));
     }
-    let body = resp.text().map_err(|e| ColdShelfError::Http(e.to_string()))?;
-    let games = parse_ubisoft_applications_json(&body)?;
+
+    let mut games: Vec<OwnedCloudGame> = by_id.into_values().collect();
+    games.sort_by_key(|g| g.title.to_lowercase());
     emit_progress(
         progress,
         StoreKind::Ubisoft,
@@ -158,25 +237,25 @@ pub fn parse_ubisoft_games_json(raw_json: &str) -> Result<Vec<OwnedCloudGame>> {
         return Ok(Vec::new());
     }
     let rows: Vec<UbisoftGameRow> = serde_json::from_str(trimmed)?;
-    let mut out: Vec<OwnedCloudGame> = rows
-        .into_iter()
-        .filter_map(|r| {
-            let id = r.id.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())?;
-            let title = r
-                .name
-                .map(|s| s.trim().to_owned())
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| id.clone());
-            Some(OwnedCloudGame {
-                store: StoreKind::Ubisoft,
-                store_app_id: id,
-                title,
-                platform: Platform::current(),
-            })
-        })
-        .collect();
+    let mut by_id: BTreeMap<String, OwnedCloudGame> = BTreeMap::new();
+    for r in rows {
+        let Some(id) = r.id.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let title = r
+            .name
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| id.clone());
+        by_id.entry(id.clone()).or_insert(OwnedCloudGame {
+            store: StoreKind::Ubisoft,
+            store_app_id: id,
+            title,
+            platform: Platform::current(),
+        });
+    }
+    let mut out: Vec<OwnedCloudGame> = by_id.into_values().collect();
     out.sort_by_key(|g| g.title.to_lowercase());
-    out.dedup_by(|a, b| a.store_app_id == b.store_app_id);
     Ok(out)
 }
 
@@ -253,9 +332,14 @@ mod tests {
 
     #[test]
     fn parses_ubisoft_public_services_applications_response() {
+        assert_eq!(UBI_APP_ID, "f35adcb5-1911-440c-b1c9-48fdc1701c68");
+        assert!(login_url().contains("appId=f35adcb5-1911-440c-b1c9-48fdc1701c68"));
+        assert!(login_url().contains("genomeId=5b36b900-65d8-47f3-93c8-86bdaa48ab50"));
+
         let api_json = r#"{
             "applications": [
                 {"applicationId":"app-101","spaceId":"sp-1","name":"Rayman Legends","type":"Game"},
+                {"applicationId":"app-101","spaceId":"sp-1","name":"Zzz Duplicate Rayman","type":"Game"},
                 {"applicationId":"app-dlc","spaceId":"sp-2","name":"Season Pass","type":"Dlc"}
             ]
         }"#;

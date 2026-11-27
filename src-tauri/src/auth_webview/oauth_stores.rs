@@ -9,7 +9,7 @@ use coldshelf_core::accounts::{
     amazon, ea, epic, gog, link_amazon_oauth_with_progress, link_amazon_with_fallback,
     link_ea_session_with_progress, link_epic_account_with_progress, link_gog_account_with_progress,
     link_playstation_session, link_ubisoft_session_with_progress,
-    link_xbox_oauth_code_with_progress, link_xbox_session, playstation, ubisoft, xbox,
+    link_xbox_oauth_code_with_options, link_xbox_session, playstation, ubisoft, xbox,
 };
 use coldshelf_core::{AccountSyncProgress, ColdShelfCatalog, LinkedAccountInfo, StoreKind};
 use std::collections::HashMap;
@@ -49,9 +49,47 @@ fn epic_init_script() -> &'static str {
 })();"#
 }
 
+fn amazon_init_script() -> &'static str {
+    r#"(function () {
+  var sent = false;
+  function tryExtractAmazon() {
+    if (sent) return;
+    var host = (window.location.hostname || '').toLowerCase();
+    var path = window.location.pathname || '';
+    if (host.indexOf('.amazon.') === -1 && !host.endsWith('amazon.com')) return;
+    var qParams = new URLSearchParams(window.location.search || '');
+    var code = qParams.get('openid.oa2.authorization_code');
+    if (!code && path.indexOf('/ap/maplanding') !== -1) {
+      code = qParams.get('code');
+    }
+    if (!code && window.location.hash && window.location.hash.length > 1) {
+      var hp = new URLSearchParams(window.location.hash.slice(1));
+      code = hp.get('openid.oa2.authorization_code') || hp.get('code');
+    }
+    if (code) {
+      sent = true;
+      var q = new URLSearchParams();
+      q.set('store', 'amazon');
+      q.set('code', String(code));
+      window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
+    }
+  }
+  window.addEventListener('DOMContentLoaded', tryExtractAmazon);
+  setInterval(tryExtractAmazon, 600);
+})();"#
+}
+
 fn ea_init_script() -> &'static str {
     r#"(function () {
   var sent = false;
+  function emitEaToken(tok) {
+    if (sent || !tok) return;
+    sent = true;
+    var q = new URLSearchParams();
+    q.set('store', 'ea');
+    q.set('token', String(tok));
+    window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
+  }
   function tryExtractEa() {
     if (sent) return;
     var host = (window.location.hostname || '').toLowerCase();
@@ -61,11 +99,7 @@ fn ea_init_script() -> &'static str {
       var hp = new URLSearchParams(hash.slice(1));
       var hTok = hp.get('access_token');
       if (hTok) {
-        sent = true;
-        var q = new URLSearchParams();
-        q.set('store', 'ea');
-        q.set('token', hTok);
-        window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
+        emitEaToken(hTok);
         return;
       }
     }
@@ -75,78 +109,132 @@ fn ea_init_script() -> &'static str {
         try {
           var parsed = JSON.parse(text);
           if (parsed && parsed.access_token) {
-            sent = true;
-            var q2 = new URLSearchParams();
-            q2.set('store', 'ea');
-            q2.set('token', String(parsed.access_token));
-            window.location.href = 'https://coldshelf.internal/auth-callback?' + q2.toString();
+            emitEaToken(parsed.access_token);
             return;
           }
         } catch (_) {}
       }
     }
-    if ((host === 'www.ea.com' || host === 'myaccount.ea.com' || host.endsWith('.ea.com')) && host !== 'signin.ea.com' && host !== 'accounts.ea.com' && path.indexOf('/login') === -1) {
+    var isEaPortal = (host === 'www.ea.com' || host === 'myaccount.ea.com' || host.endsWith('.ea.com')) &&
+      host !== 'signin.ea.com' && host !== 'accounts.ea.com';
+    if (isEaPortal && (path === '/login_check' || path.indexOf('/login') !== 0)) {
+      var tried = false;
+      try {
+        tried = window.sessionStorage.getItem('cs_ea_token_exchange_tried') === '1';
+      } catch (_) {}
+      if (!tried) {
+        try { window.sessionStorage.setItem('cs_ea_token_exchange_tried', '1'); } catch (_) {}
+        window.location.href = 'https://accounts.ea.com/connect/auth?client_id=ORIGIN_JS_SDK&response_type=token&redirect_uri=nucleus:rest&prompt=none';
+        return;
+      }
       var label = '';
       var el = document.querySelector('[data-ea-id], [data-testid="profile-username"], .ea-username');
       if (el) label = (el.textContent || el.getAttribute('data-ea-id') || '').trim();
       var hasSessionCookie = document.cookie.indexOf('remid=') !== -1 || document.cookie.indexOf('sid=') !== -1 || Boolean(label);
-      if (hasSessionCookie) {
+      if (hasSessionCookie && label) {
         sent = true;
         var q3 = new URLSearchParams();
         q3.set('store', 'ea');
-        if (label) q3.set('label', label);
+        q3.set('label', label);
         window.location.href = 'https://coldshelf.internal/auth-callback?' + q3.toString();
       }
     }
   }
   window.addEventListener('DOMContentLoaded', tryExtractEa);
-  setInterval(tryExtractEa, 900);
+  setInterval(tryExtractEa, 750);
 })();"#
 }
 
 fn ubisoft_init_script() -> &'static str {
     r#"(function () {
   var sent = false;
+  var readySeenAt = 0;
+  var captured = { ticket: '', sessionId: '', userId: '', label: '' };
+  function ingestSessionObj(obj) {
+    if (!obj || typeof obj !== 'object') return;
+    if (obj.ticket && !captured.ticket) captured.ticket = String(obj.ticket);
+    if (obj.sessionId && !captured.sessionId) captured.sessionId = String(obj.sessionId);
+    if (obj.userId && !captured.userId) captured.userId = String(obj.userId);
+    if ((obj.nameOnPlatform || obj.username) && !captured.label) {
+      captured.label = String(obj.nameOnPlatform || obj.username);
+    }
+  }
+  if (window.fetch) {
+    var origFetch = window.fetch;
+    window.fetch = function () {
+      return origFetch.apply(this, arguments).then(function (resp) {
+        try {
+          if (resp && resp.url && resp.url.indexOf('/profiles/sessions') !== -1 && resp.clone) {
+            resp.clone().json().then(ingestSessionObj).catch(function () {});
+          }
+        } catch (_) {}
+        return resp;
+      });
+    };
+  }
+  if (window.XMLHttpRequest && window.XMLHttpRequest.prototype) {
+    var origOpen = window.XMLHttpRequest.prototype.open;
+    var origSend = window.XMLHttpRequest.prototype.send;
+    window.XMLHttpRequest.prototype.open = function (method, url) {
+      this.__cs_url = String(url || '');
+      return origOpen.apply(this, arguments);
+    };
+    window.XMLHttpRequest.prototype.send = function () {
+      this.addEventListener('load', function () {
+        try {
+          if (this.__cs_url && this.__cs_url.indexOf('/profiles/sessions') !== -1 && this.responseText) {
+            ingestSessionObj(JSON.parse(this.responseText));
+          }
+        } catch (_) {}
+      });
+      return origSend.apply(this, arguments);
+    };
+  }
+  function scanStorage(st) {
+    if (!st) return;
+    try {
+      for (var i = 0; i < st.length; i++) {
+        var k = st.key(i) || '';
+        var v = st.getItem(k) || '';
+        if (v && (v.charAt(0) === '{' || v.charAt(0) === '[')) {
+          try {
+            var obj = JSON.parse(v);
+            ingestSessionObj(obj);
+            if (obj && typeof obj === 'object') {
+              Object.keys(obj).forEach(function (subKey) {
+                ingestSessionObj(obj[subKey]);
+              });
+            }
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  }
   function tryExtractUbisoft() {
     if (sent) return;
+    scanStorage(window.localStorage);
+    scanStorage(window.sessionStorage);
     var host = (window.location.hostname || '').toLowerCase();
     var path = window.location.pathname || '';
     if (host.endsWith('ubisoft.com') && path.indexOf('/login') === -1) {
-      var ticket = '';
-      var sessionId = '';
-      var userId = '';
-      var label = '';
-      try {
-        for (var i = 0; i < window.localStorage.length; i++) {
-          var k = window.localStorage.key(i) || '';
-          var v = window.localStorage.getItem(k) || '';
-          if (v && v.charAt(0) === '{') {
-            try {
-              var obj = JSON.parse(v);
-              if (obj.ticket) ticket = String(obj.ticket);
-              if (obj.sessionId) sessionId = String(obj.sessionId);
-              if (obj.userId) userId = String(obj.userId);
-              if (obj.nameOnPlatform || obj.username) label = String(obj.nameOnPlatform || obj.username);
-            } catch (_) {}
-          }
-        }
-      } catch (_) {}
+      if (!readySeenAt) readySeenAt = Date.now();
       var el = document.querySelector('[data-testid="username"], .username, .ubi-username');
-      if (!label && el) label = (el.textContent || '').trim();
-      if (ticket || label) {
+      if (!captured.label && el) captured.label = (el.textContent || '').trim();
+      var waitedEnough = Date.now() - readySeenAt > 4000;
+      if (captured.ticket || (captured.label && waitedEnough)) {
         sent = true;
         var q = new URLSearchParams();
         q.set('store', 'ubisoft');
-        if (label) q.set('label', label);
-        if (ticket) q.set('token', ticket);
-        if (sessionId) q.set('session_id', sessionId);
-        if (userId) q.set('user_id', userId);
+        if (captured.label) q.set('label', captured.label);
+        if (captured.ticket) q.set('token', captured.ticket);
+        if (captured.sessionId) q.set('session_id', captured.sessionId);
+        if (captured.userId) q.set('user_id', captured.userId);
         window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
       }
     }
   }
   window.addEventListener('DOMContentLoaded', tryExtractUbisoft);
-  setInterval(tryExtractUbisoft, 1000);
+  setInterval(tryExtractUbisoft, 800);
 })();"#
 }
 
@@ -226,7 +314,7 @@ pub(crate) fn store_launch_config(store: StoreKind) -> (String, Option<&'static 
             if let Ok(mut guard) = amazon_pkce_slot().lock() {
                 *guard = Some(pkce);
             }
-            (url, None)
+            (url, Some(amazon_init_script()))
         }
         StoreKind::Ea => (ea::login_url().to_owned(), Some(ea_init_script())),
         StoreKind::Ubisoft => (
@@ -250,7 +338,7 @@ pub(crate) fn finalize_auth_in_background(
 ) {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let (amazon_paths, ea_paths, ubisoft_paths) = state
+        let (amazon_paths, ea_paths, ubisoft_paths, include_xbox_game_pass) = state
             .settings
             .lock()
             .map(|s| {
@@ -258,6 +346,7 @@ pub(crate) fn finalize_auth_in_background(
                     s.amazon_paths.clone(),
                     s.ea_paths.clone(),
                     s.ubisoft_paths.clone(),
+                    s.include_xbox_game_pass,
                 )
             })
             .unwrap_or_default();
@@ -376,9 +465,24 @@ pub(crate) fn finalize_auth_in_background(
                     .map(String::as_str)
                     .filter(|s| !s.is_empty())
                 {
-                    link_xbox_oauth_code_with_progress(&mut catalog, code, Some(&progress_cb))
-                        .map(|(info, _)| (info, false))
-                        .map_err(|e| e.to_string())
+                    let (info, _) = link_xbox_oauth_code_with_options(
+                        &mut catalog,
+                        code,
+                        include_xbox_game_pass,
+                        Some(&progress_cb),
+                    )
+                    .map_err(|e| e.to_string())?;
+                    append_log(
+                        "INFO",
+                        "xbox_sync",
+                        &format!(
+                            "linked={} count={} note={}",
+                            info.linked,
+                            info.owned_count,
+                            info.status_note.as_deref().unwrap_or("none")
+                        ),
+                    );
+                    Ok((info, false))
                 } else {
                     let gamertag = params.get("gamertag").map(String::as_str);
                     let xuid = params.get("xuid").map(String::as_str);

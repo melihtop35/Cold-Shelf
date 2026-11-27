@@ -89,6 +89,49 @@ pub(crate) fn draw_line(
     }
 }
 
+pub(crate) fn draw_polygon_fill(
+    surface: &mut Surface<'_>,
+    pts: &[(f32, f32)],
+    color: rgb::Color,
+    alpha: f32,
+) {
+    if pts.len() < 3 {
+        return;
+    }
+    let mut pb = PathBuilder::new();
+    pb.move_to(mm(pts[0].0), mm(pts[0].1));
+    for &(x, y) in &pts[1..] {
+        pb.line_to(mm(x), mm(y));
+    }
+    pb.close();
+    if let Some(path) = pb.finish() {
+        surface.set_fill(fill_solid(color, alpha));
+        surface.set_stroke(None);
+        surface.draw_path(&path);
+    }
+}
+
+pub(crate) fn draw_polygon_stroke(
+    surface: &mut Surface<'_>,
+    pts: &[(f32, f32)],
+    spec: StrokeSpec,
+) {
+    if pts.len() < 3 {
+        return;
+    }
+    let mut pb = PathBuilder::new();
+    pb.move_to(mm(pts[0].0), mm(pts[0].1));
+    for &(x, y) in &pts[1..] {
+        pb.line_to(mm(x), mm(y));
+    }
+    pb.close();
+    if let Some(path) = pb.finish() {
+        surface.set_fill(None);
+        surface.set_stroke(stroke_solid(spec));
+        surface.draw_path(&path);
+    }
+}
+
 fn load_krilla_image(path: &Path) -> Option<Image> {
     if !path.is_file() {
         return None;

@@ -5,7 +5,6 @@ import {
   FlipVertical2,
   ImagePlus,
   Layers,
-  Maximize2,
   Move,
   Redo2,
   RotateCcw,
@@ -15,8 +14,9 @@ import {
   Upload,
   ZoomIn,
 } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { computeSlotImageRect, loadHtmlImage } from "../boxArtTextureRenderer";
 import {
   DEFAULT_IMAGE_TRANSFORM,
   getSlotImagePath,
@@ -59,6 +59,9 @@ export function BoxArtSvgCanvas({
   onChangeDesign,
   onOpenGalleryForSlot,
   onUploadImageToSlot,
+  outputDir,
+  onOpenPath,
+  onRevealFolder,
 }: BoxArtSvgCanvasProps) {
   const { t } = useTranslation();
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
@@ -69,7 +72,48 @@ export function BoxArtSvgCanvas({
     x: false,
     y: false,
   });
+  const [naturalSizes, setNaturalSizes] = useState<Record<string, { w: number; h: number }>>({});
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
+
+  const ss0Url = screenshotUrls[0] ?? null;
+  const ss1Url = screenshotUrls[1] ?? null;
+  const ss2Url = screenshotUrls[2] ?? null;
+
+  useEffect(() => {
+    const urls = [coverUrl, heroUrl, logoUrl, backBgUrl, spineUrl, discUrl, ss0Url, ss1Url, ss2Url].filter(
+      (u): u is string => Boolean(u),
+    );
+    if (urls.length === 0) return;
+    let cancelled = false;
+    void Promise.all(
+      urls.map(async (u) => {
+        const img = await loadHtmlImage(u);
+        if (!img) return null;
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        return w > 0 && h > 0 ? ([u, { w, h }] as const) : null;
+      }),
+    ).then((entries) => {
+      if (cancelled) return;
+      setNaturalSizes((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const item of entries) {
+          if (!item) continue;
+          const [u, dim] = item;
+          const cur = prev[u];
+          if (!cur || cur.w !== dim.w || cur.h !== dim.h) {
+            next[u] = dim;
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [coverUrl, heroUrl, logoUrl, backBgUrl, spineUrl, discUrl, ss0Url, ss1Url, ss2Url]);
 
   const dragRef = useRef<{
     active: boolean;
@@ -125,12 +169,12 @@ export function BoxArtSvgCanvas({
     dragRef.current.rafId = window.requestAnimationFrame(() => {
       dragRef.current.rafId = null;
       let nextX = Math.max(
-        -50,
-        Math.min(50, dragRef.current.origOffsetX + dragRef.current.pendingDx),
+        -100,
+        Math.min(100, dragRef.current.origOffsetX + dragRef.current.pendingDx),
       );
       let nextY = Math.max(
-        -50,
-        Math.min(50, dragRef.current.origOffsetY + dragRef.current.pendingDy),
+        -100,
+        Math.min(100, dragRef.current.origOffsetY + dragRef.current.pendingDy),
       );
       const snapX = Math.abs(nextX) <= 1.5;
       const snapY = Math.abs(nextY) <= 1.5;
@@ -165,8 +209,8 @@ export function BoxArtSvgCanvas({
     const curT = getSlotTransform(design, slot);
     const delta = e.deltaY < 0 ? 0.08 : -0.08;
     const nextZoom = Math.max(
-      0.4,
-      Math.min(3.0, Number((curT.zoom + delta).toFixed(2))),
+      0.35,
+      Math.min(3.5, Number((curT.zoom + delta).toFixed(2))),
     );
     onChangeDesign(patchSlotTransform(design, slot, { zoom: nextZoom }), false);
   };
@@ -193,18 +237,46 @@ export function BoxArtSvgCanvas({
   ) {
     if (!url) return null;
     const tSlot = getSlotTransform(design, slot);
+    const effectiveFitMode: "cover" | "contain" =
+      tSlot.fitMode === "contain" || (defaultPreserve === "meet" && tSlot.fitMode !== "cover")
+        ? "contain"
+        : "cover";
+    const dim = naturalSizes[url];
+
+    if (dim && dim.w > 0 && dim.h > 0) {
+      const rect = computeSlotImageRect(
+        dim.w,
+        dim.h,
+        x,
+        y,
+        w,
+        h,
+        { ...tSlot, fitMode: effectiveFitMode },
+        1,
+      );
+      return (
+        <g clipPath={`url(#${clipId})`} opacity={tSlot.opacity}>
+          <image
+            href={url}
+            x={rect.drawX}
+            y={rect.drawY}
+            width={rect.drawW}
+            height={rect.drawH}
+            preserveAspectRatio="none"
+            transform={buildSlotSvgTransform(rect.cx, rect.cy, tSlot)}
+            style={{ filter: buildSlotCssFilter(tSlot) }}
+          />
+        </g>
+      );
+    }
+
     const scaledW = w * tSlot.zoom;
     const scaledH = h * tSlot.zoom;
     const imgX = x + (w - scaledW) * 0.5 + tSlot.offsetX;
     const imgY = y + (h - scaledH) * 0.5 + tSlot.offsetY;
     const cx = x + w * 0.5 + tSlot.offsetX;
     const cy = y + h * 0.5 + tSlot.offsetY;
-    const preserve =
-      tSlot.fitMode === "contain"
-        ? "xMidYMid meet"
-        : defaultPreserve === "meet"
-          ? "xMidYMid meet"
-          : "xMidYMid slice";
+    const preserve = effectiveFitMode === "contain" ? "xMidYMid meet" : "xMidYMid slice";
 
     return (
       <g clipPath={`url(#${clipId})`} opacity={tSlot.opacity}>
@@ -501,23 +573,35 @@ export function BoxArtSvgCanvas({
               <Upload className="h-3 w-3" aria-hidden="true" />
               {t("views.print.slotBar.upload")}
             </button>
-            <button
-              type="button"
-              onClick={() =>
-                onChangeDesign(
-                  patchSlotTransform(design, activeSlot, {
-                    fitMode:
-                      activeTransform.fitMode === "contain" ? "cover" : "contain",
-                  }),
-                )
-              }
-              className="inline-flex items-center gap-1 rounded-sm border border-white/10 bg-[#181B22] px-2 py-0.5 text-[10px] text-zinc-300 hover:text-white"
+            <div
+              role="group"
+              className="inline-flex rounded-sm border border-white/10 bg-[#090A0D] p-0.5 text-[10px]"
             >
-              <Maximize2 className="h-3 w-3" aria-hidden="true" />
-              {activeTransform.fitMode === "contain"
-                ? t("views.print.slotBar.fitContain")
-                : t("views.print.slotBar.fitCover")}
-            </button>
+              {(["cover", "contain"] as const).map((mode) => {
+                const isActive = (activeTransform.fitMode || "cover") === mode;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() =>
+                      onChangeDesign(
+                        patchSlotTransform(design, activeSlot, { fitMode: mode }),
+                      )
+                    }
+                    className={`rounded-xs px-2 py-0.5 font-medium transition-colors ${
+                      isActive
+                        ? "bg-amber-500 font-bold text-zinc-950"
+                        : "text-zinc-300 hover:text-white"
+                    }`}
+                  >
+                    {mode === "contain"
+                      ? t("views.print.slotBar.fitContain")
+                      : t("views.print.slotBar.fitCover")}
+                  </button>
+                );
+              })}
+            </div>
             <button
               type="button"
               onClick={() =>
@@ -613,6 +697,9 @@ export function BoxArtSvgCanvas({
             discUrl={discUrl}
             screenshotUrls={screenshotUrls}
             qrMatrix={qrMatrix}
+            outputDir={outputDir}
+            onOpenPath={onOpenPath}
+            onRevealFolder={onRevealFolder}
           />
         ) : (
           <svg

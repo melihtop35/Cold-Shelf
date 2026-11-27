@@ -527,18 +527,25 @@ pub fn link_ea_session_with_progress(
     let parsed = ea::parse_ea_session_payload(account_label, access_token, games_json)?;
     let mut fetched_label = parsed.account_label;
     let mut cloud_games = parsed.cloud_games;
+    let mut status_note = None;
     if cloud_games.is_empty() {
         if let Some(ref tok) = parsed.access_token {
-            if let Ok((api_name, api_games)) = ea::fetch_owned_games_with_progress(tok, progress) {
-                if fetched_label.is_none() {
-                    fetched_label = api_name;
+            match ea::fetch_owned_games_with_progress(tok, progress) {
+                Ok((api_name, api_games)) => {
+                    if fetched_label.is_none() {
+                        fetched_label = api_name;
+                    }
+                    cloud_games = api_games;
                 }
-                cloud_games = api_games;
+                Err(err) => {
+                    eprintln!("[EA sync] API fetch failed: {err}");
+                    status_note = Some(format!("EA API sync fallback ({err}); synced local EA catalog."));
+                }
             }
         }
     }
     let merged = ea::reconcile_with_local(cloud_games, custom_paths);
-    let res = persist_webview_session(
+    let (mut info, games) = persist_webview_session(
         catalog,
         StoreKind::Ea,
         secret_key_ea_session(),
@@ -547,16 +554,17 @@ pub fn link_ea_session_with_progress(
         "EA Account",
         merged,
     )?;
+    info.status_note = status_note;
     emit_progress(
         progress,
         StoreKind::Ea,
         "done",
-        res.1.len(),
-        Some(res.1.len()),
+        games.len(),
+        Some(games.len()),
         None,
         None,
     );
-    Ok(res)
+    Ok((info, games))
 }
 
 /// Links a Ubisoft Connect account from an authenticated Webview session and reconciles local installs.
@@ -630,31 +638,72 @@ pub fn link_ubisoft_session_with_progress(
     Ok(res)
 }
 
-/// Links an Xbox account via MSA OAuth2 authorization code -> XBL -> XSTS -> TitleHub
-/// and merges with local installed Xbox titles.
-pub fn link_xbox_oauth_code(
-    catalog: &mut ColdShelfCatalog,
-    auth_code: &str,
-) -> Result<(LinkedAccountInfo, Vec<OwnedCloudGame>)> {
-    link_xbox_oauth_code_with_progress(catalog, auth_code, None)
+struct XboxCloudFetchOutcome {
+    merged: Vec<OwnedCloudGame>,
+    label: Option<String>,
+    status_note: Option<String>,
+    any_cloud_ok: bool,
 }
 
-/// Links an Xbox account via MSA OAuth2 + TitleHub + Microsoft Store Collections + live progress.
-pub fn link_xbox_oauth_code_with_progress(
-    catalog: &mut ColdShelfCatalog,
-    auth_code: &str,
+fn fetch_and_merge_xbox_library(
+    msa_access_token: &str,
+    include_game_pass: bool,
+    fallback_cached: Vec<OwnedCloudGame>,
     progress: Option<SyncProgressFn<'_>>,
-) -> Result<(LinkedAccountInfo, Vec<OwnedCloudGame>)> {
-    emit_progress(progress, StoreKind::Xbox, "authenticating", 0, None, None, None);
-    let msa = xbox::exchange_msa_code(auth_code)?;
-    if let Some(ref refresh) = msa.refresh_token {
-        keyring_store::store_secret(secret_key_xbox_refresh(), refresh)?;
-    }
-    let xbl = xbox::authenticate_xbl_user(&msa.access_token)?;
+) -> Result<XboxCloudFetchOutcome> {
+    use crate::stores::StoreAdapter;
+
+    let xbl = xbox::authenticate_xbl_user(msa_access_token)?;
     let xsts = xbox::authorize_xsts(&xbl)?;
-    let titlehub = xbox::fetch_titlehub_games_with_progress(&xsts, progress).unwrap_or_default();
-    let collections =
-        xbox::fetch_microsoft_collections_games(&xbl, &msa.access_token, progress);
+    let label = xsts.gamertag.clone().or_else(|| Some(xsts.xuid.clone()));
+
+    let mut warnings: Vec<String> = Vec::new();
+    let mut titlehub_ok = false;
+    let titlehub = match xbox::fetch_titlehub_games_with_progress(&xsts, progress) {
+        Ok(g) => {
+            titlehub_ok = true;
+            g
+        }
+        Err(e) => {
+            eprintln!("[Xbox sync] TitleHub failed: {e}");
+            warnings.push(e.to_string());
+            Vec::new()
+        }
+    };
+
+    let collections = xbox::fetch_microsoft_collections_detailed(&xbl, msa_access_token, progress);
+    let collections_ok = collections.warning.is_none();
+    if let Some(ref w) = collections.warning {
+        eprintln!("[Xbox sync] Store Collections warning: {w}");
+        warnings.push(w.clone());
+    }
+
+    let want_game_pass = include_game_pass || collections.has_game_pass;
+    let mut gamepass_ok = false;
+    let gamepass = if want_game_pass {
+        match xbox::fetch_pc_gamepass_catalog_games(progress) {
+            Ok(g) => {
+                gamepass_ok = true;
+                g
+            }
+            Err(e) => {
+                eprintln!("[Xbox sync] Game Pass catalog failed: {e}");
+                warnings.push(e.to_string());
+                Vec::new()
+            }
+        }
+    } else {
+        Vec::new()
+    };
+
+    eprintln!(
+        "[Xbox sync] titlehub={} (ok={titlehub_ok}), collections={} (ok={collections_ok}, has_gp={}), gamepass={} (enabled={want_game_pass}, ok={gamepass_ok})",
+        titlehub.len(),
+        collections.games.len(),
+        collections.has_game_pass,
+        gamepass.len(),
+    );
+
     let local: Vec<OwnedCloudGame> = crate::stores::xbox::XboxAdapter
         .scan_games(&[])
         .unwrap_or_default()
@@ -666,39 +715,96 @@ pub fn link_xbox_oauth_code_with_progress(
             platform: e.platform,
         })
         .collect();
-    use crate::stores::StoreAdapter;
-    let merged = xbox::merge_and_deduplicate_xbox_games(local, titlehub, collections);
+
+    let any_cloud_ok = titlehub_ok || collections_ok || gamepass_ok;
+    let effective_titlehub = if !any_cloud_ok && !fallback_cached.is_empty() {
+        fallback_cached
+    } else {
+        titlehub
+    };
+
+    let merged = xbox::merge_and_deduplicate_xbox_sources(
+        local,
+        effective_titlehub,
+        collections.games,
+        gamepass,
+    );
+    let status_note = if warnings.is_empty() {
+        None
+    } else {
+        Some(warnings.join(" | "))
+    };
+
+    Ok(XboxCloudFetchOutcome {
+        merged,
+        label,
+        status_note,
+        any_cloud_ok,
+    })
+}
+
+/// Links an Xbox account via MSA OAuth2 authorization code -> XBL -> XSTS -> TitleHub
+/// and merges with local installed Xbox titles.
+pub fn link_xbox_oauth_code(
+    catalog: &mut ColdShelfCatalog,
+    auth_code: &str,
+) -> Result<(LinkedAccountInfo, Vec<OwnedCloudGame>)> {
+    link_xbox_oauth_code_with_progress(catalog, auth_code, None)
+}
+
+/// Links an Xbox account via MSA OAuth2 + TitleHub + Microsoft Store Collections + optional Game Pass catalog.
+pub fn link_xbox_oauth_code_with_options(
+    catalog: &mut ColdShelfCatalog,
+    auth_code: &str,
+    include_game_pass: bool,
+    progress: Option<SyncProgressFn<'_>>,
+) -> Result<(LinkedAccountInfo, Vec<OwnedCloudGame>)> {
+    emit_progress(progress, StoreKind::Xbox, "authenticating", 0, None, None, None);
+    let msa = xbox::exchange_msa_code(auth_code)?;
+    if let Some(ref refresh) = msa.refresh_token {
+        keyring_store::store_secret(secret_key_xbox_refresh(), refresh)?;
+    }
+    let outcome = fetch_and_merge_xbox_library(&msa.access_token, include_game_pass, Vec::new(), progress)?;
+    let count = outcome.merged.len();
     emit_progress(
         progress,
         StoreKind::Xbox,
         "merging_catalog",
-        merged.len(),
-        Some(merged.len()),
+        count,
+        Some(count),
         None,
         None,
     );
-    catalog.replace_owned_games(StoreKind::Xbox, &merged)?;
+    catalog.replace_owned_games(StoreKind::Xbox, &outcome.merged)?;
 
-    let label = xsts.gamertag.unwrap_or(xsts.xuid);
     let info = LinkedAccountInfo {
         store: StoreKind::Xbox,
         linked: true,
-        account_label: Some(label),
+        account_label: outcome.label.or_else(|| Some("Xbox Account".to_owned())),
         last_synced_at: Some(Utc::now()),
-        owned_count: merged.len(),
+        owned_count: count,
         auth_mode: Some("oauth2_xsts".to_owned()),
-        status_note: None,
+        status_note: outcome.status_note,
     };
     emit_progress(
         progress,
         StoreKind::Xbox,
         "done",
-        merged.len(),
-        Some(merged.len()),
+        count,
+        Some(count),
         None,
         None,
     );
-    Ok((info, merged))
+    Ok((info, outcome.merged))
+}
+
+/// Links an Xbox account via MSA OAuth2 + TitleHub + Microsoft Store Collections + live progress.
+pub fn link_xbox_oauth_code_with_progress(
+    catalog: &mut ColdShelfCatalog,
+    auth_code: &str,
+    progress: Option<SyncProgressFn<'_>>,
+) -> Result<(LinkedAccountInfo, Vec<OwnedCloudGame>)> {
+    link_xbox_oauth_code_with_options(catalog, auth_code, false, progress)
 }
 
 /// Links an Xbox account from an authenticated Webview session (reconciling local installs).
@@ -897,13 +1003,20 @@ pub fn refresh_account_with_progress(
         StoreKind::Ea => {
             let mut cloud = cached_cloud_for_store(catalog, StoreKind::Ea)?;
             let mut next_label = info.account_label.clone();
+            let mut status_note = None;
             if let Ok(Some(tok)) = keyring_store::load_secret(secret_key_ea_session()) {
-                if let Ok((name, fetched)) = ea::fetch_owned_games_with_progress(&tok, progress) {
-                    if !fetched.is_empty() {
-                        cloud = fetched;
+                match ea::fetch_owned_games_with_progress(&tok, progress) {
+                    Ok((name, fetched)) => {
+                        if !fetched.is_empty() {
+                            cloud = fetched;
+                        }
+                        if let Some(n) = name {
+                            next_label = Some(n);
+                        }
                     }
-                    if let Some(n) = name {
-                        next_label = Some(n);
+                    Err(err) => {
+                        eprintln!("[EA refresh] API fetch failed: {err}");
+                        status_note = Some(format!("EA API sync fallback ({err}); synced local EA catalog."));
                     }
                 }
             }
@@ -913,6 +1026,7 @@ pub fn refresh_account_with_progress(
                 account_label: next_label,
                 last_synced_at: Some(Utc::now()),
                 owned_count: merged.len(),
+                status_note,
                 ..info.clone()
             })
         }
@@ -946,46 +1060,69 @@ pub fn refresh_account_with_progress(
             })
         }
         StoreKind::Xbox => {
-            let mut titlehub = cached_cloud_for_store(catalog, StoreKind::Xbox)?;
-            let mut collections = Vec::new();
-            if let Ok(Some(refresh)) = keyring_store::load_secret(secret_key_xbox_refresh()) {
-                if let Ok(msa) = xbox::refresh_msa_token(&refresh) {
-                    if let Some(ref new_ref) = msa.refresh_token {
-                        let _ = keyring_store::store_secret(secret_key_xbox_refresh(), new_ref);
-                    }
-                    if let Ok(xbl) = xbox::authenticate_xbl_user(&msa.access_token) {
-                        if let Ok(xsts) = xbox::authorize_xsts(&xbl) {
-                            if let Ok(fetched) = xbox::fetch_titlehub_games_with_progress(&xsts, progress) {
-                                if !fetched.is_empty() {
-                                    titlehub = fetched;
+            let cached = cached_cloud_for_store(catalog, StoreKind::Xbox)?;
+            let refresh_res = if let Ok(Some(refresh)) = keyring_store::load_secret(secret_key_xbox_refresh()) {
+                match xbox::refresh_msa_token(&refresh) {
+                    Ok(msa) => {
+                        if let Some(ref new_ref) = msa.refresh_token {
+                            let _ = keyring_store::store_secret(secret_key_xbox_refresh(), new_ref);
+                        }
+                        match fetch_and_merge_xbox_library(
+                            &msa.access_token,
+                            scan_config.include_xbox_game_pass,
+                            cached.clone(),
+                            progress,
+                        ) {
+                            Ok(outcome) => outcome,
+                            Err(err) => {
+                                eprintln!("[Xbox refresh] XBL/XSTS auth failed: {err}");
+                                XboxCloudFetchOutcome {
+                                    merged: cached,
+                                    label: info.account_label.clone(),
+                                    status_note: Some(format!("Xbox cloud auth failed: {err}")),
+                                    any_cloud_ok: false,
                                 }
                             }
                         }
-                        collections = xbox::fetch_microsoft_collections_games(
-                            &xbl,
-                            &msa.access_token,
-                            progress,
-                        );
+                    }
+                    Err(err) => {
+                        eprintln!("[Xbox refresh] MSA token refresh failed: {err}");
+                        XboxCloudFetchOutcome {
+                            merged: cached,
+                            label: info.account_label.clone(),
+                            status_note: Some(format!("Xbox token refresh failed: {err}")),
+                            any_cloud_ok: false,
+                        }
                     }
                 }
-            }
-            use crate::stores::StoreAdapter;
-            let local: Vec<OwnedCloudGame> = crate::stores::xbox::XboxAdapter
-                .scan_games(&[])
-                .unwrap_or_default()
-                .into_iter()
-                .map(|e| OwnedCloudGame {
-                    store: StoreKind::Xbox,
-                    store_app_id: e.store_app_id,
-                    title: e.title,
-                    platform: e.platform,
-                })
-                .collect();
-            let merged = xbox::merge_and_deduplicate_xbox_games(local, titlehub, collections);
-            catalog.replace_owned_games(StoreKind::Xbox, &merged)?;
+            } else {
+                use crate::stores::StoreAdapter;
+                let local: Vec<OwnedCloudGame> = crate::stores::xbox::XboxAdapter
+                    .scan_games(&[])
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|e| OwnedCloudGame {
+                        store: StoreKind::Xbox,
+                        store_app_id: e.store_app_id,
+                        title: e.title,
+                        platform: e.platform,
+                    })
+                    .collect();
+                let merged = xbox::merge_and_deduplicate_xbox_games(local, cached, Vec::new());
+                XboxCloudFetchOutcome {
+                    merged,
+                    label: info.account_label.clone(),
+                    status_note: info.status_note.clone(),
+                    any_cloud_ok: false,
+                }
+            };
+            let _ = refresh_res.any_cloud_ok;
+            catalog.replace_owned_games(StoreKind::Xbox, &refresh_res.merged)?;
             Ok(LinkedAccountInfo {
+                account_label: refresh_res.label.or_else(|| info.account_label.clone()),
                 last_synced_at: Some(Utc::now()),
-                owned_count: merged.len(),
+                owned_count: refresh_res.merged.len(),
+                status_note: refresh_res.status_note,
                 ..info.clone()
             })
         }

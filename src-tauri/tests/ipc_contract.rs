@@ -12,21 +12,24 @@ use coldshelf_app_lib::commands::{
 use coldshelf_app_lib::state::AppSettings;
 use coldshelf_app_lib::watcher::MediaRemovedPayload;
 use coldshelf_core::{
-    AccountSyncProgress, ArchiveManifest, ArchiveManifestSummary, ArchiveSummary, ArtworkBundle,
-    BestFitRecommendation, BoxArtDesign, BoxArtExportRequest, BoxArtExportResult, BoxArtPalette,
-    BoxArtTemplate, BundleScenario, BundleScenarioKind, CaseTemplate, CatalogStats, ChunkEntry,
-    ClassifiedStorageVolume, CoverAspect, DeleteShelfArchiveResult, DeviceCandidateEvaluation,
-    ExtraFileEntry, FrontCoverStyle, GameEntry, GameLibraryStatus, GameMetadata, GameRichMetadata,
-    GroupedGameEntry, ImageSlotTransform, LinkedAccountInfo, ManualGameSpec, MediaAdvisorReport,
-    MediaAssetKind, MediaAssetOption, MediaPreset, MediaRecommendation, MetadataSearchCandidate,
-    OAuthConfigUrls, OsDriveType, PackResult, PaletteMode, PartitionClass, PlannedGameItem,
-    Platform, PrintCaseRequest, PrintCaseResult, QrMatrixDto, ReconcileShelfResult,
-    RestorePostAction, RestoreResult, RestoreTargetCandidate, RestoreTargetSuggestion,
-    SavedPrintDesign, ShelfArchiveRecord, ShelfHealthReport, ShelfHealthStatus,
-    ShelfRepairReport, SpineAlignment, StoreBadgeInfo, StorageBusType, StorageEligibility,
-    StoreCopyStatus, StoreKind, StoreManifestFormat, StoreManifestRef, SyncBackPlan,
-    SyncBackResult, TemplateGeometry, UnifiedGameEntry, VaultBundlePlan, VaultGameSummary,
-    VaultPackResult, VaultSummary, VerifyReport, VolumeInfo, CURRENT_METADATA_SCHEMA_VERSION,
+    default_physical_specs_bundle, AccountSyncProgress, ArchiveManifest, ArchiveManifestSummary,
+    ArchiveSummary, ArtworkBundle, BestFitRecommendation, BoxArtDesign, BoxArtExportRequest,
+    BoxArtExportResult, BoxArtPalette, BoxArtTemplate, BundleScenario, BundleScenarioKind,
+    CaseTemplate, CatalogStats, ChunkEntry, ClassifiedStorageVolume, CoverAspect,
+    DeleteShelfArchiveResult, DeviceCandidateEvaluation, ExtraFileEntry, FrontCoverStyle,
+    GameEntry, GameLibraryStatus, GameMetadata, GameRichMetadata, GroupedGameEntry,
+    ImageSlotTransform, LinkedAccountInfo, ManualGameSpec, MediaAdvisorReport, MediaAssetKind,
+    MediaAssetOption, MediaHolderKind, MediaHolderSpec, MediaPreset, MediaRecommendation,
+    MetadataSearchCandidate, OAuthConfigUrls, OsDriveType, PackResult, PaletteMode, PartitionClass,
+    PhysicalCaseSpec, PhysicalSpecsBundle, PlannedGameItem, Platform, PrintCaseRequest,
+    PrintCaseResult, QrMatrixDto, ReconcileShelfResult, RestorePostAction, RestoreResult,
+    RestoreTargetCandidate, RestoreTargetSuggestion, SavedPrintDesign, ShelfArchiveRecord,
+    ShelfHealthReport, ShelfHealthStatus, ShelfRepairReport, SpineAlignment, StlExportMode,
+    StlExportRequest, StlExportResult, StorageBusType, StorageEligibility, StoreBadgeInfo,
+    StoreCopyStatus, StoreKind, StoreManifestFormat, StoreManifestRef, StudioSnapshotResult,
+    SyncBackPlan, SyncBackResult, TemplateGeometry, TriFoldEnvelopeSpec, UnifiedGameEntry,
+    UsbConnectorKind, UsbCradleSpec, VaultBundlePlan, VaultGameSummary, VaultPackResult,
+    VaultSummary, VerifyReport, VolumeInfo, CURRENT_METADATA_SCHEMA_VERSION,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -107,9 +110,20 @@ fn render_ipc_ts_file() -> String {
         BoxArtPalette::decl(),
         TemplateGeometry::decl(),
         ImageSlotTransform::decl(),
+        MediaHolderKind::decl(),
+        UsbConnectorKind::decl(),
+        UsbCradleSpec::decl(),
+        StlExportMode::decl(),
+        PhysicalCaseSpec::decl(),
+        TriFoldEnvelopeSpec::decl(),
+        MediaHolderSpec::decl(),
+        PhysicalSpecsBundle::decl(),
         BoxArtDesign::decl(),
         BoxArtExportRequest::decl(),
         BoxArtExportResult::decl(),
+        StlExportRequest::decl(),
+        StlExportResult::decl(),
+        StudioSnapshotResult::decl(),
         SavedPrintDesign::decl(),
         QrMatrixDto::decl(),
         AccountAuthEventPayload::decl(),
@@ -138,11 +152,15 @@ fn render_ipc_ts_file() -> String {
         out.push_str("\n\n");
     }
 
-    out.push_str(
+    let specs_json = serde_json::to_string_pretty(&default_physical_specs_bundle())
+        .expect("serialize default physical specs bundle");
+
+    out.push_str(&format!(
         "export type JobProgressEvent = JobProgressPayload;\n\
          export type VolumeSwapEvent = VolumeSwapRequiredPayload;\n\
-         export type StorageDeviceDto = ClassifiedStorageVolume;\n",
-    );
+         export type StorageDeviceDto = ClassifiedStorageVolume;\n\n\
+         export const PHYSICAL_SPECS: PhysicalSpecsBundle = {specs_json};\n"
+    ));
 
     out
 }
@@ -459,4 +477,18 @@ fn serde_json_contract_round_trip_matches_camel_case_and_manifest_schemas() {
     })
     .unwrap();
     assert_eq!(removed_json["mountPath"], "E:\\");
+
+    assert_eq!(
+        serde_json::to_value(MediaHolderKind::ModularUsb).unwrap(),
+        "modular_usb"
+    );
+    assert_eq!(
+        serde_json::to_value(StlExportMode::SnapInAdapter).unwrap(),
+        "snap_in_adapter"
+    );
+    let usb_json = serde_json::to_value(UsbCradleSpec::default()).unwrap();
+    assert_eq!(usb_json["connector"], "usb_a");
+    assert_eq!(usb_json["bodyWidthMm"], 18.0);
+    assert_eq!(usb_json["bodyThicknessMm"], 8.0);
+    assert_eq!(usb_json["bodyLengthMm"], 45.0);
 }

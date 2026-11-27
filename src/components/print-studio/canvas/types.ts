@@ -23,6 +23,9 @@ export interface BoxArtSvgCanvasProps {
   onChangeDesign: (patch: Partial<BoxArtDesign>, commitHistory?: boolean) => void;
   onOpenGalleryForSlot: (slot: ImageSlotId) => void;
   onUploadImageToSlot: (slot: ImageSlotId, file: File) => void;
+  outputDir?: string;
+  onOpenPath?: (path: string) => void;
+  onRevealFolder?: (path: string) => void;
 }
 
 export interface CanvasRenderContext {
