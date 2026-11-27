@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   cancelJob,
+  IPC_EVENTS,
   isStoreArchivable,
   planVaultBundles,
   recommendBestFit,
@@ -11,6 +12,8 @@ import {
   subscribeEvent,
   type BestFitRecommendation,
   type BundleScenario,
+  type JobErrorPayload,
+  type JobFinishedPayload,
   type JobProgressEvent,
   type MediaPreset,
   type PackResult,
@@ -163,11 +166,11 @@ export function ArchiveWizard({
       }
     };
 
-    void register<JobProgressEvent>("coldshelf://archive-progress", (ev) => {
+    void register<JobProgressEvent>(IPC_EVENTS.ARCHIVE_PROGRESS, (ev) => {
       if (ev.jobId === activeJobId) setProgress(ev);
     });
-    void register<{ jobId: string; result: PackResult | VaultPackResult }>(
-      "coldshelf://job-finished",
+    void register<JobFinishedPayload<PackResult | VaultPackResult>>(
+      IPC_EVENTS.JOB_FINISHED,
       (ev) => {
         if (ev.jobId === activeJobId) {
           if (isPackResult(ev.result)) {
@@ -180,7 +183,7 @@ export function ArchiveWizard({
         }
       },
     );
-    void register<{ jobId: string; error: string }>("coldshelf://job-error", (ev) => {
+    void register<JobErrorPayload>(IPC_EVENTS.JOB_ERROR, (ev) => {
       if (ev.jobId === activeJobId) {
         setError(ev.error);
         setActiveJobId(null);

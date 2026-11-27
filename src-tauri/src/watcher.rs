@@ -10,9 +10,10 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-struct MediaRemovedPayload {
-    mount_path: String,
+pub struct MediaRemovedPayload {
+    pub mount_path: String,
 }
 
 /// Collects dynamically classified mounted storage volumes (read-only).

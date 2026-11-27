@@ -26,6 +26,7 @@ pub struct AppInfo {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct JobStartedDto {
     pub job_id: String,
@@ -62,15 +63,17 @@ pub struct VolumeSwapRequiredPayload {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct JobFinishedPayload<T: Serialize> {
+pub struct JobFinishedPayload<T> {
     pub job_id: String,
     pub result: T,
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct JobErrorPayload {
+pub struct JobErrorPayload {
     pub job_id: String,
     pub error: String,
 }

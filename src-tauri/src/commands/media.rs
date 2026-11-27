@@ -23,6 +23,16 @@ pub struct CachedMediaAssetDto {
     pub data_url: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum ArtworkSlot {
+    Cover,
+    Hero,
+    Logo,
+    Icon,
+}
+
 #[tauri::command]
 pub async fn save_steamgriddb_key(api_key: String) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -512,7 +522,7 @@ pub async fn save_uploaded_media_asset_cmd(
 pub async fn set_game_artwork_slot_cmd(
     state: State<'_, AppState>,
     game_key: String,
-    slot: String,
+    slot: ArtworkSlot,
     local_path: PathBuf,
 ) -> Result<GameRichMetadata, String> {
     let catalog_path = state.catalog_path.clone();
@@ -549,8 +559,8 @@ pub async fn set_game_artwork_slot_cmd(
                 updated_at: Utc::now(),
             });
 
-        match slot.as_str() {
-            "cover" => {
+        match slot {
+            ArtworkSlot::Cover => {
                 meta.cover_path = Some(local_path.clone());
                 if let Some((w, h)) = inspect_image_dimensions_path(&local_path) {
                     meta.cover_width = Some(w);
@@ -569,10 +579,9 @@ pub async fn set_game_artwork_slot_cmd(
                     });
                 }
             }
-            "hero" => meta.hero_path = Some(local_path),
-            "logo" => meta.logo_path = Some(local_path),
-            "icon" => meta.icon_path = Some(local_path),
-            other => return Err(format!("Unsupported artwork slot '{other}'")),
+            ArtworkSlot::Hero => meta.hero_path = Some(local_path),
+            ArtworkSlot::Logo => meta.logo_path = Some(local_path),
+            ArtworkSlot::Icon => meta.icon_path = Some(local_path),
         }
         meta.user_locked = true;
         meta.updated_at = Utc::now();

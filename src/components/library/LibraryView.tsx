@@ -1,0 +1,411 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  addManualGame,
+  mergeGroupMetadata,
+  type StoreKind,
+  type UnifiedGameEntry,
+} from "../../types/ipc";
+import { playConsoleSelectSound } from "../../utils/soundFx";
+import { FixMetadataModal } from "../FixMetadataModal";
+import { GameDetailModal } from "../GameDetailModal";
+import { StatsHeroStrip } from "../StatsHeroStrip";
+import { CloudConnectBanner } from "./CloudConnectBanner";
+import { GamePosterCard } from "./GamePosterCard";
+import { LibraryFilterBar } from "./LibraryFilterBar";
+import { LibraryHeroBanner } from "./LibraryHeroBanner";
+import {
+  gameKey,
+  type DisplayGroupItem,
+  type LibraryViewProps,
+  type StatusFilter,
+} from "./types";
+
+export function LibraryView({
+  groupedGames,
+  stats,
+  loading,
+  soundEnabled,
+  dynamicAmbientLighting,
+  metadataSyncing,
+  linkedAccountsCount,
+  onOpenAccountsSettings,
+  onRefresh,
+  onSyncMetadata,
+  onArchiveGame,
+  onOpenArchiveDrawer,
+  onFocusGame,
+  onRestoreArchivePath,
+  onPrintBoxArt,
+  onMetadataMatched,
+  onSplitDuplicateCopy,
+  gamepadTriggerSeq,
+  gamepadBackSeq,
+  onDetailOpenChange,
+}: LibraryViewProps) {
+  const { t, i18n } = useTranslation();
+  const [storeFilter, setStoreFilter] = useState<"all" | StoreKind>("all");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [search, setSearch] = useState("");
+  const [sortBy, setSortBy] = useState<"title" | "size">("title");
+  const [showManualForm, setShowManualForm] = useState(false);
+  const [focusedKey, setFocusedKey] = useState<string>("");
+  const [detailState, setDetailState] = useState<DisplayGroupItem | null>(null);
+  const [fixMatchGame, setFixMatchGame] = useState<UnifiedGameEntry | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [manualTitle, setManualTitle] = useState("");
+  const [manualPath, setManualPath] = useState("");
+  const [manualExe, setManualExe] = useState("");
+  const [manualVersion, setManualVersion] = useState("");
+  const [manualError, setManualError] = useState<string | null>(null);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const items: DisplayGroupItem[] = [];
+    for (const group of groupedGames) {
+      const displayCopy =
+        storeFilter === "all"
+          ? group.primary
+          : group.copies.find((c) => c.store === storeFilter);
+      if (!displayCopy) continue;
+
+      if (statusFilter !== "all") {
+        if (storeFilter !== "all") {
+          if (statusFilter === "installed" && !displayCopy.status.installed) continue;
+          if (statusFilter === "shelf" && !displayCopy.status.archivedOnShelf) continue;
+          if (statusFilter === "cloud" && !displayCopy.status.ownedCloudOnly) continue;
+        } else {
+          if (statusFilter === "installed" && !group.hasInstalledCopy) continue;
+          if (statusFilter === "shelf" && !group.hasArchivedCopy) continue;
+          if (
+            statusFilter === "cloud" &&
+            (group.hasInstalledCopy ||
+              group.hasArchivedCopy ||
+              !group.copies.some((c) => c.status.ownedCloudOnly))
+          ) {
+            continue;
+          }
+        }
+      }
+
+      if (
+        q &&
+        !group.copies.some(
+          (c) =>
+            c.title.toLowerCase().includes(q) || c.storeAppId.toLowerCase().includes(q),
+        )
+      ) {
+        continue;
+      }
+
+      items.push({ group, displayCopy });
+    }
+
+    return items.sort((a, b) =>
+      sortBy === "size"
+        ? b.displayCopy.sizeBytes - a.displayCopy.sizeBytes
+        : a.displayCopy.title.localeCompare(b.displayCopy.title, i18n.language),
+    );
+  }, [groupedGames, storeFilter, statusFilter, search, sortBy, i18n.language]);
+
+  const focusedItem = useMemo(
+    () =>
+      filtered.find((item) => gameKey(item.displayCopy) === focusedKey) ??
+      filtered[0] ??
+      null,
+    [filtered, focusedKey],
+  );
+  const focusedGame = focusedItem?.displayCopy ?? null;
+  const focusedGameKey = focusedGame ? gameKey(focusedGame) : "";
+
+  useEffect(() => {
+    if (!focusedItem) return;
+    const g = focusedItem.displayCopy;
+    const art =
+      g.metadata?.coverPath ??
+      g.metadata?.heroPath ??
+      g.metadata?.iconPath ??
+      focusedItem.group.copies.find(
+        (c) => c.metadata?.coverPath || c.metadata?.heroPath,
+      )?.metadata?.coverPath ??
+      null;
+    onFocusGame(g.title, g.store, g.storeAppId, art);
+  }, [focusedItem, onFocusGame]);
+
+  const handleHoverKey = useCallback((k: string) => {
+    setFocusedKey((prev) => (prev === k ? prev : k));
+  }, []);
+
+  const handleSelectKey = useCallback((k: string) => {
+    setFocusedKey((prev) => (prev === k ? prev : k));
+  }, []);
+
+  useEffect(() => {
+    onDetailOpenChange?.(Boolean(detailState || fixMatchGame));
+  }, [detailState, fixMatchGame, onDetailOpenChange]);
+
+  useEffect(() => {
+    if (
+      gamepadTriggerSeq &&
+      gamepadTriggerSeq > 0 &&
+      focusedItem &&
+      !detailState &&
+      !fixMatchGame
+    ) {
+      setDetailState(focusedItem);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gamepadTriggerSeq]);
+
+  useEffect(() => {
+    if (gamepadBackSeq && gamepadBackSeq > 0) {
+      if (fixMatchGame) setFixMatchGame(null);
+      else if (detailState) setDetailState(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gamepadBackSeq]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.tagName === "SELECT";
+      if (e.key === "/" && !isTyping) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
+      if (isTyping || filtered.length === 0 || detailState || fixMatchGame) return;
+
+      const idx = Math.max(
+        0,
+        filtered.findIndex((item) => gameKey(item.displayCopy) === focusedGameKey),
+      );
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        const next = filtered[(idx + 1) % filtered.length];
+        handleSelectKey(gameKey(next.displayCopy));
+        playConsoleSelectSound(soundEnabled);
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        const prev = filtered[(idx - 1 + filtered.length) % filtered.length];
+        handleSelectKey(gameKey(prev.displayCopy));
+        playConsoleSelectSound(soundEnabled);
+      } else if (
+        e.key === "Enter" &&
+        focusedItem &&
+        !target?.closest("button, a, input, textarea, select")
+      ) {
+        e.preventDefault();
+        setDetailState(focusedItem);
+        playConsoleSelectSound(soundEnabled);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    filtered,
+    focusedItem,
+    focusedGameKey,
+    detailState,
+    fixMatchGame,
+    handleSelectKey,
+    soundEnabled,
+  ]);
+
+  const focusedMergedMeta = useMemo(
+    () =>
+      focusedItem
+        ? mergeGroupMetadata(focusedItem.displayCopy, focusedItem.group.copies)
+        : null,
+    [focusedItem],
+  );
+
+  async function handleAddManual(e: React.FormEvent) {
+    e.preventDefault();
+    setManualError(null);
+    try {
+      await addManualGame({
+        title: manualTitle.trim(),
+        installPath: manualPath.trim(),
+        executableRelPath: manualExe.trim() || undefined,
+        versionTag: manualVersion.trim() || undefined,
+      });
+      setManualTitle("");
+      setManualPath("");
+      setManualExe("");
+      setManualVersion("");
+      setShowManualForm(false);
+      onRefresh();
+    } catch (err) {
+      setManualError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* Artwork-First Hero Stage */}
+      {focusedGame && (
+        <LibraryHeroBanner
+          focusedGame={focusedGame}
+          focusedMergedMeta={focusedMergedMeta}
+          onArchiveGame={onArchiveGame}
+          onRestoreArchivePath={onRestoreArchivePath}
+          onPrintBoxArt={onPrintBoxArt}
+          onOpenFixMatch={setFixMatchGame}
+        />
+      )}
+
+      <StatsHeroStrip stats={stats} />
+
+      {/* Filter & Console Controls Strip */}
+      <LibraryFilterBar
+        statusFilter={statusFilter}
+        onChangeStatusFilter={setStatusFilter}
+        storeFilter={storeFilter}
+        onChangeStoreFilter={setStoreFilter}
+        search={search}
+        onChangeSearch={setSearch}
+        searchInputRef={searchInputRef}
+        sortBy={sortBy}
+        onToggleSort={() => setSortBy((s) => (s === "title" ? "size" : "title"))}
+        onToggleManualForm={() => setShowManualForm((v) => !v)}
+        onOpenArchiveDrawer={onOpenArchiveDrawer}
+        metadataSyncing={metadataSyncing}
+        onSyncMetadata={onSyncMetadata}
+        loading={loading}
+        onRefresh={onRefresh}
+      />
+
+      {showManualForm && (
+        <form
+          onSubmit={handleAddManual}
+          className="grid gap-3 rounded-md border border-amber-500/35 bg-[#111318] p-4 sm:grid-cols-2"
+        >
+          <h2 className="text-sm font-semibold text-white sm:col-span-2">
+            {t("views.library.manualFormTitle")}
+          </h2>
+          <label className="space-y-1 text-xs text-zinc-300">
+            <span>{t("views.library.manualTitleLabel")}</span>
+            <input
+              required
+              value={manualTitle}
+              onChange={(e) => setManualTitle(e.target.value)}
+              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 text-sm text-white"
+            />
+          </label>
+          <label className="space-y-1 text-xs text-zinc-300">
+            <span>{t("views.library.manualPathLabel")}</span>
+            <input
+              required
+              value={manualPath}
+              onChange={(e) => setManualPath(e.target.value)}
+              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 text-sm text-white"
+            />
+          </label>
+          <label className="space-y-1 text-xs text-zinc-300">
+            <span>{t("views.library.manualExeLabel")}</span>
+            <input
+              value={manualExe}
+              onChange={(e) => setManualExe(e.target.value)}
+              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 text-sm text-white"
+            />
+          </label>
+          <label className="space-y-1 text-xs text-zinc-300">
+            <span>{t("views.library.manualVersionLabel")}</span>
+            <input
+              value={manualVersion}
+              onChange={(e) => setManualVersion(e.target.value)}
+              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 text-sm text-white"
+            />
+          </label>
+          {manualError && (
+            <p className="text-xs text-rose-400 sm:col-span-2">
+              {t("common.errorPrefix")}: {manualError}
+            </p>
+          )}
+          <div className="flex justify-end gap-2 sm:col-span-2">
+            <button
+              type="button"
+              onClick={() => setShowManualForm(false)}
+              className="rounded-sm border border-white/15 px-3 py-1.5 text-xs text-zinc-300"
+            >
+              {t("common.cancel")}
+            </button>
+            <button
+              type="submit"
+              className="rounded-sm bg-amber-500 px-4 py-1.5 text-xs font-bold text-zinc-950"
+            >
+              {t("views.library.manualSubmit")}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {linkedAccountsCount === 0 && (statusFilter === "all" || statusFilter === "cloud") && (
+        <CloudConnectBanner onOpenAccountsSettings={onOpenAccountsSettings} />
+      )}
+
+      {filtered.length === 0 ? (
+        <div className="rounded-md border border-dashed border-white/15 bg-[#111318] p-10 text-center">
+          <p className="text-sm font-semibold text-white">
+            {t("views.library.emptyTitle")}
+          </p>
+          <p className="mt-1 text-xs text-zinc-400">
+            {t("views.library.emptyDescription")}
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+          {filtered.map((item) => {
+            const k = gameKey(item.displayCopy);
+            return (
+              <GamePosterCard
+                key={`${item.group.groupId}:${k}`}
+                cardKey={k}
+                group={item.group}
+                game={item.displayCopy}
+                focused={focusedGameKey === k}
+                dynamicAmbientLighting={dynamicAmbientLighting}
+                onHoverKey={handleHoverKey}
+                onSelectKey={handleSelectKey}
+                onOpenDetail={setDetailState}
+                onArchiveGame={onArchiveGame}
+                onRestoreArchivePath={onRestoreArchivePath}
+              />
+            );
+          })}
+        </div>
+      )}
+
+      {detailState && (
+        <GameDetailModal
+          group={
+            groupedGames.find((g) => g.groupId === detailState.group.groupId) ??
+            detailState.group
+          }
+          initialCopyKey={`${detailState.displayCopy.store}:${detailState.displayCopy.storeAppId}`}
+          onClose={() => setDetailState(null)}
+          onArchiveGame={onArchiveGame}
+          onRestoreArchivePath={onRestoreArchivePath}
+          onPrintBoxArt={onPrintBoxArt}
+          onFixMatch={(g) => setFixMatchGame(g)}
+          onSplitCopy={onSplitDuplicateCopy}
+        />
+      )}
+
+      {fixMatchGame && (
+        <FixMetadataModal
+          game={fixMatchGame}
+          onClose={() => setFixMatchGame(null)}
+          onApplied={(meta) => {
+            onMetadataMatched?.(meta);
+          }}
+        />
+      )}
+    </div>
+  );
+}

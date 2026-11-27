@@ -2,11 +2,15 @@ use chrono::Utc;
 use coldshelf_app_lib::auth_webview::AccountAuthEventPayload;
 use coldshelf_app_lib::commands::archive::ArchiveJobRequest;
 use coldshelf_app_lib::commands::library::MetadataUpdatedPayload;
-use coldshelf_app_lib::commands::media::CachedMediaAssetDto;
+use coldshelf_app_lib::commands::media::{ArtworkSlot, CachedMediaAssetDto};
 use coldshelf_app_lib::commands::restore::{ExtraPreviewDto, RestoreJobRequest};
 use coldshelf_app_lib::commands::vault::VaultArchiveJobRequest;
-use coldshelf_app_lib::commands::{AppInfo, JobProgressPayload, VolumeSwapRequiredPayload};
+use coldshelf_app_lib::commands::{
+    AppInfo, JobErrorPayload, JobFinishedPayload, JobProgressPayload, JobStartedDto,
+    VolumeSwapRequiredPayload,
+};
 use coldshelf_app_lib::state::AppSettings;
+use coldshelf_app_lib::watcher::MediaRemovedPayload;
 use coldshelf_core::{
     AccountSyncProgress, ArchiveManifest, ArchiveManifestSummary, ArchiveSummary, ArtworkBundle,
     BestFitRecommendation, BoxArtDesign, BoxArtExportRequest, BoxArtExportResult, BoxArtPalette,
@@ -116,6 +120,11 @@ fn render_ipc_ts_file() -> String {
         ShelfRepairReport::decl(),
         DeleteShelfArchiveResult::decl(),
         ReconcileShelfResult::decl(),
+        ArtworkSlot::decl(),
+        JobStartedDto::decl(),
+        JobFinishedPayload::<ts_rs::Dummy>::decl(),
+        JobErrorPayload::decl(),
+        MediaRemovedPayload::decl(),
     ];
 
     let mut out = String::from(
@@ -424,4 +433,30 @@ fn serde_json_contract_round_trip_matches_camel_case_and_manifest_schemas() {
             "GroupedGameEntry missing '{key}'"
         );
     }
+
+    assert_eq!(serde_json::to_value(ArtworkSlot::Cover).unwrap(), "cover");
+    let started_json = serde_json::to_value(JobStartedDto {
+        job_id: "job-1".to_owned(),
+    })
+    .unwrap();
+    assert_eq!(started_json["jobId"], "job-1");
+    let finished_json = serde_json::to_value(JobFinishedPayload {
+        job_id: "job-1".to_owned(),
+        result: "ok",
+    })
+    .unwrap();
+    assert_eq!(finished_json["jobId"], "job-1");
+    assert_eq!(finished_json["result"], "ok");
+    let err_json = serde_json::to_value(JobErrorPayload {
+        job_id: "job-1".to_owned(),
+        error: "boom".to_owned(),
+    })
+    .unwrap();
+    assert_eq!(err_json["jobId"], "job-1");
+    assert_eq!(err_json["error"], "boom");
+    let removed_json = serde_json::to_value(MediaRemovedPayload {
+        mount_path: "E:\\".to_owned(),
+    })
+    .unwrap();
+    assert_eq!(removed_json["mountPath"], "E:\\");
 }

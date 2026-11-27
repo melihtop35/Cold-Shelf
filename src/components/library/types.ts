@@ -1,0 +1,47 @@
+import type {
+  CatalogStats,
+  GameEntry,
+  GameRichMetadata,
+  GroupedGameEntry,
+  StoreKind,
+  UnifiedGameEntry,
+} from "../../types/ipc";
+
+export type StatusFilter = "all" | "installed" | "shelf" | "cloud";
+
+export interface LibraryViewProps {
+  groupedGames: GroupedGameEntry[];
+  stats: CatalogStats;
+  loading: boolean;
+  soundEnabled: boolean;
+  dynamicAmbientLighting: boolean;
+  metadataSyncing: boolean;
+  linkedAccountsCount: number;
+  onOpenAccountsSettings: () => void;
+  onRefresh: () => void;
+  onSyncMetadata: () => void;
+  onArchiveGame: (game: GameEntry) => void;
+  onOpenArchiveDrawer: () => void;
+  onFocusGame: (
+    title: string,
+    store: StoreKind,
+    appId: string,
+    imagePath?: string | null,
+  ) => void;
+  onRestoreArchivePath: (path: string) => void;
+  onPrintBoxArt: (game: UnifiedGameEntry) => void;
+  onMetadataMatched?: (metadata: GameRichMetadata) => void;
+  onSplitDuplicateCopy?: (gameKey: string) => Promise<void> | void;
+  gamepadTriggerSeq?: number;
+  gamepadBackSeq?: number;
+  onDetailOpenChange?: (open: boolean) => void;
+}
+
+export interface DisplayGroupItem {
+  group: GroupedGameEntry;
+  displayCopy: UnifiedGameEntry;
+}
+
+export function gameKey(g: UnifiedGameEntry): string {
+  return `${g.store}:${g.storeAppId}:${g.installPath ?? "cloud"}`;
+}

@@ -22,6 +22,7 @@ import {
   getCatalogStats,
   getGroupedLibrary,
   getSettings,
+  IPC_EVENTS,
   isGameArchivable,
   isStoreArchivable,
   isTauriRuntime,
@@ -36,6 +37,7 @@ import {
   type GameEntry,
   type GameRichMetadata,
   type GroupedGameEntry,
+  type MediaRemovedPayload,
   type MetadataUpdatedPayload,
   type ReconcileShelfResult,
   type StorageDeviceDto,
@@ -433,20 +435,20 @@ export function App() {
       }
     };
 
-    void register<StorageDeviceDto>("coldshelf://media-mounted", (dev) => {
+    void register<StorageDeviceDto>(IPC_EVENTS.MEDIA_MOUNTED, (dev) => {
       void refreshDevices();
       if (dev && (dev.manifest || (dev.vault && dev.vault.games.length > 0))) {
         setRitualDevice(dev);
       }
     });
-    void register("coldshelf://media-removed", () => {
+    void register<MediaRemovedPayload>(IPC_EVENTS.MEDIA_REMOVED, () => {
       void refreshDevices();
     });
-    void register<ReconcileShelfResult>("coldshelf://shelf-reconciled", () => {
+    void register<ReconcileShelfResult>(IPC_EVENTS.SHELF_RECONCILED, () => {
       void refreshLibrary();
       void refreshDevices();
     });
-    void register<AccountSyncProgress>("coldshelf://account-sync-progress", (ev) => {
+    void register<AccountSyncProgress>(IPC_EVENTS.ACCOUNT_SYNC_PROGRESS, (ev) => {
       setAccountSyncProgress((prev) => {
         if (ev.stage === "done" || ev.stage === "error") {
           const next = { ...prev };
@@ -456,7 +458,7 @@ export function App() {
         return { ...prev, [ev.store]: ev };
       });
     });
-    void register<MetadataUpdatedPayload>("coldshelf://metadata-updated", (ev) => {
+    void register<MetadataUpdatedPayload>(IPC_EVENTS.METADATA_UPDATED, (ev) => {
       pendingMetaRef.current.set(ev.gameKey, ev.metadata);
       pendingSyncRef.current = {
         syncing: ev.completed < ev.total,

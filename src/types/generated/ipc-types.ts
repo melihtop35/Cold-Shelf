@@ -171,6 +171,16 @@ export type DeleteShelfArchiveResult = { archiveId: string, removedFromCatalog: 
 
 export type ReconcileShelfResult = { prunedArchiveIds: Array<string>, prunedTitles: Array<string>, };
 
+export type ArtworkSlot = "cover" | "hero" | "logo" | "icon";
+
+export type JobStartedDto = { jobId: string, };
+
+export type JobFinishedPayload<T> = { jobId: string, result: T, };
+
+export type JobErrorPayload = { jobId: string, error: string, };
+
+export type MediaRemovedPayload = { mountPath: string, };
+
 export type JobProgressEvent = JobProgressPayload;
 export type VolumeSwapEvent = VolumeSwapRequiredPayload;
 export type StorageDeviceDto = ClassifiedStorageVolume;

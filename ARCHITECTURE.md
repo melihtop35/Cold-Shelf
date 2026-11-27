@@ -1,7 +1,7 @@
 # ColdShelf System Architecture (`ARCHITECTURE.md`)
 
-**Architecture Version:** `1.5`  
-**Status:** Phase 2.12 Active  
+**Architecture Version:** `1.6`  
+**Status:** Phase 2.13 Active  
 
 ---
 
@@ -59,14 +59,25 @@ crates/coldshelf-core/src/
 │   ├── playstation.rs# Cloud/console catalog-only PlayStation Store adapter
 │   └── manual.rs     # Arbitrary DRM-free folder adapter
 ├── storage/          # Strict dynamic OS-level removable vs fixed media classifier (Phase 2.1)
-├── catalog/          # Local SQLite (WAL + 5s busy_timeout) ColdShelf Catalog: shelf_archives, owned_games, game_metadata (v3 schema + canonical_id + cover aspect), dedup_exclusions, print_designs
+├── catalog/
+│   ├── mod.rs        # SQLite (WAL + 5s busy_timeout) ColdShelfCatalog facade & schema migrations
+│   ├── games.rs      # Installed, cloud-owned & shelf archive CRUD and unified library queries
+│   ├── metadata_repo.rs # Metadata cache CRUD, schema version invalidation & user_locked preservation
+│   ├── print_designs.rs # Print Studio print_designs CRUD & sequential catalog #ID allocator
+│   ├── dedup_repo.rs # Duplicate Hider dedup_exclusions CRUD
+│   ├── shelf_sync.rs # Live storage/shelf reconciliation & cleanup helpers
+│   └── tests.rs      # Catalog integration tests inside tempfile::tempdir()
 ├── dedup/            # Multi-tier algorithmic Duplicate Hider (canonical_id / normalized title / guarded fuzzy >= 0.90 + Sequel & Variant Guard + store priority selection) (Phase 2.12)
 ├── accounts/         # OS-keyring credentials, Steam/EA/Ubisoft/PSN sessions, GOG/Epic/Amazon/Xbox Live OAuth/Device flows & paginated syncs
 ├── metadata/
-│   ├── mod.rs        # Identity-first multi-source keyless metadata & aspect-aware artwork pipeline + interactive search/lock
+│   ├── mod.rs        # Public API re-exports & entrypoints
+│   ├── types.rs      # Metadata DTOs, aspect classification & schema version constants
 │   ├── matcher.rs    # Anti-mismatch candidate scorer (>= 0.65 gate, generic acronym/initialism & demo/DLC penalties)
-│   ├── providers.rs  # Tier 1 flat/hashed Steam librarycache, image dimension classifier, Steam/GOG/SteamGridDB parsers & HTTP helpers
-│   └── providers_extended.rs # Microsoft DisplayCatalog, Epic GraphQL, GOG v2/v1, Lutris, PCGamingWiki Cargo, Wikipedia & Amazon local providers
+│   ├── steam_local.rs # Local librarycache flat + hashed discovery & Steam exact-ID chain
+│   ├── artwork_io.rs # Artwork downloading, image dimension/aspect inspection & disk caching
+│   ├── pipeline.rs   # Identity-first resolution chain, 8-pillar cross-library gap filling & search/lock
+│   ├── tests.rs      # Metadata pipeline unit tests inside tempfile::tempdir()
+│   └── providers/    # Store/open-source HTTP provider clients (mod.rs, steam.rs, gog.rs, epic.rs, xbox.rs, open_sources.rs)
 ├── artwork/
 │   └── mod.rs        # Thin compatibility facade re-exporting unified metadata/artwork APIs
 ├── print_studio/
@@ -75,7 +86,7 @@ crates/coldshelf-core/src/
 │   ├── templates.rs  # Exact-mm A4 geometries & persistent Documents/ColdShelf/PrintStudio paths
 │   ├── palette.rs    # Algorithmic image color quantization & WCAG 2.1 contrast verifier
 │   ├── qr.rs         # Deterministic pure-Rust QR matrix generator (PDF/SVG parity)
-│   └── pdf_vector.rs # UTF-8/Turkish krilla + embedded DejaVu TTF vector PDF & 300 DPI raster engine
+│   └── pdf/          # Modular 300 DPI UTF-8/DejaVu vector PDF renderer (mod.rs, fonts.rs, primitives.rs, panels.rs, wrap_case.rs, cd_jewel.rs, game_card.rs, papercraft.rs, sticker_sheet.rs)
 ├── parity/
 │   └── mod.rs        # Streaming bounded-memory GF(2^8) Reed-Solomon (64 KiB LUT + rayon 64 KiB sub-blocks)
 ├── syncback/         # Writable media diff & atomic patch sync-back updater (Phase 2.4)
@@ -94,6 +105,7 @@ crates/coldshelf-core/src/
 └── restore/
     ├── mod.rs        # Public DTOs & restore/verify exports
     ├── source.rs     # Directory/ISO VolumeSource, sibling discovery, path sanitization, extras readers
+    ├── target_resolver.rs # Multi-store dynamic install root discovery & candidate ranking
     ├── verify.rs     # Streaming multi-volume BLAKE3 chunk/stream/file verifier
     ├── extract.rs    # Streaming zstd -> tar extraction & restore_archive
     └── store_register.rs # Post-restore store snapshot & adapter registration helper
@@ -106,8 +118,8 @@ src-tauri/src/
 ├── lib.rs            # Tauri v2 builder, panic hook setup, protocol-asset & async command registration
 ├── diagnostics.rs    # Panic hook & rotating local crash/frontend error log (<app_log_dir>/coldshelf.log)
 ├── state.rs          # Persisted AppSettings (including printOutputDir) & thread-safe AppState
-├── watcher.rs        # Removable media & ISO polling watcher
-├── auth_webview.rs   # Hardened per-store WebviewWindow OAuth/Session broker (on_new_window SSO popups, desktop UA, deferred close, retry wipe)
+├── watcher.rs        # Removable media & ISO polling watcher (`MediaRemovedPayload` ts-rs annotated)
+├── auth_webview/     # Modular per-store WebviewWindow OAuth/Session broker (mod.rs, window.rs, steam.rs, oauth_stores.rs)
 └── commands/         # Async spawn_blocking IPC command handlers (mod.rs, library.rs, archive.rs, restore.rs, vault.rs, storage.rs, accounts.rs, media.rs)
 ```
 
@@ -215,7 +227,7 @@ Each store adapter implements:
 
 ### 4.3 Rust <-> TypeScript IPC Type Contract Synchronization & Asset Protocol (Phase 2.8)
 - Shared IPC DTOs and enums in `coldshelf-core` and `src-tauri` derive `ts_rs::TS` behind the default `ts-bindings` feature (using explicit `number` mappings for `u64`/`usize` fields).
-- `src-tauri/tests/ipc_contract.rs` deterministically renders [src/types/generated/ipc-types.ts](./src/types/generated/ipc-types.ts) (regenerable via `UPDATE_TS_BINDINGS=1 cargo test -p coldshelf-app --test ipc_contract`) and fails CI if the checked-in TypeScript contract drifts from Rust structs or serde JSON `camelCase` / `snake_case` wire schemas. [src/types/ipc.ts](./src/types/ipc.ts) re-exports all generated types alongside `invoke`/`listen` wrappers and browser preview mocks.
+- `src-tauri/tests/ipc_contract.rs` deterministically renders [src/types/generated/ipc-types.ts](./src/types/generated/ipc-types.ts) (regenerable via `UPDATE_TS_BINDINGS=1 cargo test -p coldshelf-app --test ipc_contract`) and fails CI if the checked-in TypeScript contract drifts from Rust structs or serde JSON `camelCase` / `snake_case` wire schemas. [src/types/ipc.ts](./src/types/ipc.ts) re-exports all generated types alongside `IPC_EVENTS`, frontend-only UI helpers, and typed `invoke`/`subscribeEvent` wrappers (delegating standalone browser-preview fixtures to [src/types/ipcMocks.ts](./src/types/ipcMocks.ts)).
 - Production Tauri builds enable `protocol-asset` with an explicit `app.security.assetProtocol.scope` in `src-tauri/tauri.conf.json` covering `$APPCONFIG/cache/**`, `$CONFIG/coldshelf/cache/**`, `**/.coldshelf/artwork/**`, and `**/.coldshelf/extras/**`.
 
 ---
@@ -227,10 +239,11 @@ Each store adapter implements:
   - Default language: `en` (`src/i18n/locales/en.json`).
   - First-class secondary language: `tr` (`src/i18n/locales/tr.json`).
   - **Zero hardcoded UI strings** in React components; enforced across all views via `i18n.parity.test.ts`.
-- **Modular Wizard, Print Studio & Settings Components (`Phase 2.8`–`2.9`):**
+- **Modular Library, Wizard, Print Studio & Settings Components (`Phase 2.8`–`2.13`):**
+  - `src/components/library/`: `LibraryView.tsx`, `LibraryHeroBanner.tsx`, `LibraryFilterBar.tsx`, `GamePosterCard.tsx`, `CloudConnectBanner.tsx`, `types.ts` (with thin re-export at `src/components/LibraryView.tsx`).
   - `src/components/archive-wizard/`: `ArchiveWizard.tsx`, `DriveAndIsoSelector.tsx`, `VaultPlannerPanel.tsx`, `ExtrasSelector.tsx`, `ArchiveProgressPanel.tsx`, `types.ts`, `index.ts`.
   - `src/components/settings/`: `SettingsView.tsx`, `GeneralSettings.tsx`, `StorePathsSettings.tsx`, `AccountsSettings.tsx`, `MetadataSettings.tsx`, `index.ts`.
-  - `src/components/print-studio/`: `PrintStudioView.tsx`, `GamePickerSidebar.tsx`, `BoxArtSvgCanvas.tsx`, `CustomizationInspector.tsx`, `SavedDesignsGallery.tsx`, `templates.ts`.
+  - `src/components/print-studio/`: `PrintStudioView.tsx`, `GamePickerSidebar.tsx`, `SavedDesignsGallery.tsx`, `templates.ts`, `canvas/` (`BoxArtSvgCanvas.tsx`, `SvgPrintMarks.tsx`, `SvgPanels.tsx`, `WrapCaseSvg.tsx`, `CdJewelSvg.tsx`, `GameCardSvg.tsx`, `PapercraftSvg.tsx`, `StickerSheetSvg.tsx`, `types.ts`), and `inspector/` (`CustomizationInspector.tsx`, `TemplatePaletteControls.tsx`, `ArtworkFramingControls.tsx`, `TextAndTelemetryControls.tsx`, `LayoutTogglesControls.tsx`, `types.ts`), with thin re-exports at `BoxArtSvgCanvas.tsx` and `CustomizationInspector.tsx`.
 - **Console-Inspired Navigation & Visual Polish (`Phase 2.5`–`2.7`):**
   - Keyboard-first focus rings (`focus-visible`) and top console navigation (`Library`, `Cold Storage`, `Physical Shelf`, `Print Box Art`, `Settings`) with slide-over `ArchiveWizard` / `RestoreWizard` hardware drawers.
   - Interactive `useGamepad` + `useInputMode` hooks polling `navigator.getGamepads()` and rendering the adaptive `ConsoleHudFooter.tsx`.

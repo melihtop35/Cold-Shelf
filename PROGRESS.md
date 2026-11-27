@@ -400,3 +400,44 @@ Chronological log of architectural decisions, implementation milestones, verific
   - Prioritized locally **installed** games before cloud-only titles in [src-tauri/src/commands/library.rs](file:///C:/Users/Melih/Desktop/Dijital%20Miras/src-tauri/src/commands/library.rs) `prepare_enrichment_targets` so visible PC titles receive transparent logos, heroes, portrait box art, and full specs first.
   - Added shared `mergeGroupMetadata` in [src/types/ipc.ts](file:///C:/Users/Melih/Desktop/Dijital%20Miras/src/types/ipc.ts) consumed by both `LibraryView` Hero Stage and `GameDetailModal` so multi-store copies share complete artwork/logos seamlessly per field.
 - **Verification Gates (PASSED — 2026-11-27):** `npm run typecheck`, `npm test` (**4 files, 25 tests passed**), `npm run build` (`2.65s`), `cargo test --workspace -j 1` (**90 Rust tests passed**: `83` unit + `5` `roundtrip` + `2` `ipc_contract`), `cargo clippy --workspace --all-targets -- -D warnings` (0 warnings), and `0` non-test `.unwrap()`/`.expect()` calls.
+
+
+---
+
+## Phase 2.13 — Post-Beta Modular Refactoring, Strict `ts-rs` IPC Unification & `SPEC.md` Synchronization (`2026-11-27`)
+
+### 1. Part A — Modular Decomposition of 7 Oversized "God Files" (Zero Regressions)
+1. **Metadata Engine ([crates/coldshelf-core/src/metadata/](file:///C:/Users/Melih/Desktop/Dijital%20Miras/crates/coldshelf-core/src/metadata/mod.rs)):**
+   - Replaced `mod.rs` (`87,583` B) + `providers.rs` (`38,602` B) + `providers_extended.rs` (`44,930` B) with focused submodules: `mod.rs` (`2,569` B), `types.rs` (`7,537` B), `artwork_io.rs` (`12,076` B), `steam_local.rs` (`20,487` B), `matcher.rs` (`12,373` B), `pipeline.rs` (`45,490` B), `tests.rs` (`18,946` B), plus `providers/{mod.rs (2,484 B), steam.rs (8,852 B), gog.rs (13,429 B), epic.rs (7,221 B), xbox.rs (9,678 B), open_sources.rs (23,800 B)}`. Preserved all public exports including `pub use providers as providers_extended;`.
+2. **Vector PDF Renderer ([crates/coldshelf-core/src/print_studio/pdf/](file:///C:/Users/Melih/Desktop/Dijital%20Miras/crates/coldshelf-core/src/print_studio/pdf/mod.rs)):**
+   - Replaced `pdf_vector.rs` (`71,765` B) with `mod.rs` (`8,768` B), `fonts.rs` (`5,321` B), `primitives.rs` (`15,410` B), `panels.rs` (`31,380` B), `wrap_case.rs` (`2,029` B), `cd_jewel.rs` (`2,578` B), `game_card.rs` (`1,417` B), `papercraft.rs` (`3,874` B), and `sticker_sheet.rs` (`5,286` B). Kept `pub use pdf as pdf_vector;` backward compatibility in `print_studio/mod.rs`.
+3. **SQLite Catalog ([crates/coldshelf-core/src/catalog/](file:///C:/Users/Melih/Desktop/Dijital%20Miras/crates/coldshelf-core/src/catalog/mod.rs)):**
+   - Split `mod.rs` (`49,491` B) alongside `shelf_sync.rs` (`27,223` B) into `mod.rs` (`5,798` B), `games.rs` (`13,015` B), `metadata_repo.rs` (`11,634` B), `print_designs.rs` (`4,920` B), `dedup_repo.rs` (`2,857` B), and `tests.rs` (`11,638` B).
+4. **Tauri Auth WebView Broker ([src-tauri/src/auth_webview/](file:///C:/Users/Melih/Desktop/Dijital%20Miras/src-tauri/src/auth_webview/mod.rs)):**
+   - Converted `auth_webview.rs` (`37,080` B) into `mod.rs` (`1,568` B), `window.rs` (`13,173` B), `steam.rs` (`4,917` B), and `oauth_stores.rs` (`19,374` B).
+5. **Print Studio SVG Canvas ([src/components/print-studio/canvas/](file:///C:/Users/Melih/Desktop/Dijital%20Miras/src/components/print-studio/canvas/BoxArtSvgCanvas.tsx)):**
+   - Split `BoxArtSvgCanvas.tsx` (`59,330` B -> `120` B re-export) into `canvas/{BoxArtSvgCanvas.tsx (21,786 B), SvgPanels.tsx (23,619 B), SvgPrintMarks.tsx (4,914 B), StickerSheetSvg.tsx (4,069 B), PapercraftSvg.tsx (3,341 B), types.ts (1,649 B), CdJewelSvg.tsx (1,538 B), WrapCaseSvg.tsx (1,425 B), GameCardSvg.tsx (1,304 B)}`.
+6. **Print Studio Customization Inspector ([src/components/print-studio/inspector/](file:///C:/Users/Melih/Desktop/Dijital%20Miras/src/components/print-studio/inspector/CustomizationInspector.tsx)):**
+   - Split `CustomizationInspector.tsx` (`44,799` B -> `161` B re-export) into `inspector/{CustomizationInspector.tsx (3,889 B), ArtworkFramingControls.tsx (19,275 B), TemplatePaletteControls.tsx (11,900 B), TextAndTelemetryControls.tsx (7,598 B), LayoutTogglesControls.tsx (1,577 B), types.ts (1,103 B)}`.
+7. **Library View ([src/components/library/](file:///C:/Users/Melih/Desktop/Dijital%20Miras/src/components/library/LibraryView.tsx)):**
+   - Split `LibraryView.tsx` (`40,975` B -> `110` B re-export) into `library/{LibraryView.tsx (13,952 B), GamePosterCard.tsx (13,963 B), LibraryHeroBanner.tsx (8,334 B), LibraryFilterBar.tsx (5,714 B), CloudConnectBanner.tsx (1,184 B), types.ts (1,297 B)}`.
+
+### 2. Part B — Strict `ts-rs` IPC Unification & Event Constant Hygiene
+- Derived `ts_rs::TS` on 5 previously unexported Rust IPC types (`ArtworkSlot`, `JobStartedDto`, `JobFinishedPayload<T>`, `JobErrorPayload`, `MediaRemovedPayload`) across `src-tauri/src/{watcher.rs, commands/mod.rs, commands/media.rs}`, exposed `pub mod watcher`, and registered all 5 + serde round-trip assertions in [src-tauri/tests/ipc_contract.rs](file:///C:/Users/Melih/Desktop/Dijital%20Miras/src-tauri/tests/ipc_contract.rs).
+- Regenerated [src/types/generated/ipc-types.ts](file:///C:/Users/Melih/Desktop/Dijital%20Miras/src/types/generated/ipc-types.ts) (`17,390` B -> `17,695` B, `+305` B for the 5 newly generated IPC bindings).
+- Extracted standalone browser-preview fixtures into [src/types/ipcMocks.ts](file:///C:/Users/Melih/Desktop/Dijital%20Miras/src/types/ipcMocks.ts) (`19,242` B) and slimmed [src/types/ipc.ts](file:///C:/Users/Melih/Desktop/Dijital%20Miras/src/types/ipc.ts) from **`33,190` B -> `20,754` B** (`-12,436` B / `-37.5%`), removing all redundant manual inline job/slot union types, eliminating duplicate type re-exports, and introducing centralized `IPC_EVENTS` constants consumed across `App.tsx`, `ArchiveWizard.tsx`, `RestoreWizard.tsx`, and `AccountsSettings.tsx`.
+
+### 3. Part C — `SPEC.md` Synchronization (`14,791` B -> `19,488` B)
+- Audited `manifest.rs`, `model.rs`, `archive/mod.rs`, `vault/mod.rs`, `parity/mod.rs`, `syncback/mod.rs`, `advisor/mod.rs`, `iso/mod.rs`, `restore/`, and `print_studio/` and updated [SPEC.md](file:///C:/Users/Melih/Desktop/Dijital%20Miras/SPEC.md) to Revision `1.3`:
+  - Synced exact `StoreKind` (all 9 variants + Xbox UWP vs readable GDK rules), `StoreManifestFormat` (all 9 variants including `manual_none`), `Platform` (`windows`, `linux`), `MediaPreset::usable_payload_bytes`, and `camelCase` `[extensions].extras` (`ExtraFileEntry`).
+  - Documented exact Multi-Game Vault `coldshelf-vault.toml` v1.2 (`rel_dir`, `games/<slug>/` append/remove rules), Reed-Solomon `GF(2^8)` `parity_meta.json` & `shard_p{idx:03}.rs` layout/math, Smart Media Advisor (`128 KiB` slices, `32 + 16` sampling capped at `16 MiB`, `+12%` margin when ratio `< 0.96`), Writable Sync-Back constraints (`read_only = false`, `.coldshelf/artwork` preservation), Restore Target Resolver + Store Registration, and all 6 Print Studio A4 exact-mm geometries.
+- Updated [ARCHITECTURE.md](file:///C:/Users/Melih/Desktop/Dijital%20Miras/ARCHITECTURE.md) (`v1.6`) to reflect every new submodule tree.
+
+### 4. Verification Gates (PASSED — 2026-11-27)
+- `cargo test -p coldshelf-app --test ipc_contract` (without `UPDATE_TS_BINDINGS`): **2 passed, 0 failed**.
+- `cargo test --workspace -j 1`: **99 Rust tests passed, 0 failed** (`92` `coldshelf-core` unit tests + `5` `roundtrip` integration tests + `2` `ipc_contract` tests), strictly inside `tempfile::tempdir()`.
+- `cargo clippy --workspace --all-targets -- -D warnings`: **exit 0 (`0 warnings, 0 errors`)**.
+- `npm run typecheck` (`tsc --noEmit`): **exit 0 (`0 errors`)**.
+- `npm test` (Vitest): **8 test files, 40 tests passed, 0 failed**.
+- `npm run build` (`vite build`): **exit 0 (`dist/` built in `3.85s`)**.
+- `.github/workflows/` protection check (`git diff --name-only -- .github/workflows/`): **0 modified files**.

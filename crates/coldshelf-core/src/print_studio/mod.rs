@@ -2,9 +2,11 @@
 
 pub mod model;
 pub mod palette;
-pub mod pdf_vector;
+pub mod pdf;
 pub mod qr;
 pub mod templates;
+
+pub use pdf as pdf_vector;
 
 pub use model::{
     BoxArtDesign, BoxArtExportRequest, BoxArtExportResult, BoxArtPalette, BoxArtTemplate,
@@ -15,7 +17,7 @@ pub use palette::{
     contrast_ratio, ensure_readable_text, extract_palette_from_image, preset_palette,
     relative_luminance,
 };
-pub use pdf_vector::generate_box_art_pdf;
+pub use pdf::generate_box_art_pdf;
 pub use qr::generate_qr_matrix;
 pub use templates::{default_print_output_dir, format_box_art_filename, template_geometry};
 

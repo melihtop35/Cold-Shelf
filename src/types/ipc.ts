@@ -1,13 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
-  AccountAuthEventPayload,
-  AccountSyncProgress,
   AppInfo,
   AppSettings,
   ArchiveJobRequest,
   ArchiveManifest,
   ArtworkBundle,
+  ArtworkSlot,
   BestFitRecommendation,
   BoxArtDesign,
   BoxArtExportRequest,
@@ -21,6 +20,7 @@ import type {
   GameEntry,
   GameRichMetadata,
   GroupedGameEntry,
+  JobStartedDto,
   LinkedAccountInfo,
   ManualGameSpec,
   MediaAssetOption,
@@ -44,6 +44,7 @@ import type {
   VaultSummary,
   VerifyReport,
 } from "./generated/ipc-types";
+import { mockIpc } from "./ipcMocks";
 
 export type * from "./generated/ipc-types";
 
@@ -52,6 +53,24 @@ declare global {
     __TAURI_INTERNALS__?: unknown;
   }
 }
+
+// ============================================================================
+// Frontend-Only UI Helpers & IPC Event Constants
+// ============================================================================
+
+export const IPC_EVENTS = {
+  ARCHIVE_PROGRESS: "coldshelf://archive-progress",
+  RESTORE_PROGRESS: "coldshelf://restore-progress",
+  VOLUME_SWAP_REQUIRED: "coldshelf://volume-swap-required",
+  JOB_FINISHED: "coldshelf://job-finished",
+  JOB_ERROR: "coldshelf://job-error",
+  MEDIA_MOUNTED: "coldshelf://media-mounted",
+  MEDIA_REMOVED: "coldshelf://media-removed",
+  SHELF_RECONCILED: "coldshelf://shelf-reconciled",
+  ACCOUNT_AUTH_RESULT: "coldshelf://account-auth-result",
+  ACCOUNT_SYNC_PROGRESS: "coldshelf://account-sync-progress",
+  METADATA_UPDATED: "coldshelf://metadata-updated",
+} as const;
 
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && Boolean(window.__TAURI_INTERNALS__);
@@ -137,384 +156,97 @@ export const DEFAULT_STORE_PRIORITY_ORDER: StoreKind[] = [
   "manual",
 ];
 
-let mockSettings: AppSettings = {
-  language: "en",
-  steamPaths: [],
-  gogPaths: [],
-  epicPaths: [],
-  amazonPaths: [],
-  eaPaths: [],
-  ubisoftPaths: [],
-  manualGames: [],
-  tempDir: "/tmp/coldshelf",
-  defaultCompressionLevel: 6,
-  linkedAccounts: [],
-  dynamicAmbientLighting: true,
-  uiSoundEffects: true,
-  printOutputDir: null,
-  hideDuplicates: true,
-  fuzzyDuplicateMatching: true,
-  storePriorityOrder: DEFAULT_STORE_PRIORITY_ORDER,
-};
-
-const MOCK_UNIFIED_GAMES: UnifiedGameEntry[] = [
-  {
-    title: "Sample Title A (Preview)",
-    store: "steam",
-    storeAppId: "1001",
-    buildVersion: "1.0.0",
-    installPath: "/games/sample-title-a",
-    installDirName: "Sample Title A",
-    executableRelPath: "game-a",
-    sizeBytes: 12_345_678_901,
-    platform: "windows",
-    status: { installed: true, archivedOnShelf: true, ownedCloudOnly: false },
-    shelfArchives: [
-      {
-        archiveId: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
-        store: "amazon",
-        storeAppId: "sample-b",
-        title: "Sample Title B (Preview)",
-        buildVersion: "1.0",
-        mediaLabel: "Removable USB (Preview)",
-        shelfId: "SHELF-001",
-        volumeCount: 1,
-        originalSizeBytes: 185_000_000,
-        compressedSizeBytes: 112_000_000,
-        archivePath: "/mnt/removable-drive/ColdShelf/sample-title-b",
-        archivedAt: "2026-11-26T12:00:00Z",
-      },
-    ],
-    installedGame: {
-      title: "Sample Title A (Preview)",
-      store: "steam",
-      storeAppId: "1001",
-      buildVersion: "1.0.0",
-      installPath: "/games/sample-title-a",
-      installDirName: "Sample Title A",
-      executableRelPath: "game-a",
-      sizeBytes: 12_345_678_901,
-      platform: "windows",
-    },
-    metadata: {
-      gameKey: "steam:1001",
-      title: "Sample Title A (Preview)",
-      description:
-        "Preview item rendered only when running outside the Tauri desktop shell.",
-      developer: "Studio Alpha",
-      publisher: "Publisher Alpha",
-      releaseYear: "2024",
-      genres: ["Action", "Puzzle"],
-      coverPath: null,
-      heroPath: null,
-      logoPath: null,
-      iconPath: null,
-      galleryAssets: [],
-      source: "preview",
-      matchConfidence: 1,
-      userLocked: false,
-      schemaVersion: 2,
-      updatedAt: "2026-11-26T12:00:00Z",
-    },
-  },
-  {
-    title: "Sample Title B (Preview)",
-    store: "amazon",
-    storeAppId: "sample-b",
-    buildVersion: "1.0",
-    installPath: "/games/sample-title-b",
-    installDirName: "Sample Title B",
-    executableRelPath: "game-b",
-    sizeBytes: 185_000_000,
-    platform: "windows",
-    status: { installed: true, archivedOnShelf: true, ownedCloudOnly: false },
-    shelfArchives: [
-      {
-        archiveId: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
-        store: "amazon",
-        storeAppId: "sample-b",
-        title: "Sample Title B (Preview)",
-        buildVersion: "1.0",
-        mediaLabel: "Removable USB (Preview)",
-        shelfId: "SHELF-001",
-        volumeCount: 1,
-        originalSizeBytes: 185_000_000,
-        compressedSizeBytes: 112_000_000,
-        archivePath: "/mnt/removable-drive/ColdShelf/sample-title-b",
-        archivedAt: "2026-11-26T12:00:00Z",
-      },
-    ],
-    installedGame: {
-      title: "Sample Title B (Preview)",
-      store: "amazon",
-      storeAppId: "sample-b",
-      buildVersion: "1.0",
-      installPath: "/games/sample-title-b",
-      installDirName: "Sample Title B",
-      executableRelPath: "game-b",
-      sizeBytes: 185_000_000,
-      platform: "windows",
-    },
-  },
-];
+// ============================================================================
+// Typed Tauri IPC Command Wrappers & Event Subscription
+// ============================================================================
 
 export async function getAppInfo(): Promise<AppInfo> {
-  if (isTauriRuntime()) {
-    return invoke<AppInfo>("get_app_info");
-  }
-  return {
-    name: "ColdShelf",
-    version: "0.1.0",
-    coreVersion: "0.1.0",
-    specVersion: "1.0",
-    platform: navigator.userAgent.toLowerCase().includes("linux") ? "linux" : "windows",
-  };
+  return isTauriRuntime() ? invoke<AppInfo>("get_app_info") : mockIpc.getAppInfo();
 }
 
 export async function getSettings(): Promise<AppSettings> {
-  if (isTauriRuntime()) {
-    return invoke<AppSettings>("get_settings");
-  }
-  return mockSettings;
+  return isTauriRuntime() ? invoke<AppSettings>("get_settings") : mockIpc.getSettings();
 }
 
 export async function saveSettings(settings: AppSettings): Promise<AppSettings> {
-  if (isTauriRuntime()) {
-    return invoke<AppSettings>("save_settings", { settings });
-  }
-  mockSettings = settings;
-  return settings;
+  return isTauriRuntime()
+    ? invoke<AppSettings>("save_settings", { settings })
+    : mockIpc.saveSettings(settings);
 }
 
-let mockDedupExclusions: string[] = [];
-
 export async function getUnifiedLibrary(): Promise<UnifiedGameEntry[]> {
-  if (isTauriRuntime()) {
-    return invoke<UnifiedGameEntry[]>("get_unified_library");
-  }
-  return MOCK_UNIFIED_GAMES;
+  return isTauriRuntime()
+    ? invoke<UnifiedGameEntry[]>("get_unified_library")
+    : mockIpc.getUnifiedLibrary();
 }
 
 export async function getGroupedLibrary(): Promise<GroupedGameEntry[]> {
-  if (isTauriRuntime()) {
-    return invoke<GroupedGameEntry[]>("get_grouped_library_cmd");
-  }
-  return MOCK_UNIFIED_GAMES.map((entry) => {
-    const key = `${entry.store}:${entry.storeAppId}`;
-    const status = entry.status.installed
-      ? "installed"
-      : entry.status.archivedOnShelf
-        ? "archived_on_shelf"
-        : "owned_cloud_only";
-    return {
-      groupId: key,
-      primary: entry,
-      copies: [entry],
-      storeBadges: [{ store: entry.store, gameKey: key, status, isPrimary: true }],
-      hasInstalledCopy: entry.status.installed,
-      hasArchivedCopy: entry.status.archivedOnShelf,
-    };
-  });
+  return isTauriRuntime()
+    ? invoke<GroupedGameEntry[]>("get_grouped_library_cmd")
+    : mockIpc.getGroupedLibrary();
 }
 
 export async function unmergeDuplicateCopy(gameKey: string): Promise<string[]> {
-  if (isTauriRuntime()) {
-    return invoke<string[]>("unmerge_duplicate_copy_cmd", { gameKey });
-  }
-  if (!mockDedupExclusions.includes(gameKey)) {
-    mockDedupExclusions = [...mockDedupExclusions, gameKey].sort();
-  }
-  return mockDedupExclusions;
+  return isTauriRuntime()
+    ? invoke<string[]>("unmerge_duplicate_copy_cmd", { gameKey })
+    : mockIpc.unmergeDuplicateCopy(gameKey);
 }
 
 export async function resetDedupExclusions(): Promise<number> {
-  if (isTauriRuntime()) {
-    return invoke<number>("reset_dedup_exclusions_cmd");
-  }
-  const count = mockDedupExclusions.length;
-  mockDedupExclusions = [];
-  return count;
+  return isTauriRuntime()
+    ? invoke<number>("reset_dedup_exclusions_cmd")
+    : mockIpc.resetDedupExclusions();
 }
 
 export async function listDedupExclusions(): Promise<string[]> {
-  if (isTauriRuntime()) {
-    return invoke<string[]>("list_dedup_exclusions_cmd");
-  }
-  return mockDedupExclusions;
+  return isTauriRuntime()
+    ? invoke<string[]>("list_dedup_exclusions_cmd")
+    : mockIpc.listDedupExclusions();
 }
 
 export async function addManualGame(spec: ManualGameSpec): Promise<GameEntry> {
-  if (isTauriRuntime()) {
-    return invoke<GameEntry>("add_manual_game", { spec });
-  }
-  const entry: GameEntry = {
-    title: spec.title,
-    store: "manual",
-    storeAppId: `manual-${spec.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
-    buildVersion: spec.versionTag || "1.0",
-    installPath: spec.installPath,
-    installDirName: spec.title,
-    executableRelPath: spec.executableRelPath,
-    sizeBytes: 512 * 1024 * 1024,
-    platform: "windows",
-  };
-  return entry;
+  return isTauriRuntime()
+    ? invoke<GameEntry>("add_manual_game", { spec })
+    : mockIpc.addManualGame(spec);
 }
 
 export async function recommendBestFit(
   gamePath: string,
   compressionLevel: number,
 ): Promise<BestFitRecommendation> {
-  if (isTauriRuntime()) {
-    return invoke<BestFitRecommendation>("recommend_best_fit_cmd", {
-      gamePath,
-      compressionLevel,
-    });
-  }
-  const volumes = await listStorageDevices();
-  return {
-    advisor: {
-      originalBytes: 12_345_678_901,
-      fileCount: 1482,
-      estimatedCompressedBytes: 7_500_000_000,
-      estimatedRatio: 0.607,
-      recommendations: [
-        {
-          preset: "single_drive",
-          label: "16 GB USB / MicroSD",
-          unitsRequired: 1,
-          fitsComfortably: true,
-          isOptical: false,
-        },
-        {
-          preset: "dvd9",
-          label: "DVD-R DL (8.5 GB)",
-          unitsRequired: 1,
-          fitsComfortably: true,
-          isOptical: true,
-        },
-      ],
-      isMostlyIncompressible: false,
-    },
-    requiredBytesWithMargin: 7_875_000_000,
-    recommendedMountPath: volumes[1]?.mountPath ?? null,
-    recommendedLabel: volumes[1]?.label ?? null,
-    fallbackReason: null,
-    candidates: volumes.map((volume, idx) => ({
-      volume,
-      fitsSingleMedium: idx === 1,
-      isRecommendedBestFit: idx === 1,
-      remainingAfterArchiveBytes: idx === 1 ? volume.freeBytes - 7_875_000_000 : null,
-    })),
-  };
+  return isTauriRuntime()
+    ? invoke<BestFitRecommendation>("recommend_best_fit_cmd", { gamePath, compressionLevel })
+    : mockIpc.recommendBestFit();
 }
 
 export async function listStorageDevices(): Promise<StorageDeviceDto[]> {
-  if (isTauriRuntime()) {
-    return invoke<StorageDeviceDto[]>("list_storage_devices");
-  }
-  return [
-    {
-      mountPath: "/mnt/system-nvme",
-      label: "System Fixed (Preview)",
-      fileSystem: "NTFS",
-      busType: "nvme",
-      osDriveType: "fixed",
-      isRemovableMedia: false,
-      partitionClass: "standard_data",
-      freeBytes: 900_000_000_000,
-      totalBytes: 2_000_000_000_000,
-      eligibility: "blocked_internal_fixed",
-      eligibilityReason: "Internal fixed drive (Nvme) — cannot be used for Cold Storage",
-      manifest: null,
-      vault: null,
-    },
-    {
-      mountPath: "/mnt/removable-drive",
-      label: "USB-128GB (Preview)",
-      fileSystem: "exFAT",
-      busType: "usb",
-      osDriveType: "removable",
-      isRemovableMedia: true,
-      partitionClass: "standard_data",
-      freeBytes: 120_000_000_000,
-      totalBytes: 124_000_000_000,
-      eligibility: "eligible_removable",
-      eligibilityReason: "Eligible external removable storage (Usb)",
-      manifest: null,
-      vault: null,
-    },
-  ];
+  return isTauriRuntime()
+    ? invoke<StorageDeviceDto[]>("list_storage_devices")
+    : mockIpc.listStorageDevices();
 }
 
 export async function inspectColdShelfMedia(path: string): Promise<ArchiveManifest> {
-  if (isTauriRuntime()) {
-    return invoke<ArchiveManifest>("inspect_coldshelf_media", { path });
-  }
-  return {
-    spec_version: "1.0",
-    archive_id: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
-    created_at: new Date().toISOString(),
-    created_by: "coldshelf-core/0.1.0",
-    game: {
-      title: "Sample Title A (Preview)",
-      store: "steam",
-      store_app_id: "1001",
-      build_version: "1.0.0",
-      executable_rel_path: "game-a",
-      original_install_dir: "Sample Title A",
-      platform: "windows",
-    },
-    archive: {
-      original_size_bytes: 12_345_678_901,
-      compressed_size_bytes: 7_516_192_768,
-      file_count: 1482,
-      compression_algo: "zstd",
-      compression_level: 6,
-      checksum_algo: "blake3",
-      stream_blake3: "0".repeat(64),
-      read_only: true,
-    },
-    volume: {
-      index: 1,
-      total: 1,
-      media_preset: "single_drive",
-      chunks: [{ path: "payload/data.tar.zst", size_bytes: 7_516_192_768, blake3: "a".repeat(64) }],
-    },
-    store_manifest: {
-      format: "steam_acf",
-      snapshot_files: [],
-      metadata: {},
-    },
-  };
+  return isTauriRuntime()
+    ? invoke<ArchiveManifest>("inspect_coldshelf_media", { path })
+    : mockIpc.inspectColdShelfMedia();
 }
 
 export async function verifyArchive(path: string): Promise<VerifyReport> {
-  if (isTauriRuntime()) {
-    return invoke<VerifyReport>("verify_archive_cmd", { path });
-  }
-  return {
-    archiveId: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
-    gameTitle: "Sample Title A (Preview)",
-    volumeCount: 1,
-    verifiedChunks: 1,
-    verifiedFiles: 1482,
-    streamBlake3Valid: true,
-  };
+  return isTauriRuntime()
+    ? invoke<VerifyReport>("verify_archive_cmd", { path })
+    : mockIpc.verifyArchive();
 }
 
-export async function startArchiveJob(request: ArchiveJobRequest): Promise<{ jobId: string }> {
-  if (isTauriRuntime()) {
-    return invoke<{ jobId: string }>("start_archive_job", { request });
-  }
-  return { jobId: "preview-archive-job" };
+export async function startArchiveJob(request: ArchiveJobRequest): Promise<JobStartedDto> {
+  return isTauriRuntime()
+    ? invoke<JobStartedDto>("start_archive_job", { request })
+    : mockIpc.startArchiveJob();
 }
 
-export async function startRestoreJob(request: RestoreJobRequest): Promise<{ jobId: string }> {
-  if (isTauriRuntime()) {
-    return invoke<{ jobId: string }>("start_restore_job", { request });
-  }
-  return { jobId: "preview-restore-job" };
+export async function startRestoreJob(request: RestoreJobRequest): Promise<JobStartedDto> {
+  return isTauriRuntime()
+    ? invoke<JobStartedDto>("start_restore_job", { request })
+    : mockIpc.startRestoreJob();
 }
 
 export async function confirmVolumeSwap(jobId: string, volumePath: string): Promise<void> {
@@ -530,13 +262,7 @@ export async function cancelJob(jobId: string): Promise<void> {
 }
 
 export async function getOAuthUrls(): Promise<OAuthConfigUrls> {
-  if (isTauriRuntime()) {
-    return invoke<OAuthConfigUrls>("get_oauth_urls");
-  }
-  return {
-    gogAuthUrl: "https://auth.gog.com/",
-    epicAuthUrl: "https://www.epicgames.com/id/login",
-  };
+  return isTauriRuntime() ? invoke<OAuthConfigUrls>("get_oauth_urls") : mockIpc.getOAuthUrls();
 }
 
 export async function startStoreWebviewLogin(store: StoreKind): Promise<void> {
@@ -561,25 +287,13 @@ export async function linkEpicAccount(authCode: string): Promise<LinkedAccountIn
 }
 
 export async function syncSingleAccount(store: StoreKind): Promise<LinkedAccountInfo> {
-  if (isTauriRuntime()) {
-    return invoke<LinkedAccountInfo>("sync_single_account_cmd", { store });
-  }
-  return {
-    store,
-    linked: true,
-    accountLabel: `${store.toUpperCase()} Account`,
-    lastSyncedAt: new Date().toISOString(),
-    ownedCount: 0,
-    authMode: "webview_session",
-    statusNote: null,
-  };
+  return isTauriRuntime()
+    ? invoke<LinkedAccountInfo>("sync_single_account_cmd", { store })
+    : mockIpc.syncSingleAccount(store);
 }
 
 export async function syncAllAccounts(): Promise<LinkedAccountInfo[]> {
-  if (isTauriRuntime()) {
-    return invoke<LinkedAccountInfo[]>("sync_all_accounts");
-  }
-  return [];
+  return isTauriRuntime() ? invoke<LinkedAccountInfo[]>("sync_all_accounts") : [];
 }
 
 export async function unlinkAccount(store: StoreKind): Promise<void> {
@@ -589,17 +303,13 @@ export async function unlinkAccount(store: StoreKind): Promise<void> {
 }
 
 export async function saveSteamGridDbKey(apiKey: string): Promise<boolean> {
-  if (isTauriRuntime()) {
-    return invoke<boolean>("save_steamgriddb_key", { apiKey });
-  }
-  return Boolean(apiKey.trim());
+  return isTauriRuntime()
+    ? invoke<boolean>("save_steamgriddb_key", { apiKey })
+    : Boolean(apiKey.trim());
 }
 
 export async function hasSteamGridDbKey(): Promise<boolean> {
-  if (isTauriRuntime()) {
-    return invoke<boolean>("has_steamgriddb_key_cmd");
-  }
-  return false;
+  return isTauriRuntime() ? invoke<boolean>("has_steamgriddb_key_cmd") : false;
 }
 
 export async function fetchGameArtwork(
@@ -607,125 +317,65 @@ export async function fetchGameArtwork(
   store: StoreKind,
   appId: string,
 ): Promise<ArtworkBundle> {
-  if (isTauriRuntime()) {
-    return invoke<ArtworkBundle>("fetch_game_artwork_cmd", { title, store, appId });
-  }
-  return {
-    gameTitle: title,
-    source: "none",
-    coverPath: null,
-    gridPath: null,
-    heroPath: null,
-    logoPath: null,
-    notes: [],
-  };
+  return isTauriRuntime()
+    ? invoke<ArtworkBundle>("fetch_game_artwork_cmd", { title, store, appId })
+    : mockIpc.fetchGameArtwork(title);
 }
 
 export async function generateCasePdf(request: PrintCaseRequest): Promise<PrintCaseResult> {
-  if (isTauriRuntime()) {
-    return invoke<PrintCaseResult>("generate_case_pdf_cmd", { request });
-  }
-  return {
-    outputPdfPath: request.outputPdfPath,
-    template: request.template,
-    pageWidthMm: 297,
-    pageHeightMm: 210,
-    bytesWritten: 2048,
-    embeddedCoverImage: Boolean(request.coverImagePath),
-  };
+  return isTauriRuntime()
+    ? invoke<PrintCaseResult>("generate_case_pdf_cmd", { request })
+    : mockIpc.generateCasePdf(request);
 }
 
 export async function defaultPrintOutputDir(): Promise<string> {
-  if (isTauriRuntime()) {
-    return invoke<string>("default_print_output_dir_cmd");
-  }
-  return "Documents/ColdShelf/PrintStudio";
+  return isTauriRuntime()
+    ? invoke<string>("default_print_output_dir_cmd")
+    : "Documents/ColdShelf/PrintStudio";
 }
 
 export async function nextCatalogNumber(): Promise<string> {
-  if (isTauriRuntime()) {
-    return invoke<string>("next_catalog_number_cmd");
-  }
-  return "#001";
+  return isTauriRuntime() ? invoke<string>("next_catalog_number_cmd") : "#001";
 }
 
 export async function extractBoxArtPalette(imagePath: string): Promise<BoxArtPalette> {
-  if (isTauriRuntime()) {
-    return invoke<BoxArtPalette>("extract_box_art_palette_cmd", { imagePath });
-  }
-  return {
-    surface: "#090A0D",
-    surfaceAlt: "#12151C",
-    accent: "#F59E0B",
-    textPrimary: "#F3F5F8",
-    textMuted: "#9CA3AF",
-    badgeBg: "#F59E0B",
-    badgeText: "#090A0D",
-  };
+  return isTauriRuntime()
+    ? invoke<BoxArtPalette>("extract_box_art_palette_cmd", { imagePath })
+    : mockIpc.extractBoxArtPalette();
 }
 
 export async function generateQrMatrix(payload: string): Promise<QrMatrixDto> {
-  if (isTauriRuntime()) {
-    return invoke<QrMatrixDto>("generate_qr_matrix_cmd", { payload });
-  }
-  return { side: 5, modules: Array(25).fill(false) };
+  return isTauriRuntime()
+    ? invoke<QrMatrixDto>("generate_qr_matrix_cmd", { payload })
+    : mockIpc.generateQrMatrix();
 }
 
 export async function savePrintDesign(
   design: BoxArtDesign,
   pdfPath?: string | null,
 ): Promise<SavedPrintDesign> {
-  if (isTauriRuntime()) {
-    return invoke<SavedPrintDesign>("save_print_design_cmd", {
-      design,
-      pdfPath: pdfPath ?? null,
-    });
-  }
-  const now = new Date().toISOString();
-  return {
-    designId: design.designId ?? "preview-design-1",
-    gameKey: design.gameKey,
-    gameTitle: design.title,
-    templateKind: design.template,
-    designJson: JSON.stringify(design),
-    pdfPath: pdfPath ?? null,
-    previewThumbPath: design.coverImagePath ?? null,
-    createdAt: now,
-    updatedAt: now,
-  };
+  return isTauriRuntime()
+    ? invoke<SavedPrintDesign>("save_print_design_cmd", {
+        design,
+        pdfPath: pdfPath ?? null,
+      })
+    : mockIpc.savePrintDesign(design, pdfPath);
 }
 
 export async function listSavedPrintDesigns(): Promise<SavedPrintDesign[]> {
-  if (isTauriRuntime()) {
-    return invoke<SavedPrintDesign[]>("list_saved_print_designs_cmd");
-  }
-  return [];
+  return isTauriRuntime() ? invoke<SavedPrintDesign[]>("list_saved_print_designs_cmd") : [];
 }
 
 export async function deletePrintDesign(designId: string): Promise<boolean> {
-  if (isTauriRuntime()) {
-    return invoke<boolean>("delete_print_design_cmd", { designId });
-  }
-  return true;
+  return isTauriRuntime()
+    ? invoke<boolean>("delete_print_design_cmd", { designId })
+    : true;
 }
 
 export async function exportBoxArtPdf(request: BoxArtExportRequest): Promise<BoxArtExportResult> {
-  if (isTauriRuntime()) {
-    return invoke<BoxArtExportResult>("export_box_art_pdf_cmd", { request });
-  }
-  return {
-    designId: request.design.designId ?? "preview-design-1",
-    outputPdfPath:
-      request.outputPdfPath ??
-      `${request.outputDir ?? "Documents/ColdShelf/PrintStudio"}/ColdShelf_001_Preview_Bluray_A4.pdf`,
-    template: request.design.template,
-    pageWidthMm: 297,
-    pageHeightMm: 210,
-    bytesWritten: 24_576,
-    embeddedCoverImage: Boolean(request.design.coverImagePath),
-    embeddedHeroImage: Boolean(request.design.heroImagePath),
-    embeddedLogoImage: Boolean(request.design.logoImagePath),
-  };
+  return isTauriRuntime()
+    ? invoke<BoxArtExportResult>("export_box_art_pdf_cmd", { request })
+    : mockIpc.exportBoxArtPdf(request);
 }
 
 export async function openPathInOs(path: string): Promise<void> {
@@ -746,62 +396,28 @@ export async function resolveSingleGameMetadata(
   storeAppId: string,
   installPath?: string | null,
 ): Promise<GameRichMetadata> {
-  if (isTauriRuntime()) {
-    return invoke<GameRichMetadata>("resolve_single_game_metadata_cmd", {
-      title,
-      store,
-      storeAppId,
-      installPath: installPath ?? null,
-    });
-  }
-  return {
-    gameKey: `${store}:${storeAppId}`,
-    title,
-    description: null,
-    developer: null,
-    publisher: null,
-    franchise: null,
-    releaseYear: null,
-    genres: [],
-    coverPath: null,
-    heroPath: null,
-    logoPath: null,
-    iconPath: null,
-    galleryAssets: [],
-    source: "preview",
-    matchConfidence: 1,
-    userLocked: false,
-    schemaVersion: 2,
-    updatedAt: new Date().toISOString(),
-  };
+  return isTauriRuntime()
+    ? invoke<GameRichMetadata>("resolve_single_game_metadata_cmd", {
+        title,
+        store,
+        storeAppId,
+        installPath: installPath ?? null,
+      })
+    : mockIpc.resolveSingleGameMetadata(title, store, storeAppId);
 }
-
-export type { AccountAuthEventPayload, AccountSyncProgress };
 
 export async function previewSyncBack(
   installedDir: string,
   archiveVol1Dir: string,
   liveBuildVersion?: string,
 ): Promise<SyncBackPlan> {
-  if (isTauriRuntime()) {
-    return invoke<SyncBackPlan>("preview_sync_back_cmd", {
-      installedDir,
-      archiveVol1Dir,
-      liveBuildVersion: liveBuildVersion ?? null,
-    });
-  }
-  return {
-    archiveId: "preview-id",
-    gameTitle: "Preview Game",
-    installedDir,
-    archiveVol1Dir,
-    addedFiles: [],
-    modifiedFiles: [],
-    deletedFiles: [],
-    unchangedCount: 0,
-    archiveBuildVersion: "1.0",
-    liveBuildVersion: liveBuildVersion ?? "1.0",
-  };
+  return isTauriRuntime()
+    ? invoke<SyncBackPlan>("preview_sync_back_cmd", {
+        installedDir,
+        archiveVol1Dir,
+        liveBuildVersion: liveBuildVersion ?? null,
+      })
+    : mockIpc.previewSyncBack(installedDir, archiveVol1Dir, liveBuildVersion);
 }
 
 export async function runSyncBack(
@@ -810,101 +426,56 @@ export async function runSyncBack(
   compressionLevel: number,
   parityRedundancyPct?: number,
 ): Promise<SyncBackResult> {
-  if (isTauriRuntime()) {
-    return invoke<SyncBackResult>("run_sync_back_cmd", {
-      game,
-      archiveVol1Dir,
-      compressionLevel,
-      parityRedundancyPct: parityRedundancyPct ?? null,
-    });
-  }
-  return {
-    archiveId: "preview-id",
-    archiveVol1Dir,
-    addedCount: 0,
-    modifiedCount: 0,
-    deletedCount: 0,
-    newCompressedSizeBytes: 0,
-    parityRegenerated: false,
-  };
+  return isTauriRuntime()
+    ? invoke<SyncBackResult>("run_sync_back_cmd", {
+        game,
+        archiveVol1Dir,
+        compressionLevel,
+        parityRedundancyPct: parityRedundancyPct ?? null,
+      })
+    : mockIpc.runSyncBack(archiveVol1Dir);
 }
 
 export async function scanShelfHealth(volumeDir: string): Promise<ShelfHealthReport> {
-  if (isTauriRuntime()) {
-    return invoke<ShelfHealthReport>("scan_shelf_health_cmd", { volumeDir });
-  }
-  return {
-    volumeDir,
-    status: "no_parity_data",
-    redundancyPct: 0,
-    totalDataShards: 0,
-    totalParityShards: 0,
-    damagedDataShards: [],
-    damagedParityShards: [],
-    damagedFiles: [],
-    message: "Preview mode",
-  };
+  return isTauriRuntime()
+    ? invoke<ShelfHealthReport>("scan_shelf_health_cmd", { volumeDir })
+    : mockIpc.scanShelfHealth(volumeDir);
 }
 
 export async function repairShelfVolume(volumeDir: string): Promise<ShelfRepairReport> {
-  if (isTauriRuntime()) {
-    return invoke<ShelfRepairReport>("repair_shelf_volume_cmd", { volumeDir });
-  }
-  return {
-    volumeDir,
-    repaired: false,
-    repairedDataShards: 0,
-    repairedParityShards: 0,
-    finalStatus: "no_parity_data",
-    message: "Preview mode",
-  };
+  return isTauriRuntime()
+    ? invoke<ShelfRepairReport>("repair_shelf_volume_cmd", { volumeDir })
+    : mockIpc.repairShelfVolume(volumeDir);
 }
 
 export async function getCatalogStats(): Promise<CatalogStats> {
-  if (isTauriRuntime()) {
-    return invoke<CatalogStats>("get_catalog_stats_cmd");
-  }
-  return {
-    archivedCount: 0,
-    totalOriginalBytes: 0,
-    totalCompressedBytes: 0,
-    totalSavedBytes: 0,
-    verifiedOrParityCount: 0,
-    healthPct: 100,
-  };
+  return isTauriRuntime()
+    ? invoke<CatalogStats>("get_catalog_stats_cmd")
+    : mockIpc.getCatalogStats();
 }
 
 export async function listArchiveExtras(volumeOnePath: string): Promise<ExtraFileEntry[]> {
-  if (isTauriRuntime()) {
-    return invoke<ExtraFileEntry[]>("list_archive_extras_cmd", { volumeOnePath });
-  }
-  return [];
+  return isTauriRuntime()
+    ? invoke<ExtraFileEntry[]>("list_archive_extras_cmd", { volumeOnePath })
+    : [];
 }
 
 export async function readArchiveExtraPreview(
   volumeOnePath: string,
   relativePath: string,
 ): Promise<ExtraPreviewDto> {
-  if (isTauriRuntime()) {
-    return invoke<ExtraPreviewDto>("read_archive_extra_preview_cmd", {
-      volumeOnePath,
-      relativePath,
-    });
-  }
-  return {
-    relativePath,
-    mimeType: "text/plain; charset=utf-8",
-    sizeBytes: 0,
-    textContent: "",
-    dataUrl: null,
-  };
+  return isTauriRuntime()
+    ? invoke<ExtraPreviewDto>("read_archive_extra_preview_cmd", {
+        volumeOnePath,
+        relativePath,
+      })
+    : mockIpc.readArchiveExtraPreview(relativePath);
 }
 
 export async function readLocalImageDataUrl(path: string): Promise<string | null> {
-  if (isTauriRuntime()) {
-    return invoke<string | null>("read_local_image_data_url_cmd", { path });
-  }
-  return null;
+  return isTauriRuntime()
+    ? invoke<string | null>("read_local_image_data_url_cmd", { path })
+    : null;
 }
 
 export async function planVaultBundles(
@@ -912,101 +483,60 @@ export async function planVaultBundles(
   anchorGameKey: string | null,
   compressionLevel: number,
 ): Promise<VaultBundlePlan> {
-  if (isTauriRuntime()) {
-    return invoke<VaultBundlePlan>("plan_vault_bundles_cmd", {
-      targetMountPath,
-      anchorGameKey,
-      compressionLevel,
-    });
-  }
-  return {
-    targetMountPath,
-    targetLabel: "Preview USB",
-    availableFreeBytes: 120_000_000_000,
-    anchorGameKey,
-    scenarios: [],
-    allFittingCandidates: [],
-  };
+  return isTauriRuntime()
+    ? invoke<VaultBundlePlan>("plan_vault_bundles_cmd", {
+        targetMountPath,
+        anchorGameKey,
+        compressionLevel,
+      })
+    : mockIpc.planVaultBundles(targetMountPath, anchorGameKey);
 }
 
 export async function startVaultArchiveJob(
   request: VaultArchiveJobRequest,
-): Promise<{ jobId: string }> {
-  if (isTauriRuntime()) {
-    return invoke<{ jobId: string }>("start_vault_archive_job", { request });
-  }
-  return { jobId: "preview-vault-job" };
+): Promise<JobStartedDto> {
+  return isTauriRuntime()
+    ? invoke<JobStartedDto>("start_vault_archive_job", { request })
+    : mockIpc.startVaultArchiveJob();
 }
 
 export async function inspectColdShelfVault(path: string): Promise<VaultSummary> {
-  if (isTauriRuntime()) {
-    return invoke<VaultSummary>("inspect_coldshelf_vault_cmd", { path });
-  }
-  return {
-    vaultId: "preview-vault",
-    vaultLabel: "Preview Vault",
-    rootPath: path,
-    gameCount: 0,
-    totalOriginalBytes: 0,
-    totalCompressedBytes: 0,
-    games: [],
-  };
+  return isTauriRuntime()
+    ? invoke<VaultSummary>("inspect_coldshelf_vault_cmd", { path })
+    : mockIpc.inspectColdShelfVault(path);
 }
 
 export async function getGameMetadata(gameKey: string): Promise<GameRichMetadata | null> {
-  if (isTauriRuntime()) {
-    return invoke<GameRichMetadata | null>("get_game_metadata_cmd", { gameKey });
-  }
-  return null;
+  return isTauriRuntime()
+    ? invoke<GameRichMetadata | null>("get_game_metadata_cmd", { gameKey })
+    : null;
 }
 
 export async function startMetadataEnrichment(forceRefresh = false): Promise<number> {
-  if (isTauriRuntime()) {
-    return invoke<number>("start_metadata_enrichment_cmd", { forceRefresh });
-  }
-  return 0;
+  return isTauriRuntime()
+    ? invoke<number>("start_metadata_enrichment_cmd", { forceRefresh })
+    : 0;
 }
 
 export async function searchMetadataCandidates(
   query: string,
   store?: StoreKind | null,
 ): Promise<MetadataSearchCandidate[]> {
-  if (isTauriRuntime()) {
-    return invoke<MetadataSearchCandidate[]>("search_metadata_candidates_cmd", {
-      query,
-      store: store ?? null,
-    });
-  }
-  return [];
+  return isTauriRuntime()
+    ? invoke<MetadataSearchCandidate[]>("search_metadata_candidates_cmd", {
+        query,
+        store: store ?? null,
+      })
+    : [];
 }
 
 export async function applyMetadataMatch(
   gameKey: string,
   candidate: MetadataSearchCandidate,
 ): Promise<GameRichMetadata> {
-  if (isTauriRuntime()) {
-    return invoke<GameRichMetadata>("apply_metadata_match_cmd", { gameKey, candidate });
-  }
-  return {
-    gameKey,
-    title: candidate.title,
-    description: candidate.description,
-    developer: candidate.developer,
-    publisher: candidate.publisher,
-    franchise: null,
-    releaseYear: candidate.releaseYear,
-    genres: candidate.genres,
-    coverPath: null,
-    heroPath: null,
-    logoPath: null,
-    iconPath: null,
-    galleryAssets: [],
-    source: `user_locked:${candidate.provider}`,
-    matchConfidence: candidate.confidence,
-    userLocked: true,
-    schemaVersion: 2,
-    updatedAt: new Date().toISOString(),
-  };
+  return isTauriRuntime()
+    ? invoke<GameRichMetadata>("apply_metadata_match_cmd", { gameKey, candidate })
+    : mockIpc.applyMetadataMatch(gameKey, candidate);
 }
 
 export async function logFrontendError(
@@ -1033,33 +563,14 @@ export async function resolveRestoreTarget(
   gameTitle: string,
   requiredBytes?: number | null,
 ): Promise<RestoreTargetSuggestion> {
-  if (isTauriRuntime()) {
-    return invoke<RestoreTargetSuggestion>("resolve_restore_target_cmd", {
-      store,
-      originalInstallDir,
-      gameTitle,
-      requiredBytes: requiredBytes ?? null,
-    });
-  }
-  const folderName = originalInstallDir.split(/[\\/]/).filter(Boolean).pop() || gameTitle || "RestoredGame";
-  const root = store === "steam" ? "D:\\SteamLibrary" : `D:\\${store.toUpperCase()}Games`;
-  const recommendedDir = store === "steam" ? `${root}\\steamapps\\common\\${folderName}` : `${root}\\${folderName}`;
-  return {
-    store,
-    gameFolderName: folderName,
-    recommendedDir,
-    candidates: [
-      {
-        libraryRoot: root,
-        suggestedGameDir: recommendedDir,
-        source: store === "steam" ? "steam_vdf" : "fixed_drive_scan",
-        exists: true,
-        freeBytes: 256_000_000_000,
-        isRecommended: true,
-      },
-    ],
-    reason: "store_library_found",
-  };
+  return isTauriRuntime()
+    ? invoke<RestoreTargetSuggestion>("resolve_restore_target_cmd", {
+        store,
+        originalInstallDir,
+        gameTitle,
+        requiredBytes: requiredBytes ?? null,
+      })
+    : mockIpc.resolveRestoreTarget(store, originalInstallDir, gameTitle);
 }
 
 export async function fetchGameMediaGallery(
@@ -1068,15 +579,14 @@ export async function fetchGameMediaGallery(
   storeAppId: string,
   installPath?: string | null,
 ): Promise<MediaAssetOption[]> {
-  if (isTauriRuntime()) {
-    return invoke<MediaAssetOption[]>("fetch_game_media_gallery_cmd", {
-      title,
-      store,
-      storeAppId,
-      installPath: installPath ?? null,
-    });
-  }
-  return [];
+  return isTauriRuntime()
+    ? invoke<MediaAssetOption[]>("fetch_game_media_gallery_cmd", {
+        title,
+        store,
+        storeAppId,
+        installPath: installPath ?? null,
+      })
+    : [];
 }
 
 export async function cacheRemoteMediaAsset(
@@ -1084,14 +594,13 @@ export async function cacheRemoteMediaAsset(
   url: string,
   slotHint: string,
 ): Promise<CachedMediaAssetDto> {
-  if (isTauriRuntime()) {
-    return invoke<CachedMediaAssetDto>("cache_remote_media_asset_cmd", {
-      gameKey,
-      url,
-      slotHint,
-    });
-  }
-  return { localPath: url, dataUrl: url };
+  return isTauriRuntime()
+    ? invoke<CachedMediaAssetDto>("cache_remote_media_asset_cmd", {
+        gameKey,
+        url,
+        slotHint,
+      })
+    : mockIpc.cacheRemoteMediaAsset(url);
 }
 
 export async function saveUploadedMediaAsset(
@@ -1099,92 +608,51 @@ export async function saveUploadedMediaAsset(
   fileName: string,
   base64Data: string,
 ): Promise<CachedMediaAssetDto> {
-  if (isTauriRuntime()) {
-    return invoke<CachedMediaAssetDto>("save_uploaded_media_asset_cmd", {
-      gameKey,
-      fileName,
-      base64Data,
-    });
-  }
-  return { localPath: `uploaded:${fileName}`, dataUrl: base64Data };
+  return isTauriRuntime()
+    ? invoke<CachedMediaAssetDto>("save_uploaded_media_asset_cmd", {
+        gameKey,
+        fileName,
+        base64Data,
+      })
+    : mockIpc.saveUploadedMediaAsset(fileName, base64Data);
 }
 
 export async function setGameArtworkSlot(
   gameKey: string,
-  slot: "cover" | "hero" | "logo" | "icon",
+  slot: ArtworkSlot,
   localPath: string,
 ): Promise<GameRichMetadata> {
-  if (isTauriRuntime()) {
-    return invoke<GameRichMetadata>("set_game_artwork_slot_cmd", {
-      gameKey,
-      slot,
-      localPath,
-    });
-  }
-  return {
-    gameKey,
-    title: gameKey,
-    description: null,
-    developer: null,
-    publisher: null,
-    franchise: null,
-    canonicalId: null,
-    releaseYear: null,
-    genres: [],
-    coverPath: slot === "cover" ? localPath : null,
-    coverAspect: null,
-    coverWidth: null,
-    coverHeight: null,
-    heroPath: slot === "hero" ? localPath : null,
-    logoPath: slot === "logo" ? localPath : null,
-    iconPath: slot === "icon" ? localPath : null,
-    galleryAssets: [],
-    source: "user_custom_artwork",
-    matchConfidence: 1,
-    userLocked: true,
-    schemaVersion: 4,
-    updatedAt: new Date().toISOString(),
-  };
+  return isTauriRuntime()
+    ? invoke<GameRichMetadata>("set_game_artwork_slot_cmd", {
+        gameKey,
+        slot,
+        localPath,
+      })
+    : mockIpc.setGameArtworkSlot(gameKey, slot, localPath);
 }
 
 export async function deleteShelfArchive(
   archiveId: string,
   deleteFilesOnStorage: boolean,
 ): Promise<DeleteShelfArchiveResult> {
-  if (isTauriRuntime()) {
-    return invoke<DeleteShelfArchiveResult>("delete_shelf_archive_cmd", {
-      archiveId,
-      deleteFilesOnStorage,
-    });
-  }
-  return {
-    archiveId,
-    removedFromCatalog: true,
-    deletedFromStorage: deleteFilesOnStorage,
-    storageWasOffline: false,
-    deletedPaths: [],
-    updatedVault: false,
-  };
+  return isTauriRuntime()
+    ? invoke<DeleteShelfArchiveResult>("delete_shelf_archive_cmd", {
+        archiveId,
+        deleteFilesOnStorage,
+      })
+    : mockIpc.deleteShelfArchive(archiveId, deleteFilesOnStorage);
 }
 
 export async function deleteArchiveFromStorage(
   archivePath: string,
   archiveId?: string | null,
 ): Promise<DeleteShelfArchiveResult> {
-  if (isTauriRuntime()) {
-    return invoke<DeleteShelfArchiveResult>("delete_archive_from_storage_cmd", {
-      archivePath,
-      archiveId: archiveId ?? null,
-    });
-  }
-  return {
-    archiveId: archiveId ?? "",
-    removedFromCatalog: true,
-    deletedFromStorage: true,
-    storageWasOffline: false,
-    deletedPaths: [archivePath],
-    updatedVault: false,
-  };
+  return isTauriRuntime()
+    ? invoke<DeleteShelfArchiveResult>("delete_archive_from_storage_cmd", {
+        archivePath,
+        archiveId: archiveId ?? null,
+      })
+    : mockIpc.deleteArchiveFromStorage(archivePath, archiveId);
 }
 
 export async function subscribeEvent<T>(

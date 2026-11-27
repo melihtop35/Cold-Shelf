@@ -1,0 +1,309 @@
+import { useTranslation } from "react-i18next";
+import type {
+  BoxArtDesign,
+  FrontCoverStyle,
+  PaletteMode,
+  SpineAlignment,
+} from "../../../types/ipc";
+import {
+  ALL_TEMPLATES,
+  DESIGN_STYLE_PRESETS,
+  defaultCasePlasticColor,
+  presetPaletteForMode,
+} from "../templates";
+
+const CASE_COLOR_SWATCHES = [
+  { hex: "#0b3d91", labelKey: "blurayBlue" },
+  { hex: "#14161c", labelKey: "obsidianBlack" },
+  { hex: "#15803d", labelKey: "xboxGreen" },
+  { hex: "#b91c1c", labelKey: "crimsonRed" },
+  { hex: "#d97706", labelKey: "amberGold" },
+  { hex: "#cbd5e1", labelKey: "crystalClear" },
+] as const;
+
+interface TemplatePaletteControlsProps {
+  design: BoxArtDesign;
+  onChangeDesign: (patch: Partial<BoxArtDesign>, commitHistory?: boolean) => void;
+  onSelectPaletteMode: (mode: PaletteMode, customAccent?: string) => void;
+}
+
+export function TemplatePaletteControls({
+  design,
+  onChangeDesign,
+  onSelectPaletteMode,
+}: TemplatePaletteControlsProps) {
+  const { t } = useTranslation();
+
+  return (
+    <>
+      <label className="block space-y-1 text-xs text-zinc-300">
+        <span className="font-semibold text-white">
+          {t("views.print.sections.template")}
+        </span>
+        <select
+          value={design.template}
+          onChange={(e) => {
+            const tpl = e.target.value as BoxArtDesign["template"];
+            onChangeDesign({
+              template: tpl,
+              casePlasticColor: defaultCasePlasticColor(tpl),
+            });
+          }}
+          className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-2 text-xs text-white"
+        >
+          {ALL_TEMPLATES.map((tpl) => (
+            <option key={tpl} value={tpl}>
+              {t(`views.print.templates.${tpl}`)}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      {/* 1-Click Style Presets */}
+      <div className="space-y-1.5 border-t border-white/[0.06] pt-3">
+        <div className="text-xs font-semibold text-white">
+          {t("views.print.sections.stylePresets")}
+        </div>
+        <div className="grid grid-cols-2 gap-1.5">
+          {DESIGN_STYLE_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => onChangeDesign(preset.patch)}
+              className="flex items-center gap-1.5 rounded-sm border border-white/10 bg-[#090A0D] px-2 py-1.5 text-left text-[10px] font-medium text-zinc-200 hover:border-amber-400"
+            >
+              <span
+                className="h-3 w-3 shrink-0 rounded-xs border border-white/20"
+                style={{ backgroundColor: preset.patch.palette?.accent ?? "#F59E0B" }}
+              />
+              <span className="truncate">
+                {t(`views.print.presets.${preset.id}`)}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Adaptive Palette */}
+      <div className="space-y-2 border-t border-white/[0.06] pt-3">
+        <div className="text-xs font-semibold text-white">
+          {t("views.print.sections.palette")}
+        </div>
+        <select
+          value={design.paletteMode}
+          onChange={(e) => onSelectPaletteMode(e.target.value as PaletteMode)}
+          className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 text-xs text-white"
+        >
+          {(
+            ["auto_artwork", "tactile_obsidian", "archival_paper", "custom"] as PaletteMode[]
+          ).map((m) => (
+            <option key={m} value={m}>
+              {t(`views.print.paletteModes.${m}`)}
+            </option>
+          ))}
+        </select>
+        <div className="grid grid-cols-3 gap-2 text-[10px] text-zinc-400">
+          {(
+            [
+              ["surface", "surface"],
+              ["accent", "accent"],
+              ["textPrimary", "text"],
+            ] as const
+          ).map(([key, labelKey]) => (
+            <label
+              key={key}
+              className="flex flex-col items-center gap-1 rounded-sm border border-white/10 bg-[#090A0D] p-1.5"
+            >
+              <input
+                type="color"
+                value={design.palette[key]}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  const p = presetPaletteForMode(design.paletteMode, val);
+                  onChangeDesign({
+                    paletteMode: "custom",
+                    palette: {
+                      ...design.palette,
+                      [key]: val,
+                      ...(key === "accent"
+                        ? { badgeBg: val, badgeText: p.badgeText }
+                        : {}),
+                    },
+                  });
+                }}
+                className="h-5 w-full cursor-pointer rounded-xs border-0 bg-transparent"
+              />
+              <span>{t(`views.print.paletteSwatches.${labelKey}`)}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+
+      {/* Physical Case Material & Finish */}
+      <div className="space-y-2 border-t border-white/[0.06] pt-3">
+        <div className="text-xs font-semibold text-white">
+          {t("views.print.sections.physicalMaterial")}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {CASE_COLOR_SWATCHES.map((sw) => (
+            <button
+              key={sw.hex}
+              type="button"
+              onClick={() => onChangeDesign({ casePlasticColor: sw.hex })}
+              title={t(`views.print.caseColors.${sw.labelKey}`)}
+              className={`h-6 w-6 rounded-sm border ${
+                design.casePlasticColor.toLowerCase() === sw.hex
+                  ? "border-amber-400 ring-1 ring-amber-400"
+                  : "border-white/20"
+              }`}
+              style={{ backgroundColor: sw.hex }}
+            />
+          ))}
+          <input
+            type="color"
+            value={design.casePlasticColor}
+            onChange={(e) => onChangeDesign({ casePlasticColor: e.target.value })}
+            className="h-6 w-9 cursor-pointer rounded-sm border border-white/15 bg-transparent"
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <label className="space-y-1 text-[11px] text-zinc-400">
+            <span>{t("views.print.fields.finishStyle")}</span>
+            <select
+              value={design.finishStyle}
+              onChange={(e) => onChangeDesign({ finishStyle: e.target.value })}
+              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2 py-1.5 text-xs text-white"
+            >
+              {(["glossy", "matte", "metallic", "holographic"] as const).map((fs) => (
+                <option key={fs} value={fs}>
+                  {t(`views.print.finishes.${fs}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1 text-[11px] text-zinc-400">
+            <span>{t("views.print.fields.fontFamily")}</span>
+            <select
+              value={design.fontFamily}
+              onChange={(e) => onChangeDesign({ fontFamily: e.target.value })}
+              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2 py-1.5 text-xs text-white"
+            >
+              {(["sans", "mono", "serif", "display"] as const).map((ff) => (
+                <option key={ff} value={ff}>
+                  {t(`views.print.fonts.${ff}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </div>
+
+      {/* Layout, Overlay & Frames */}
+      <div className="space-y-2 border-t border-white/[0.06] pt-3">
+        <div className="text-xs font-semibold text-white">
+          {t("views.print.sections.frontCover")}
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="space-y-1 text-[11px] text-zinc-400">
+            <span>{t("views.print.fields.frontStyle")}</span>
+            <select
+              value={design.frontStyle}
+              onChange={(e) =>
+                onChangeDesign({ frontStyle: e.target.value as FrontCoverStyle })
+              }
+              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2 py-1.5 text-xs text-white"
+            >
+              <option value="full_bleed">
+                {t("views.print.frontStyles.full_bleed")}
+              </option>
+              <option value="header_band">
+                {t("views.print.frontStyles.header_band")}
+              </option>
+            </select>
+          </label>
+          <label className="space-y-1 text-[11px] text-zinc-400">
+            <span>{t("views.print.fields.overlayStyle")}</span>
+            <select
+              value={design.frontOverlayStyle}
+              onChange={(e) =>
+                onChangeDesign({ frontOverlayStyle: e.target.value })
+              }
+              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2 py-1.5 text-xs text-white"
+            >
+              {(["gradient", "solid_bar", "minimal", "none"] as const).map((ov) => (
+                <option key={ov} value={ov}>
+                  {t(`views.print.overlays.${ov}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <label className="block space-y-1 text-[11px] text-zinc-400">
+          <span>
+            {t("views.print.fields.overlayOpacity", {
+              val: Math.round(design.frontOverlayOpacity * 100),
+            })}
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={Math.round(design.frontOverlayOpacity * 100)}
+            onChange={(e) =>
+              onChangeDesign({ frontOverlayOpacity: Number(e.target.value) / 100 })
+            }
+            className="w-full accent-amber-500"
+          />
+        </label>
+
+        <div className="grid grid-cols-2 gap-2">
+          <label className="space-y-1 text-[11px] text-zinc-400">
+            <span>{t("views.print.fields.borderFrame")}</span>
+            <select
+              value={design.borderFrame}
+              onChange={(e) => onChangeDesign({ borderFrame: e.target.value })}
+              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2 py-1.5 text-xs text-white"
+            >
+              {(["none", "thin", "double", "retro_corner"] as const).map((bf) => (
+                <option key={bf} value={bf}>
+                  {t(`views.print.frames.${bf}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1 text-[11px] text-zinc-400">
+            <span>{t("views.print.fields.backPattern")}</span>
+            <select
+              value={design.backPattern}
+              onChange={(e) => onChangeDesign({ backPattern: e.target.value })}
+              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2 py-1.5 text-xs text-white"
+            >
+              {(["none", "grid", "scanlines", "dots"] as const).map((bp) => (
+                <option key={bp} value={bp}>
+                  {t(`views.print.patterns.${bp}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <label className="block space-y-1 text-[11px] text-zinc-400">
+          <span>{t("views.print.sections.spine")}</span>
+          <select
+            value={design.spineAlignment}
+            onChange={(e) =>
+              onChangeDesign({ spineAlignment: e.target.value as SpineAlignment })
+            }
+            className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2 py-1.5 text-xs text-white"
+          >
+            <option value="center">
+              {t("views.print.spineAlignments.center")}
+            </option>
+            <option value="top">{t("views.print.spineAlignments.top")}</option>
+          </select>
+        </label>
+      </div>
+    </>
+  );
+}

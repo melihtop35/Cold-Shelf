@@ -1,0 +1,312 @@
+use super::*;
+use crate::model::{
+    CoverAspect, GameEntry, GameRichMetadata, MediaAssetOption, OwnedCloudGame, Platform,
+    ShelfArchiveRecord, StoreKind, CURRENT_METADATA_SCHEMA_VERSION,
+};
+use crate::print_studio::{BoxArtTemplate, SavedPrintDesign};
+use chrono::Utc;
+use std::path::PathBuf;
+use tempfile::tempdir;
+
+#[test]
+fn merges_installed_archived_and_cloud_only_states() {
+    let dir = tempdir().unwrap();
+    let mut catalog = ColdShelfCatalog::open(&dir.path().join("catalog.sqlite")).unwrap();
+
+    let installed = vec![
+        GameEntry {
+            title: "Portal 2".to_owned(),
+            store: StoreKind::Steam,
+            store_app_id: "620".to_owned(),
+            build_version: "142".to_owned(),
+            install_path: PathBuf::from("C:/Steam/Portal 2"),
+            install_dir_name: "Portal 2".to_owned(),
+            executable_rel_path: Some("portal2.exe".to_owned()),
+            size_bytes: 10_000,
+            platform: Platform::Windows,
+        },
+        GameEntry {
+            title: "Dead Cells".to_owned(),
+            store: StoreKind::Steam,
+            store_app_id: "588650".to_owned(),
+            build_version: "99".to_owned(),
+            install_path: PathBuf::from("C:/Steam/Dead Cells"),
+            install_dir_name: "Dead Cells".to_owned(),
+            executable_rel_path: None,
+            size_bytes: 20_000,
+            platform: Platform::Windows,
+        },
+    ];
+
+    catalog
+        .upsert_shelf_archive(&ShelfArchiveRecord {
+            archive_id: "arch-1".to_owned(),
+            store: StoreKind::Steam,
+            store_app_id: "588650".to_owned(),
+            title: "Dead Cells".to_owned(),
+            build_version: "99".to_owned(),
+            media_label: "USB-64GB".to_owned(),
+            shelf_id: Some("SHELF-A1".to_owned()),
+            volume_count: 1,
+            original_size_bytes: 20_000,
+            compressed_size_bytes: 12_000,
+            archive_path: "E:\\dead-cells".to_owned(),
+            archived_at: Utc::now(),
+            vault_id: Some("vault-a1".to_owned()),
+            vault_label: Some("Vault #01".to_owned()),
+        })
+        .unwrap();
+
+    catalog
+        .upsert_shelf_archive(&ShelfArchiveRecord {
+            archive_id: "arch-2".to_owned(),
+            store: StoreKind::Gog,
+            store_app_id: "999".to_owned(),
+            title: "Hollow Knight".to_owned(),
+            build_version: "1.5".to_owned(),
+            media_label: "DVD-5".to_owned(),
+            shelf_id: None,
+            volume_count: 2,
+            original_size_bytes: 7_000_000,
+            compressed_size_bytes: 4_000_000,
+            archive_path: "D:\\hollow-knight".to_owned(),
+            archived_at: Utc::now(),
+            vault_id: None,
+            vault_label: None,
+        })
+        .unwrap();
+
+    catalog
+        .replace_owned_games(
+            StoreKind::Steam,
+            &[
+                OwnedCloudGame {
+                    store: StoreKind::Steam,
+                    store_app_id: "620".to_owned(),
+                    title: "Portal 2".to_owned(),
+                    platform: Platform::Windows,
+                },
+                OwnedCloudGame {
+                    store: StoreKind::Steam,
+                    store_app_id: "400".to_owned(),
+                    title: "Portal".to_owned(),
+                    platform: Platform::Windows,
+                },
+            ],
+        )
+        .unwrap();
+
+    let unified = catalog.build_unified_library(&installed).unwrap();
+    assert_eq!(unified.len(), 4);
+
+    let dead_cells = unified.iter().find(|g| g.title == "Dead Cells").unwrap();
+    assert!(dead_cells.status.installed && dead_cells.status.archived_on_shelf);
+    assert!(!dead_cells.status.owned_cloud_only);
+
+    let hollow = unified.iter().find(|g| g.title == "Hollow Knight").unwrap();
+    assert!(!hollow.status.installed && hollow.status.archived_on_shelf);
+
+    let portal = unified.iter().find(|g| g.title == "Portal").unwrap();
+    assert!(!portal.status.installed && !portal.status.archived_on_shelf);
+    assert!(portal.status.owned_cloud_only);
+
+    let stats = catalog.compute_catalog_stats().unwrap();
+    assert_eq!(stats.archived_count, 2);
+    assert_eq!(stats.total_original_bytes, 7_020_000);
+    assert_eq!(stats.total_compressed_bytes, 4_012_000);
+    assert_eq!(stats.total_saved_bytes, 3_008_000);
+}
+
+#[test]
+fn persists_rich_metadata_and_attaches_to_unified_library() {
+    let dir = tempdir().unwrap();
+    let catalog = ColdShelfCatalog::open(&dir.path().join("catalog.sqlite")).unwrap();
+
+    let meta = GameRichMetadata {
+        game_key: "steam:620".to_owned(),
+        title: "Portal 2".to_owned(),
+        description: Some("First-person puzzle classic".to_owned()),
+        developer: Some("Valve".to_owned()),
+        publisher: Some("Valve".to_owned()),
+        franchise: Some("Portal".to_owned()),
+        canonical_id: None,
+        release_year: Some("2011".to_owned()),
+        genres: vec!["Action".to_owned(), "Puzzle".to_owned()],
+        cover_path: Some(PathBuf::from("cache/cover.jpg")),
+        cover_aspect: Some(CoverAspect::Portrait),
+        cover_width: Some(600),
+        cover_height: Some(900),
+        hero_path: Some(PathBuf::from("cache/hero.jpg")),
+        logo_path: Some(PathBuf::from("cache/logo.png")),
+        icon_path: None,
+        gallery_assets: vec![MediaAssetOption {
+            id: "steam-ss-1".to_owned(),
+            kind: crate::model::MediaAssetKind::Screenshot,
+            provider: "steam".to_owned(),
+            label: "Screenshot 1".to_owned(),
+            url: Some("https://cdn.example/ss1.jpg".to_owned()),
+            local_path: None,
+            width: Some(1920),
+            height: Some(1080),
+        }],
+        source: "steam_keyless".to_owned(),
+        match_confidence: Some(1.0),
+        user_locked: false,
+        schema_version: CURRENT_METADATA_SCHEMA_VERSION,
+        updated_at: Utc::now(),
+    };
+    catalog.upsert_game_metadata(&meta).unwrap();
+
+    let fetched = catalog.get_game_metadata("steam:620").unwrap().unwrap();
+    assert_eq!(fetched.developer.as_deref(), Some("Valve"));
+    assert_eq!(fetched.genres, vec!["Action", "Puzzle"]);
+    assert_eq!(fetched.gallery_assets.len(), 1);
+    assert_eq!(fetched.gallery_assets[0].id, "steam-ss-1");
+
+    let installed = vec![GameEntry {
+        title: "Portal 2".to_owned(),
+        store: StoreKind::Steam,
+        store_app_id: "620".to_owned(),
+        build_version: "142".to_owned(),
+        install_path: PathBuf::from("C:/Steam/Portal 2"),
+        install_dir_name: "Portal 2".to_owned(),
+        executable_rel_path: None,
+        size_bytes: 10_000,
+        platform: Platform::Windows,
+    }];
+    let unified = catalog.build_unified_library(&installed).unwrap();
+    let p2 = unified.first().unwrap();
+    assert_eq!(
+        p2.metadata.as_ref().and_then(|m| m.release_year.as_deref()),
+        Some("2011")
+    );
+}
+
+#[test]
+fn print_designs_crud_and_catalog_numbering_in_tempdir() {
+    let dir = tempdir().unwrap();
+    let catalog = ColdShelfCatalog::open(&dir.path().join("catalog.sqlite")).unwrap();
+
+    assert_eq!(catalog.next_catalog_number().unwrap(), "#001");
+
+    let now = Utc::now();
+    let record = SavedPrintDesign {
+        design_id: "design-1".to_owned(),
+        game_key: "steam:620".to_owned(),
+        game_title: "Portal 2".to_owned(),
+        template_kind: BoxArtTemplate::BlurayCase,
+        design_json: r#"{"title":"Portal 2"}"#.to_owned(),
+        pdf_path: Some(dir.path().join("ColdShelf_001_Portal_2_Bluray_A4.pdf")),
+        preview_thumb_path: None,
+        created_at: now,
+        updated_at: now,
+    };
+    catalog.upsert_print_design(&record).unwrap();
+    assert_eq!(catalog.next_catalog_number().unwrap(), "#002");
+
+    let fetched = catalog.get_print_design("design-1").unwrap().unwrap();
+    assert_eq!(fetched.game_title, "Portal 2");
+    assert_eq!(fetched.template_kind, BoxArtTemplate::BlurayCase);
+
+    let list = catalog.list_print_designs().unwrap();
+    assert_eq!(list.len(), 1);
+
+    assert!(catalog.delete_print_design("design-1").unwrap());
+    assert!(catalog.list_print_designs().unwrap().is_empty());
+}
+
+#[test]
+fn enables_wal_mode_and_invalidates_stale_unlocked_metadata_schema() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join("catalog.sqlite");
+    {
+        let catalog = ColdShelfCatalog::open(&db_path).unwrap();
+        let mode: String = catalog
+            .conn
+            .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(mode.to_ascii_lowercase(), "wal");
+
+        catalog
+            .upsert_game_metadata(&GameRichMetadata {
+                game_key: "epic:stale".to_owned(),
+                title: "Stale Game".to_owned(),
+                description: None,
+                developer: None,
+                publisher: None,
+                franchise: None,
+                canonical_id: None,
+                release_year: None,
+                genres: vec![],
+                cover_path: Some(PathBuf::from("stale/cover.jpg")),
+                cover_aspect: None,
+                cover_width: None,
+                cover_height: None,
+                hero_path: None,
+                logo_path: None,
+                icon_path: None,
+                gallery_assets: vec![],
+                source: "steam_keyless".to_owned(),
+                match_confidence: Some(0.4),
+                user_locked: false,
+                schema_version: 1,
+                updated_at: Utc::now(),
+            })
+            .unwrap();
+        catalog
+            .upsert_game_metadata(&GameRichMetadata {
+                game_key: "epic:locked".to_owned(),
+                title: "Locked Game".to_owned(),
+                description: None,
+                developer: None,
+                publisher: None,
+                franchise: None,
+                canonical_id: None,
+                release_year: None,
+                genres: vec![],
+                cover_path: Some(PathBuf::from("locked/cover.jpg")),
+                cover_aspect: Some(CoverAspect::Portrait),
+                cover_width: Some(600),
+                cover_height: Some(900),
+                hero_path: None,
+                logo_path: None,
+                icon_path: None,
+                gallery_assets: vec![],
+                source: "user_locked:steam".to_owned(),
+                match_confidence: Some(1.0),
+                user_locked: true,
+                schema_version: 1,
+                updated_at: Utc::now(),
+            })
+            .unwrap();
+    }
+
+    let reopened = ColdShelfCatalog::open(&db_path).unwrap();
+    assert!(reopened.get_game_metadata("epic:stale").unwrap().is_none());
+    let locked = reopened
+        .get_game_metadata("epic:locked")
+        .unwrap()
+        .expect("user_locked metadata must survive schema bump");
+    assert!(locked.user_locked);
+}
+
+#[test]
+fn persists_and_clears_dedup_exclusions_in_tempdir() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join("catalog.sqlite");
+    let catalog = ColdShelfCatalog::open(&db_path).unwrap();
+
+    assert!(catalog.list_dedup_exclusions().unwrap().is_empty());
+    catalog.add_dedup_exclusion("epic:delta-horizon").unwrap();
+    catalog.add_dedup_exclusion("gog:123456").unwrap();
+
+    let listed = catalog.list_dedup_exclusions().unwrap();
+    assert_eq!(
+        listed,
+        vec!["epic:delta-horizon".to_owned(), "gog:123456".to_owned()]
+    );
+
+    let cleared = catalog.clear_dedup_exclusions().unwrap();
+    assert_eq!(cleared, 2);
+    assert!(catalog.list_dedup_exclusions().unwrap().is_empty());
+}

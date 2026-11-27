@@ -15,12 +15,15 @@ import {
   confirmVolumeSwap,
   formatBytes,
   inspectColdShelfMedia,
+  IPC_EVENTS,
   listArchiveExtras,
   resolveRestoreTarget,
   startRestoreJob,
   subscribeEvent,
   type ArchiveManifest,
   type ExtraFileEntry,
+  type JobErrorPayload,
+  type JobFinishedPayload,
   type JobProgressEvent,
   type RestoreResult,
   type RestoreTargetSuggestion,
@@ -129,16 +132,16 @@ export function RestoreWizard({ initialSourcePath, onRestoreCompleted }: Restore
       }
     };
 
-    void register<JobProgressEvent>("coldshelf://restore-progress", (ev) => {
+    void register<JobProgressEvent>(IPC_EVENTS.RESTORE_PROGRESS, (ev) => {
       if (ev.jobId === activeJobId) setProgress(ev);
     });
-    void register<VolumeSwapEvent>("coldshelf://volume-swap-required", (ev) => {
+    void register<VolumeSwapEvent>(IPC_EVENTS.VOLUME_SWAP_REQUIRED, (ev) => {
       if (ev.jobId === activeJobId) {
         setSwapPrompt(ev);
         setSwapPathInput("");
       }
     });
-    void register<{ jobId: string; result: RestoreResult }>("coldshelf://job-finished", (ev) => {
+    void register<JobFinishedPayload<RestoreResult>>(IPC_EVENTS.JOB_FINISHED, (ev) => {
       if (ev.jobId === activeJobId) {
         setResult(ev.result);
         setSwapPrompt(null);
@@ -146,7 +149,7 @@ export function RestoreWizard({ initialSourcePath, onRestoreCompleted }: Restore
         onRestoreCompletedRef.current?.();
       }
     });
-    void register<{ jobId: string; error: string }>("coldshelf://job-error", (ev) => {
+    void register<JobErrorPayload>(IPC_EVENTS.JOB_ERROR, (ev) => {
       if (ev.jobId === activeJobId) {
         setError(ev.error);
         setSwapPrompt(null);

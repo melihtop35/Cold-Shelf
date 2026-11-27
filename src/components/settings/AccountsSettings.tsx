@@ -12,6 +12,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  IPC_EVENTS,
   isStoreArchivable,
   linkEpicAccount,
   linkGogAccount,
@@ -87,7 +88,7 @@ export function AccountsSettings({
   useEffect(() => {
     let mounted = true;
     const unlistenPromise = subscribeEvent<AccountAuthEventPayload>(
-      "coldshelf://account-auth-result",
+      IPC_EVENTS.ACCOUNT_AUTH_RESULT,
       (payload) => {
         if (!mounted) return;
         const {

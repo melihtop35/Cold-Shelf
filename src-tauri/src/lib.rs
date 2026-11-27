@@ -2,7 +2,7 @@ pub mod auth_webview;
 pub mod commands;
 pub mod diagnostics;
 pub mod state;
-mod watcher;
+pub mod watcher;
 
 use state::AppState;
 use tauri::Manager;

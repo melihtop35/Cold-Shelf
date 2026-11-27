@@ -1,0 +1,747 @@
+import type {
+  AppInfo,
+  AppSettings,
+  ArchiveManifest,
+  ArtworkBundle,
+  ArtworkSlot,
+  BestFitRecommendation,
+  BoxArtDesign,
+  BoxArtExportRequest,
+  BoxArtExportResult,
+  BoxArtPalette,
+  CachedMediaAssetDto,
+  CatalogStats,
+  DeleteShelfArchiveResult,
+  ExtraPreviewDto,
+  GameEntry,
+  GameRichMetadata,
+  GroupedGameEntry,
+  JobStartedDto,
+  LinkedAccountInfo,
+  ManualGameSpec,
+  MetadataSearchCandidate,
+  OAuthConfigUrls,
+  PrintCaseRequest,
+  PrintCaseResult,
+  QrMatrixDto,
+  RestoreTargetSuggestion,
+  SavedPrintDesign,
+  ShelfHealthReport,
+  ShelfRepairReport,
+  StorageDeviceDto,
+  StoreKind,
+  SyncBackPlan,
+  SyncBackResult,
+  UnifiedGameEntry,
+  VaultBundlePlan,
+  VaultSummary,
+  VerifyReport,
+} from "./generated/ipc-types";
+
+const DEFAULT_PRIORITY_ORDER: StoreKind[] = [
+  "gog",
+  "steam",
+  "epic",
+  "amazon",
+  "ea",
+  "ubisoft",
+  "xbox",
+  "playstation",
+  "manual",
+];
+
+let mockSettings: AppSettings = {
+  language: "en",
+  steamPaths: [],
+  gogPaths: [],
+  epicPaths: [],
+  amazonPaths: [],
+  eaPaths: [],
+  ubisoftPaths: [],
+  manualGames: [],
+  tempDir: "/tmp/coldshelf",
+  defaultCompressionLevel: 6,
+  linkedAccounts: [],
+  dynamicAmbientLighting: true,
+  uiSoundEffects: true,
+  printOutputDir: null,
+  hideDuplicates: true,
+  fuzzyDuplicateMatching: true,
+  storePriorityOrder: DEFAULT_PRIORITY_ORDER,
+};
+
+let mockDedupExclusions: string[] = [];
+
+const MOCK_UNIFIED_GAMES: UnifiedGameEntry[] = [
+  {
+    title: "Sample Title A (Preview)",
+    store: "steam",
+    storeAppId: "1001",
+    buildVersion: "1.0.0",
+    installPath: "/games/sample-title-a",
+    installDirName: "Sample Title A",
+    executableRelPath: "game-a",
+    sizeBytes: 12_345_678_901,
+    platform: "windows",
+    status: { installed: true, archivedOnShelf: true, ownedCloudOnly: false },
+    shelfArchives: [
+      {
+        archiveId: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+        store: "amazon",
+        storeAppId: "sample-b",
+        title: "Sample Title B (Preview)",
+        buildVersion: "1.0",
+        mediaLabel: "Removable USB (Preview)",
+        shelfId: "SHELF-001",
+        volumeCount: 1,
+        originalSizeBytes: 185_000_000,
+        compressedSizeBytes: 112_000_000,
+        archivePath: "/mnt/removable-drive/ColdShelf/sample-title-b",
+        archivedAt: "2026-11-26T12:00:00Z",
+      },
+    ],
+    installedGame: {
+      title: "Sample Title A (Preview)",
+      store: "steam",
+      storeAppId: "1001",
+      buildVersion: "1.0.0",
+      installPath: "/games/sample-title-a",
+      installDirName: "Sample Title A",
+      executableRelPath: "game-a",
+      sizeBytes: 12_345_678_901,
+      platform: "windows",
+    },
+    metadata: {
+      gameKey: "steam:1001",
+      title: "Sample Title A (Preview)",
+      description:
+        "Preview item rendered only when running outside the Tauri desktop shell.",
+      developer: "Studio Alpha",
+      publisher: "Publisher Alpha",
+      releaseYear: "2024",
+      genres: ["Action", "Puzzle"],
+      coverPath: null,
+      heroPath: null,
+      logoPath: null,
+      iconPath: null,
+      galleryAssets: [],
+      source: "preview",
+      matchConfidence: 1,
+      userLocked: false,
+      schemaVersion: 2,
+      updatedAt: "2026-11-26T12:00:00Z",
+    },
+  },
+  {
+    title: "Sample Title B (Preview)",
+    store: "amazon",
+    storeAppId: "sample-b",
+    buildVersion: "1.0",
+    installPath: "/games/sample-title-b",
+    installDirName: "Sample Title B",
+    executableRelPath: "game-b",
+    sizeBytes: 185_000_000,
+    platform: "windows",
+    status: { installed: true, archivedOnShelf: true, ownedCloudOnly: false },
+    shelfArchives: [
+      {
+        archiveId: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+        store: "amazon",
+        storeAppId: "sample-b",
+        title: "Sample Title B (Preview)",
+        buildVersion: "1.0",
+        mediaLabel: "Removable USB (Preview)",
+        shelfId: "SHELF-001",
+        volumeCount: 1,
+        originalSizeBytes: 185_000_000,
+        compressedSizeBytes: 112_000_000,
+        archivePath: "/mnt/removable-drive/ColdShelf/sample-title-b",
+        archivedAt: "2026-11-26T12:00:00Z",
+      },
+    ],
+    installedGame: {
+      title: "Sample Title B (Preview)",
+      store: "amazon",
+      storeAppId: "sample-b",
+      buildVersion: "1.0",
+      installPath: "/games/sample-title-b",
+      installDirName: "Sample Title B",
+      executableRelPath: "game-b",
+      sizeBytes: 185_000_000,
+      platform: "windows",
+    },
+  },
+];
+
+export const mockIpc = {
+  getAppInfo(): AppInfo {
+    return {
+      name: "ColdShelf",
+      version: "0.1.0",
+      coreVersion: "0.1.0",
+      specVersion: "1.0",
+      platform: navigator.userAgent.toLowerCase().includes("linux")
+        ? "linux"
+        : "windows",
+    };
+  },
+
+  getSettings(): AppSettings {
+    return mockSettings;
+  },
+
+  saveSettings(settings: AppSettings): AppSettings {
+    mockSettings = settings;
+    return settings;
+  },
+
+  getUnifiedLibrary(): UnifiedGameEntry[] {
+    return MOCK_UNIFIED_GAMES;
+  },
+
+  getGroupedLibrary(): GroupedGameEntry[] {
+    return MOCK_UNIFIED_GAMES.map((entry) => {
+      const key = `${entry.store}:${entry.storeAppId}`;
+      const status = entry.status.installed
+        ? "installed"
+        : entry.status.archivedOnShelf
+          ? "archived_on_shelf"
+          : "owned_cloud_only";
+      return {
+        groupId: key,
+        primary: entry,
+        copies: [entry],
+        storeBadges: [
+          { store: entry.store, gameKey: key, status, isPrimary: true },
+        ],
+        hasInstalledCopy: entry.status.installed,
+        hasArchivedCopy: entry.status.archivedOnShelf,
+      };
+    });
+  },
+
+  unmergeDuplicateCopy(gameKey: string): string[] {
+    if (!mockDedupExclusions.includes(gameKey)) {
+      mockDedupExclusions = [...mockDedupExclusions, gameKey].sort();
+    }
+    return mockDedupExclusions;
+  },
+
+  resetDedupExclusions(): number {
+    const count = mockDedupExclusions.length;
+    mockDedupExclusions = [];
+    return count;
+  },
+
+  listDedupExclusions(): string[] {
+    return mockDedupExclusions;
+  },
+
+  addManualGame(spec: ManualGameSpec): GameEntry {
+    return {
+      title: spec.title,
+      store: "manual",
+      storeAppId: `manual-${spec.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+      buildVersion: spec.versionTag || "1.0",
+      installPath: spec.installPath,
+      installDirName: spec.title,
+      executableRelPath: spec.executableRelPath,
+      sizeBytes: 512 * 1024 * 1024,
+      platform: "windows",
+    };
+  },
+
+  listStorageDevices(): StorageDeviceDto[] {
+    return [
+      {
+        mountPath: "/mnt/system-nvme",
+        label: "System Fixed (Preview)",
+        fileSystem: "NTFS",
+        busType: "nvme",
+        osDriveType: "fixed",
+        isRemovableMedia: false,
+        partitionClass: "standard_data",
+        freeBytes: 900_000_000_000,
+        totalBytes: 2_000_000_000_000,
+        eligibility: "blocked_internal_fixed",
+        eligibilityReason:
+          "Internal fixed drive (Nvme) — cannot be used for Cold Storage",
+        manifest: null,
+        vault: null,
+      },
+      {
+        mountPath: "/mnt/removable-drive",
+        label: "USB-128GB (Preview)",
+        fileSystem: "exFAT",
+        busType: "usb",
+        osDriveType: "removable",
+        isRemovableMedia: true,
+        partitionClass: "standard_data",
+        freeBytes: 120_000_000_000,
+        totalBytes: 124_000_000_000,
+        eligibility: "eligible_removable",
+        eligibilityReason: "Eligible external removable storage (Usb)",
+        manifest: null,
+        vault: null,
+      },
+    ];
+  },
+
+  recommendBestFit(): BestFitRecommendation {
+    const volumes = mockIpc.listStorageDevices();
+    return {
+      advisor: {
+        originalBytes: 12_345_678_901,
+        fileCount: 1482,
+        estimatedCompressedBytes: 7_500_000_000,
+        estimatedRatio: 0.607,
+        recommendations: [
+          {
+            preset: "single_drive",
+            label: "16 GB USB / MicroSD",
+            unitsRequired: 1,
+            fitsComfortably: true,
+            isOptical: false,
+          },
+          {
+            preset: "dvd9",
+            label: "DVD-R DL (8.5 GB)",
+            unitsRequired: 1,
+            fitsComfortably: true,
+            isOptical: true,
+          },
+        ],
+        isMostlyIncompressible: false,
+      },
+      requiredBytesWithMargin: 7_875_000_000,
+      recommendedMountPath: volumes[1]?.mountPath ?? null,
+      recommendedLabel: volumes[1]?.label ?? null,
+      fallbackReason: null,
+      candidates: volumes.map((volume, idx) => ({
+        volume,
+        fitsSingleMedium: idx === 1,
+        isRecommendedBestFit: idx === 1,
+        remainingAfterArchiveBytes:
+          idx === 1 ? volume.freeBytes - 7_875_000_000 : null,
+      })),
+    };
+  },
+
+  inspectColdShelfMedia(): ArchiveManifest {
+    return {
+      spec_version: "1.0",
+      archive_id: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+      created_at: new Date().toISOString(),
+      created_by: "coldshelf-core/0.1.0",
+      game: {
+        title: "Sample Title A (Preview)",
+        store: "steam",
+        store_app_id: "1001",
+        build_version: "1.0.0",
+        executable_rel_path: "game-a",
+        original_install_dir: "Sample Title A",
+        platform: "windows",
+      },
+      archive: {
+        original_size_bytes: 12_345_678_901,
+        compressed_size_bytes: 7_516_192_768,
+        file_count: 1482,
+        compression_algo: "zstd",
+        compression_level: 6,
+        checksum_algo: "blake3",
+        stream_blake3: "0".repeat(64),
+        read_only: true,
+      },
+      volume: {
+        index: 1,
+        total: 1,
+        media_preset: "single_drive",
+        chunks: [
+          {
+            path: "payload/data.tar.zst",
+            size_bytes: 7_516_192_768,
+            blake3: "a".repeat(64),
+          },
+        ],
+      },
+      store_manifest: {
+        format: "steam_acf",
+        snapshot_files: [],
+        metadata: {},
+      },
+    };
+  },
+
+  verifyArchive(): VerifyReport {
+    return {
+      archiveId: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+      gameTitle: "Sample Title A (Preview)",
+      volumeCount: 1,
+      verifiedChunks: 1,
+      verifiedFiles: 1482,
+      streamBlake3Valid: true,
+    };
+  },
+
+  startArchiveJob(): JobStartedDto {
+    return { jobId: "preview-archive-job" };
+  },
+
+  startRestoreJob(): JobStartedDto {
+    return { jobId: "preview-restore-job" };
+  },
+
+  getOAuthUrls(): OAuthConfigUrls {
+    return {
+      gogAuthUrl: "https://auth.gog.com/",
+      epicAuthUrl: "https://www.epicgames.com/id/login",
+    };
+  },
+
+  syncSingleAccount(store: StoreKind): LinkedAccountInfo {
+    return {
+      store,
+      linked: true,
+      accountLabel: `${store.toUpperCase()} Account`,
+      lastSyncedAt: new Date().toISOString(),
+      ownedCount: 0,
+      authMode: "webview_session",
+      statusNote: null,
+    };
+  },
+
+  fetchGameArtwork(title: string): ArtworkBundle {
+    return {
+      gameTitle: title,
+      source: "none",
+      coverPath: null,
+      gridPath: null,
+      heroPath: null,
+      logoPath: null,
+      notes: [],
+    };
+  },
+
+  generateCasePdf(request: PrintCaseRequest): PrintCaseResult {
+    return {
+      outputPdfPath: request.outputPdfPath,
+      template: request.template,
+      pageWidthMm: 297,
+      pageHeightMm: 210,
+      bytesWritten: 2048,
+      embeddedCoverImage: Boolean(request.coverImagePath),
+    };
+  },
+
+  extractBoxArtPalette(): BoxArtPalette {
+    return {
+      surface: "#090A0D",
+      surfaceAlt: "#12151C",
+      accent: "#F59E0B",
+      textPrimary: "#F3F5F8",
+      textMuted: "#9CA3AF",
+      badgeBg: "#F59E0B",
+      badgeText: "#090A0D",
+    };
+  },
+
+  generateQrMatrix(): QrMatrixDto {
+    return { side: 5, modules: Array(25).fill(false) };
+  },
+
+  savePrintDesign(design: BoxArtDesign, pdfPath?: string | null): SavedPrintDesign {
+    const now = new Date().toISOString();
+    return {
+      designId: design.designId ?? "preview-design-1",
+      gameKey: design.gameKey,
+      gameTitle: design.title,
+      templateKind: design.template,
+      designJson: JSON.stringify(design),
+      pdfPath: pdfPath ?? null,
+      previewThumbPath: design.coverImagePath ?? null,
+      createdAt: now,
+      updatedAt: now,
+    };
+  },
+
+  exportBoxArtPdf(request: BoxArtExportRequest): BoxArtExportResult {
+    return {
+      designId: request.design.designId ?? "preview-design-1",
+      outputPdfPath:
+        request.outputPdfPath ??
+        `${request.outputDir ?? "Documents/ColdShelf/PrintStudio"}/ColdShelf_001_Preview_Bluray_A4.pdf`,
+      template: request.design.template,
+      pageWidthMm: 297,
+      pageHeightMm: 210,
+      bytesWritten: 24_576,
+      embeddedCoverImage: Boolean(request.design.coverImagePath),
+      embeddedHeroImage: Boolean(request.design.heroImagePath),
+      embeddedLogoImage: Boolean(request.design.logoImagePath),
+    };
+  },
+
+  resolveSingleGameMetadata(
+    title: string,
+    store: StoreKind,
+    storeAppId: string,
+  ): GameRichMetadata {
+    return {
+      gameKey: `${store}:${storeAppId}`,
+      title,
+      description: null,
+      developer: null,
+      publisher: null,
+      franchise: null,
+      releaseYear: null,
+      genres: [],
+      coverPath: null,
+      heroPath: null,
+      logoPath: null,
+      iconPath: null,
+      galleryAssets: [],
+      source: "preview",
+      matchConfidence: 1,
+      userLocked: false,
+      schemaVersion: 2,
+      updatedAt: new Date().toISOString(),
+    };
+  },
+
+  previewSyncBack(
+    installedDir: string,
+    archiveVol1Dir: string,
+    liveBuildVersion?: string,
+  ): SyncBackPlan {
+    return {
+      archiveId: "preview-id",
+      gameTitle: "Preview Game",
+      installedDir,
+      archiveVol1Dir,
+      addedFiles: [],
+      modifiedFiles: [],
+      deletedFiles: [],
+      unchangedCount: 0,
+      archiveBuildVersion: "1.0",
+      liveBuildVersion: liveBuildVersion ?? "1.0",
+    };
+  },
+
+  runSyncBack(archiveVol1Dir: string): SyncBackResult {
+    return {
+      archiveId: "preview-id",
+      archiveVol1Dir,
+      addedCount: 0,
+      modifiedCount: 0,
+      deletedCount: 0,
+      newCompressedSizeBytes: 0,
+      parityRegenerated: false,
+    };
+  },
+
+  scanShelfHealth(volumeDir: string): ShelfHealthReport {
+    return {
+      volumeDir,
+      status: "no_parity_data",
+      redundancyPct: 0,
+      totalDataShards: 0,
+      totalParityShards: 0,
+      damagedDataShards: [],
+      damagedParityShards: [],
+      damagedFiles: [],
+      message: "Preview mode",
+    };
+  },
+
+  repairShelfVolume(volumeDir: string): ShelfRepairReport {
+    return {
+      volumeDir,
+      repaired: false,
+      repairedDataShards: 0,
+      repairedParityShards: 0,
+      finalStatus: "no_parity_data",
+      message: "Preview mode",
+    };
+  },
+
+  getCatalogStats(): CatalogStats {
+    return {
+      archivedCount: 0,
+      totalOriginalBytes: 0,
+      totalCompressedBytes: 0,
+      totalSavedBytes: 0,
+      verifiedOrParityCount: 0,
+      healthPct: 100,
+    };
+  },
+
+  readArchiveExtraPreview(relativePath: string): ExtraPreviewDto {
+    return {
+      relativePath,
+      mimeType: "text/plain; charset=utf-8",
+      sizeBytes: 0,
+      textContent: "",
+      dataUrl: null,
+    };
+  },
+
+  planVaultBundles(
+    targetMountPath: string,
+    anchorGameKey: string | null,
+  ): VaultBundlePlan {
+    return {
+      targetMountPath,
+      targetLabel: "Preview USB",
+      availableFreeBytes: 120_000_000_000,
+      anchorGameKey,
+      scenarios: [],
+      allFittingCandidates: [],
+    };
+  },
+
+  startVaultArchiveJob(): JobStartedDto {
+    return { jobId: "preview-vault-job" };
+  },
+
+  inspectColdShelfVault(path: string): VaultSummary {
+    return {
+      vaultId: "preview-vault",
+      vaultLabel: "Preview Vault",
+      rootPath: path,
+      gameCount: 0,
+      totalOriginalBytes: 0,
+      totalCompressedBytes: 0,
+      games: [],
+    };
+  },
+
+  applyMetadataMatch(
+    gameKey: string,
+    candidate: MetadataSearchCandidate,
+  ): GameRichMetadata {
+    return {
+      gameKey,
+      title: candidate.title,
+      description: candidate.description,
+      developer: candidate.developer,
+      publisher: candidate.publisher,
+      franchise: null,
+      releaseYear: candidate.releaseYear,
+      genres: candidate.genres,
+      coverPath: null,
+      heroPath: null,
+      logoPath: null,
+      iconPath: null,
+      galleryAssets: [],
+      source: `user_locked:${candidate.provider}`,
+      matchConfidence: candidate.confidence,
+      userLocked: true,
+      schemaVersion: 2,
+      updatedAt: new Date().toISOString(),
+    };
+  },
+
+  resolveRestoreTarget(
+    store: StoreKind,
+    originalInstallDir: string,
+    gameTitle: string,
+  ): RestoreTargetSuggestion {
+    const folderName =
+      originalInstallDir.split(/[\\/]/).filter(Boolean).pop() ||
+      gameTitle ||
+      "RestoredGame";
+    const root =
+      store === "steam"
+        ? "D:\\SteamLibrary"
+        : `D:\\${store.toUpperCase()}Games`;
+    const recommendedDir =
+      store === "steam"
+        ? `${root}\\steamapps\\common\\${folderName}`
+        : `${root}\\${folderName}`;
+    return {
+      store,
+      gameFolderName: folderName,
+      recommendedDir,
+      candidates: [
+        {
+          libraryRoot: root,
+          suggestedGameDir: recommendedDir,
+          source: store === "steam" ? "steam_vdf" : "fixed_drive_scan",
+          exists: true,
+          freeBytes: 256_000_000_000,
+          isRecommended: true,
+        },
+      ],
+      reason: "store_library_found",
+    };
+  },
+
+  setGameArtworkSlot(
+    gameKey: string,
+    slot: ArtworkSlot,
+    localPath: string,
+  ): GameRichMetadata {
+    return {
+      gameKey,
+      title: gameKey,
+      description: null,
+      developer: null,
+      publisher: null,
+      franchise: null,
+      canonicalId: null,
+      releaseYear: null,
+      genres: [],
+      coverPath: slot === "cover" ? localPath : null,
+      coverAspect: null,
+      coverWidth: null,
+      coverHeight: null,
+      heroPath: slot === "hero" ? localPath : null,
+      logoPath: slot === "logo" ? localPath : null,
+      iconPath: slot === "icon" ? localPath : null,
+      galleryAssets: [],
+      source: "user_custom_artwork",
+      matchConfidence: 1,
+      userLocked: true,
+      schemaVersion: 4,
+      updatedAt: new Date().toISOString(),
+    };
+  },
+
+  deleteShelfArchive(
+    archiveId: string,
+    deleteFilesOnStorage: boolean,
+  ): DeleteShelfArchiveResult {
+    return {
+      archiveId,
+      removedFromCatalog: true,
+      deletedFromStorage: deleteFilesOnStorage,
+      storageWasOffline: false,
+      deletedPaths: [],
+      updatedVault: false,
+    };
+  },
+
+  deleteArchiveFromStorage(
+    archivePath: string,
+    archiveId?: string | null,
+  ): DeleteShelfArchiveResult {
+    return {
+      archiveId: archiveId ?? "",
+      removedFromCatalog: true,
+      deletedFromStorage: true,
+      storageWasOffline: false,
+      deletedPaths: [archivePath],
+      updatedVault: false,
+    };
+  },
+
+  cacheRemoteMediaAsset(url: string): CachedMediaAssetDto {
+    return { localPath: url, dataUrl: url };
+  },
+
+  saveUploadedMediaAsset(
+    fileName: string,
+    base64Data: string,
+  ): CachedMediaAssetDto {
+    return { localPath: `uploaded:${fileName}`, dataUrl: base64Data };
+  },
+};

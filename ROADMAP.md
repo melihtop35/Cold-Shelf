@@ -203,6 +203,24 @@
 - [x] **2.12.D Verification Gates & Progress Log:**
   - [x] Pass Rust dedup/sequel-guard/exclusion tests (`tempfile::tempdir()` only), Vitest UI tests, `npm run typecheck`, `npm test`, `npm run build`, `cargo test --workspace -j 1`, and `cargo clippy --workspace --all-targets -- -D warnings`, then log results in `PROGRESS.md`.
 
+### Phase 2.13 — Post-Beta Modular Refactoring, Strict `ts-rs` IPC Unification & `SPEC.md` Synchronization
+- [x] **2.13.A Decompose Bloated Rust & Frontend Modules (`coldshelf-core`, `src-tauri`, `src/`):**
+  - [x] Split `crates/coldshelf-core/src/metadata/` (`mod.rs`, `providers.rs`, `providers_extended.rs`) into focused submodules (`types.rs`, `steam_local.rs`, `artwork_io.rs`, `pipeline.rs`, `tests.rs`, `providers/{mod,steam,gog,epic,xbox,open_sources}.rs`) preserving all public re-exports.
+  - [x] Convert `crates/coldshelf-core/src/print_studio/pdf_vector.rs` into `crates/coldshelf-core/src/print_studio/pdf/` (`mod.rs`, `fonts.rs`, `primitives.rs`, `panels.rs`, `wrap_case.rs`, `cd_jewel.rs`, `game_card.rs`, `papercraft.rs`, `sticker_sheet.rs`).
+  - [x] Split `crates/coldshelf-core/src/catalog/mod.rs` into focused repositories (`mod.rs`, `games.rs`, `metadata_repo.rs`, `print_designs.rs`, `dedup_repo.rs`, `tests.rs`) alongside `shelf_sync.rs`.
+  - [x] Convert `src-tauri/src/auth_webview.rs` into `src-tauri/src/auth_webview/` (`mod.rs`, `window.rs`, `steam.rs`, `oauth_stores.rs`).
+  - [x] Split `src/components/print-studio/BoxArtSvgCanvas.tsx` into `src/components/print-studio/canvas/` with thin re-export.
+  - [x] Split `src/components/print-studio/CustomizationInspector.tsx` into `src/components/print-studio/inspector/` with thin re-export.
+  - [x] Split `src/components/LibraryView.tsx` into `src/components/library/` with thin re-export.
+- [x] **2.13.B Strict Rust <-> TypeScript IPC Type Unification (`ts-rs` & `src/types/ipc.ts`):**
+  - [x] Derive `ts_rs::TS` on all remaining Rust IPC structs/enums (`JobStartedDto`, `JobFinishedPayload`, `JobErrorPayload`, `MediaRemovedPayload`, `ArtworkSlot`) and register in `src-tauri/tests/ipc_contract.rs`.
+  - [x] Regenerate `src/types/generated/ipc-types.ts` and slim `src/types/ipc.ts` down to generated re-exports, frontend-only helpers/constants (`IPC_EVENTS`), and typed `invoke`/`subscribeEvent` wrappers (moving preview mocks to `src/types/ipcMocks.ts`).
+- [x] **2.13.C Synchronize `SPEC.md` & Architecture Documentation:**
+  - [x] Audit `manifest.rs`, `model.rs`, `archive/mod.rs`, `vault/mod.rs`, `parity/mod.rs`, `syncback/mod.rs`, `iso/`, `restore/`, `advisor/mod.rs`, and `print_studio/` and sync `SPEC.md` with ground-truth schemas and rules.
+  - [x] Update `ARCHITECTURE.md` and log refactoring sizes, IPC diff, and `SPEC.md` diff summary in `PROGRESS.md`.
+- [x] **2.13.D Verification Gates:**
+  - [x] Pass `cargo test -p coldshelf-app --test ipc_contract` (no `UPDATE_TS_BINDINGS`), `cargo test --workspace -j 1`, `cargo clippy --workspace --all-targets -- -D warnings`, `npm run typecheck`, `npm test`, `npm run build`, and confirm zero changes under `.github/workflows/`.
+
 ---
 
 ## Phase 3 — Hardware Ecosystem & Direct Optical Burning *(DO NOT IMPLEMENT YET)*

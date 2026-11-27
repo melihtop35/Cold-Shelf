@@ -1,0 +1,119 @@
+import { Image as ImageIcon, Palette, Sparkles, Type, Wand2 } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import {
+  ArtworkFramingControls,
+  MediaGalleryControls,
+} from "./ArtworkFramingControls";
+import { LayoutTogglesControls } from "./LayoutTogglesControls";
+import { TemplatePaletteControls } from "./TemplatePaletteControls";
+import { TextAndTelemetryControls } from "./TextAndTelemetryControls";
+import type { CustomizationInspectorProps } from "./types";
+
+const INSPECTOR_TABS = [
+  ["style", Palette],
+  ["images", ImageIcon],
+  ["gallery", Sparkles],
+  ["details", Type],
+] as const;
+
+export function CustomizationInspector({
+  design,
+  activeTab,
+  onChangeTab,
+  activeSlot,
+  onSelectSlot,
+  slotUrls,
+  galleryAssets,
+  galleryLoading,
+  onRefreshGallery,
+  onPickGalleryAsset,
+  onImportImageUrl,
+  onUploadImageToSlot,
+  onApplyToDigitalShelf,
+  onChangeDesign,
+  onSelectPaletteMode,
+  onAutoDesignReset,
+}: CustomizationInspectorProps) {
+  const { t } = useTranslation();
+
+  return (
+    <aside className="flex flex-col gap-3 rounded-md border border-white/[0.08] bg-[#111318] p-3.5 lg:max-h-[780px]">
+      <button
+        type="button"
+        onClick={onAutoDesignReset}
+        className="inline-flex items-center justify-center gap-2 rounded-sm border border-amber-500/50 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-300 hover:bg-amber-500 hover:text-zinc-950"
+      >
+        <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
+        {t("views.print.autoDesignReset")}
+      </button>
+
+      {/* 4-Tab Inspector Switcher */}
+      <div className="grid grid-cols-4 gap-1 rounded-sm border border-white/[0.08] bg-[#090A0D] p-1">
+        {INSPECTOR_TABS.map(([tabId, Icon]) => (
+          <button
+            key={tabId}
+            type="button"
+            onClick={() => onChangeTab(tabId)}
+            className={`flex flex-col items-center justify-center gap-0.5 rounded-sm px-1.5 py-1.5 text-[10px] font-semibold transition-colors ${
+              activeTab === tabId
+                ? "bg-amber-500 text-zinc-950"
+                : "text-zinc-400 hover:text-white"
+            }`}
+          >
+            <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="truncate">{t(`views.print.inspectorTabs.${tabId}`)}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* Scrollable Tab Content */}
+      <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain pr-0.5">
+        {activeTab === "style" && (
+          <TemplatePaletteControls
+            design={design}
+            onChangeDesign={onChangeDesign}
+            onSelectPaletteMode={onSelectPaletteMode}
+          />
+        )}
+
+        {activeTab === "images" && (
+          <ArtworkFramingControls
+            design={design}
+            activeSlot={activeSlot}
+            onSelectSlot={onSelectSlot}
+            slotUrls={slotUrls}
+            onChangeTab={onChangeTab}
+            onImportImageUrl={onImportImageUrl}
+            onUploadImageToSlot={onUploadImageToSlot}
+            onChangeDesign={onChangeDesign}
+          />
+        )}
+
+        {activeTab === "gallery" && (
+          <MediaGalleryControls
+            activeSlot={activeSlot}
+            slotUrls={slotUrls}
+            galleryAssets={galleryAssets}
+            galleryLoading={galleryLoading}
+            onRefreshGallery={onRefreshGallery}
+            onPickGalleryAsset={onPickGalleryAsset}
+            onApplyToDigitalShelf={onApplyToDigitalShelf}
+          />
+        )}
+
+        {activeTab === "details" && (
+          <>
+            <TextAndTelemetryControls
+              design={design}
+              onChangeDesign={onChangeDesign}
+            />
+            <LayoutTogglesControls
+              design={design}
+              onChangeDesign={onChangeDesign}
+            />
+          </>
+        )}
+      </div>
+    </aside>
+  );
+}
