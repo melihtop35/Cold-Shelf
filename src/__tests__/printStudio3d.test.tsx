@@ -15,19 +15,24 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 import { BoxArt3DViewer } from "../components/print-studio/BoxArt3DViewer";
+import { TemplatePaletteControls } from "../components/print-studio/inspector/TemplatePaletteControls";
 import { PrintStudioView } from "../components/print-studio/PrintStudioView";
 import {
   computeSlotImageRect,
   serializeSceneToSvgString,
 } from "../components/print-studio/boxArtTextureRenderer";
 import { SceneSvgRenderer } from "../components/print-studio/canvas/SceneSvgRenderer";
+import { BoxArtSvgCanvas } from "../components/print-studio/canvas/BoxArtSvgCanvas";
 import { applyLightingPresetToScene, LIGHTING_PRESETS } from "../components/print-studio/lightingPresets";
-import { buildPhysicalModelForDesign } from "../components/print-studio/physicalModels3d";
+import { buildPhysicalModelForDesign, buildPrintableCaseModel } from "../components/print-studio/physicalModels3d";
 import { buildAutoDesign, DEFAULT_IMAGE_TRANSFORM } from "../components/print-studio/templates";
+import { papercraftLayout } from "../components/print-studio/papercraftLayout";
 import {
   IpcBridgeUnavailableError,
+  PHYSICAL_SPECS,
   saveStudioSnapshotPng,
   type BoxArtScene,
+  type PrintableCase,
   type UnifiedGameEntry,
 } from "../types/ipc";
 
@@ -80,6 +85,139 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
   afterEach(() => {
     delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
     cleanup();
+  });
+
+  it.each(["bluray_case", "dvd_case", "cd_jewel"] as const)(
+    "shows a 120 mm optical disc in the %s preview",
+    (template) => {
+      const makeTex = () => new THREE.CanvasTexture(document.createElement("canvas"));
+      const textures = {
+        front: makeTex(), back: makeTex(), spine: makeTex(),
+        disc: makeTex(), tray: makeTex(), stickerSheet: makeTex(),
+      };
+      const design = buildAutoDesign(SAMPLE_GAME, "#005", template);
+      design.mediaHolder = "optical_disc";
+      const handle = buildPhysicalModelForDesign(design, textures);
+      handle.group.updateMatrixWorld(true);
+      const disc = handle.group.getObjectByName("optical-disc");
+      expect(disc).toBeTruthy();
+      const bounds = new THREE.Box3().setFromObject(disc!);
+      expect(bounds.max.x - bounds.min.x).toBeCloseTo(120 * 0.02, 5);
+      expect(bounds.max.y - bounds.min.y).toBeCloseTo(120 * 0.02, 5);
+      handle.dispose();
+      Object.values(textures).forEach((texture) => texture.dispose());
+    },
+  );
+
+  it("uses the supplied printable parts and hinge in both case previews", () => {
+    const makeTex = () => new THREE.CanvasTexture(document.createElement("canvas"));
+    const textures = {
+      front: makeTex(), back: makeTex(), spine: makeTex(),
+      disc: makeTex(), tray: makeTex(), stickerSheet: makeTex(),
+    };
+    const design = buildAutoDesign(SAMPLE_GAME, "#005", "dvd_case");
+    design.mediaHolder = "optical_disc";
+    const part: Omit<PrintableCase["parts"][number], "name"> = {
+      verticesMm: [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+      triangles: [[0, 1, 2]],
+      assemblyTransform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+    };
+    const printable: PrintableCase = {
+      parts: [{ ...part, name: "body" }, { ...part, name: "lid" }],
+      outerDepthMm: 14,
+      hingeOriginMm: [-3.45, 0, 5],
+    };
+    const print = buildPrintableCaseModel(design, printable, textures, false);
+    const art = buildPrintableCaseModel(design, printable, textures, true);
+    expect(print.group.getObjectByName("printable-body")).toBeTruthy();
+    const lid = print.group.getObjectByName("printable-lid")!;
+    expect(lid.parent!.position.toArray()).toEqual([-3.45, 0, 5]);
+    expect(print.group.getObjectByName("optical-disc")).toBeUndefined();
+    expect(art.group.getObjectByName("optical-disc")).toBeTruthy();
+    print.updateAnimation(1, { openAngleDeg: 90, discPopped: false, isFlipped: false, foldProgress: 0, appliedStickers: false });
+    expect(lid.parent!.rotation.y).toBeCloseTo(-Math.PI / 2);
+    print.dispose();
+    art.dispose();
+    Object.values(textures).forEach((texture) => texture.dispose());
+  });
+
+  it("places CD media on the separate printable tray", () => {
+    const makeTex = () => new THREE.CanvasTexture(document.createElement("canvas"));
+    const textures = {
+      front: makeTex(), back: makeTex(), spine: makeTex(),
+      disc: makeTex(), tray: makeTex(), stickerSheet: makeTex(),
+    };
+    const design = buildAutoDesign(SAMPLE_GAME, "#005", "cd_jewel");
+    const part: Omit<PrintableCase["parts"][number], "name"> = {
+      verticesMm: [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+      triangles: [[0, 1, 2]],
+      assemblyTransform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 2.5, 3, 2.4, 1],
+    };
+    const printable: PrintableCase = {
+      parts: [{ ...part, name: "body" }, { ...part, name: "lid" }, { ...part, name: "tray" }],
+      outerDepthMm: 10.4,
+      hingeOriginMm: [-3.45, 0, 4.4],
+    };
+    const handle = buildPrintableCaseModel(design, printable, textures, true);
+    expect(handle.group.getObjectByName("printable-tray")).toBeTruthy();
+    expect(handle.group.getObjectByName("optical-disc")!.position.z).toBeCloseTo(4.6);
+    handle.dispose();
+    Object.values(textures).forEach((texture) => texture.dispose());
+  });
+
+  it("models the pocket card as two adjacent folded sheet layers", () => {
+    const makeTex = () => new THREE.CanvasTexture(document.createElement("canvas"));
+    const textures = {
+      front: makeTex(), back: makeTex(), spine: makeTex(),
+      disc: makeTex(), tray: makeTex(), stickerSheet: makeTex(),
+    };
+    const design = buildAutoDesign(SAMPLE_GAME, "#005", "game_card");
+    design.cardstockThicknessMm = 0.8;
+    const handle = buildPhysicalModelForDesign(design, textures);
+    handle.group.updateMatrixWorld(true);
+    const front = handle.group.getObjectByName("card-front-layer");
+    const back = handle.group.getObjectByName("card-back-layer");
+    expect(front).toBeTruthy();
+    expect(back).toBeTruthy();
+    const frontBox = new THREE.Box3().setFromObject(front!);
+    const backBox = new THREE.Box3().setFromObject(back!);
+    const thickness = design.cardstockThicknessMm * 0.02 * 1.6;
+    expect(frontBox.max.z - frontBox.min.z).toBeCloseTo(thickness, 6);
+    expect(backBox.max.z - backBox.min.z).toBeCloseTo(thickness, 6);
+    expect(frontBox.min.z).toBeCloseTo(backBox.max.z, 6);
+    expect(frontBox.max.x - frontBox.min.x).toBeCloseTo(
+      PHYSICAL_SPECS.gameCard.widthMm * 0.02 * 1.6, 6,
+    );
+    handle.dispose();
+    Object.values(textures).forEach((texture) => texture.dispose());
+  });
+
+  it("explains the one-piece card and allows choosing its sheet thickness", async () => {
+    const design = buildAutoDesign(SAMPLE_GAME, "#005", "game_card");
+    const onChangeDesign = vi.fn();
+    render(
+      <TemplatePaletteControls
+        design={design}
+        onChangeDesign={onChangeDesign}
+        onSelectPaletteMode={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/cut the card as one piece/i)).toBeTruthy();
+    const slider = screen.getByRole("slider", { name: /material thickness/i });
+    fireEvent.change(slider, { target: { value: "0.8" } });
+    expect(onChangeDesign).toHaveBeenCalledWith({ cardstockThicknessMm: 0.8 });
+  });
+
+  it("explains how to assemble the book sleeve and protect the media", () => {
+    render(
+      <TemplatePaletteControls
+        design={buildAutoDesign(SAMPLE_GAME, "#005", "papercraft_insert")}
+        onChangeDesign={vi.fn()}
+        onSelectPaletteMode={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("alert").textContent).toMatch(/insert the tab into the slit/i);
+    expect(screen.getByRole("alert").textContent).toMatch(/separate soft sleeve/i);
   });
 
   it("applyLightingPresetToScene produces distinct light colors, intensities, and exposures across Studio, Warm Shelf, and Cold Vault", () => {
@@ -178,12 +316,15 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
           const req = (args as { request: { design: { mediaHolder: string; usbCradle: { bodyWidthMm: number } }; mode: string } }).request;
           return {
             outputStlPath: "C:\\Users\\Test\\Documents\\ColdShelf\\PrintStudio\\Models3D\\ColdShelf_004_Bluray_ModularUSB_24x8x45mm.stl",
+            outputStlPaths: ["C:\\Models\\body.stl", "C:\\Models\\lid.stl"],
+            output3mfPath: "C:\\Models\\case.3mf",
+            outerDepthMm: 14.0,
             template: "bluray_case",
             mode: req.mode,
             mediaHolder: req.design.mediaHolder,
             triangleCount: 2468,
             bytesWritten: 123484,
-            bboxWidthMm: 274.0,
+            bboxWidthMm: 142.0,
             bboxDepthMm: 171.0,
             bboxHeightMm: 7.0,
             minZMm: 0.0,
@@ -233,8 +374,12 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
     });
 
     expect(
-      await screen.findByText(/Bounding Box: 274\.0 × 171\.0 × 7\.0 mm · Triangles: 2468/i),
+      await screen.findByText(/Bounding Box: 142\.0 × 171\.0 × 7\.0 mm · Triangles: 2468/i),
     ).toBeTruthy();
+    const saved = await screen.findByText(/STL parts and 3MF saved/i);
+    expect(saved.textContent).toContain("C:\\Models\\body.stl");
+    expect(saved.textContent).toContain("C:\\Models\\lid.stl");
+    expect(saved.textContent).toContain("C:\\Models\\case.3mf");
 
     // Verify all 4 modular media holders switch cleanly
     for (const label of [/Optical Disc Hub/i, /MicroSD Card Bay/i, /Full SD Card Bay/i, /Modular USB Cradle/i]) {
@@ -242,6 +387,16 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
       fireEvent.click(btn);
       expect(btn.getAttribute("aria-pressed")).toBe("true");
     }
+
+    const templateSelect = screen.getByLabelText(/Template Geometry/i);
+    for (const template of ["game_card", "papercraft_insert", "sticker_sheet"] as const) {
+      fireEvent.change(templateSelect, { target: { value: template } });
+      expect(screen.queryByRole("button", { name: /Export 1:1 STL/i })).toBeNull();
+      expect(screen.getByRole("button", { name: /Export 300 DPI Vector PDF/i })).toBeTruthy();
+    }
+
+    fireEvent.change(templateSelect, { target: { value: "dvd_case" } });
+    expect(screen.getByRole("button", { name: /Export 1:1 STL/i })).toBeTruthy();
   });
 
   it("saveStudioSnapshotPng invokes save_studio_snapshot_png_cmd with fileName, base64 payload, and outputDir", async () => {
@@ -342,6 +497,96 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
     handle.dispose();
     Object.values(texturesA).forEach((t) => t.dispose());
     Object.values(texturesB).forEach((t) => t.dispose());
+  });
+
+  it("book sleeve keeps the full-sized media between its connected panels", () => {
+    const makeFakeTex = () => new THREE.CanvasTexture(document.createElement("canvas"));
+    const textures = {
+      front: makeFakeTex(),
+      back: makeFakeTex(),
+      spine: makeFakeTex(),
+      disc: makeFakeTex(),
+      tray: makeFakeTex(),
+      stickerSheet: makeFakeTex(),
+    };
+
+    const cases = (["optical_disc", "micro_sd", "full_sd", "modular_usb"] as const)
+      .flatMap((mediaHolder) => [0.1, 0.45, 1].map((thickness) => ({ mediaHolder, thickness })));
+    for (const { mediaHolder, thickness } of cases) {
+      const design = buildAutoDesign(SAMPLE_GAME, "#005", "papercraft_insert");
+      design.mediaHolder = mediaHolder;
+      design.cardstockThicknessMm = thickness;
+      design.microSdBackupSlot = true;
+      design.usbCradle.bodyThicknessMm = 15;
+
+      const handle = buildPhysicalModelForDesign(design, textures, {
+        openAngleDeg: 0,
+        discPopped: false,
+        isFlipped: false,
+        foldProgress: 1,
+        appliedStickers: false,
+      });
+      handle.group.updateMatrixWorld(true);
+
+      const boundsFor = (name: string) => {
+        const object = handle.group.getObjectByName(name);
+        expect(object, `Missing ${name} for ${mediaHolder}`).toBeTruthy();
+        return new THREE.Box3().setFromObject(object!);
+      };
+      const mediaBounds = boundsFor("fold-media");
+      const baseBounds = boundsFor("fold-center-panel");
+      const topFlapBounds = boundsFor("fold-top-flap");
+      const bottomFlapBounds = boundsFor("fold-bottom-flap");
+      const outerBounds = boundsFor("fold-outer-cover");
+
+      expect(mediaBounds.min.z).toBeGreaterThan(baseBounds.max.z);
+      expect(topFlapBounds.min.z).toBeGreaterThan(mediaBounds.max.z);
+      expect(bottomFlapBounds.min.z).toBeGreaterThan(mediaBounds.max.z);
+      expect(outerBounds.min.z + 0.00001).toBeGreaterThanOrEqual(
+        Math.max(topFlapBounds.max.z, bottomFlapBounds.max.z),
+      );
+      if (mediaHolder === "optical_disc") {
+        expect(mediaBounds.max.x - mediaBounds.min.x).toBeCloseTo(120 * 0.02, 2);
+      }
+
+      const spinePivot = handle.group.getObjectByName("fold-spine-pivot")!;
+      const coverPivot = handle.group.getObjectByName("fold-cover-pivot")!;
+      const returnPivot = handle.group.getObjectByName("fold-return-pivot")!;
+      expect(spinePivot.parent).toBe(handle.group);
+      expect(coverPivot.parent).toBe(spinePivot);
+      expect(returnPivot.parent).toBe(coverPivot);
+      expect(spinePivot.position.z).toBe(0);
+      expect(coverPivot.position.z).toBe(0);
+      const tab = handle.group.getObjectByName("fold-lock-tab") as THREE.Mesh;
+      const tabOrigin = tab.getWorldPosition(new THREE.Vector3());
+      expect(tabOrigin.x).toBeCloseTo(baseBounds.min.x, 5);
+      expect(tabOrigin.z).toBeCloseTo(design.cardstockThicknessMm * 0.02, 5);
+      const positions = tab.geometry.getAttribute("position");
+      const tuckedVertices = Array.from({ length: positions.count }, (_, i) =>
+        new THREE.Vector3().fromBufferAttribute(positions, i).applyMatrix4(tab.matrixWorld),
+      );
+      expect(tuckedVertices.some((v) =>
+        v.x > baseBounds.min.x + 5.5 * 0.02 && v.z < baseBounds.min.z,
+      )).toBe(true);
+      if (mediaHolder !== "optical_disc") {
+        expect(boundsFor("fold-media-strap").max.z).toBeLessThan(outerBounds.min.z);
+      }
+      const spineLength = papercraftLayout(design).spine * 0.02;
+      for (const foldProgress of [0, 0.2, 0.4, 0.6, 0.8, 1]) {
+        handle.updateAnimation(1, {
+          openAngleDeg: 0, discPopped: false, isFlipped: false, foldProgress, appliedStickers: false,
+        });
+        handle.group.updateMatrixWorld(true);
+        const spineEnd = spinePivot.localToWorld(new THREE.Vector3(spineLength, 0, 0));
+        const coverStart = coverPivot.getWorldPosition(new THREE.Vector3());
+        expect(spineEnd.distanceTo(coverStart)).toBeLessThan(1e-8);
+        expect(spinePivot.position.z).toBe(0);
+      }
+
+      handle.dispose();
+    }
+
+    Object.values(textures).forEach((texture) => texture.dispose());
   });
 
   it("PrintStudioView exposes explicit Fill (Cover) and Fit (Contain) segmented buttons", async () => {
@@ -464,5 +709,70 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
     const err = new IpcBridgeUnavailableError("get_grouped_library_cmd");
     expect(err.command).toBe("get_grouped_library_cmd");
     expect(err.name).toBe("IpcBridgeUnavailableError");
+  });
+
+  it("isolates wheel scrolling over image slots while retaining active-slot zoom", async () => {
+    const design = buildAutoDesign(SAMPLE_GAME, "#008", "bluray_case");
+    const scene: BoxArtScene = {
+      template: "bluray_case",
+      widthMm: 297,
+      heightMm: 210,
+      bleedMm: 3,
+      includePrintMarks: false,
+      panels: [],
+      primitives: [],
+      interactiveSlots: [
+        { id: "cover", slot: "cover", rect: { x: 0, y: 0, w: 100, h: 100 } },
+        { id: "hero", slot: "hero", rect: { x: 100, y: 0, w: 100, h: 100 } },
+      ],
+    };
+    mockInvoke.mockResolvedValue(scene);
+    const onChangeDesign = vi.fn();
+    const { container } = render(
+      <BoxArtSvgCanvas
+        design={design}
+        activeSlot="cover"
+        onSelectSlot={vi.fn()}
+        coverUrl={null}
+        heroUrl={null}
+        logoUrl={null}
+        backBgUrl={null}
+        spineUrl={null}
+        discUrl={null}
+        screenshotUrls={[]}
+        qrMatrix={null}
+        canUndo={false}
+        canRedo={false}
+        onUndo={vi.fn()}
+        onRedo={vi.fn()}
+        onChangeDesign={onChangeDesign}
+        onOpenGalleryForSlot={vi.fn()}
+        onUploadImageToSlot={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(container.querySelector('[data-image-slot="cover"]')).not.toBeNull());
+    const cover = container.querySelector('[data-image-slot="cover"]')!;
+    const hero = container.querySelector('[data-image-slot="hero"]')!;
+    const svg = cover.closest("svg")!;
+
+    for (const ctrlKey of [false, true]) {
+      const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -100, ctrlKey });
+      fireEvent(cover, event);
+      expect(event.defaultPrevented).toBe(true);
+    }
+    expect(onChangeDesign).toHaveBeenCalledTimes(2);
+    expect(onChangeDesign).toHaveBeenLastCalledWith(
+      expect.objectContaining({ coverZoom: 1.08, coverTransform: expect.objectContaining({ zoom: 1.08 }) }),
+      false,
+    );
+
+    const inactiveEvent = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 100 });
+    fireEvent(hero, inactiveEvent);
+    expect(inactiveEvent.defaultPrevented).toBe(true);
+    expect(onChangeDesign).toHaveBeenCalledTimes(2);
+
+    const backgroundEvent = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 100 });
+    fireEvent(svg.firstElementChild!, backgroundEvent);
+    expect(backgroundEvent.defaultPrevented).toBe(false);
   });
 });

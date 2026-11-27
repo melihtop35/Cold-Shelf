@@ -431,6 +431,7 @@ export function SceneSvgRenderer({
                 </g>
               )}
               <rect
+                data-image-slot={slotId}
                 x={x}
                 y={y}
                 width={w}

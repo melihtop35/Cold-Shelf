@@ -28,6 +28,8 @@ import { MediaView } from "../components/MediaView";
 import { RestoreWizard } from "../components/RestoreWizard";
 import { ShelfView } from "../components/ShelfView";
 import { PrintStudioView } from "../components/print-studio/PrintStudioView";
+import { MediaGalleryControls } from "../components/print-studio/inspector/ArtworkFramingControls";
+import { buildAutoDesign } from "../components/print-studio/templates";
 import type { BoxArtTemplate, StorageDeviceDto, UnifiedGameEntry } from "../types/ipc";
 
 const SAMPLE_GAMES: UnifiedGameEntry[] = [
@@ -114,6 +116,84 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
   afterEach(() => {
     delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
     cleanup();
+  });
+
+  it("filters by slot, ranks artwork by template fit and harvests the selected category", async () => {
+    const refresh = vi.fn();
+    const design = buildAutoDesign(SAMPLE_GAMES[0], "#001", "dvd_case");
+    const assets = [
+      { id: "wide", kind: "cover" as const, label: "Wide cover", provider: "test", url: "https://example.test/wide.jpg", width: 1920, height: 1080 },
+      { id: "shot", kind: "screenshot" as const, label: "Screenshot", provider: "test", url: "https://example.test/shot.jpg", width: 1920, height: 1080 },
+      { id: "portrait", kind: "cover" as const, label: "Portrait cover", provider: "test", url: "https://example.test/portrait.jpg", width: 600, height: 900 },
+      { id: "unknown", kind: "cover" as const, label: "Measured cover", provider: "test", url: "https://example.test/unknown.jpg" },
+    ];
+    const props = {
+      design,
+      activeSlot: "cover" as const,
+      galleryAssets: assets,
+      galleryLoading: false,
+      onRefreshGallery: refresh,
+      onPickGalleryAsset: vi.fn(),
+      onApplyToDigitalShelf: vi.fn(),
+    };
+    const { rerender } = render(<MediaGalleryControls {...props} />);
+    expect(screen.queryByText("Screenshot")).toBeNull();
+    expect(screen.getAllByRole("img").map((image) => image.getAttribute("alt"))).toEqual(["Portrait cover", "Wide cover", "Measured cover"]);
+    const measured = screen.getByAltText("Measured cover");
+    Object.defineProperty(measured, "naturalWidth", { value: 135 });
+    Object.defineProperty(measured, "naturalHeight", { value: 183 });
+    fireEvent.load(measured);
+    expect(screen.getAllByRole("img")[0].getAttribute("alt")).toBe("Measured cover");
+    fireEvent.click(screen.getByRole("button", { name: "Harvest All Artwork" }));
+    expect(refresh).toHaveBeenLastCalledWith("cover");
+    fireEvent.click(screen.getByRole("button", { name: "Screenshots" }));
+    expect(screen.queryByText("Portrait cover")).toBeNull();
+    expect(screen.getByText("Screenshot")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Harvest All Artwork" }));
+    expect(refresh).toHaveBeenLastCalledWith("screenshot");
+    fireEvent.click(screen.getByRole("button", { name: "All" }));
+    expect(screen.getAllByRole("img")[0].getAttribute("alt")).toBe("Measured cover");
+    fireEvent.click(screen.getByRole("button", { name: "Logos" }));
+    expect(refresh).toHaveBeenLastCalledWith("logo");
+    expect(screen.getByText(/No artwork found in this category/)).toBeTruthy();
+    rerender(<MediaGalleryControls {...props} activeSlot="screenshot_0" />);
+    expect(screen.getByText("Screenshot")).toBeTruthy();
+    expect(screen.queryByText("Portrait cover")).toBeNull();
+  });
+
+  it("previews the local gallery asset rather than the active slot image", async () => {
+    mockInvoke.mockImplementation(async (cmd: string) =>
+      cmd === "read_local_image_data_url_cmd" ? "data:image/png;base64,local" : null,
+    );
+    render(<MediaGalleryControls
+      design={buildAutoDesign(SAMPLE_GAMES[0], "#001")}
+      activeSlot="cover"
+      galleryAssets={[{ id: "local", kind: "cover", provider: "test", label: "Local cover", localPath: "C:\\art\\cover.png" }]}
+      galleryLoading={false}
+      onRefreshGallery={vi.fn()}
+      onPickGalleryAsset={vi.fn()}
+      onApplyToDigitalShelf={vi.fn()}
+    />);
+    expect((await screen.findByAltText("Local cover")).getAttribute("src")).toBe("data:image/png;base64,local");
+  });
+
+  it("searches a newly selected empty category after an ongoing harvest finishes", () => {
+    const refresh = vi.fn();
+    const props = {
+      design: buildAutoDesign(SAMPLE_GAMES[0], "#001"),
+      activeSlot: "cover" as const,
+      galleryAssets: SAMPLE_GAMES[0].metadata?.galleryAssets ?? [],
+      galleryLoading: true,
+      onRefreshGallery: refresh,
+      onPickGalleryAsset: vi.fn(),
+      onApplyToDigitalShelf: vi.fn(),
+    };
+    const { rerender } = render(<MediaGalleryControls {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Logos" }));
+    expect(refresh).not.toHaveBeenCalled();
+    rerender(<MediaGalleryControls {...props} galleryLoading={false} />);
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledWith("logo");
   });
 
   it("RestoreWizard dynamically resolves store libraries and lets the user switch between candidates", async () => {
@@ -288,6 +368,10 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
     fireEvent.click(galleryTab);
 
     expect(await screen.findByText("Collector Vertical Poster")).toBeTruthy();
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith(
+      "fetch_game_media_gallery_cmd",
+      expect.objectContaining({ preferredKind: "cover" }),
+    ));
     const assignBtns = screen.getAllByRole("button", { name: /Assign to Slot/i });
     fireEvent.click(assignBtns[0]);
 

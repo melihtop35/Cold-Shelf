@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { PHYSICAL_SPECS, type BoxArtDesign } from "../../types/ipc";
+import { PHYSICAL_SPECS, type BoxArtDesign, type PrintableCase } from "../../types/ipc";
+import { papercraftLayout } from "./papercraftLayout";
 
 export interface PhysicalModelTextures {
   front: THREE.CanvasTexture;
@@ -102,6 +103,7 @@ function buildOpticalDiscMesh(
 ): { group: THREE.Group; topMaterial: THREE.MeshPhysicalMaterial } {
   const mh = PHYSICAL_SPECS.mediaHolder;
   const discGroup = new THREE.Group();
+  discGroup.name = "optical-disc";
   const outerR = radiusMm * MM_SCALE;
   const innerR = mh.discHoleDiameterMm * 0.5 * MM_SCALE;
   const thick = mh.discThicknessMm * MM_SCALE;
@@ -328,7 +330,10 @@ function buildModularMediaTray3D(
   let mediaBaseZ = cavityBaseZ + 2 * MM_SCALE;
 
   if (design.mediaHolder === "optical_disc") {
-    const wellR = mh.discCavityDiameterMm * 0.5 * MM_SCALE;
+    const wellR = Math.min(
+      mh.discCavityDiameterMm * 0.5 * MM_SCALE,
+      Math.min(cavityW, cavityH) * 0.499,
+    );
     const wellDepth = 1.6 * MM_SCALE;
     const ringMat = new THREE.MeshStandardMaterial({
       color: 0x0d1017,
@@ -336,7 +341,7 @@ function buildModularMediaTray3D(
       metalness: 0.1,
     });
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(wellR, Math.min(cavityW, cavityH) * 0.49, 48),
+      new THREE.RingGeometry(wellR, Math.max(wellR, Math.min(cavityW, cavityH) * 0.5), 48),
       ringMat,
     );
     ring.position.set(0.04, 0, cavityBaseZ + wellDepth * 0.5);
@@ -531,22 +536,6 @@ function buildModularMediaTray3D(
       swapMaterialTexture(discTopMat, discTex);
     },
   };
-}
-
-function createRoundedCardShape(w: number, h: number, r: number): THREE.Shape {
-  const shape = new THREE.Shape();
-  const hw = w * 0.5;
-  const hh = h * 0.5;
-  shape.moveTo(-hw + r, -hh);
-  shape.lineTo(hw - r, -hh);
-  shape.quadraticCurveTo(hw, -hh, hw, -hh + r);
-  shape.lineTo(hw, hh - r);
-  shape.quadraticCurveTo(hw, hh, hw - r, hh);
-  shape.lineTo(-hw + r, hh);
-  shape.quadraticCurveTo(-hw, hh, -hw, hh - r);
-  shape.lineTo(-hw, -hh + r);
-  shape.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
-  return shape;
 }
 
 function buildBlurayOrDvdCase(
@@ -937,37 +926,26 @@ function buildGameCardModel(
 
   const w = cardSpec.widthMm * MM_SCALE * 1.6;
   const h = cardSpec.heightMm * MM_SCALE * 1.6;
-  const r = cardSpec.cornerRadiusMm * MM_SCALE * 1.6;
-  const shape = createRoundedCardShape(w, h, r);
-
-  const coreGeo = new THREE.ExtrudeGeometry(shape, {
-    depth: cardSpec.thicknessMm * MM_SCALE * 1.6,
-    bevelEnabled: true,
-    bevelThickness: cardSpec.bevelMm * MM_SCALE,
-    bevelSize: cardSpec.bevelMm * MM_SCALE,
-    bevelSegments: 3,
+  const layerThickness = design.cardstockThicknessMm * MM_SCALE * 1.6;
+  const edgeMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(design.palette.surfaceAlt || "#181b22"),
+    roughness: 0.85,
   });
-  coreGeo.center();
-
-  const edgeMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(design.palette.accent || "#f59e0b"),
-    roughness: 0.25,
-    metalness: 0.72,
-    clearcoat: 0.9,
-  });
-  cardHolder.add(new THREE.Mesh(coreGeo, edgeMat));
-
-  const cardW = w * 0.96;
-  const cardH = h * 0.96;
-  const zOff = 0.9 * MM_SCALE * 1.6;
+  for (const side of [-1, 1]) {
+    const layer = new THREE.Mesh(new THREE.BoxGeometry(w, h, layerThickness), edgeMat);
+    layer.name = side === 1 ? "card-front-layer" : "card-back-layer";
+    layer.position.z = side * layerThickness * 0.5;
+    cardHolder.add(layer);
+  }
+  const zOff = layerThickness + 0.0001;
 
   const frontMat = createPaperMaterial(textures.front, design.finishStyle);
-  const frontFace = new THREE.Mesh(new THREE.PlaneGeometry(cardW, cardH), frontMat);
+  const frontFace = new THREE.Mesh(new THREE.PlaneGeometry(w, h), frontMat);
   frontFace.position.z = zOff;
   cardHolder.add(frontFace);
 
   const backMat = createPaperMaterial(textures.back, design.finishStyle);
-  const backFace = new THREE.Mesh(new THREE.PlaneGeometry(cardW, cardH), backMat);
+  const backFace = new THREE.Mesh(new THREE.PlaneGeometry(w, h), backMat);
   backFace.rotation.y = Math.PI;
   backFace.position.z = -zOff;
   cardHolder.add(backFace);
@@ -1004,8 +982,14 @@ function createTaperedFlapMesh(
   const shape = new THREE.Shape();
   shape.moveTo(-baseW * 0.5, 0);
   shape.lineTo(baseW * 0.5, 0);
+  for (const fraction of [0.5, 0.625, 0.75]) {
+    shape.lineTo(baseW * 0.5 - taper * fraction, flapH * fraction);
+  }
   shape.lineTo(baseW * 0.5 - taper, flapH);
   shape.lineTo(-baseW * 0.5 + taper, flapH);
+  for (const fraction of [0.75, 0.625, 0.5]) {
+    shape.lineTo(-baseW * 0.5 + taper * fraction, flapH * fraction);
+  }
   shape.closePath();
 
   const geo = new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false });
@@ -1018,123 +1002,182 @@ function buildPapercraftInsertModel(
   textures: PhysicalModelTextures,
   initialState?: PhysicalModelState,
 ): PhysicalModelHandle {
-  const tri = PHYSICAL_SPECS.triFold;
   const root = new THREE.Group();
-
-  const innerW = tri.innerWidthMm * MM_SCALE; // 76.0 mm
-  const baseW = tri.baseWidthMm * MM_SCALE; // 78.0 mm
-  const outerW = tri.outerWidthMm * MM_SCALE; // 79.5 mm
-  const tabW = tri.tuckTabWidthMm * MM_SCALE;
-  const tabH = tri.tuckTabHeightMm * MM_SCALE;
-  const h = tri.bodyHeightMm * MM_SCALE;
-  const topFlapH = tri.topFlapHeightMm * MM_SCALE;
-  const botFlapH = tri.bottomFlapHeightMm * MM_SCALE;
-  const taper = tri.flapTaperMm * MM_SCALE;
-  const thick = tri.cardstockThicknessMm * MM_SCALE;
+  const layout = papercraftLayout(design);
+  const w = layout.panelWidth * MM_SCALE;
+  const h = layout.panelHeight * MM_SCALE;
+  const thick = design.cardstockThicknessMm * MM_SCALE;
+  const spine = layout.spine * MM_SCALE;
+  const flapSpine = layout.flapSpine * MM_SCALE;
+  const flapLength = 12 * MM_SCALE;
+  const tabWidth = 8 * MM_SCALE;
+  const tabHeight = 32 * MM_SCALE;
 
   const cardStockMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(design.palette.surfaceAlt || "#181b22"),
     roughness: 0.82,
     metalness: 0.04,
   });
+  const backShape = new THREE.Shape();
+  backShape.moveTo(-w * 0.5, -h * 0.5);
+  backShape.lineTo(w * 0.5, -h * 0.5);
+  backShape.lineTo(w * 0.5, h * 0.5);
+  backShape.lineTo(-w * 0.5, h * 0.5);
+  backShape.closePath();
+  const slitX = -w * 0.5 + 5 * MM_SCALE;
+  const slit = new THREE.Path();
+  const slitHalfWidth = (thick + 0.2 * MM_SCALE) * 0.5;
+  slit.moveTo(slitX - slitHalfWidth, -15 * MM_SCALE);
+  slit.lineTo(slitX - slitHalfWidth, 15 * MM_SCALE);
+  slit.lineTo(slitX + slitHalfWidth, 15 * MM_SCALE);
+  slit.lineTo(slitX + slitHalfWidth, -15 * MM_SCALE);
+  slit.closePath();
+  backShape.holes.push(slit);
+  const backGeometry = new THREE.ExtrudeGeometry(backShape, { depth: thick, bevelEnabled: false });
+  backGeometry.translate(0, 0, -thick * 0.5);
+  const backPanel = new THREE.Mesh(backGeometry, cardStockMat);
+  backPanel.name = "fold-center-panel";
+  root.add(backPanel);
+  const backMat = createPaperMaterial(textures.back, design.finishStyle);
+  const backArtGeometry = new THREE.ShapeGeometry(backShape);
+  const backPositions = backArtGeometry.getAttribute("position");
+  const backUvs = backArtGeometry.getAttribute("uv");
+  for (let i = 0; i < backPositions.count; i++) {
+    backUvs.setXY(i, 0.5 - backPositions.getX(i) / w, 0.5 + backPositions.getY(i) / h);
+  }
+  backMat.side = THREE.BackSide;
+  const backArt = new THREE.Mesh(backArtGeometry, backMat);
+  backArt.position.z = -thick * 0.5 - 0.0001;
+  root.add(backArt);
 
-  // 1. Center Base Panel (Holds chosen internal media cutout + prop)
-  const centerPanel = new THREE.Mesh(new THREE.BoxGeometry(baseW, h, thick), cardStockMat);
-  root.add(centerPanel);
-
-  const trayMat = createPaperMaterial(textures.tray, "matte");
-  const centerFace = new THREE.Mesh(new THREE.PlaneGeometry(baseW, h), trayMat);
-  centerFace.position.z = thick * 0.5 + 0.003;
-  root.add(centerFace);
-
-  // Miniature 3D media prop matching selected design.mediaHolder
   let propObj: THREE.Object3D;
   let discTopMat: THREE.MeshPhysicalMaterial | undefined;
   if (design.mediaHolder === "micro_sd") {
-    propObj = buildMicroSdProp();
+    const cards = new THREE.Group();
+    const offsets = design.microSdBackupSlot
+      ? [-PHYSICAL_SPECS.mediaHolder.papercraftMicroSdDualOffsetMm, PHYSICAL_SPECS.mediaHolder.papercraftMicroSdDualOffsetMm]
+      : [0];
+    for (const offset of offsets) {
+      const card = buildMicroSdProp();
+      card.position.x = offset * MM_SCALE;
+      cards.add(card);
+    }
+    propObj = cards;
   } else if (design.mediaHolder === "full_sd") {
     propObj = buildFullSdProp();
   } else if (design.mediaHolder === "modular_usb") {
     propObj = buildUsbFlashProp(design);
   } else {
-    const builtDisc = buildOpticalDiscMesh(textures.disc, tri.discPropRadiusMm);
+    const builtDisc = buildOpticalDiscMesh(textures.disc);
     discTopMat = builtDisc.topMaterial;
     propObj = builtDisc.group;
   }
-  propObj.position.set(0, 0, thick * 0.5 + 1.8 * MM_SCALE);
+  propObj.name = "fold-media";
+  propObj.updateMatrixWorld(true);
+  const propBounds = new THREE.Box3().setFromObject(propObj);
+  propObj.position.z = thick * 0.5 + 0.1 * MM_SCALE - propBounds.min.z;
   root.add(propObj);
+  if (design.mediaHolder !== "optical_disc") {
+    const mediaWidth = design.mediaHolder === "micro_sd"
+      ? PHYSICAL_SPECS.mediaHolder.microSdCardWMm +
+        (design.microSdBackupSlot ? 2 * PHYSICAL_SPECS.mediaHolder.papercraftMicroSdDualOffsetMm : 0)
+      : design.mediaHolder === "full_sd"
+        ? PHYSICAL_SPECS.mediaHolder.fullSdCardWMm
+        : design.usbCradle.bodyWidthMm;
+    const span = (mediaWidth + 1) * MM_SCALE;
+    const mediaTop = propObj.position.z + propBounds.max.z;
+    const strapTop = new THREE.Mesh(new THREE.BoxGeometry(span, 8 * MM_SCALE, thick), cardStockMat);
+    strapTop.name = "fold-media-strap";
+    strapTop.position.z = mediaTop + 0.2 * MM_SCALE + thick * 0.5;
+    root.add(strapTop);
+    for (const sign of [-1, 1]) {
+      const side = new THREE.Mesh(
+        new THREE.BoxGeometry(thick, 8 * MM_SCALE, mediaTop - thick * 0.5 + 0.2 * MM_SCALE),
+        cardStockMat,
+      );
+      side.position.set(sign * span * 0.5, 0, (mediaTop + thick * 0.5 + 0.2 * MM_SCALE) * 0.5);
+      root.add(side);
+      const foot = new THREE.Mesh(new THREE.BoxGeometry(6 * MM_SCALE, 8 * MM_SCALE, thick), cardStockMat);
+      foot.position.set(sign * (span * 0.5 + 3 * MM_SCALE), 0, thick);
+      root.add(foot);
+    }
+  }
 
-  // 2. Top & Bottom Envelope Tuck Flaps pivoted on top/bottom edges of Center Base
-  const topFlapPivot = new THREE.Group();
-  topFlapPivot.position.set(0, h * 0.5, 0);
-  root.add(topFlapPivot);
-  topFlapPivot.add(createTaperedFlapMesh(baseW, topFlapH, taper, thick, cardStockMat));
+  const flapPivots: Array<{ outer: THREE.Group; inner: THREE.Group; sign: number }> = [];
+  for (const sign of [-1, 1]) {
+    const outer = new THREE.Group();
+    outer.position.y = sign * h * 0.5;
+    root.add(outer);
+    const gusset = new THREE.Mesh(new THREE.BoxGeometry(w, flapSpine, thick), cardStockMat);
+    gusset.position.y = sign * flapSpine * 0.5;
+    outer.add(gusset);
+    const inner = new THREE.Group();
+    inner.position.y = sign * flapSpine;
+    outer.add(inner);
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(w, flapLength, thick), cardStockMat);
+    lip.name = sign === 1 ? "fold-top-flap" : "fold-bottom-flap";
+    lip.position.y = sign * flapLength * 0.5;
+    inner.add(lip);
+    flapPivots.push({ outer, inner, sign });
+  }
 
-  const botFlapPivot = new THREE.Group();
-  botFlapPivot.position.set(0, -h * 0.5, 0);
-  root.add(botFlapPivot);
-  const botFlap = createTaperedFlapMesh(baseW, botFlapH, taper, thick, cardStockMat);
-  botFlap.rotation.x = Math.PI;
-  botFlapPivot.add(botFlap);
-
-  // 3. Left Inner Tuck Panel (folds inward first onto Center Base; outer face shows Back Cover)
-  const leftPivot = new THREE.Group();
-  leftPivot.position.set(-baseW * 0.5, 0, 0);
-  root.add(leftPivot);
-
-  const leftBoard = new THREE.Mesh(new THREE.BoxGeometry(innerW, h, thick), cardStockMat);
-  leftBoard.position.set(-innerW * 0.5, 0, 0);
-  leftPivot.add(leftBoard);
-
-  const backMat = createPaperMaterial(textures.back, design.finishStyle);
-  const leftBackArt = new THREE.Mesh(new THREE.PlaneGeometry(innerW, h), backMat);
-  leftBackArt.position.set(-innerW * 0.5, 0, -thick * 0.5 - 0.003);
-  leftBackArt.rotation.y = Math.PI;
-  leftPivot.add(leftBackArt);
-
-  // 4. Right Outer Cover Flap (folds on top of stacked inner panel; outer face shows Front Cover)
-  const rightPivot = new THREE.Group();
-  rightPivot.position.set(baseW * 0.5, 0, 0);
-  root.add(rightPivot);
-
-  const rightBoard = new THREE.Mesh(new THREE.BoxGeometry(outerW, h, thick), cardStockMat);
-  rightBoard.position.set(outerW * 0.5, 0, 0);
-  rightPivot.add(rightBoard);
-
+  const spinePivot = new THREE.Group();
+  spinePivot.name = "fold-spine-pivot";
+  spinePivot.position.x = w * 0.5;
+  root.add(spinePivot);
+  const spineBoard = new THREE.Mesh(new THREE.BoxGeometry(spine, h, thick), cardStockMat);
+  spineBoard.name = "fold-spine";
+  spineBoard.position.x = spine * 0.5;
+  spinePivot.add(spineBoard);
+  const coverPivot = new THREE.Group();
+  coverPivot.name = "fold-cover-pivot";
+  coverPivot.position.x = spine;
+  spinePivot.add(coverPivot);
+  const cover = new THREE.Mesh(new THREE.BoxGeometry(w, h, thick), cardStockMat);
+  cover.name = "fold-outer-cover";
+  cover.position.x = w * 0.5;
+  coverPivot.add(cover);
   const frontMat = createPaperMaterial(textures.front, design.finishStyle);
-  const rightFrontArt = new THREE.Mesh(new THREE.PlaneGeometry(outerW, h), frontMat);
-  // When folded 180 deg onto +Z, -Z becomes the outward-facing front cover!
-  rightFrontArt.position.set(outerW * 0.5, 0, -thick * 0.5 - 0.003);
-  rightFrontArt.rotation.y = Math.PI;
-  rightPivot.add(rightFrontArt);
+  const frontArt = new THREE.Mesh(new THREE.PlaneGeometry(w, h), frontMat);
+  frontArt.position.set(w * 0.5, 0, -thick * 0.5 - 0.0001);
+  frontArt.rotation.y = Math.PI;
+  coverPivot.add(frontArt);
 
-  // 5. Interlocking Tuck Tab pivoted at outer right edge of Right Cover Flap
+  const returnPivot = new THREE.Group();
+  returnPivot.name = "fold-return-pivot";
+  returnPivot.position.x = w;
+  coverPivot.add(returnPivot);
+  const returnBoard = new THREE.Mesh(new THREE.BoxGeometry(flapSpine, tabHeight, thick), cardStockMat);
+  returnBoard.position.x = flapSpine * 0.5;
+  returnPivot.add(returnBoard);
   const tabPivot = new THREE.Group();
-  tabPivot.position.set(outerW, 0, 0);
-  rightPivot.add(tabPivot);
-
-  const tabMesh = createTaperedFlapMesh(tabH, tabW, tri.tabTaperMm * MM_SCALE, thick, cardStockMat);
-  tabMesh.rotation.z = -Math.PI * 0.5;
-  tabPivot.add(tabMesh);
+  tabPivot.position.x = flapSpine;
+  returnPivot.add(tabPivot);
+  const tab = createTaperedFlapMesh(tabHeight, tabWidth, 2 * MM_SCALE, thick, cardStockMat);
+  tab.name = "fold-lock-tab";
+  tab.rotation.z = -Math.PI * 0.5;
+  tabPivot.add(tab);
+  const tabPositions = tab.geometry.getAttribute("position");
+  const tabOriginalZ = Array.from({ length: tabPositions.count }, (_, i) => tabPositions.getZ(i));
 
   function applyFoldPose(f: number) {
-    const tInner = smoothstep(0.0, 0.45, f);
-    const tFlaps = smoothstep(0.35, 0.72, f);
-    const tOuter = smoothstep(0.5, 0.92, f);
-    const tTab = smoothstep(0.84, 1.0, f);
-
-    leftPivot.rotation.y = tInner * Math.PI;
-    leftPivot.position.z = tInner * (1.8 * MM_SCALE);
-
-    topFlapPivot.rotation.x = tFlaps * Math.PI * 0.98;
-    topFlapPivot.position.z = tFlaps * (2.6 * MM_SCALE);
-    botFlapPivot.rotation.x = -tFlaps * Math.PI * 0.98;
-    botFlapPivot.position.z = tFlaps * (2.6 * MM_SCALE);
-
-    rightPivot.rotation.y = -tOuter * Math.PI;
-    rightPivot.position.z = tOuter * (3.8 * MM_SCALE);
-
-    tabPivot.rotation.y = -tTab * Math.PI * 0.92;
+    const flaps = smoothstep(0.0, 0.35, f);
+    const close = smoothstep(0.3, 0.8, f);
+    const lock = smoothstep(0.76, 1.0, f);
+    for (const { outer, inner, sign } of flapPivots) {
+      outer.rotation.x = sign * flaps * Math.PI * 0.5;
+      inner.rotation.x = sign * flaps * Math.PI * 0.5;
+    }
+    spinePivot.rotation.y = -close * Math.PI * 0.5;
+    coverPivot.rotation.y = -close * Math.PI * 0.5;
+    returnPivot.rotation.y = -lock * Math.PI * 0.5;
+    tabPivot.rotation.y = -lock * Math.PI * 0.5;
+    for (let i = 0; i < tabPositions.count; i++) {
+      const tucked = smoothstep(4 * MM_SCALE, 6 * MM_SCALE, tabPositions.getY(i));
+      tabPositions.setZ(i, tabOriginalZ[i] - lock * tucked * thick * 2);
+    }
+    tabPositions.needsUpdate = true;
+    tab.geometry.computeVertexNormals();
   }
 
   let curFold = Math.max(0, Math.min(1, initialState?.foldProgress ?? 0.35));
@@ -1152,7 +1195,6 @@ function buildPapercraftInsertModel(
     updateTextures(next) {
       swapMaterialTexture(frontMat, next.front);
       swapMaterialTexture(backMat, next.back);
-      swapMaterialTexture(trayMat, next.tray);
       swapMaterialTexture(discTopMat, next.disc);
     },
     dispose() {
@@ -1266,6 +1308,128 @@ function disposeGroup(group: THREE.Object3D) {
       }
     }
   });
+}
+
+export function buildPrintableCaseModel(
+  design: BoxArtDesign,
+  printable: PrintableCase,
+  textures: PhysicalModelTextures,
+  artwork: boolean,
+  initialState?: PhysicalModelState,
+): PhysicalModelHandle {
+  const spec = design.template === "cd_jewel" ? PHYSICAL_SPECS.cdJewel
+    : design.template === "dvd_case" ? PHYSICAL_SPECS.dvd : PHYSICAL_SPECS.bluray;
+  const w = spec.outerWidthMm;
+  const h = spec.outerHeightMm;
+  const depth = printable.outerDepthMm;
+  const tray = printable.parts.find((part) => part.name === "tray");
+  const mediaFloor = tray ? tray.assemblyTransform[14] + 1 : 1.8;
+  const mh = PHYSICAL_SPECS.mediaHolder;
+  const usb = {
+    ...design.usbCradle,
+    bodyWidthMm: Math.max(mh.usbWidthMinMm, Math.min(mh.usbWidthMaxMm, design.usbCradle.bodyWidthMm)),
+    bodyThicknessMm: Math.max(mh.usbThicknessMinMm, Math.min(mh.usbThicknessMaxMm, design.usbCradle.bodyThicknessMm)),
+    bodyLengthMm: Math.max(mh.usbLengthMinMm, Math.min(mh.usbLengthMaxMm, design.usbCradle.bodyLengthMm)),
+  };
+  const usbConnectorThickness = (usb.connector === "usb_c"
+    ? PHYSICAL_SPECS.mediaHolder.usbCSocketTMm : PHYSICAL_SPECS.mediaHolder.usbASocketTMm) - 0.5;
+  const usbLift = Math.max(0, (usbConnectorThickness - usb.bodyThicknessMm) / 2);
+  const root = new THREE.Group();
+  root.scale.setScalar(MM_SCALE);
+  root.position.set(-w * MM_SCALE / 2, -h * MM_SCALE / 2, -depth * MM_SCALE / 2);
+  const material = new THREE.MeshStandardMaterial({
+    color: artwork ? design.casePlasticColor : "#c2c6cb",
+    roughness: artwork ? 0.48 : 0.8,
+  });
+  const hinge = new THREE.Group();
+  hinge.position.fromArray(printable.hingeOriginMm);
+  root.add(hinge);
+
+  for (const part of printable.parts) {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(part.verticesMm.flat(), 3));
+    geometry.setIndex(part.triangles.flat());
+    geometry.computeVertexNormals();
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = `printable-${part.name}`;
+    const transform = new THREE.Matrix4().fromArray(part.assemblyTransform);
+    if (part.name === "lid") {
+      transform.premultiply(new THREE.Matrix4().makeTranslation(
+        -printable.hingeOriginMm[0], -printable.hingeOriginMm[1], -printable.hingeOriginMm[2],
+      ));
+      hinge.add(mesh);
+    } else {
+      root.add(mesh);
+    }
+    mesh.matrix.copy(transform);
+    mesh.matrixAutoUpdate = false;
+  }
+
+  let frontMat: THREE.MeshPhysicalMaterial | undefined;
+  let backMat: THREE.MeshPhysicalMaterial | undefined;
+  let discMat: THREE.MeshPhysicalMaterial | undefined;
+  const media: THREE.Object3D[] = [];
+  if (artwork) {
+    frontMat = createPaperMaterial(textures.front, design.finishStyle);
+    const front = new THREE.Mesh(new THREE.PlaneGeometry(w - 3.6, h - 3.6), frontMat);
+    front.position.set(w / 2 - printable.hingeOriginMm[0], h / 2, depth + 0.05 - printable.hingeOriginMm[2]);
+    hinge.add(front);
+    backMat = createPaperMaterial(textures.back, design.finishStyle);
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(w - 3.6, h - 3.6), backMat);
+    back.position.set(w / 2, h / 2, -0.05);
+    back.rotation.y = Math.PI;
+    root.add(back);
+    if (design.mediaHolder === "optical_disc") {
+      const disc = buildOpticalDiscMesh(textures.disc);
+      discMat = disc.topMaterial;
+      disc.group.scale.setScalar(1 / MM_SCALE);
+      disc.group.position.set(w / 2, h / 2, mediaFloor + 1.2);
+      media.push(disc.group);
+    } else {
+      const offsets = design.mediaHolder === "micro_sd" && design.microSdBackupSlot ? [-9.5, 9.5] : [0];
+      for (const dx of offsets) {
+        const prop = design.mediaHolder === "micro_sd" ? buildMicroSdProp()
+          : design.mediaHolder === "full_sd" ? buildFullSdProp() : buildUsbFlashProp({ ...design, usbCradle: usb });
+        const thickness = design.mediaHolder === "micro_sd" ? 1
+          : design.mediaHolder === "full_sd" ? 2.1 : usb.bodyThicknessMm;
+        prop.scale.setScalar(1 / MM_SCALE);
+        prop.position.set(w / 2 + dx, h / 2, mediaFloor + thickness / 2 + (design.mediaHolder === "modular_usb" ? usbLift : 0));
+        if (design.mediaHolder === "modular_usb") {
+          const connectorLength = usb.connector === "usb_c"
+            ? PHYSICAL_SPECS.mediaHolder.usbCSocketDMm : PHYSICAL_SPECS.mediaHolder.usbASocketDMm;
+          prop.rotation.z = Math.PI;
+          prop.position.y -= connectorLength / 2;
+        }
+        media.push(prop);
+      }
+    }
+    root.add(...media);
+  }
+
+  let currentAngle = -(initialState?.openAngleDeg ?? 0) * Math.PI / 180;
+  hinge.rotation.y = currentAngle;
+  return {
+    group: root,
+    updateAnimation(dt, state) {
+      const target = -Math.max(0, Math.min(120, state.openAngleDeg)) * Math.PI / 180;
+      const [next, moved] = stepDamp(currentAngle, target, dt, 8);
+      currentAngle = next;
+      hinge.rotation.y = next;
+      for (const prop of media) {
+        const thickness = design.mediaHolder === "optical_disc" ? mediaFloor + 1.2
+          : design.mediaHolder === "micro_sd" ? mediaFloor + 0.5
+          : design.mediaHolder === "full_sd" ? mediaFloor + 1.05 : mediaFloor + usb.bodyThicknessMm / 2 + usbLift;
+        prop.position.z = thickness + (state.openAngleDeg > 15 && state.discPopped ? 12 : 0);
+      }
+      return moved;
+    },
+    updateTextures(next) {
+      swapMaterialTexture(frontMat, next.front);
+      swapMaterialTexture(backMat, next.back);
+      swapMaterialTexture(discMat, next.disc);
+    },
+    dispose() { disposeGroup(root); },
+  };
 }
 
 export function buildPhysicalModelForDesign(

@@ -1,7 +1,6 @@
 {
   "app": {
     "name": "ColdShelf",
-    "tagline": "Digital-to-Physical Game Preservation & Cold Storage Studio",
     "phaseBadge": "Phase 2.7",
     "runtimeTauri": "Tauri Desktop",
     "runtimeBrowser": "Browser Preview",
@@ -488,6 +487,9 @@
       "volumeLabel": "Volume #",
       "totalVolumesLabel": "Total Volumes",
       "templateLabel": "300 DPI A4 Print Template",
+      "cardAssembly": "Print at 100% scale and check that your printer supports the chosen cardstock. Cut the card as one piece along the outer outline, score and fold the dashed center line with printed faces outward, then glue the inner faces together. Once dry, trim the edges if needed. The 3D view shows two layers; adhesive thickness is not shown.",
+      "cardstockThickness": "Material thickness: {{thickness}} mm",
+      "papercraftWarning": "Print at 100% and check your printer supports the cardstock. Cut the solid outer outline and slit, then score the dashed lines. For small media, cut and fold the separate band and glue its ends to the inner panel, not to the media. Fold the top and bottom flaps, then the cover and side strip, and insert the tab into the slit. Protect discs in a separate soft sleeve. Test the fit and closure with your chosen material.",
       "templates": {
         "ps4_ps5_bluray": "Blu-ray / PS4 / PS5 Case (273x161mm A4 Landscape)",
         "standard_dvd": "Standard DVD Case (273x183mm A4 Landscape)",
@@ -496,7 +498,7 @@
         "bluray_case": "Blu-ray Case Wrap (273x161mm · 14mm Spine)",
         "dvd_case": "DVD Case Wrap (273x183mm · 14mm Spine)",
         "game_card": "Pocket Collector Game Card (63x88mm Front+Back)",
-        "papercraft_insert": "Fold-Out Papercraft USB/MicroSD Insert",
+        "papercraft_insert": "Locking Folded Cardstock Media Sleeve",
         "sticker_sheet": "USB / MicroSD / Disc Sticker Sheet (6x A4 Labels)"
       },
       "fetchArtButton": "Fetch Cover Artwork",
@@ -725,11 +727,21 @@
       },
       "galleryTargetHint": "Clicking any artwork assigns it to: {{slot}}",
       "galleryEmpty": "No harvested assets yet. Click \"Harvest All Artwork\" or upload your own file.",
+      "galleryCategoryEmpty": "No artwork found in this category. Try harvesting again or choose another category.",
       "status": {
         "slotUpdated": "Updated {{slot}} artwork",
         "appliedToShelf": "Applied studio artwork to the game's ColdShelf record."
       },
       "viewer3d": {
+        "previewMode": "3D preview mode",
+        "preview": {
+          "art": "Finished design",
+          "print": "Print geometry"
+        },
+        "previewHint": {
+          "art": "Cover artwork is printed separately on paper; STL files contain no colors or images.",
+          "print": "Showing the actual STL parts. Print parts on separate plates when necessary."
+        },
         "angles": {
           "hero": "Hero Angle",
           "front": "Front",
@@ -761,14 +773,17 @@
         "orbitHint": "Drag to orbit · Scroll to zoom · Right-drag to pan"
       },
       "stl": {
-        "sectionTitle": "1:1 mm 3D Print (STL)",
+        "sectionTitle": "1:1 mm 3D Print (STL / 3MF)",
         "modes": {
           "snap_in_adapter": "Snap-In Media Adapter",
           "full_printable_case": "Full Printable Case + Tray"
         },
         "exportButton": "Export 1:1 STL",
         "telemetry": "Bounding Box: {{w}} × {{d}} × {{h}} mm · Triangles: {{tris}}",
-        "exportedTo": "Exported 1:1 STL: {{path}}"
+        "exportedTo": "Exported 1:1 STL: {{path}}",
+        "partsSaved": "STL parts and 3MF saved: {{paths}}. Move 3MF objects to separate plates in the slicer if needed. Case depth: {{depth}} mm.",
+        "printGuide": "Place parts separately on a 220 × 220 mm bed. Snap the lid clips onto the body axles and press the latch tongues into their slots. PETG is recommended; PLA snaps can be more brittle. Test with a sample print first; supports may be needed. The standard paper spine must be adapted separately for thicker cases.",
+        "cdInsertGuide": "The CD lid accepts a 120 × 120 mm booklet up to 0.8 mm thick. Print the 150 × 118 mm rear card on paper up to 0.2 mm thick, fold its spines, place it in the body and snap the tray over it. The card is not visible through opaque plastic."
       },
       "savedEmpty": "No saved print designs yet. Export or save a box art design to see it here.",
       "designSavedOk": "Design saved to Print Studio catalog.",
@@ -856,7 +871,6 @@
       "savedToast": "Settings saved.",
       "aboutSection": "About ColdShelf & Ownership",
       "aboutAttribution": "ColdShelf • by meganss (meganss.com.tr)",
-      "aboutBody": "Digital-to-Physical Game Preservation & Cold Storage Studio. Built in clean-room Rust and TypeScript for decades-long open-format recoverability.",
       "aboutVisitWebsite": "Visit meganss.com.tr",
       "accounts": {
         "securityNote": "Direct in-app sign-in uses isolated store Webviews and OS Keyring (Windows Credential Manager / Linux Secret Service). External browser cookies are never touched.",

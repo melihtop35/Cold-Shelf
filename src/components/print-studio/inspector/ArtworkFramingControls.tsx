@@ -11,7 +11,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
   BoxArtDesign,
@@ -23,10 +23,13 @@ import {
   DEFAULT_IMAGE_TRANSFORM,
   getSlotImagePath,
   getSlotTransform,
+  getTemplateGeometry,
   patchSlotImagePath,
   patchSlotTransform,
   type ImageSlotId,
 } from "../templates";
+import { useCachedImageDataUrl } from "../../../utils/artworkCache";
+import { computeBackLayout, computeFrontLayout } from "../layoutMetrics";
 import type { InspectorTab } from "./types";
 
 interface ArtworkFramingControlsProps {
@@ -383,11 +386,11 @@ export function ArtworkFramingControls({
 }
 
 interface MediaGalleryControlsProps {
+  design: BoxArtDesign;
   activeSlot: ImageSlotId;
-  slotUrls: Partial<Record<ImageSlotId, string | null>>;
   galleryAssets: MediaAssetOption[];
   galleryLoading: boolean;
-  onRefreshGallery: () => void;
+  onRefreshGallery: (kind: MediaAssetKind | null) => void;
   onPickGalleryAsset: (asset: MediaAssetOption, targetSlot: ImageSlotId) => void;
   onApplyToDigitalShelf: (
     asset: MediaAssetOption,
@@ -395,9 +398,45 @@ interface MediaGalleryControlsProps {
   ) => void;
 }
 
+export function galleryKindForSlot(slot: ImageSlotId): MediaAssetKind {
+  switch (slot) {
+    case "cover":
+    case "spine":
+    case "disc":
+      return "cover";
+    case "logo":
+      return "logo";
+    case "hero":
+      return "hero";
+    case "back_bg":
+      return "background";
+    case "screenshot_0":
+    case "screenshot_1":
+    case "screenshot_2":
+      return "screenshot";
+  }
+}
+
+function GalleryImage({ asset, onDimensions }: {
+  asset: MediaAssetOption;
+  onDimensions: (width: number, height: number) => void;
+}) {
+  const localUrl = useCachedImageDataUrl(asset.url ? null : asset.localPath);
+  const src = asset.url ?? localUrl;
+  return src ? (
+    <img src={src} alt={asset.label} loading="lazy"
+      onLoad={(event) => onDimensions(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)}
+      className="h-full w-full object-contain transition-transform group-hover:scale-105" />
+  ) : (
+    <div className="flex h-full items-center justify-center">
+      <ImageIcon className="h-5 w-5 text-zinc-600" aria-hidden="true" />
+    </div>
+  );
+}
+
 export function MediaGalleryControls({
+  design,
   activeSlot,
-  slotUrls,
   galleryAssets,
   galleryLoading,
   onRefreshGallery,
@@ -405,11 +444,51 @@ export function MediaGalleryControls({
   onApplyToDigitalShelf,
 }: MediaGalleryControlsProps) {
   const { t } = useTranslation();
-  const [galleryFilter, setGalleryFilter] = useState<"all" | MediaAssetKind>("all");
+  const [selection, setSelection] = useState<{ slot: ImageSlotId; filter: "all" | MediaAssetKind } | null>(null);
+  const [dimensions, setDimensions] = useState<Record<string, { width: number; height: number }>>({});
+  const attemptedCategories = useRef(new Set<MediaAssetKind>());
+  const galleryFilter = selection?.slot === activeSlot ? selection.filter : galleryKindForSlot(activeSlot);
 
-  const filteredGallery = galleryAssets.filter((item) =>
-    galleryFilter === "all" ? true : item.kind === galleryFilter,
-  );
+  useEffect(() => {
+    if (selection?.slot !== activeSlot || galleryFilter === "all" || galleryLoading
+      || galleryAssets.some((asset) => asset.kind === galleryFilter)
+      || attemptedCategories.current.has(galleryFilter)) return;
+    attemptedCategories.current.add(galleryFilter);
+    onRefreshGallery(galleryFilter);
+  }, [activeSlot, galleryAssets, galleryFilter, galleryLoading, onRefreshGallery, selection]);
+
+  const geometry = getTemplateGeometry(design.template);
+  const preferredKind = galleryKindForSlot(activeSlot);
+  const front = computeFrontLayout(geometry.frontWidthMm, geometry.trimHeightMm, design, "");
+  const back = computeBackLayout(geometry.backWidthMm, geometry.trimHeightMm, design, 3, true);
+  const categoryRatios: Record<MediaAssetKind, number | null> = {
+    cover: geometry.frontWidthMm / geometry.trimHeightMm,
+    logo: front.logoBox.w / front.logoBox.h,
+    hero: back.heroRect ? back.heroRect.w / back.heroRect.h : null,
+    background: geometry.backWidthMm / geometry.trimHeightMm,
+    screenshot: back.shotsBox ? back.shotsBox.shotW / back.shotsBox.shotH : null,
+    icon: 1,
+  };
+  if (activeSlot === "spine") categoryRatios.cover = geometry.spineWidthMm / geometry.trimHeightMm;
+  if (activeSlot === "disc") categoryRatios.cover = 1;
+  const filteredGallery = galleryAssets
+    .filter((item) => galleryFilter === "all" || item.kind === galleryFilter)
+    .map((item, index) => {
+      const size = dimensions[item.url ?? item.localPath ?? item.id] ?? item;
+      const ratio = size.width && size.height ? size.width / size.height : null;
+      const targetRatio = categoryRatios[item.kind];
+      const fit = ratio && targetRatio
+        ? Math.min(ratio / targetRatio, targetRatio / ratio)
+        : 0;
+      return { item, index, fit, pixels: (size.width ?? 0) * (size.height ?? 0) };
+    })
+    .sort((a, b) =>
+      (galleryFilter === "all" ? Number(b.item.kind === preferredKind) - Number(a.item.kind === preferredKind) : 0)
+      || b.fit - a.fit
+      || b.pixels - a.pixels
+      || a.index - b.index,
+    )
+    .map(({ item }) => item);
 
   return (
     <div className="space-y-3">
@@ -420,7 +499,7 @@ export function MediaGalleryControls({
         <button
           type="button"
           disabled={galleryLoading}
-          onClick={onRefreshGallery}
+          onClick={() => onRefreshGallery(galleryFilter === "all" ? null : galleryFilter)}
           className="inline-flex items-center gap-1 rounded-sm border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[10px] font-semibold text-amber-300 hover:bg-amber-500 hover:text-zinc-950 disabled:opacity-50"
         >
           <RefreshCw
@@ -444,7 +523,8 @@ export function MediaGalleryControls({
           <button
             key={f}
             type="button"
-            onClick={() => setGalleryFilter(f)}
+            onClick={() => setSelection({ slot: activeSlot, filter: f })}
+            aria-pressed={galleryFilter === f}
             className={`rounded-sm px-2 py-0.5 text-[10px] font-medium ${
               galleryFilter === f
                 ? "bg-amber-500 font-bold text-zinc-950"
@@ -460,12 +540,12 @@ export function MediaGalleryControls({
         <div className="rounded-sm border border-dashed border-white/15 bg-[#090A0D] p-4 text-center text-xs text-zinc-400">
           {galleryLoading
             ? t("views.print.hydratingMetadata")
-            : t("views.print.galleryEmpty")}
+            : galleryFilter === "all" ? t("views.print.galleryEmpty") : t("views.print.galleryCategoryEmpty")}
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-2">
           {filteredGallery.map((asset) => {
-            const previewSrc = asset.url ?? slotUrls[activeSlot] ?? null;
+            const size = dimensions[asset.url ?? asset.localPath ?? asset.id] ?? asset;
             const shelfTarget =
               asset.kind === "logo"
                 ? "logo"
@@ -478,7 +558,7 @@ export function MediaGalleryControls({
                     : "cover";
             return (
               <div
-                key={asset.id}
+                key={asset.url ?? asset.localPath ?? asset.id}
                 className="flex flex-col justify-between overflow-hidden rounded-sm border border-white/10 bg-[#090A0D]"
               >
                 <button
@@ -486,24 +566,20 @@ export function MediaGalleryControls({
                   onClick={() => onPickGalleryAsset(asset, activeSlot)}
                   className="group relative aspect-video w-full overflow-hidden bg-[#181B22] text-left"
                 >
-                  {previewSrc ? (
-                    <img
-                      src={previewSrc}
-                      alt={asset.label}
-                      loading="lazy"
-                      className="h-full w-full object-cover transition-transform group-hover:scale-105"
-                    />
-                  ) : (
-                    <div className="flex h-full items-center justify-center">
-                      <ImageIcon className="h-5 w-5 text-zinc-600" aria-hidden="true" />
-                    </div>
-                  )}
+                  <GalleryImage asset={asset} onDimensions={(width, height) => {
+                    if (!width || !height) return;
+                    const key = asset.url ?? asset.localPath ?? asset.id;
+                    setDimensions((current) =>
+                      current[key]?.width === width && current[key]?.height === height
+                        ? current : { ...current, [key]: { width, height } },
+                    );
+                  }} />
                   <span className="absolute left-1 top-1 rounded-xs bg-black/80 px-1 py-0.5 font-mono text-[8px] uppercase text-amber-300">
                     {asset.provider}
                   </span>
-                  {asset.width && asset.height && (
+                  {size.width && size.height && (
                     <span className="absolute bottom-1 right-1 rounded-xs bg-black/80 px-1 py-0.5 font-mono text-[8px] text-zinc-300">
-                      {asset.width}×{asset.height}
+                      {size.width}×{size.height}
                     </span>
                   )}
                 </button>

@@ -92,4 +92,9 @@ fn cli_export_stl_writes_watertight_binary_stl_in_tempdir() {
     let bytes = fs::read(&out_stl).unwrap();
     assert_eq!(bytes.len() as u64, parsed.bytes_written);
     assert_watertight_binary_stl(&bytes);
+    assert_eq!(parsed.output_stl_paths.len(), 2);
+    let lid = fs::read(&parsed.output_stl_paths[1]).unwrap();
+    assert_watertight_binary_stl(&lid);
+    assert!(parsed.output_3mf_path.unwrap().exists());
+    assert!(parsed.outer_depth_mm.unwrap() > 9.0);
 }

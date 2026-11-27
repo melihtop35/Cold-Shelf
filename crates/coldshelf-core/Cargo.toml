@@ -33,6 +33,8 @@ dejavu.workspace = true
 qrcode.workspace = true
 image.workspace = true
 sha2.workspace = true
+manifold-csg = "0.4.2"
+lib3mf = { version = "0.1.7", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"

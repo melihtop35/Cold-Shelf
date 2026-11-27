@@ -25,10 +25,12 @@ import type {
   JobStartedDto,
   LinkedAccountInfo,
   ManualGameSpec,
+  MediaAssetKind,
   MediaAssetOption,
   MetadataSearchCandidate,
   OAuthConfigUrls,
   PhysicalSpecsCatalog,
+  PrintableCase,
   PrintCaseRequest,
   PrintCaseResult,
   QrMatrixDto,
@@ -418,6 +420,11 @@ export async function exportCaseStl(request: StlExportRequest): Promise<StlExpor
   return invokeOrDevMock("export_case_stl_cmd", { request }, (m) => m.exportCaseStl(request));
 }
 
+export async function buildPrintableCase(design: BoxArtDesign): Promise<PrintableCase> {
+  if (!isTauriRuntime()) throw new IpcBridgeUnavailableError("build_printable_case_cmd");
+  return invoke<PrintableCase>("build_printable_case_cmd", { design });
+}
+
 export async function openPathInOs(path: string): Promise<void> {
   return invokeOrDevMock("open_path_in_os_cmd", { path }, () => undefined);
 }
@@ -637,6 +644,7 @@ export async function fetchGameMediaGallery(
   store: StoreKind,
   storeAppId: string,
   installPath?: string | null,
+  preferredKind?: MediaAssetKind | null,
 ): Promise<MediaAssetOption[]> {
   return invokeOrDevMock(
     "fetch_game_media_gallery_cmd",
@@ -645,6 +653,7 @@ export async function fetchGameMediaGallery(
       store,
       storeAppId,
       installPath: installPath ?? null,
+      preferredKind: preferredKind ?? null,
     },
     () => [],
   );

@@ -234,9 +234,6 @@ export function GeneralSettings({
             </span>
           )}
         </div>
-        <p className="text-xs leading-relaxed text-zinc-400">
-          {t("views.settings.aboutBody")}
-        </p>
         <div className="pt-1">
           <button
             type="button"

@@ -17,6 +17,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { buildBoxArtScene, type BoxArtScene } from "../../../types/ipc";
+import { papercraftLayout } from "../papercraftLayout";
 import { BoxArt3DViewer } from "../BoxArt3DViewer";
 import {
   loadHtmlImage,
@@ -60,6 +61,7 @@ export function BoxArtSvgCanvas({
 }: BoxArtSvgCanvasProps) {
   const { t } = useTranslation();
   const geom = getTemplateGeometry(design.template);
+  const paperLayout = design.template === "papercraft_insert" ? papercraftLayout(design) : null;
   const [zoom, setZoom] = useState<"fit" | "100" | "200">("fit");
   const [mode3d, setMode3d] = useState(false);
   const [scene, setScene] = useState<BoxArtScene | null>(null);
@@ -70,7 +72,20 @@ export function BoxArtSvgCanvas({
   const [dragPreview, setDragPreview] = useState<SceneDragPreview | null>(null);
   const [naturalSizes, setNaturalSizes] = useState<NaturalSizeMap>({});
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
   const sceneSeqRef = useRef(0);
+
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const preventSlotScroll = (event: WheelEvent) => {
+      if (event.target instanceof Element && event.target.hasAttribute("data-image-slot")) {
+        event.preventDefault();
+      }
+    };
+    svg.addEventListener("wheel", preventSlotScroll, { passive: false });
+    return () => svg.removeEventListener("wheel", preventSlotScroll);
+  }, [mode3d]);
 
   const ss0Url = screenshotUrls[0] ?? null;
   const ss1Url = screenshotUrls[1] ?? null;
@@ -264,7 +279,6 @@ export function BoxArtSvgCanvas({
 
   const handleSlotWheel = (slot: ImageSlotId, e: React.WheelEvent<SVGElement>) => {
     if (activeSlot !== slot) return;
-    e.preventDefault();
     e.stopPropagation();
     const curT = getSlotTransform(design, slot);
     const delta = e.deltaY < 0 ? 0.08 : -0.08;
@@ -315,8 +329,10 @@ export function BoxArtSvgCanvas({
             {t("views.print.previewMode3D")}
           </button>
           <span className="ml-1 font-mono text-[10px] text-zinc-400">
-            {geom.trimWidthMm} × {geom.trimHeightMm} mm
-            {geom.spineWidthMm > 0 ? ` · ${geom.spineWidthMm}mm` : ""}
+            {paperLayout ? `${paperLayout.width.toFixed(1)} × ${paperLayout.height.toFixed(1)} mm · ${paperLayout.spine.toFixed(1)}mm` : (
+              <>{geom.trimWidthMm} × {geom.trimHeightMm} mm
+                {geom.spineWidthMm > 0 ? ` · ${geom.spineWidthMm}mm` : ""}</>
+            )}
           </span>
         </div>
 
@@ -567,6 +583,7 @@ export function BoxArtSvgCanvas({
           />
         ) : (
           <svg
+            ref={svgRef}
             viewBox={`0 0 ${scene?.widthMm ?? geom.pageWidthMm} ${scene?.heightMm ?? geom.pageHeightMm}`}
             aria-label={t("views.print.title")}
             className="rounded-sm bg-[#FCFCFA] shadow-2xl"

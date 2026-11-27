@@ -214,6 +214,12 @@ pub struct StlExportRequest {
 #[serde(rename_all = "camelCase")]
 pub struct StlExportResult {
     pub output_stl_path: PathBuf,
+    #[serde(default)]
+    pub output_stl_paths: Vec<PathBuf>,
+    #[serde(default)]
+    pub output_3mf_path: Option<PathBuf>,
+    #[serde(default)]
+    pub outer_depth_mm: Option<f32>,
     pub template: BoxArtTemplate,
     pub mode: StlExportMode,
     pub media_holder: MediaHolderKind,
@@ -324,6 +330,21 @@ fn default_none_str() -> String {
     "none".to_owned()
 }
 
+fn default_cardstock_thickness_mm() -> f32 {
+    super::physical_specs::tri_fold_envelope_spec().cardstock_thickness_mm
+}
+
+fn deserialize_cardstock_thickness<'de, D>(deserializer: D) -> std::result::Result<f32, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = f32::deserialize(deserializer)?;
+    if !value.is_finite() || !(0.1..=1.0).contains(&value) {
+        return Err(serde::de::Error::custom("cardstock thickness must be between 0.1 and 1.0 mm"));
+    }
+    Ok(value)
+}
+
 /// Parametric vector print design model shared 1:1 between React SVG preview and Rust `krilla` PDF.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -429,6 +450,8 @@ pub struct BoxArtDesign {
     pub usb_cradle: UsbCradleSpec,
     #[serde(default)]
     pub micro_sd_backup_slot: bool,
+    #[serde(default = "default_cardstock_thickness_mm", deserialize_with = "deserialize_cardstock_thickness")]
+    pub cardstock_thickness_mm: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

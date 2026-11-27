@@ -30,6 +30,7 @@ import {
   type RestoreTargetSuggestion,
   type SavedPrintDesign,
   type SceneBuildOptions,
+  type ScenePrimitive,
   type ShelfHealthReport,
   type ShelfRepairReport,
   type StlExportRequest,
@@ -44,6 +45,85 @@ import {
   type VaultSummary,
   type VerifyReport,
 } from "../types/generated/ipc-types";
+import { papercraftLayout } from "../components/print-studio/papercraftLayout";
+
+function mockPapercraftScene(design: BoxArtDesign, includePrintMarks: boolean): BoxArtScene {
+  const layout = papercraftLayout(design);
+  const { panelWidth: pw, panelHeight: ph, spine, flapSpine } = layout;
+  const x = (297 - layout.width) / 2;
+  const y = (210 - layout.height) / 2;
+  const bodyY = y + flapSpine + 12;
+  const spineX = x + pw;
+  const frontX = spineX + spine;
+  const returnX = frontX + pw;
+  const tabX = returnX + flapSpine;
+  const tabY = bodyY + (ph - 32) / 2;
+  const back = { x, y: bodyY, w: pw, h: ph };
+  const front = { x: frontX, y: bodyY, w: pw, h: ph };
+  const primitives: ScenePrimitive[] = [
+    { kind: "rect", x: 0, y: 0, w: 297, h: 210, fill: "#FCFCFA", fillOpacity: 1, stroke: null, strokeWidth: 0, strokeOpacity: 0 },
+    ...[back, front].map((r): ScenePrimitive => ({
+      kind: "rect", ...r, fill: design.palette.surface, fillOpacity: 1,
+      stroke: null, strokeWidth: 0, strokeOpacity: 0,
+    })),
+    { kind: "text_line", x: frontX + pw / 2, y: bodyY + ph / 2, text: design.title,
+      fontRole: "body_bold", sizeMm: 4, color: design.palette.textPrimary, opacity: 1,
+      align: "center", rotationDeg: 0 },
+  ];
+  const line = (x1: number, y1: number, x2: number, y2: number, dashed = false) => {
+    const common = { x1, y1, x2, y2, stroke: dashed ? "#C46A00" : "#323844", strokeWidth: 0.25, opacity: 1 };
+    primitives.push(dashed
+      ? { kind: "dashed_line", ...common, dashMm: 1.5, gapMm: 1 }
+      : { kind: "line", ...common });
+  };
+  if (includePrintMarks) {
+    const bottom = bodyY + ph;
+    const segments = [
+      [x, bodyY, x, y], [x, y, x + pw, y], [x + pw, y, x + pw, bodyY],
+      [x + pw, bodyY, returnX, bodyY], [returnX, bodyY, returnX, tabY],
+      [returnX, tabY, tabX, tabY], [tabX, tabY, tabX + 8, tabY + 2],
+      [tabX + 8, tabY + 2, tabX + 8, tabY + 30],
+      [tabX + 8, tabY + 30, tabX, tabY + 32], [tabX, tabY + 32, returnX, tabY + 32],
+      [returnX, tabY + 32, returnX, bottom], [returnX, bottom, x + pw, bottom],
+      [x + pw, bottom, x + pw, y + layout.height], [x + pw, y + layout.height, x, y + layout.height],
+      [x, y + layout.height, x, bottom], [x, bottom, x, bodyY],
+      [x + 5, tabY + 1, x + 5, tabY + 31],
+    ];
+    for (const [x1, y1, x2, y2] of segments) line(x1, y1, x2, y2);
+    for (const fx of [spineX, frontX]) line(fx, bodyY, fx, bottom, true);
+    for (const fx of [returnX, tabX]) line(fx, tabY, fx, tabY + 32, true);
+    for (const fy of [bodyY - flapSpine, bodyY, bottom, bottom + flapSpine]) line(x, fy, x + pw, fy, true);
+    if (design.mediaHolder !== "optical_disc") {
+      const mh = PHYSICAL_SPECS.mediaHolder;
+      const mediaWidth = design.mediaHolder === "micro_sd"
+        ? mh.microSdCardWMm + (design.microSdBackupSlot ? 2 * mh.papercraftMicroSdDualOffsetMm : 0)
+        : design.mediaHolder === "full_sd"
+          ? mh.fullSdCardWMm
+          : Math.max(mh.usbWidthMinMm, Math.min(mh.usbWidthMaxMm, design.usbCradle.bodyWidthMm));
+      const mediaDepth = spine - 2 * design.cardstockThicknessMm - 1;
+      const side = mediaDepth + design.cardstockThicknessMm;
+      const span = mediaWidth + 1;
+      const bandY = bodyY - 10;
+      const length = span + side * 2 + 12;
+      primitives.push({ kind: "rect", x: frontX, y: bandY, w: length, h: 8, fill: null, fillOpacity: 0,
+        stroke: "#323844", strokeWidth: 0.25, strokeOpacity: 1 });
+      for (const offset of [6, 6 + side, 6 + side + span, 6 + side * 2 + span]) {
+        line(frontX + offset, bandY, frontX + offset, bandY + 8, true);
+      }
+    }
+  }
+  return {
+    template: design.template, widthMm: 297, heightMm: 210, bleedMm: 0, includePrintMarks,
+    panels: [
+      { id: "back", kind: "back", rect: back },
+      { id: "front", kind: "front", rect: front },
+      { id: "spine", kind: "spine", rect: { x: spineX, y: bodyY, w: spine, h: ph } },
+      { id: "tray", kind: "tray", rect: back },
+    ],
+    interactiveSlots: [{ id: "preview-cover-slot", slot: "cover", rect: front }],
+    primitives,
+  };
+}
 
 const DEFAULT_PRIORITY_ORDER: StoreKind[] = [
   "gog",
@@ -766,10 +846,17 @@ export const mockIpc = {
 
   exportCaseStl(request: StlExportRequest): StlExportResult {
     const base = request.outputDir?.trim() || "Documents/ColdShelf/PrintStudio";
+    const outputStlPath = request.outputStlPath ??
+      `${base}/Models3D/ColdShelf_001_${request.design.template}_${request.design.mediaHolder}.stl`;
+    const fullCase = request.mode === "full_printable_case";
+    const stem = outputStlPath.replace(/\.stl$/i, "");
     return {
-      outputStlPath:
-        request.outputStlPath ??
-        `${base}/Models3D/ColdShelf_001_${request.design.template}_${request.design.mediaHolder}.stl`,
+      outputStlPath,
+      outputStlPaths: fullCase
+        ? [outputStlPath, `${stem}_lid.stl`, ...(request.design.template === "cd_jewel" ? [`${stem}_tray.stl`] : [])]
+        : [outputStlPath],
+      output3mfPath: fullCase ? `${stem}.3mf` : null,
+      outerDepthMm: fullCase ? 14 : null,
       template: request.design.template,
       mode: request.mode,
       mediaHolder: request.design.mediaHolder,
@@ -791,6 +878,9 @@ export const mockIpc = {
     includePrintMarks: boolean,
     options?: SceneBuildOptions | null,
   ): BoxArtScene {
+    if (design.template === "papercraft_insert" && !options?.targetDiscOnly) {
+      return mockPapercraftScene(design, includePrintMarks);
+    }
     const geom =
       design.template === "dvd_case"
         ? PHYSICAL_SPECS.templates.dvdCase

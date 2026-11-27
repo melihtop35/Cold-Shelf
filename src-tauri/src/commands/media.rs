@@ -4,11 +4,11 @@ use coldshelf_core::{
     build_box_art_scene, cache_remote_media_asset, decode_base64, default_physical_specs_catalog,
     default_print_output_dir, encode_base64, export_case_stl, extract_palette_from_image,
     fetch_game_artwork, format_box_art_filename, format_stl_filename, generate_box_art_pdf,
-    generate_case_pdf, generate_qr_matrix, harvest_game_media_gallery, has_steamgriddb_api_key,
+    generate_case_pdf, generate_qr_matrix, harvest_game_media_gallery_for_kind, has_steamgriddb_api_key,
     inspect_image_dimensions_path, metadata_game_key, models_3d_output_dir, resolve_game_metadata,
     save_steamgriddb_api_key, save_uploaded_media_asset, snapshots_output_dir, ArtworkBundle,
     BoxArtDesign, BoxArtExportRequest, BoxArtExportResult, BoxArtPalette, BoxArtScene,
-    ColdShelfCatalog, CoverAspect, GameRichMetadata, MediaAssetOption, MetadataResolveInput,
+    ColdShelfCatalog, CoverAspect, GameRichMetadata, MediaAssetKind, MediaAssetOption, MetadataResolveInput,
     PhysicalSpecsCatalog, PrintCaseRequest, PrintCaseResult, QrMatrixDto, SavedPrintDesign,
     SceneBuildOptions, StlExportRequest, StlExportResult, StoreKind, StudioSnapshotResult,
 };
@@ -16,6 +16,13 @@ use serde::Serialize;
 use std::path::PathBuf;
 use tauri::State;
 use uuid::Uuid;
+
+#[tauri::command]
+pub async fn build_printable_case_cmd(design: BoxArtDesign) -> Result<coldshelf_core::PrintableCase, String> {
+    tauri::async_runtime::spawn_blocking(move || coldshelf_core::build_printable_case(&design).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -423,6 +430,7 @@ pub async fn fetch_game_media_gallery_cmd(
     store: StoreKind,
     store_app_id: String,
     install_path: Option<PathBuf>,
+    preferred_kind: Option<MediaAssetKind>,
 ) -> Result<Vec<MediaAssetOption>, String> {
     let catalog_path = state.catalog_path.clone();
     let cache_dir = state.cache_dir.clone();
@@ -439,7 +447,7 @@ pub async fn fetch_game_media_gallery_cmd(
             install_path,
         };
         let gallery =
-            harvest_game_media_gallery(&input, &cache_dir, existing.as_ref()).map_err(|e| e.to_string())?;
+            harvest_game_media_gallery_for_kind(&input, &cache_dir, existing.as_ref(), preferred_kind).map_err(|e| e.to_string())?;
 
         if let Some(cat) = catalog.as_ref() {
             let mut updated = existing.unwrap_or_else(|| GameRichMetadata {

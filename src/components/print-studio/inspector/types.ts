@@ -1,4 +1,4 @@
-import type { BoxArtDesign, MediaAssetOption, PaletteMode } from "../../../types/ipc";
+import type { BoxArtDesign, MediaAssetKind, MediaAssetOption, PaletteMode } from "../../../types/ipc";
 import type { ImageSlotId } from "../templates";
 
 export type InspectorTab = "style" | "images" | "gallery" | "details";
@@ -12,7 +12,7 @@ export interface CustomizationInspectorProps {
   slotUrls: Partial<Record<ImageSlotId, string | null>>;
   galleryAssets: MediaAssetOption[];
   galleryLoading: boolean;
-  onRefreshGallery: () => void;
+  onRefreshGallery: (kind: MediaAssetKind | null) => void;
   onPickGalleryAsset: (asset: MediaAssetOption, targetSlot: ImageSlotId) => void;
   onImportImageUrl: (url: string, targetSlot: ImageSlotId) => void;
   onUploadImageToSlot: (slot: ImageSlotId, file: File) => void;

@@ -253,7 +253,12 @@ pub fn normalize_title_for_search(title: &str) -> String {
         .to_owned()
 }
 
-fn roman_token_to_arabic(tok: &str, idx: usize, len: usize, prev: Option<&str>) -> Option<&'static str> {
+fn roman_token_to_arabic(
+    tok: &str,
+    idx: usize,
+    len: usize,
+    prev: Option<&str>,
+) -> Option<&'static str> {
     match tok.to_ascii_lowercase().as_str() {
         "ii" => Some("2"),
         "iii" => Some("3"),
@@ -355,6 +360,242 @@ pub fn generate_search_queries(raw_title: &str) -> Vec<String> {
 
     queries.truncate(3);
     queries
+}
+
+const GENERIC_FALLBACK_TOKENS: &[&str] = &[
+    "the",
+    "of",
+    "and",
+    "a",
+    "an",
+    "in",
+    "on",
+    "at",
+    "to",
+    "for",
+    "with",
+    "by",
+    "from",
+    "edition",
+    "series",
+    "collection",
+    "definitive",
+    "complete",
+    "ultimate",
+    "deluxe",
+    "enhanced",
+    "extended",
+    "standard",
+    "remastered",
+    "remaster",
+    "goty",
+    "game",
+    "games",
+    "pack",
+    "bundle",
+    "volume",
+    "vol",
+    "part",
+    "chapter",
+    "episode",
+    "season",
+];
+
+fn clean_query_edges(raw: &str) -> String {
+    raw.trim_matches(|c: char| {
+        c.is_whitespace() || matches!(c, ':' | '-' | '–' | '—' | '|' | '/' | ',' | '.')
+    })
+    .split_whitespace()
+    .collect::<Vec<_>>()
+    .join(" ")
+}
+
+fn clean_alnum_token(tok: &str) -> String {
+    tok.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+fn is_generic_fallback_token(lower_alnum: &str) -> bool {
+    GENERIC_FALLBACK_TOKENS.contains(&lower_alnum)
+}
+
+/// Ensures a relaxed fallback query carries enough distinctive signal to avoid noisy store hits.
+fn is_viable_relaxed_query(cand: &str) -> bool {
+    let cleaned = clean_query_edges(cand);
+    if cleaned.is_empty() {
+        return false;
+    }
+    let alnum_tokens: Vec<String> = cleaned
+        .split_whitespace()
+        .map(clean_alnum_token)
+        .filter(|t| !t.is_empty())
+        .collect();
+    if alnum_tokens.is_empty() {
+        return false;
+    }
+    let total_alnum_chars: usize = alnum_tokens.iter().map(String::len).sum();
+    if total_alnum_chars < 6 {
+        return false;
+    }
+    let distinctive: Vec<&str> = alnum_tokens
+        .iter()
+        .map(String::as_str)
+        .filter(|t| !is_generic_fallback_token(t) && t.chars().any(|c| c.is_ascii_alphabetic()))
+        .collect();
+    if distinctive.is_empty() {
+        return false;
+    }
+    if alnum_tokens.len() == 1 {
+        return distinctive[0].len() >= 6;
+    }
+    true
+}
+
+/// Detects structurally acronym-like tokens without any hardcoded acronym dictionary:
+/// - Dotted initialisms (e.g. `A.B.C.`)
+/// - 2..=6 uppercase ASCII letters (optionally followed by digits, e.g. `ABC`, `XY3`)
+/// - 2..=5 lowercase consonant-only letter sequences (e.g. `twd`, `nfs`, `mgs`)
+fn is_acronym_like_token(raw_tok: &str) -> bool {
+    let trimmed = raw_tok.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '.');
+    if trimmed.is_empty() {
+        return false;
+    }
+    if trimmed.contains('.') {
+        let letters: String = trimmed
+            .chars()
+            .filter(|c| c.is_ascii_alphabetic())
+            .collect();
+        let all_letters_or_dots = trimmed.chars().all(|c| c.is_ascii_alphabetic() || c == '.');
+        return all_letters_or_dots && (2..=6).contains(&letters.len());
+    }
+
+    let letter_prefix: String = trimmed
+        .chars()
+        .take_while(|c| c.is_ascii_alphabetic())
+        .collect();
+    let rest = &trimmed[letter_prefix.len()..];
+    if !rest.is_empty() && !rest.chars().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    if !(2..=6).contains(&letter_prefix.len()) {
+        return false;
+    }
+    if letter_prefix.chars().all(|c| c.is_ascii_uppercase()) {
+        return true;
+    }
+    let lower = letter_prefix.to_ascii_lowercase();
+    let has_vowel = lower
+        .chars()
+        .any(|c| matches!(c, 'a' | 'e' | 'i' | 'o' | 'u' | 'y'));
+    !has_vowel && (2..=5).contains(&lower.len())
+}
+
+/// Generates up to 4 zero-hardcoding relaxed/fuzzy fallback search queries when primary
+/// store queries return no confident matches (e.g., titles with leading acronyms, unknown
+/// prefixes/suffixes, subtitles, or a single misspelled/unrecognized token).
+pub fn generate_fuzzy_fallback_queries(raw_title: &str) -> Vec<String> {
+    let primary_queries = generate_search_queries(raw_title);
+    let mut seen: Vec<String> = primary_queries
+        .iter()
+        .map(|q| clean_query_edges(q).to_ascii_lowercase())
+        .collect();
+
+    let base = primary_queries
+        .first()
+        .cloned()
+        .unwrap_or_else(|| fold_unicode_to_ascii(raw_title).trim().to_owned());
+    if base.is_empty() {
+        return Vec::new();
+    }
+
+    let mut fallbacks: Vec<String> = Vec::new();
+    let mut push_if_viable = |cand: String| {
+        let cleaned = clean_query_edges(&cand);
+        if !is_viable_relaxed_query(&cleaned) {
+            return;
+        }
+        let key = cleaned.to_ascii_lowercase();
+        if !seen.iter().any(|existing| existing == &key) {
+            seen.push(key);
+            fallbacks.push(cleaned);
+        }
+    };
+
+    // Strategy 1: Subtitle after common title delimiters (e.g. "ABC: The Definitive Series").
+    for sep in [":", " - ", " | ", " / "] {
+        if let Some((_, suffix)) = base.split_once(sep) {
+            push_if_viable(suffix.to_owned());
+        }
+    }
+
+    let words: Vec<&str> = base.split_whitespace().collect();
+
+    // Strategy 2: Strip structurally acronym-like tokens (uppercase / dotted / consonant-only).
+    if words.len() >= 2 && words.iter().any(|w| is_acronym_like_token(w)) {
+        let remaining: Vec<&str> = words
+            .iter()
+            .copied()
+            .filter(|w| !is_acronym_like_token(w))
+            .collect();
+        if !remaining.is_empty() && remaining.len() < words.len() {
+            push_if_viable(remaining.join(" "));
+        }
+    }
+
+    // Strategy 3: Drop leading token (handles lowercase/mixed-case abbreviations or prefix tags).
+    if words.len() >= 3 {
+        push_if_viable(words[1..].join(" "));
+    }
+
+    // Strategy 4: Drop trailing token (handles unknown store/edition tags at the end).
+    if words.len() >= 3 {
+        push_if_viable(words[..words.len() - 1].join(" "));
+    }
+
+    // Strategy 5: Drop leading 2 tokens on long titles (e.g. "AB - Subtitle ..." or multi-word prefix).
+    if words.len() >= 5 {
+        push_if_viable(words[2..].join(" "));
+    }
+
+    // Strategy 6: Keep the most distinctive (longest non-generic) tokens + trailing numerals in order.
+    if words.len() >= 3 {
+        let mut scored_indices: Vec<(usize, usize)> = words
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, w)| {
+                let norm = clean_alnum_token(w);
+                if norm.is_empty() || is_generic_fallback_token(&norm) {
+                    return None;
+                }
+                if is_acronym_like_token(w) {
+                    return None;
+                }
+                let weight = if norm.chars().all(|c| c.is_ascii_digit()) {
+                    4
+                } else {
+                    norm.len()
+                };
+                Some((idx, weight))
+            })
+            .collect();
+
+        if scored_indices.len() >= 2 {
+            scored_indices.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            let mut chosen: Vec<usize> = scored_indices
+                .into_iter()
+                .take(3)
+                .map(|(idx, _)| idx)
+                .collect();
+            chosen.sort_unstable();
+            let subset: Vec<&str> = chosen.into_iter().map(|i| words[i]).collect();
+            push_if_viable(subset.join(" "));
+        }
+    }
+
+    fallbacks.truncate(4);
+    fallbacks
 }
 
 pub(crate) fn strip_html_tags(raw: &str) -> String {

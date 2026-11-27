@@ -1,7 +1,9 @@
 //! Keyless Microsoft DisplayCatalog (`displaycatalog.mp.microsoft.com`) provider for Xbox & Windows titles.
 
 use crate::metadata::matcher::score_candidate;
-use crate::metadata::types::{extract_year_from_date, normalize_url, percent_encode, strip_html_tags};
+use crate::metadata::types::{
+    extract_year_from_date, normalize_url, percent_encode, strip_html_tags,
+};
 use crate::model::{MediaAssetKind, MediaAssetOption, MetadataSearchCandidate};
 
 /// Parses Microsoft Store DisplayCatalog `v7.0/products` JSON for a product.
@@ -82,11 +84,21 @@ pub fn parse_microsoft_displaycatalog_json(
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .trim();
-            let Some(uri) = img.get("Uri").and_then(|v| v.as_str()).and_then(normalize_url) else {
+            let Some(uri) = img
+                .get("Uri")
+                .and_then(|v| v.as_str())
+                .and_then(normalize_url)
+            else {
                 continue;
             };
-            let w = img.get("Width").and_then(|v| v.as_u64()).and_then(|n| u32::try_from(n).ok());
-            let h = img.get("Height").and_then(|v| v.as_u64()).and_then(|n| u32::try_from(n).ok());
+            let w = img
+                .get("Width")
+                .and_then(|v| v.as_u64())
+                .and_then(|n| u32::try_from(n).ok());
+            let h = img
+                .get("Height")
+                .and_then(|v| v.as_u64())
+                .and_then(|n| u32::try_from(n).ok());
             let kind = if p.eq_ignore_ascii_case("Poster") || p.eq_ignore_ascii_case("BoxArt") {
                 MediaAssetKind::Cover
             } else if p.eq_ignore_ascii_case("SuperHeroArt")
@@ -125,7 +137,9 @@ pub fn parse_microsoft_displaycatalog_json(
                     let w = img.get("Width").and_then(|v| v.as_u64()).unwrap_or(0);
                     let h = img.get("Height").and_then(|v| v.as_u64()).unwrap_or(0);
                     if p.eq_ignore_ascii_case(purpose) && h > w && w > 0 {
-                        img.get("Uri").and_then(|v| v.as_str()).and_then(normalize_url)
+                        img.get("Uri")
+                            .and_then(|v| v.as_str())
+                            .and_then(normalize_url)
                     } else {
                         None
                     }
@@ -138,7 +152,9 @@ pub fn parse_microsoft_displaycatalog_json(
                 cover_url = images.iter().find_map(|img| {
                     let p = img.get("ImagePurpose").and_then(|v| v.as_str())?;
                     if p.eq_ignore_ascii_case(purpose) {
-                        img.get("Uri").and_then(|v| v.as_str()).and_then(normalize_url)
+                        img.get("Uri")
+                            .and_then(|v| v.as_str())
+                            .and_then(normalize_url)
                     } else {
                         None
                     }
@@ -150,7 +166,9 @@ pub fn parse_microsoft_displaycatalog_json(
                 hero_url = images.iter().find_map(|img| {
                     let p = img.get("ImagePurpose").and_then(|v| v.as_str())?;
                     if p.eq_ignore_ascii_case(purpose) {
-                        img.get("Uri").and_then(|v| v.as_str()).and_then(normalize_url)
+                        img.get("Uri")
+                            .and_then(|v| v.as_str())
+                            .and_then(normalize_url)
                     } else {
                         None
                     }
@@ -160,7 +178,9 @@ pub fn parse_microsoft_displaycatalog_json(
         logo_url = images.iter().find_map(|img| {
             let p = img.get("ImagePurpose").and_then(|v| v.as_str())?;
             if p.eq_ignore_ascii_case("Logo") {
-                img.get("Uri").and_then(|v| v.as_str()).and_then(normalize_url)
+                img.get("Uri")
+                    .and_then(|v| v.as_str())
+                    .and_then(normalize_url)
             } else {
                 None
             }
@@ -208,14 +228,16 @@ pub fn fetch_microsoft_store_by_id(
     parse_microsoft_displaycatalog_json(&body, None)
 }
 
-/// Searches Microsoft Store keyless autosuggest + DisplayCatalog for scored game candidates.
-pub fn search_microsoft_store(
+/// Searches Microsoft Store keyless autosuggest + DisplayCatalog using `search_query`
+/// while scoring returned candidates against `score_target`.
+pub(crate) fn search_microsoft_store_scored(
     client: &reqwest::blocking::Client,
-    query: &str,
+    search_query: &str,
+    score_target: &str,
 ) -> Vec<MetadataSearchCandidate> {
     let url = format!(
         "https://displaycatalog.mp.microsoft.com/v7.0/productFamilies/autosuggest?market=US&languages=en-US&query={}&productFamilyNames=Games",
-        percent_encode(query)
+        percent_encode(search_query)
     );
     let Ok(body) = client.get(&url).send().and_then(|r| r.text()) else {
         return Vec::new();
@@ -237,20 +259,38 @@ pub fn search_microsoft_store(
                 continue;
             };
             let title_hint = prod.get("Title").and_then(|v| v.as_str()).unwrap_or("");
-            if !title_hint.is_empty() && score_candidate(query, title_hint) < 0.45 {
+            if !title_hint.is_empty()
+                && score_candidate(score_target, title_hint)
+                    .max(score_candidate(search_query, title_hint))
+                    < 0.45
+            {
                 continue;
             }
             let prod_url = format!(
                 "https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds={}&market=US&languages=en-US",
                 percent_encode(pid)
             );
-            if let Some(detail_body) = client.get(&prod_url).send().ok().and_then(|r| r.text().ok())
+            if let Some(detail_body) = client
+                .get(&prod_url)
+                .send()
+                .ok()
+                .and_then(|r| r.text().ok())
             {
-                if let Some(cand) = parse_microsoft_displaycatalog_json(&detail_body, Some(query)) {
+                if let Some(cand) =
+                    parse_microsoft_displaycatalog_json(&detail_body, Some(score_target))
+                {
                     out.push(cand);
                 }
             }
         }
     }
     out
+}
+
+/// Searches Microsoft Store keyless autosuggest + DisplayCatalog for scored game candidates.
+pub fn search_microsoft_store(
+    client: &reqwest::blocking::Client,
+    query: &str,
+) -> Vec<MetadataSearchCandidate> {
+    search_microsoft_store_scored(client, query, query)
 }

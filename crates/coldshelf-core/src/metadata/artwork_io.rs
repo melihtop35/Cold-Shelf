@@ -205,6 +205,13 @@ pub(crate) fn merge_gallery_asset(gallery: &mut Vec<MediaAssetOption>, asset: Me
     if gallery.len() >= 48 {
         return;
     }
+    merge_gallery_asset_unlimited(gallery, asset);
+}
+
+pub(crate) fn merge_gallery_asset_unlimited(
+    gallery: &mut Vec<MediaAssetOption>,
+    asset: MediaAssetOption,
+) {
     let norm_url = asset
         .url
         .as_deref()

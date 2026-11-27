@@ -91,8 +91,9 @@ export function CustomizationInspector({
 
         {activeTab === "gallery" && (
           <MediaGalleryControls
+            key={activeSlot}
+            design={design}
             activeSlot={activeSlot}
-            slotUrls={slotUrls}
             galleryAssets={galleryAssets}
             galleryLoading={galleryLoading}
             onRefreshGallery={onRefreshGallery}

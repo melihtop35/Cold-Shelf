@@ -291,6 +291,7 @@ export function normalizeBoxArtDesign(raw: Partial<BoxArtDesign>): BoxArtDesign 
         raw.usbCradle?.bodyLengthMm ?? PHYSICAL_SPECS.mediaHolder.usbDefaultLengthMm,
     },
     microSdBackupSlot: raw.microSdBackupSlot ?? false,
+    cardstockThicknessMm: raw.cardstockThicknessMm ?? PHYSICAL_SPECS.triFold.cardstockThicknessMm,
   };
 }
 
@@ -514,5 +515,6 @@ export function buildAutoDesign(
       bodyLengthMm: PHYSICAL_SPECS.mediaHolder.usbDefaultLengthMm,
     },
     microSdBackupSlot: false,
+    cardstockThicknessMm: PHYSICAL_SPECS.triFold.cardstockThicknessMm,
   };
 }

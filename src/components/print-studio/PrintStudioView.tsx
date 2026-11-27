@@ -21,6 +21,7 @@ import {
   type BoxArtDesign,
   type BoxArtExportResult,
   type GameRichMetadata,
+  type MediaAssetKind,
   type MediaAssetOption,
   type PaletteMode,
   type QrMatrixDto,
@@ -34,6 +35,7 @@ import { BoxArtSvgCanvas } from "./BoxArtSvgCanvas";
 import { CustomizationInspector, type InspectorTab } from "./CustomizationInspector";
 import { GamePickerSidebar } from "./GamePickerSidebar";
 import { SavedDesignsGallery } from "./SavedDesignsGallery";
+import { galleryKindForSlot } from "./inspector/ArtworkFramingControls";
 import {
   buildAutoDesign,
   normalizeBoxArtDesign,
@@ -81,6 +83,8 @@ export function PrintStudioView({
   const [galleryAssets, setGalleryAssets] = useState<MediaAssetOption[]>([]);
   const [galleryLoading, setGalleryLoading] = useState(false);
   const harvestedGameRef = useRef<string>("");
+  const selectedGameKeyRef = useRef("");
+  selectedGameKeyRef.current = selectedGame ? `${selectedGame.store}:${selectedGame.storeAppId}` : "";
 
   const [hydrating, setHydrating] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -169,7 +173,13 @@ export function PrintStudioView({
 
   const hydrateForGame = useCallback(
     async (game: UnifiedGameEntry, keepTemplate = true) => {
+      const key = `${game.store}:${game.storeAppId}`;
+      selectedGameKeyRef.current = key;
+      harvestedGameRef.current = "";
       setSelectedGame(game);
+      setGalleryAssets(game.metadata?.galleryAssets ?? []);
+      setGalleryLoading(false);
+      setHydrating(false);
       setError(null);
       setStatusMessage(null);
       setHistoryPast([]);
@@ -192,18 +202,19 @@ export function PrintStudioView({
             game.storeAppId,
             game.installPath,
           );
+          if (selectedGameKeyRef.current !== key) return;
           hydratedGame = { ...game, metadata: enrichedMeta };
           setSelectedGame(hydratedGame);
           onGameMetadataResolved?.(enrichedMeta);
         } catch {
           // keep graceful fallback without blocking user editing
         } finally {
-          setHydrating(false);
+          if (selectedGameKeyRef.current === key) setHydrating(false);
         }
       }
 
-      setGalleryAssets(enrichedMeta?.galleryAssets ?? []);
-      harvestedGameRef.current = "";
+      if (selectedGameKeyRef.current !== key) return;
+      if (harvestedGameRef.current !== key) setGalleryAssets(enrichedMeta?.galleryAssets ?? []);
 
       const nextTemplate = keepTemplate ? designRef.current.template : "bluray_case";
       let autoPal = presetPaletteForMode("tactile_obsidian");
@@ -215,6 +226,7 @@ export function PrintStudioView({
         }
       }
 
+      if (selectedGameKeyRef.current !== key) return;
       const freshDesign = buildAutoDesign(hydratedGame, catalogNumber, nextTemplate, autoPal);
       freshDesign.paletteMode = enrichedMeta?.coverPath ? "auto_artwork" : "tactile_obsidian";
       setDesign(freshDesign);
@@ -231,30 +243,32 @@ export function PrintStudioView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialGame]);
 
-  const handleHarvestGallery = useCallback(async () => {
+  const handleHarvestGallery = useCallback(async (kind: MediaAssetKind | null) => {
     const g = selectedGame;
     if (!g) return;
+    const key = `${g.store}:${g.storeAppId}`;
+    harvestedGameRef.current = key;
     setGalleryLoading(true);
     setError(null);
     try {
-      const assets = await fetchGameMediaGallery(g.title, g.store, g.storeAppId, g.installPath);
-      setGalleryAssets(Array.isArray(assets) ? assets : []);
-      harvestedGameRef.current = `${g.store}:${g.storeAppId}`;
+      const assets = await fetchGameMediaGallery(g.title, g.store, g.storeAppId, g.installPath, kind);
+      if (selectedGameKeyRef.current !== key) return;
+      setGalleryAssets(assets);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (selectedGameKeyRef.current === key) setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setGalleryLoading(false);
+      if (selectedGameKeyRef.current === key) setGalleryLoading(false);
     }
   }, [selectedGame]);
 
   useEffect(() => {
     if (inspectorTab === "gallery" && selectedGame) {
       const key = `${selectedGame.store}:${selectedGame.storeAppId}`;
-      if (harvestedGameRef.current !== key && galleryAssets.length <= 4) {
-        void handleHarvestGallery();
+      if (harvestedGameRef.current !== key && !galleryLoading) {
+        void handleHarvestGallery(galleryKindForSlot(activeSlot));
       }
     }
-  }, [inspectorTab, selectedGame, galleryAssets.length, handleHarvestGallery]);
+  }, [inspectorTab, selectedGame, activeSlot, galleryLoading, handleHarvestGallery]);
 
   // Resolve data URLs for all image slots in parallel with shared cache
   useEffect(() => {
@@ -528,7 +542,12 @@ export function PrintStudioView({
       });
       setLastStlExport(result);
       setStatusMessage(
-        t("views.print.stl.exportedTo", { path: result.outputStlPath }),
+        result.output3mfPath
+          ? t("views.print.stl.partsSaved", {
+              paths: [...result.outputStlPaths, result.output3mfPath].join(", "),
+              depth: result.outerDepthMm?.toFixed(1),
+            })
+          : t("views.print.stl.exportedTo", { path: result.outputStlPath }),
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -631,6 +650,7 @@ export function PrintStudioView({
         />
 
         <CustomizationInspector
+          key={selectedGame ? `${selectedGame.store}:${selectedGame.storeAppId}` : "none"}
           design={design}
           activeTab={inspectorTab}
           onChangeTab={setInspectorTab}
@@ -639,7 +659,7 @@ export function PrintStudioView({
           slotUrls={slotUrls}
           galleryAssets={galleryAssets}
           galleryLoading={galleryLoading}
-          onRefreshGallery={() => void handleHarvestGallery()}
+          onRefreshGallery={(kind) => void handleHarvestGallery(kind)}
           onPickGalleryAsset={(asset, slot) => void handlePickGalleryAsset(asset, slot)}
           onImportImageUrl={(url, slot) => void handleImportImageUrl(url, slot)}
           onUploadImageToSlot={handleUploadImageToSlot}
@@ -713,73 +733,81 @@ export function PrintStudioView({
         </div>
 
         {/* 1:1 Millimeter 3D-Printable STL Export Row */}
-        <div className="flex w-full flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-              {t("views.print.stl.sectionTitle")}
-            </span>
-            <div className="inline-flex rounded-sm border border-white/10 bg-[#090A0D] p-0.5 text-[11px]">
-              <button
-                type="button"
-                aria-pressed={effectiveStlMode === "snap_in_adapter"}
-                onClick={() => setStlMode("snap_in_adapter")}
-                className={`rounded-sm px-2.5 py-1 font-medium ${
-                  effectiveStlMode === "snap_in_adapter"
-                    ? "bg-amber-500 font-bold text-zinc-950"
-                    : "text-zinc-300 hover:text-white"
-                }`}
-              >
-                {t("views.print.stl.modes.snap_in_adapter")}
-              </button>
-              <button
-                type="button"
-                disabled={!supportsFullCaseStl}
-                aria-pressed={effectiveStlMode === "full_printable_case"}
-                onClick={() => setStlMode("full_printable_case")}
-                className={`rounded-sm px-2.5 py-1 font-medium disabled:opacity-40 ${
-                  effectiveStlMode === "full_printable_case"
-                    ? "bg-amber-500 font-bold text-zinc-950"
-                    : "text-zinc-300 hover:text-white"
-                }`}
-              >
-                {t("views.print.stl.modes.full_printable_case")}
-              </button>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleExportStl()}
-              className="inline-flex items-center gap-1.5 rounded-sm border border-cyan-500/40 bg-cyan-500/15 px-3.5 py-2 text-xs font-bold text-cyan-200 hover:bg-cyan-500 hover:text-zinc-950 disabled:opacity-50"
-            >
-              <Box className="h-3.5 w-3.5" aria-hidden="true" />
-              {t("views.print.stl.exportButton")}
-            </button>
-
-            {lastStlExport && (
-              <>
-                <span className="rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 font-mono text-[11px] text-zinc-300">
-                  {t("views.print.stl.telemetry", {
-                    w: lastStlExport.bboxWidthMm.toFixed(1),
-                    d: lastStlExport.bboxDepthMm.toFixed(1),
-                    h: lastStlExport.bboxHeightMm.toFixed(1),
-                    tris: lastStlExport.triangleCount,
-                  })}
-                </span>
+        {supportsFullCaseStl && (
+          <div className="flex w-full flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-3">
+            {effectiveStlMode === "full_printable_case" && (
+              <p className="w-full text-xs text-zinc-400">
+                {t("views.print.stl.printGuide")}
+                {design.template === "cd_jewel" && ` ${t("views.print.stl.cdInsertGuide")}`}
+              </p>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                {t("views.print.stl.sectionTitle")}
+              </span>
+              <div className="inline-flex rounded-sm border border-white/10 bg-[#090A0D] p-0.5 text-[11px]">
                 <button
                   type="button"
-                  onClick={() => void handleRevealFolder(lastStlExport.outputStlPath)}
-                  className="inline-flex items-center gap-1.5 rounded-sm border border-cyan-500/40 bg-cyan-500/10 px-3 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/20"
+                  aria-pressed={effectiveStlMode === "snap_in_adapter"}
+                  onClick={() => setStlMode("snap_in_adapter")}
+                  className={`rounded-sm px-2.5 py-1 font-medium ${
+                    effectiveStlMode === "snap_in_adapter"
+                      ? "bg-amber-500 font-bold text-zinc-950"
+                      : "text-zinc-300 hover:text-white"
+                  }`}
                 >
-                  <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                  {t("views.print.actions.showInFolder")}
+                  {t("views.print.stl.modes.snap_in_adapter")}
                 </button>
-              </>
-            )}
+                <button
+                  type="button"
+                  disabled={!supportsFullCaseStl}
+                  aria-pressed={effectiveStlMode === "full_printable_case"}
+                  onClick={() => setStlMode("full_printable_case")}
+                  className={`rounded-sm px-2.5 py-1 font-medium disabled:opacity-40 ${
+                    effectiveStlMode === "full_printable_case"
+                      ? "bg-amber-500 font-bold text-zinc-950"
+                      : "text-zinc-300 hover:text-white"
+                  }`}
+                >
+                  {t("views.print.stl.modes.full_printable_case")}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleExportStl()}
+                className="inline-flex items-center gap-1.5 rounded-sm border border-cyan-500/40 bg-cyan-500/15 px-3.5 py-2 text-xs font-bold text-cyan-200 hover:bg-cyan-500 hover:text-zinc-950 disabled:opacity-50"
+              >
+                <Box className="h-3.5 w-3.5" aria-hidden="true" />
+                {t("views.print.stl.exportButton")}
+              </button>
+
+              {lastStlExport && (
+                <>
+                  <span className="rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 font-mono text-[11px] text-zinc-300">
+                    {t("views.print.stl.telemetry", {
+                      w: lastStlExport.bboxWidthMm.toFixed(1),
+                      d: lastStlExport.bboxDepthMm.toFixed(1),
+                      h: lastStlExport.bboxHeightMm.toFixed(1),
+                      tris: lastStlExport.triangleCount,
+                    })}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleRevealFolder(lastStlExport.outputStlPath)}
+                    className="inline-flex items-center gap-1.5 rounded-sm border border-cyan-500/40 bg-cyan-500/10 px-3 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/20"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                    {t("views.print.actions.showInFolder")}
+                  </button>
+                </>
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </form>
 
       {error && (

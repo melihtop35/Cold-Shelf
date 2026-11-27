@@ -1,9 +1,8 @@
 //! Watertight 1:1 millimeter binary STL exporter for ColdShelf physical cases & modular media trays.
 //!
 //! Coordinates follow standard 3D-printing Z-up convention with `1.0 unit = 1.0 mm` and
-//! `min_z == 0.0 mm` (flat bed alignment, zero supports). Every solid is constructed as a
-//! closed 2-manifold using discrete Z-sliced rectilinear or polar heightfields so every
-//! directed edge has an exact opposing twin edge.
+//! `min_z == 0.0 mm` (flat bed alignment). Adapter meshes use Z-sliced heightfields;
+//! full cases use separate CSG body and lid solids. Supports may be needed.
 
 use super::model::{
     BoxArtDesign, MediaHolderKind, StlExportMode, StlExportResult, UsbConnectorKind,
@@ -851,6 +850,73 @@ pub fn export_case_stl(
     mode: StlExportMode,
     output_stl_path: &Path,
 ) -> Result<StlExportResult> {
+    if mode == StlExportMode::FullPrintableCase {
+        let case = super::case_geometry::build_printable_case(design)?;
+        let archive = super::case_3mf::serialize_3mf(&case.parts)?;
+        let stem = output_stl_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .ok_or_else(|| {
+                ColdShelfError::InvalidPath("STL output path must have a valid filename".to_owned())
+            })?;
+        let lid_path = output_stl_path.with_file_name(format!("{stem}_lid.stl"));
+        let archive_path = output_stl_path.with_extension("3mf");
+        if archive_path == output_stl_path
+            || archive_path == lid_path
+            || output_stl_path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("3mf"))
+        {
+            return Err(ColdShelfError::InvalidPath(
+                "STL and 3MF output paths must be different".to_owned(),
+            ));
+        }
+        let paths: Vec<_> = case.parts.iter().map(|part| match part.name.as_str() {
+            "body" => output_stl_path.to_path_buf(),
+            "lid" => lid_path.clone(),
+            name => output_stl_path.with_file_name(format!("{stem}_{name}.stl")),
+        }).collect();
+        let mut first_mesh = None;
+        let mut bytes_written = 0;
+        for (part, path) in case.parts.iter().zip(&paths) {
+            let mut mesh = MeshBuilder::default();
+            for triangle in &part.triangles {
+                mesh.push_tri(
+                    part.vertices_mm[triangle[0] as usize],
+                    part.vertices_mm[triangle[1] as usize],
+                    part.vertices_mm[triangle[2] as usize],
+                );
+            }
+            if mesh.triangles.len() != part.triangles.len() {
+                return Err(ColdShelfError::InvalidPath(format!(
+                    "Invalid triangle in printable {} mesh",
+                    part.name
+                )));
+            }
+            let part_bytes = write_binary_stl(path, &format!("ColdShelf {}", part.name), &mesh)?;
+            if first_mesh.is_none() {
+                bytes_written = part_bytes;
+                first_mesh = Some(mesh);
+            }
+        }
+        fs::write(&archive_path, &archive)?;
+        let mesh = first_mesh
+            .ok_or_else(|| ColdShelfError::InvalidPath("No printable case parts".to_owned()))?;
+        let (bbox_width_mm, bbox_depth_mm, bbox_height_mm, min_z_mm) = mesh.bounds();
+        return Ok(StlExportResult {
+            output_stl_path: output_stl_path.to_path_buf(),
+            output_stl_paths: paths,
+            output_3mf_path: Some(archive_path),
+            outer_depth_mm: Some(case.outer_depth_mm),
+            template: design.template,
+            mode,
+            media_holder: design.media_holder,
+            triangle_count: mesh.triangles.len() as u32,
+            bytes_written,
+            bbox_width_mm,
+            bbox_depth_mm,
+            bbox_height_mm,
+            min_z_mm,
+        });
+    }
     let mesh = match mode {
         StlExportMode::SnapInAdapter => build_snap_in_adapter(design),
         StlExportMode::FullPrintableCase => {
@@ -879,6 +945,9 @@ pub fn export_case_stl(
 
     Ok(StlExportResult {
         output_stl_path: output_stl_path.to_path_buf(),
+        output_stl_paths: vec![output_stl_path.to_path_buf()],
+        output_3mf_path: None,
+        outer_depth_mm: None,
         template: design.template,
         mode,
         media_holder: design.media_holder,
@@ -975,6 +1044,7 @@ mod tests {
             media_holder: holder,
             usb_cradle: UsbCradleSpec::default(),
             micro_sd_backup_slot: false,
+            cardstock_thickness_mm: 0.45,
         }
     }
 
@@ -1036,7 +1106,7 @@ mod tests {
         }
 
         for (&(u, v), &count) in &directed_edges {
-            assert_eq!(count, 1, "Duplicate directed edge ({u:?} -> {v:?})");
+            assert_eq!(count, 1, "Duplicate directed edge in {} ({u:?} -> {v:?})", path.display());
             let rev_count = directed_edges.get(&(v, u)).copied().unwrap_or(0);
             assert_eq!(
                 rev_count, 1,
@@ -1095,10 +1165,319 @@ mod tests {
                 let res_b =
                     export_case_stl(&d_a, StlExportMode::FullPrintableCase, &out_b).unwrap();
                 assert!((res_b.min_z_mm).abs() < 0.001);
-                assert!((res_b.bbox_width_mm - (exp_w * 2.0 + 4.0)).abs() < 0.05);
+                assert!(res_b.bbox_width_mm >= exp_w && res_b.bbox_width_mm < 220.0);
                 assert!((res_b.bbox_depth_mm - exp_h).abs() < 0.05);
                 assert!(res_b.bbox_height_mm >= exp_d - 0.05);
-                assert_binary_stl_valid_and_watertight(&out_b);
+                for path in &res_b.output_stl_paths {
+                    assert_binary_stl_valid_and_watertight(path);
+                }
+                assert!(res_b.output_3mf_path.as_ref().unwrap().exists());
+            }
+        }
+    }
+
+    #[test]
+    fn printable_case_parts_are_connected_and_fit_print_volume() {
+        use crate::print_studio::case_geometry::build_printable_case;
+        for template in [
+            BoxArtTemplate::BlurayCase,
+            BoxArtTemplate::DvdCase,
+            BoxArtTemplate::CdJewel,
+        ] {
+            for holder in [
+                MediaHolderKind::OpticalDisc,
+                MediaHolderKind::MicroSd,
+                MediaHolderKind::FullSd,
+                MediaHolderKind::ModularUsb,
+            ] {
+                let mut design = sample_design(template, holder);
+                design.micro_sd_backup_slot = true;
+                design.usb_cradle.body_thickness_mm = 15.0;
+                let model = build_printable_case(&design).unwrap();
+                assert_eq!(model.parts.len(), if template == BoxArtTemplate::CdJewel { 3 } else { 2 });
+                let to_solid = |part: &crate::print_studio::case_geometry::PrintableCasePart| {
+                    let vertices: Vec<f32> = part.vertices_mm.iter().flatten().copied().collect();
+                    let triangles: Vec<u32> = part.triangles.iter().flatten().copied().collect();
+                    manifold_csg::Manifold::from_mesh_f32(&vertices, 3, &triangles).unwrap()
+                };
+                let base = to_solid(&model.parts[0]);
+                let spec = physical_case_spec(template).unwrap();
+                let lid = to_solid(&model.parts[1]).rotate(0.0, 180.0, 0.0).translate(
+                    spec.outer_width_mm as f64,
+                    0.0,
+                    model.outer_depth_mm as f64,
+                );
+                let tray = if template == BoxArtTemplate::CdJewel {
+                    let part = &model.parts[2];
+                    let t = part.assembly_transform;
+                    let tray = to_solid(part).translate(t[12] as f64, t[13] as f64, t[14] as f64);
+                    assert!(base.intersection(&tray).volume() < 0.01);
+                    assert!(lid.intersection(&tray).volume() < 0.01);
+                    Some(tray)
+                } else { None };
+                let collision = base.intersection(&lid).volume();
+                assert!(
+                    collision < 0.01,
+                    "{template:?} {holder:?} closed collision: {collision} mm3"
+                );
+                let latch_regions: Vec<_> = [0.3, 0.7]
+                    .into_iter()
+                    .map(|fraction| {
+                        manifold_csg::Manifold::cube(2.5, 5.0, 5.5, false).translate(
+                            spec.outer_width_mm as f64 - 2.5,
+                            spec.outer_height_mm as f64 * fraction - 2.5,
+                            model.outer_depth_mm as f64 - spec.front_depth_mm as f64 - 4.5,
+                        )
+                    })
+                    .collect();
+                let latches = manifold_csg::Manifold::batch_union(&latch_regions);
+                for step in 1..=120 {
+                    let angle = f64::from(step);
+                    let origin = model.hinge_origin_mm;
+                    let moving_lid = lid
+                        .translate(-(origin[0] as f64), 0.0, -(origin[2] as f64))
+                        .rotate(0.0, -angle, 0.0)
+                        .translate(origin[0] as f64, 0.0, origin[2] as f64);
+                    let overlap = base.intersection(&moving_lid);
+                    let collision = overlap.difference(&latches).volume();
+                    assert!(
+                        collision < 0.05,
+                        "{template:?} {holder:?} collision outside latch at {angle} degrees: {collision} mm3, {:?}",
+                        overlap.bounding_box()
+                    );
+                    assert!(
+                        overlap.volume() < 1.0,
+                        "{template:?} {holder:?} excessive latch interference at {angle} degrees"
+                    );
+                    if let Some(tray) = &tray {
+                        assert!(tray.intersection(&moving_lid).volume() < 0.05,
+                            "{template:?} {holder:?} tray/lid collision at {angle} degrees");
+                    }
+                }
+                if holder == MediaHolderKind::ModularUsb {
+                    assert!(model.outer_depth_mm > 15.0);
+                }
+
+                for part in model.parts {
+                    assert!(!part.vertices_mm.is_empty());
+                    assert!(!part.triangles.is_empty());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn cd_lid_retains_a_thin_standard_booklet() {
+        let design = sample_design(BoxArtTemplate::CdJewel, MediaHolderKind::OpticalDisc);
+        let model = crate::print_studio::case_geometry::build_printable_case(&design).unwrap();
+        let lid = &model.parts[1];
+        let vertices: Vec<f32> = lid.vertices_mm.iter().flatten().copied().collect();
+        let triangles: Vec<u32> = lid.triangles.iter().flatten().copied().collect();
+        let case_width = physical_case_spec(design.template).unwrap().outer_width_mm as f64;
+        let lid = manifold_csg::Manifold::from_mesh_f32(&vertices, 3, &triangles)
+            .unwrap()
+            .rotate(0.0, 180.0, 0.0)
+            .translate(case_width, 0.0, model.outer_depth_mm as f64);
+        let booklet = manifold_csg::Manifold::cube(120.0, 120.0, 0.8, false).translate(
+            (case_width - 120.0) / 2.0,
+            (125.0 - 120.0) / 2.0,
+            model.outer_depth_mm as f64 - 1.8 - 0.8,
+        );
+        assert!(lid.intersection(&booklet).volume() < 0.01);
+        assert!(lid.intersection(&booklet.translate(0.0, 0.0, -0.3)).volume() > 0.5);
+    }
+
+    #[test]
+    fn cd_rear_tray_card_and_folded_spines_fit_under_tray() {
+        let design = sample_design(BoxArtTemplate::CdJewel, MediaHolderKind::OpticalDisc);
+        let model = crate::print_studio::case_geometry::build_printable_case(&design).unwrap();
+        let solid = |index: usize| {
+            let p = &model.parts[index];
+            let vertices: Vec<f32> = p.vertices_mm.iter().flatten().copied().collect();
+            let triangles: Vec<u32> = p.triangles.iter().flatten().copied().collect();
+            manifold_csg::Manifold::from_mesh_f32(&vertices, 3, &triangles).unwrap()
+        };
+        let body = solid(0);
+        let lid = solid(1).rotate(0.0, 180.0, 0.0).translate(142.0, 0.0, model.outer_depth_mm as f64);
+        let t = model.parts[2].assembly_transform;
+        let tray = solid(2).translate(t[12] as f64, t[13] as f64, t[14] as f64);
+        assert!(body.intersection(&tray.translate(0.0, 0.0, 0.2)).volume() > 0.1);
+        let layout = crate::print_studio::physical_specs::cd_jewel_layout_spec();
+        let spine = physical_case_spec(design.template).unwrap().spine_width_mm as f64;
+        let width = layout.tray_width_mm as f64 - 2.0 * spine;
+        let length = layout.tray_height_mm as f64;
+        let x = (142.0 - width) / 2.0;
+        let y = (125.0 - length) / 2.0;
+        let sheet = manifold_csg::Manifold::cube(width, length, 0.2, false).translate(x, y, 1.8);
+        let left = manifold_csg::Manifold::cube(0.2, length, spine, false).translate(x - 0.2, y, 1.8);
+        let right = manifold_csg::Manifold::cube(0.2, length, spine, false).translate(x + width, y, 1.8);
+        for paper in [sheet, left, right] {
+            assert!(body.intersection(&paper).volume() < 0.01);
+            assert!(lid.intersection(&paper).volume() < 0.01);
+            assert!(tray.intersection(&paper).volume() < 0.01);
+        }
+    }
+
+    #[test]
+    fn case_3mf_preserves_parts_and_stl_triangles() {
+        let design = sample_design(BoxArtTemplate::DvdCase, MediaHolderKind::OpticalDisc);
+        let dir = tempdir().unwrap();
+        let result = export_case_stl(
+            &design,
+            StlExportMode::FullPrintableCase,
+            &dir.path().join("case.stl"),
+        )
+        .unwrap();
+        let archive = std::fs::read(result.output_3mf_path.unwrap()).unwrap();
+        let model = lib3mf::Model::from_reader(std::io::Cursor::new(archive)).unwrap();
+        assert_eq!(model.unit, "millimeter");
+        assert_eq!(model.resources.objects.len(), 2);
+        assert_eq!(model.build.items.len(), 2);
+        for (index, object) in model.resources.objects.iter().enumerate() {
+            assert_eq!(object.name.as_deref(), Some(["body", "lid"][index]));
+            assert_eq!(model.build.items[index].objectid, object.id);
+            let mesh = object.mesh.as_ref().unwrap();
+            let stl = std::fs::read(&result.output_stl_paths[index]).unwrap();
+            assert_eq!(
+                mesh.triangles.len(),
+                u32::from_le_bytes(stl[80..84].try_into().unwrap()) as usize
+            );
+            for (i, triangle) in mesh.triangles.iter().enumerate() {
+                for (j, vertex) in [triangle.v1, triangle.v2, triangle.v3].iter().enumerate() {
+                    let point = &mesh.vertices[*vertex];
+                    for (axis, coordinate) in [point.x, point.y, point.z].iter().enumerate() {
+                        let offset = 84 + 50 * i + 12 + 12 * j + 4 * axis;
+                        let stl_value =
+                            f32::from_le_bytes(stl[offset..offset + 4].try_into().unwrap());
+                        assert!((stl_value as f64 - coordinate).abs() < 0.0001);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn cd_3mf_includes_the_separate_tray() {
+        let design = sample_design(BoxArtTemplate::CdJewel, MediaHolderKind::OpticalDisc);
+        let dir = tempdir().unwrap();
+        let result = export_case_stl(&design, StlExportMode::FullPrintableCase, &dir.path().join("case.stl")).unwrap();
+        assert_eq!(result.output_stl_paths.len(), 3);
+        assert!(result.output_stl_paths[2].ends_with("case_tray.stl"));
+        let model = lib3mf::Model::from_reader(std::io::Cursor::new(fs::read(result.output_3mf_path.unwrap()).unwrap())).unwrap();
+        assert_eq!(model.build.items.len(), 3);
+        assert_eq!(model.resources.objects.iter().map(|o| o.name.as_deref().unwrap()).collect::<Vec<_>>(), ["body", "lid", "tray"]);
+    }
+
+    #[test]
+    fn case_export_rejects_stl_path_that_aliases_3mf() {
+        let design = sample_design(BoxArtTemplate::DvdCase, MediaHolderKind::OpticalDisc);
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("case.3MF");
+        assert!(export_case_stl(&design, StlExportMode::FullPrintableCase, &path).is_err());
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn case_media_volumes_fit_at_supported_usb_extremes() {
+        use crate::print_studio::case_geometry::build_printable_case;
+        use manifold_csg::Manifold;
+        for template in [
+            BoxArtTemplate::BlurayCase,
+            BoxArtTemplate::DvdCase,
+            BoxArtTemplate::CdJewel,
+        ] {
+            let spec = physical_case_spec(template).unwrap();
+            let (cx, cy) = (
+                spec.outer_width_mm as f64 / 2.0,
+                spec.outer_height_mm as f64 / 2.0,
+            );
+            for holder in [
+                MediaHolderKind::OpticalDisc,
+                MediaHolderKind::MicroSd,
+                MediaHolderKind::FullSd,
+                MediaHolderKind::ModularUsb,
+            ] {
+                for usb_thickness in [4.0, 15.0] {
+                    for connector in [UsbConnectorKind::UsbA, UsbConnectorKind::UsbC] {
+                        let mut design = sample_design(template, holder);
+                        design.micro_sd_backup_slot = true;
+                        design.usb_cradle = UsbCradleSpec {
+                            connector,
+                            body_width_mm: 30.0,
+                            body_length_mm: 75.0,
+                            body_thickness_mm: usb_thickness,
+                        };
+                        let case = build_printable_case(&design).unwrap();
+                        let solid = |index: usize| {
+                            let p = &case.parts[index];
+                            Manifold::from_mesh_f32(
+                                &p.vertices_mm.iter().flatten().copied().collect::<Vec<_>>(),
+                                3,
+                                &p.triangles.iter().flatten().copied().collect::<Vec<_>>(),
+                            )
+                            .unwrap()
+                        };
+                        let body = solid(0);
+                        let lid = solid(1).rotate(0.0, 180.0, 0.0).translate(
+                            spec.outer_width_mm as f64,
+                            0.0,
+                            case.outer_depth_mm as f64,
+                        );
+                        let tray = if template == BoxArtTemplate::CdJewel {
+                            let t = case.parts[2].assembly_transform;
+                            Some(solid(2).translate(t[12] as f64, t[13] as f64, t[14] as f64))
+                        } else { None };
+                        let floor = if tray.is_some() { 3.4 } else { 1.8 };
+                        let media: Vec<Manifold> = match holder {
+                            MediaHolderKind::OpticalDisc => {
+                                vec![Manifold::cylinder(1.2, 60.0, 60.0, 96, false)
+                                    .difference(
+                                        &Manifold::cylinder(1.4, 7.5, 7.5, 96, false)
+                                            .translate(0.0, 0.0, -0.1),
+                                    )
+                                    .translate(cx, cy, floor + 0.6)]
+                            }
+                            MediaHolderKind::MicroSd => [-9.5, 9.5]
+                                .iter()
+                                .map(|dx| {
+                                    Manifold::cube(11.0, 15.0, 1.0, false).translate(
+                                        cx + dx - 5.5,
+                                        cy - 7.5,
+                                        floor,
+                                    )
+                                })
+                                .collect(),
+                            MediaHolderKind::FullSd => vec![Manifold::cube(24.0, 32.0, 2.1, false)
+                                .translate(cx - 12.0, cy - 16.0, floor)],
+                            MediaHolderKind::ModularUsb => {
+                                let (cw, ct, cl) = match connector {
+                                    UsbConnectorKind::UsbA => (12.0, 4.5, 12.0),
+                                    UsbConnectorKind::UsbC => (8.4, 2.6, 7.5),
+                                };
+                                let thickness = usb_thickness as f64;
+                                let lift = ((ct - thickness) / 2.0_f64).max(0.0);
+                                vec![
+                                    Manifold::cube(30.0, 75.0, thickness, false).translate(
+                                        cx - 15.0,
+                                        cy - 37.5,
+                                        floor + lift,
+                                    ),
+                                    Manifold::cube(cw, cl, ct, false).translate(
+                                        cx - cw / 2.0,
+                                        cy - 37.5 - cl,
+                                        floor + lift + (thickness - ct) / 2.0,
+                                    ),
+                                ]
+                            }
+                        };
+                        for item in media {
+                            let body_overlap = body.intersection(&item).volume();
+                            let lid_overlap = lid.intersection(&item).volume();
+                            let tray_overlap = tray.as_ref().map_or(0.0, |tray| tray.intersection(&item).volume());
+                            assert!(body_overlap < 0.01 && lid_overlap < 0.01 && tray_overlap < 0.01, "{template:?} {holder:?} {connector:?} {usb_thickness}: body={body_overlap}, lid={lid_overlap}, tray={tray_overlap}");
+                        }
+                    }
+                }
             }
         }
     }

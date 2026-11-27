@@ -54,9 +54,11 @@
 - **Direct In-App Isolated Store Login &amp; Keyless Metadata:** Secondary isolated `WebviewWindow` logins (`coldshelf-auth-*` with zero internal IPC privileges) storing tokens in the OS Keyring, paired with keyless multi-source metadata/artwork enrichment + Playnite-style **Fix Match**.
 - **Single-Source Unified Box Art &amp; 3D Print Studio:**
   - **One Authoritative Vector Scene IR (`coldshelf-core::print_studio::scene`)** driving the 2D interactive SVG preview, folded 3D WebGL textures, and 300 DPI UTF-8/Turkish Vector PDFs (`krilla` + embedded DejaVu fonts) 1:1.
-  - **6 Physical Templates:** PS4/PS5 Blu-ray, Standard DVD, CD Jewel (Booklet + Tray), Folded Game Card, **3-Panel Tri-Fold Papercraft Envelope**, and 6-Up Sticker Sheet.
+  - **6 Physical Templates:** PS4/PS5 Blu-ray, Standard DVD, CD Jewel (Booklet + Tray), a one-piece folded Game Card, a two-panel locking cardstock sleeve, and a 6-Up Sticker Sheet.
+  - **Cardstock assembly:** Set sheet thickness in millimeters, print at 100%, cut solid lines and score dashed lines. Fold and glue the game card; for the sleeve fold the end flaps and cover, then tuck the tab into the slit. Small media use a separate printed retaining band. Use a soft protective sleeve for discs and test the fit with your printer and material; the 3D folding view is a geometric illustration, not a physical simulation.
+  - **Contextual Media Gallery:** Defaults to the active artwork slot's category and ranks candidates by their fit to the selected template. Harvesting requests more SteamGridDB results for the selected category when an API key is configured; choose **All** to browse every category.
   - **Interactive 3D Case Viewer (`Three.js`):** Real-time 1:1 closed cases with `0°–120°` open angle inspection, `Fold Tray` slider, `Studio / Warm Shelf / Cold Vault` lighting presets, high-res **PNG Snapshots**, and modular internal trays (**Optical Disc Hub**, **MicroSD**, **Full SD**, and **Parametric Modular USB-A/USB-C Cradle**).
-  - **1:1 Slicer-Ready Binary STL Export:** Watertight 2-manifold Z-up millimeter STL meshes (`min_z == 0.0 mm`, minimum wall `&gt;= 1.6 mm`) in both **Snap-In Media Adapter** and **Full Printable Case + Tray** modes saved directly to `Documents/ColdShelf/PrintStudio/Models3D/`.
+  - **1:1 3D Print Export:** The adapter mode exports a millimeter STL. Full cases export separate body and lid STLs plus a 3MF containing the parts; CD cases also include a removable inner tray. Place objects on separate plates when necessary for a 220 × 220 mm bed. The case depth increases for thicker media; artwork is printed separately. PETG is recommended and PLA snaps may be brittle: test the hinge, latch and media fit with your printer before use. Supports may be needed.
 - **Tactile Hardware Vault Console UI:** React 19 + TypeScript + Tailwind CSS v4 studio with adaptive `mouse | keyboard | gamepad` HUD footer, `Q/E` (`LB/RB`) tab navigation, 3D Virtual Shelf inspector, Media Inserted Ritual overlay, In-Box Extras viewer, and 100% **EN / TR** localization.
 
 ---
@@ -105,6 +107,7 @@ coldshelf export-stl --template bluray --holder modular_usb --mode full_case --u
 ### Prerequisites
 - **Node.js** 20+ and `npm`
 - **Rust** stable toolchain via [`rustup`](https://rustup.rs/)
+- **CMake and a C++ compiler** for the native case-geometry library (on Windows, run from a Visual Studio developer shell with CMake on `PATH`).
 - **Windows:** Visual Studio 2022 Build Tools (*"Desktop development with C++"*) and Microsoft Edge WebView2
 - **Linux / Steam Deck:** `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `patchelf`, `libssl-dev`, `pkg-config`, `libsecret-1-dev`
 

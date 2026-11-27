@@ -10,6 +10,7 @@ import {
   type RectMm,
 } from "../components/print-studio/layoutMetrics";
 import { ALL_TEMPLATES, buildAutoDesign, getTemplateGeometry } from "../components/print-studio/templates";
+import { papercraftLayout } from "../components/print-studio/papercraftLayout";
 import { PHYSICAL_SPECS } from "../types/ipc";
 
 function rectsOverlap(a: RectMm, b: RectMm): boolean {
@@ -153,18 +154,33 @@ describe("Print Studio Template Geometry & Non-Overlapping Layouts", () => {
     }
   });
 
-  it("enforces tri-fold envelope panel clearances (inner < base < outer) matching PHYSICAL_SPECS", () => {
-    const tri = PHYSICAL_SPECS.triFold;
-    expect(tri.innerWidthMm).toBeLessThan(tri.baseWidthMm);
-    expect(tri.baseWidthMm).toBeLessThan(tri.outerWidthMm);
-    expect(tri.baseWidthMm - tri.innerWidthMm).toBeCloseTo(2.0, 3);
-    expect(tri.outerWidthMm - tri.baseWidthMm).toBeCloseTo(1.5, 3);
-
+  it("keeps the default book sleeve geometry consistent with the physical material and disc", () => {
     const geom = getTemplateGeometry("papercraft_insert");
-    expect(geom.trimWidthMm).toBeCloseTo(tri.totalWidthMm, 3);
-    expect(geom.trimHeightMm).toBeCloseTo(tri.totalHeightMm, 3);
-    expect(geom.backWidthMm).toBeCloseTo(tri.innerWidthMm, 3);
-    expect(geom.spineWidthMm).toBeCloseTo(tri.baseWidthMm, 3);
-    expect(geom.frontWidthMm).toBeCloseTo(tri.outerWidthMm, 3);
+    const design = buildAutoDesign(null, "#001", "papercraft_insert");
+    const paper = papercraftLayout(design);
+    expect(geom.trimWidthMm).toBeCloseTo(paper.width, 3);
+    expect(geom.trimHeightMm).toBeCloseTo(paper.height, 3);
+    expect(geom.backWidthMm).toBeCloseTo(paper.panelWidth, 3);
+    expect(geom.spineWidthMm).toBeCloseTo(paper.spine, 3);
+    expect(geom.frontWidthMm).toBeCloseTo(paper.panelWidth, 3);
+  });
+
+  it("adapts book sleeve dimensions to media and material without exceeding A4", () => {
+    const design = buildAutoDesign(null, "#001", "papercraft_insert");
+    for (const thickness of [0.1, 1]) {
+      design.cardstockThicknessMm = thickness;
+      for (const holder of ["optical_disc", "micro_sd", "full_sd", "modular_usb"] as const) {
+        design.mediaHolder = holder;
+        design.usbCradle.bodyThicknessMm = 15;
+        const layout = papercraftLayout(design);
+        expect(layout.width).toBeLessThanOrEqual(287);
+        expect(layout.height).toBeLessThanOrEqual(200);
+        expect(layout.panelWidth).toBe(holder === "optical_disc" ? 126 : 100);
+      }
+    }
+    design.mediaHolder = "modular_usb";
+    design.cardstockThicknessMm = 1;
+    expect(papercraftLayout(design).spine).toBe(18);
+    expect(papercraftLayout(design).width).toBe(243);
   });
 });

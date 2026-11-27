@@ -280,7 +280,7 @@ pub const fn cd_jewel_layout_spec() -> CdJewelLayoutSpec {
         tray_height_mm: 118.0,
         back_inlay_width_mm: 137.0,
         tray_offset_y_mm: 134.0,
-        disc_radius_mm: 57.0,
+        disc_radius_mm: 60.0,
     }
 }
 
@@ -473,6 +473,9 @@ pub fn template_geometry_catalog() -> TemplateGeometryCatalog {
     let cd_lay = cd_jewel_layout_spec();
     let card = game_card_spec();
     let tri = tri_fold_envelope_spec();
+    let paper_spine = media_holder_spec().disc_thickness_mm + 2.0 * tri.cardstock_thickness_mm + 1.0;
+    let paper_width = 126.0 * 2.0 + paper_spine * 2.0 - tri.cardstock_thickness_mm + 8.0;
+    let paper_height = 126.0 + 2.0 * (paper_spine - tri.cardstock_thickness_mm + 12.0);
     let stk = sticker_sheet_spec();
 
     let a4_land_w = 297.0_f32;
@@ -543,14 +546,14 @@ pub fn template_geometry_catalog() -> TemplateGeometryCatalog {
             template: BoxArtTemplate::PapercraftInsert,
             page_width_mm: a4_land_w,
             page_height_mm: a4_land_h,
-            trim_width_mm: tri.total_width_mm,
-            trim_height_mm: tri.total_height_mm,
-            bleed_mm: 3.0,
-            spine_width_mm: tri.base_width_mm,
-            front_width_mm: tri.outer_width_mm,
-            back_width_mm: tri.inner_width_mm,
-            origin_x_mm: (a4_land_w - tri.total_width_mm) * 0.5,
-            origin_y_mm: 20.0,
+            trim_width_mm: paper_width,
+            trim_height_mm: paper_height,
+            bleed_mm: 0.0,
+            spine_width_mm: paper_spine,
+            front_width_mm: 126.0,
+            back_width_mm: 126.0,
+            origin_x_mm: (a4_land_w - paper_width) * 0.5,
+            origin_y_mm: (a4_land_h - paper_height) * 0.5,
             landscape: true,
         },
         sticker_sheet: TemplateGeometry {
@@ -611,8 +614,8 @@ mod tests {
         let geom = template_geometry(BoxArtTemplate::PapercraftInsert);
         assert_eq!(geom.page_width_mm, 297.0);
         assert_eq!(geom.page_height_mm, 210.0);
-        assert!((geom.trim_width_mm - tri.total_width_mm).abs() < 0.001);
-        assert!((geom.trim_height_mm - tri.total_height_mm).abs() < 0.001);
+        assert_eq!(geom.front_width_mm, 126.0);
+        assert_eq!(geom.back_width_mm, 126.0);
         assert!(geom.origin_x_mm >= geom.bleed_mm);
         assert!(geom.origin_x_mm + geom.trim_width_mm + geom.bleed_mm <= geom.page_width_mm);
         let crop_bottom = geom.origin_y_mm + geom.trim_height_mm + geom.bleed_mm + 5.5;

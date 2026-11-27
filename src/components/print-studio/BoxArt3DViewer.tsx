@@ -17,6 +17,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import {
   buildBoxArtScene,
+  buildPrintableCase,
   saveStudioSnapshotPng,
   type BoxArtDesign,
   type QrMatrixDto,
@@ -35,6 +36,7 @@ import {
 } from "./lightingPresets";
 import {
   buildPhysicalModelForDesign,
+  buildPrintableCaseModel,
   type PhysicalModelHandle,
   type PhysicalModelState,
   type PhysicalModelTextures,
@@ -88,6 +90,19 @@ function getCameraPresetPosition(preset: CameraAnglePreset): [number, number, nu
     default:
       return [2.7, 1.15, 4.4];
   }
+}
+
+function getCameraTarget(template: BoxArtDesign["template"]): number {
+  return template === "papercraft_insert" ? 1.25 : 0;
+}
+
+function getTemplateCameraPosition(
+  preset: CameraAnglePreset,
+  template: BoxArtDesign["template"],
+): [number, number, number] {
+  const [x, y, z] = getCameraPresetPosition(preset);
+  const scale = template === "papercraft_insert" ? 2.8 : 1;
+  return [x * scale + getCameraTarget(template), y * scale, z * scale];
 }
 
 function createPlaceholderTexture(): THREE.CanvasTexture {
@@ -145,6 +160,9 @@ export function BoxArt3DViewer({
   const [snapshotBusy, setSnapshotBusy] = useState(false);
   const [snapshotSaved, setSnapshotSaved] = useState<StudioSnapshotResult | null>(null);
   const [snapshotError, setSnapshotError] = useState<string | null>(null);
+  const [previewMode, setPreviewMode] = useState<"art" | "print">("art");
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
 
   const isCaseOpen = openAngleDeg > 10;
 
@@ -228,7 +246,7 @@ export function BoxArt3DViewer({
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
     controls.minDistance = 2.0;
-    controls.maxDistance = 12.0;
+    controls.maxDistance = 18.0;
     controls.target.set(0, 0, 0);
     controlsRef.current = controls;
 
@@ -384,6 +402,14 @@ export function BoxArt3DViewer({
     dirtyRef.current = true;
   }, [lightingMood]);
 
+  useEffect(() => {
+    if (!webglSupported) return;
+    const [x, y, z] = getTemplateCameraPosition("hero", design.template);
+    controlsRef.current?.target.set(getCameraTarget(design.template), 0, 0);
+    cameraTweenRef.current = new THREE.Vector3(x, y, z);
+    dirtyRef.current = true;
+  }, [design.template, webglSupported]);
+
   // Stabilize individual screenshot URLs so parent re-renders with new array instances do not thrash 3D state
   const ss0Url = screenshotUrls[0] ?? null;
   const ss1Url = screenshotUrls[1] ?? null;
@@ -395,21 +421,25 @@ export function BoxArt3DViewer({
         template: design.template,
         mediaHolder: design.mediaHolder,
         microSdBackupSlot: design.microSdBackupSlot,
+        cardstockThicknessMm: design.cardstockThicknessMm,
         usbCradle: design.usbCradle,
         casePlasticColor: design.casePlasticColor,
         finishStyle: design.finishStyle,
         surfaceAlt: design.palette.surfaceAlt,
         accent: design.palette.accent,
+        previewMode,
       }),
     [
       design.template,
       design.mediaHolder,
       design.microSdBackupSlot,
+      design.cardstockThicknessMm,
       design.usbCradle,
       design.casePlasticColor,
       design.finishStyle,
       design.palette.surfaceAlt,
       design.palette.accent,
+      previewMode,
     ],
   );
 
@@ -422,6 +452,7 @@ export function BoxArt3DViewer({
     let cancelled = false;
     const needsGeometryRebuild =
       !modelHandleRef.current || lastGeometryKeyRef.current !== geometryKey;
+    if (needsGeometryRebuild) setPreviewLoading(true);
     const delayMs = needsGeometryRebuild ? 0 : 45;
 
     const timer = window.setTimeout(() => {
@@ -530,11 +561,26 @@ export function BoxArt3DViewer({
           modelHandleRef.current.updateTextures(nextTextures);
           texturesRef.current = nextTextures;
         } else {
+          const isPhysicalCase = design.template === "bluray_case" ||
+            design.template === "dvd_case" || design.template === "cd_jewel";
+          let printable;
+          try {
+            printable = isPhysicalCase ? await buildPrintableCase(design) : null;
+          } catch (error) {
+            Object.values(nextTextures).forEach((tex) => tex.dispose());
+            throw error;
+          }
+          if (cancelled) {
+            Object.values(nextTextures).forEach((tex) => tex.dispose());
+            return;
+          }
           if (modelHandleRef.current) {
             scene.remove(modelHandleRef.current.group);
             modelHandleRef.current.dispose();
           }
-          const handle = buildPhysicalModelForDesign(design, nextTextures, stateRef.current);
+          const handle = printable
+            ? buildPrintableCaseModel(design, printable, nextTextures, previewMode === "art", stateRef.current)
+            : buildPhysicalModelForDesign(design, nextTextures, stateRef.current);
           texturesRef.current = nextTextures;
           modelHandleRef.current = handle;
           lastGeometryKeyRef.current = geometryKey;
@@ -544,8 +590,15 @@ export function BoxArt3DViewer({
         if (prevTextures) {
           Object.values(prevTextures).forEach((tex) => tex.dispose());
         }
+        setPreviewError(null);
+        setPreviewLoading(false);
         markDirty();
-      })();
+      })().catch((err: unknown) => {
+        if (!cancelled) {
+          setPreviewError(err instanceof Error ? err.message : String(err));
+          setPreviewLoading(false);
+        }
+      });
     }, delayMs);
 
     return () => {
@@ -555,6 +608,7 @@ export function BoxArt3DViewer({
   }, [
     webglSupported,
     geometryKey,
+    previewMode,
     design,
     coverUrl,
     heroUrl,
@@ -571,9 +625,9 @@ export function BoxArt3DViewer({
   ]);
 
   function handleCameraPreset(preset: CameraAnglePreset) {
-    const [x, y, z] = getCameraPresetPosition(preset);
+    const [x, y, z] = getTemplateCameraPosition(preset, design.template);
     cameraTweenRef.current = new THREE.Vector3(x, y, z);
-    controlsRef.current?.target.set(0, 0, 0);
+    controlsRef.current?.target.set(getCameraTarget(design.template), 0, 0);
     dirtyRef.current = true;
   }
 
@@ -625,6 +679,17 @@ export function BoxArt3DViewer({
     <div className="flex w-full flex-col gap-3">
       {/* Contextual 3D Controls Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-white/10 bg-[#0D0F14] px-3 py-2">
+        {isCaseTemplate && (
+          <div role="group" aria-label={t("views.print.viewer3d.previewMode")}>
+            {(["art", "print"] as const).map((mode) => (
+              <button key={mode} type="button" aria-pressed={previewMode === mode}
+                onClick={() => setPreviewMode(mode)}
+                className={`rounded-sm border px-2 py-1 text-[11px] ${previewMode === mode ? "border-amber-400 text-amber-300" : "border-white/10 text-zinc-300"}`}>
+                {t(`views.print.viewer3d.preview.${mode}`)}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-1">
           {(["hero", "front", "spine", "back", "top"] as const).map((preset) => (
             <button
@@ -638,6 +703,8 @@ export function BoxArt3DViewer({
           ))}
         </div>
 
+        {isCaseTemplate && <p className="text-xs text-zinc-400">{t(`views.print.viewer3d.previewHint.${previewMode}`)}</p>}
+        {previewError && <p role="alert" className="text-xs text-rose-400">{previewError}</p>}
         <div className="flex flex-wrap items-center gap-1.5">
           {isCaseTemplate && (
             <>
@@ -801,7 +868,7 @@ export function BoxArt3DViewer({
           ref={mountRef}
           data-testid="threejs-3d-stage"
           className="relative h-[460px] w-full cursor-grab overflow-hidden rounded-sm border border-white/10 active:cursor-grabbing"
-          style={{ background: activePresetCfg.stageCssBackground }}
+          style={{ background: activePresetCfg.stageCssBackground, visibility: previewError || previewLoading ? "hidden" : "visible" }}
         />
       ) : (
         <div

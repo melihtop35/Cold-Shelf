@@ -13,6 +13,40 @@ use std::path::PathBuf;
 use tempfile::tempdir;
 
 #[test]
+fn gallery_harvest_merge_does_not_let_one_category_exclude_another() {
+    use super::artwork_io::merge_gallery_asset_unlimited;
+    use crate::model::{MediaAssetKind, MediaAssetOption};
+
+    let mut gallery = Vec::new();
+    for index in 0..50 {
+        merge_gallery_asset_unlimited(&mut gallery, MediaAssetOption {
+            id: index.to_string(),
+            kind: MediaAssetKind::Screenshot,
+            provider: "test".into(),
+            label: "screenshot".into(),
+            url: Some(format!("https://example.test/{index}")),
+            local_path: None,
+            width: None,
+            height: None,
+        });
+    }
+    let cover = MediaAssetOption {
+        id: "cover".into(),
+        kind: MediaAssetKind::Cover,
+        provider: "test".into(),
+        label: "cover".into(),
+        url: Some("https://example.test/cover".into()),
+        local_path: None,
+        width: None,
+        height: None,
+    };
+    merge_gallery_asset_unlimited(&mut gallery, cover.clone());
+    merge_gallery_asset_unlimited(&mut gallery, cover);
+    assert_eq!(gallery.len(), 51);
+    assert!(gallery.iter().any(|asset| asset.kind == MediaAssetKind::Cover));
+}
+
+#[test]
 fn normalizes_titles_stripping_trademarks_and_editions() {
     assert_eq!(
         normalize_title_for_search("Starlight Chronicles: Definitive Edition™"),
@@ -26,6 +60,17 @@ fn normalizes_titles_stripping_trademarks_and_editions() {
         normalize_title_for_search("Horizon Signal® Ultimate Edition"),
         "Horizon Signal"
     );
+}
+
+#[test]
+fn generates_low_noise_fuzzy_queries_from_acronym_titles() {
+    let queries = generate_fuzzy_fallback_queries("TWD The Telltale Definitive Series");
+    assert!(queries.contains(&"The Telltale Definitive Series".to_owned()));
+
+    let lowercase = generate_fuzzy_fallback_queries("twd The Telltale Definitive Series");
+    assert!(lowercase.contains(&"The Telltale Definitive Series".to_owned()));
+
+    assert!(generate_fuzzy_fallback_queries("AB 24").is_empty());
 }
 
 #[test]
@@ -46,18 +91,19 @@ fn parses_steam_storesearch_json_and_rejects_unrelated_hits() {
         "total": 1,
         "items": [{ "id": 99999, "name": "Solar Farm Simulator" }]
     }"#;
-    assert_eq!(parse_steam_storesearch_appid(unrelated, "Nebula Drift"), None);
+    assert_eq!(
+        parse_steam_storesearch_appid(unrelated, "Nebula Drift"),
+        None
+    );
 }
 
 #[test]
 fn steam_exact_id_falls_back_to_same_appid_header_on_404_never_cross_store() {
     let fallback_header =
         "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/730/header.jpg";
-    let selected = select_steam_exact_id_cover_url(
-        "730",
-        &[fallback_header.to_owned()],
-        |url| url.ends_with("/apps/730/header.jpg"),
-    );
+    let selected = select_steam_exact_id_cover_url("730", &[fallback_header.to_owned()], |url| {
+        url.ends_with("/apps/730/header.jpg")
+    });
     assert_eq!(selected.as_deref(), Some(fallback_header));
 }
 
@@ -281,10 +327,7 @@ fn aspect_classifier_prefers_portrait_and_flags_landscape_fallback() {
         inspect_image_dimensions_bytes(&landscape_bytes),
         Some((160, 90))
     );
-    assert_eq!(
-        classify_cover_aspect(160, 90),
-        CoverAspect::Landscape
-    );
+    assert_eq!(classify_cover_aspect(160, 90), CoverAspect::Landscape);
     assert!(!is_preferred_portrait(160, 90));
 
     assert_eq!(
@@ -361,7 +404,10 @@ fn aspect_classifier_prefers_portrait_and_flags_landscape_fallback() {
         ..meta
     };
     commit_banner_fallback_if_needed(&mut fallback_only_meta, fallback, &asset_dir);
-    assert_eq!(fallback_only_meta.cover_aspect, Some(CoverAspect::Landscape));
+    assert_eq!(
+        fallback_only_meta.cover_aspect,
+        Some(CoverAspect::Landscape)
+    );
     assert_eq!(fallback_only_meta.cover_width, Some(160));
     assert_eq!(fallback_only_meta.cover_height, Some(90));
 }
@@ -523,13 +569,19 @@ fn saves_uploaded_media_asset_and_parses_steam_screenshots_gallery() {
     let img = image::RgbImage::new(32, 32);
     let mut png_bytes = Vec::new();
     image::DynamicImage::ImageRgb8(img)
-        .write_to(&mut std::io::Cursor::new(&mut png_bytes), image::ImageFormat::Png)
+        .write_to(
+            &mut std::io::Cursor::new(&mut png_bytes),
+            image::ImageFormat::Png,
+        )
         .unwrap();
 
-    let saved = save_uploaded_media_asset("steam:620", "custom_art.png", &png_bytes, dir.path()).unwrap();
+    let saved =
+        save_uploaded_media_asset("steam:620", "custom_art.png", &png_bytes, dir.path()).unwrap();
     assert!(saved.is_file());
     assert!(saved.to_string_lossy().contains("upload_"));
-    assert!(save_uploaded_media_asset("steam:620", "bad.png", b"not-an-image", dir.path()).is_err());
+    assert!(
+        save_uploaded_media_asset("steam:620", "bad.png", b"not-an-image", dir.path()).is_err()
+    );
 
     let json = r#"{
         "620": {
@@ -553,7 +605,8 @@ fn saves_uploaded_media_asset_and_parses_steam_screenshots_gallery() {
 
 #[test]
 fn generates_generic_search_queries_and_parses_hashed_steam_browse_and_steamcmd() {
-    let queries = generate_search_queries("Solaris Chronicles II: Distant Echoes™ (Deluxe Edition)");
+    let queries =
+        generate_search_queries("Solaris Chronicles II: Distant Echoes™ (Deluxe Edition)");
     assert_eq!(queries[0], "Solaris Chronicles II: Distant Echoes");
     assert!(queries.contains(&"Solaris Chronicles 2: Distant Echoes".to_owned()));
     assert!(queries.contains(&"Solaris Chronicles II".to_owned()));
@@ -591,7 +644,11 @@ fn generates_generic_search_queries_and_parses_hashed_steam_browse_and_steamcmd(
     assert_eq!(assets.description.as_deref(), Some("Play the world game."));
     assert!(assets.cover_portrait_urls[0].contains("abc123/library_capsule_2x.jpg?t=123"));
     assert!(assets.hero_urls[0].contains("def456/library_hero_2x.jpg?t=123"));
-    assert!(assets.icon_url.as_deref().unwrap().contains("iconhash1.jpg"));
+    assert!(assets
+        .icon_url
+        .as_deref()
+        .unwrap()
+        .contains("iconhash1.jpg"));
 
     let cmd_json = r#"{
         "data": {
@@ -634,7 +691,10 @@ fn parses_epic_lowercase_media_lutris_provider_games_and_pcgw_infobox() {
     let epic = parse_epic_graphql_json(epic_json, "Sample Football 27", None);
     assert_eq!(epic.len(), 1);
     assert_eq!(epic[0].genres, vec!["Sports", "Simulation"]);
-    assert_eq!(epic[0].extra_assets[2].kind, crate::model::MediaAssetKind::Hero);
+    assert_eq!(
+        epic[0].extra_assets[2].kind,
+        crate::model::MediaAssetKind::Hero
+    );
 
     let lutris_json = r#"{
         "results": [{
@@ -664,8 +724,9 @@ fn parses_epic_lowercase_media_lutris_provider_games_and_pcgw_infobox() {
 |steam appid = 3017860
 |gogcom id = 1499999
 }}"#;
-    let pcgw = parse_pcgamingwiki_wikitext_infobox("Doom: The Dark Ages", wikitext, "DOOM: The Dark Ages")
-        .unwrap();
+    let pcgw =
+        parse_pcgamingwiki_wikitext_infobox("Doom: The Dark Ages", wikitext, "DOOM: The Dark Ages")
+            .unwrap();
     assert_eq!(pcgw.provider_id, "steam:3017860");
     assert_eq!(pcgw.developer.as_deref(), Some("Studio Alpha"));
     assert_eq!(pcgw.publisher.as_deref(), Some("Pub Beta"));

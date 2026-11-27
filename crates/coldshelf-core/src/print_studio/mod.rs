@@ -1,6 +1,8 @@
 //! Interactive Vector Box Art & 300 DPI A4 Print Studio engine.
 
 pub mod model;
+pub mod case_geometry;
+mod case_3mf;
 pub mod palette;
 pub mod pdf;
 pub mod physical_specs;
@@ -10,6 +12,7 @@ pub mod stl;
 pub mod templates;
 
 pub use pdf as pdf_vector;
+pub use case_geometry::{build_printable_case, PrintableCase, PrintableCasePart};
 
 pub use model::{
     BoxArtDesign, BoxArtExportRequest, BoxArtExportResult, BoxArtPalette, BoxArtTemplate,
@@ -134,6 +137,7 @@ pub fn generate_case_pdf(request: &PrintCaseRequest) -> Result<PrintCaseResult> 
         media_holder: MediaHolderKind::OpticalDisc,
         usb_cradle: UsbCradleSpec::default(),
         micro_sd_backup_slot: false,
+        cardstock_thickness_mm: 0.45,
     };
 
     let exported = generate_box_art_pdf(&design, &request.output_pdf_path)?;
@@ -284,6 +288,7 @@ mod tests {
             media_holder: MediaHolderKind::OpticalDisc,
             usb_cradle: UsbCradleSpec::default(),
             micro_sd_backup_slot: false,
+            cardstock_thickness_mm: 0.45,
         };
 
         let round_trip: BoxArtDesign =

@@ -36,7 +36,7 @@ pub use parity::{
     ShelfHealthReport, ShelfHealthStatus, ShelfRepairReport,
 };
 pub use print_studio::{
-    bluray_case_spec, build_box_art_scene, calibration_ruler_spec, cd_jewel_case_spec,
+    bluray_case_spec, build_box_art_scene, build_printable_case, calibration_ruler_spec, cd_jewel_case_spec,
     cd_jewel_layout_spec, default_pdf_filename, default_physical_specs_bundle,
     default_physical_specs_catalog, default_print_output_dir, dvd_case_spec, export_case_stl,
     extract_palette_from_image, format_box_art_filename, format_snapshot_filename,
@@ -47,7 +47,7 @@ pub use print_studio::{
     BoxArtExportResult, BoxArtPalette, BoxArtScene, BoxArtTemplate, CalibrationRulerSpec,
     CaseTemplate, CdJewelLayoutSpec, FrontCoverStyle, GameCardSpec, ImageSlotTransform,
     MediaHolderKind, MediaHolderSpec, PaletteMode, PhysicalCaseSpec, PhysicalSpecsBundle,
-    PhysicalSpecsCatalog, PrintCaseRequest, PrintCaseResult, QrMatrixDto, SavedPrintDesign,
+    PhysicalSpecsCatalog, PrintCaseRequest, PrintCaseResult, PrintableCase, PrintableCasePart, QrMatrixDto, SavedPrintDesign,
     SceneBuildOptions, SceneFontRole, SceneImageSlot, SceneInteractiveSlot, ScenePanelKind,
     ScenePanelRegion, ScenePrimitive, SceneRect, SceneTextAlign, SpineAlignment,
     StickerSheetSpec, StickerZoneSpec, StlExportMode, StlExportRequest, StlExportResult,
@@ -90,11 +90,11 @@ pub use model::{
     CURRENT_METADATA_SCHEMA_VERSION, MAX_CHUNK_BYTES,
 };
 pub use metadata::{
-    apply_metadata_candidate, cache_remote_media_asset, harvest_game_media_gallery,
-    metadata_game_key, normalize_title_for_search, parse_gog_catalog_json,
-    parse_steam_appdetails_json, parse_steam_storesearch_appid, resolve_game_metadata,
-    save_uploaded_media_asset, search_metadata_candidates, GogCatalogMatch, MetadataResolveInput,
-    SteamAppDetails,
+    apply_metadata_candidate, cache_remote_media_asset, generate_fuzzy_fallback_queries,
+    harvest_game_media_gallery, harvest_game_media_gallery_for_kind, metadata_game_key, normalize_title_for_search,
+    parse_gog_catalog_json, parse_steam_appdetails_json, parse_steam_storesearch_appid,
+    resolve_game_metadata, save_uploaded_media_asset, search_metadata_candidates, GogCatalogMatch,
+    MetadataResolveInput, SteamAppDetails,
 };
 pub use metadata::providers::inspect_image_dimensions_path;
 pub use restore::{

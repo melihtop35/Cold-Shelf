@@ -7,12 +7,14 @@
 
 use super::model::{
     BoxArtDesign, BoxArtTemplate, FrontCoverStyle, ImageSlotTransform, MediaHolderKind,
-    SpineAlignment, TemplateGeometry, UsbConnectorKind,
+    SpineAlignment, TemplateGeometry,
 };
 use super::physical_specs::{default_physical_specs_catalog, PhysicalSpecsCatalog};
 use super::qr::generate_qr_matrix;
 use crate::model::StoreKind;
 use serde::{Deserialize, Serialize};
+
+mod papercraft;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -2308,17 +2310,15 @@ pub fn build_box_art_scene(design: &BoxArtDesign, options: &SceneBuildOptions) -
             emit_back_panel(&mut primitives, &mut interactive_slots, design, &flags, back_r, "card-back");
 
             if print_marks {
-                if design.show_fold_guides {
-                    push_line(
-                        &mut primitives,
-                        (x0 + w_each, y0),
-                        (x0 + w_each, y0 + h),
-                        "#F59E0B",
-                        0.28,
-                        0.85,
-                        true,
-                    );
-                }
+                push_line(
+                    &mut primitives,
+                    (x0 + w_each, y0),
+                    (x0 + w_each, y0 + h),
+                    "#F59E0B",
+                    0.28,
+                    0.85,
+                    true,
+                );
                 push_stroke_rect(
                     &mut primitives,
                     SceneRect {
@@ -2333,400 +2333,7 @@ pub fn build_box_art_scene(design: &BoxArtDesign, options: &SceneBuildOptions) -
                 );
             }
         }
-        BoxArtTemplate::PapercraftInsert => {
-            let tri = &specs.tri_fold;
-            let mh = &specs.media_holder;
-            let inner_w = tri.inner_width_mm;
-            let base_w = tri.base_width_mm;
-            let outer_w = tri.outer_width_mm;
-            let tab_w = tri.tuck_tab_width_mm;
-            let tab_h = tri.tuck_tab_height_mm;
-            let top_h = tri.top_flap_height_mm;
-            let body_h = tri.body_height_mm;
-            let bot_h = tri.bottom_flap_height_mm;
-            let taper = tri.flap_taper_mm;
-
-            let body_y = y0 + top_h;
-            let center_x = x0 + inner_w;
-            let outer_x = center_x + base_w;
-            let tab_x = outer_x + outer_w;
-            let center_mid = center_x + base_w * 0.5;
-
-            if print_marks {
-                push_fill_rect(
-                    &mut primitives,
-                    SceneRect {
-                        x: x0 - b,
-                        y: y0 - b,
-                        w: geom.trim_width_mm + b * 2.0,
-                        h: geom.trim_height_mm + b * 2.0,
-                    },
-                    &pal.surface,
-                    0.14,
-                );
-            }
-
-            let back_r = SceneRect {
-                x: x0,
-                y: body_y,
-                w: inner_w,
-                h: body_h,
-            };
-            let tray_r = SceneRect {
-                x: center_x,
-                y: body_y,
-                w: base_w,
-                h: body_h,
-            };
-            let front_r = SceneRect {
-                x: outer_x,
-                y: body_y,
-                w: outer_w,
-                h: body_h,
-            };
-
-            panels.push(ScenePanelRegion {
-                id: "back".to_owned(),
-                kind: ScenePanelKind::Back,
-                rect: back_r,
-            });
-            panels.push(ScenePanelRegion {
-                id: "tray".to_owned(),
-                kind: ScenePanelKind::Tray,
-                rect: tray_r,
-            });
-            panels.push(ScenePanelRegion {
-                id: "front".to_owned(),
-                kind: ScenePanelKind::Front,
-                rect: front_r,
-            });
-
-            emit_back_panel(&mut primitives, &mut interactive_slots, design, &flags, back_r, "pc-back");
-            push_fill_rect(&mut primitives, tray_r, &pal.surface_alt, 1.0);
-
-            if print_marks {
-                let top_flap_pts = vec![
-                    [center_x, body_y],
-                    [center_x + taper, y0],
-                    [center_x + base_w - taper, y0],
-                    [center_x + base_w, body_y],
-                ];
-                let bot_flap_pts = vec![
-                    [center_x, body_y + body_h],
-                    [center_x + base_w, body_y + body_h],
-                    [center_x + base_w - taper, body_y + body_h + bot_h],
-                    [center_x + taper, body_y + body_h + bot_h],
-                ];
-                primitives.push(ScenePrimitive::Polygon {
-                    points: top_flap_pts,
-                    fill: Some(pal.surface_alt.clone()),
-                    fill_opacity: 1.0,
-                    stroke: Some("#5A6270".to_owned()),
-                    stroke_width: 0.24,
-                    stroke_opacity: 0.85,
-                });
-                primitives.push(ScenePrimitive::Polygon {
-                    points: bot_flap_pts,
-                    fill: Some(pal.surface_alt.clone()),
-                    fill_opacity: 1.0,
-                    stroke: Some("#5A6270".to_owned()),
-                    stroke_width: 0.24,
-                    stroke_opacity: 0.85,
-                });
-                push_text(
-                    &mut primitives,
-                    center_mid,
-                    y0 + top_h * 0.6,
-                    "FOLD / TUCK FLAP".to_owned(),
-                    SceneFontRole::Mono,
-                    1.7,
-                    &pal.text_muted,
-                    SceneTextAlign::Center,
-                );
-                push_text(
-                    &mut primitives,
-                    center_mid,
-                    body_y + body_h + bot_h * 0.55,
-                    "FOLD / GLUE LIP".to_owned(),
-                    SceneFontRole::Mono,
-                    1.7,
-                    &pal.text_muted,
-                    SceneTextAlign::Center,
-                );
-            }
-
-            push_text(
-                &mut primitives,
-                center_mid,
-                body_y + 10.0,
-                "TRI-FOLD MEDIA POCKET".to_owned(),
-                SceneFontRole::BodyBold,
-                2.5,
-                &pal.accent,
-                SceneTextAlign::Center,
-            );
-            for (i, line) in wrap_text(
-                &format!("Panels: {:.1} / {:.1} / {:.1} mm", inner_w, base_w, outer_w),
-                28,
-                2,
-            )
-            .into_iter()
-            .enumerate()
-            {
-                push_text(
-                    &mut primitives,
-                    center_mid,
-                    body_y + 15.0 + i as f32 * 3.1,
-                    line,
-                    SceneFontRole::Mono,
-                    1.7,
-                    &pal.text_muted,
-                    SceneTextAlign::Center,
-                );
-            }
-
-            // Media pocket cutout guide
-            let emit_dashed_rect = |prims: &mut Vec<ScenePrimitive>, r: SceneRect| {
-                push_line(prims, (r.x, r.y), (r.x + r.w, r.y), &pal.accent, 0.35, 0.9, true);
-                push_line(prims, (r.x + r.w, r.y), (r.x + r.w, r.y + r.h), &pal.accent, 0.35, 0.9, true);
-                push_line(prims, (r.x + r.w, r.y + r.h), (r.x, r.y + r.h), &pal.accent, 0.35, 0.9, true);
-                push_line(prims, (r.x, r.y + r.h), (r.x, r.y), &pal.accent, 0.35, 0.9, true);
-            };
-
-            match design.media_holder {
-                MediaHolderKind::MicroSd => {
-                    let sw = mh.micro_sd_pocket_w_mm;
-                    let sh = mh.micro_sd_pocket_h_mm;
-                    let cy = body_y + body_h * 0.48;
-                    let offsets: Vec<f32> = if design.micro_sd_backup_slot {
-                        vec![-mh.papercraft_micro_sd_dual_offset_mm, mh.papercraft_micro_sd_dual_offset_mm]
-                    } else {
-                        vec![0.0]
-                    };
-                    for dx in offsets {
-                        emit_dashed_rect(
-                            &mut primitives,
-                            SceneRect {
-                                x: center_mid + dx - sw * 0.5,
-                                y: cy - sh * 0.5,
-                                w: sw,
-                                h: sh,
-                            },
-                        );
-                    }
-                    push_text(
-                        &mut primitives,
-                        center_mid,
-                        cy + sh * 0.5 + 7.0,
-                        format!("MICROSD ({sw:.1}x{sh:.1} mm)"),
-                        SceneFontRole::Mono,
-                        1.9,
-                        &pal.text_primary,
-                        SceneTextAlign::Center,
-                    );
-                }
-                MediaHolderKind::FullSd => {
-                    let sw = mh.full_sd_pocket_w_mm;
-                    let sh = mh.full_sd_pocket_h_mm;
-                    let cy = body_y + body_h * 0.48;
-                    emit_dashed_rect(
-                        &mut primitives,
-                        SceneRect {
-                            x: center_mid - sw * 0.5,
-                            y: cy - sh * 0.5,
-                            w: sw,
-                            h: sh,
-                        },
-                    );
-                    push_text(
-                        &mut primitives,
-                        center_mid,
-                        cy + sh * 0.5 + 7.0,
-                        format!("FULL SD ({sw:.1}x{sh:.1} mm)"),
-                        SceneFontRole::Mono,
-                        1.9,
-                        &pal.text_primary,
-                        SceneTextAlign::Center,
-                    );
-                }
-                MediaHolderKind::ModularUsb => {
-                    let usb = design.usb_cradle.clamped();
-                    let bw = usb.body_width_mm + mh.usb_clearance_mm;
-                    let bl = usb.body_length_mm + mh.usb_clearance_mm;
-                    let dock_w = match usb.connector {
-                        UsbConnectorKind::UsbA => mh.usb_a_socket_w_mm,
-                        UsbConnectorKind::UsbC => mh.usb_c_socket_w_mm,
-                    };
-                    let dock_d = match usb.connector {
-                        UsbConnectorKind::UsbA => mh.usb_a_socket_d_mm,
-                        UsbConnectorKind::UsbC => mh.usb_c_socket_d_mm,
-                    };
-                    let total_h = bl + dock_d;
-                    let top_y = body_y + (body_h - total_h) * 0.5;
-                    emit_dashed_rect(
-                        &mut primitives,
-                        SceneRect {
-                            x: center_mid - dock_w * 0.5,
-                            y: top_y,
-                            w: dock_w,
-                            h: dock_d,
-                        },
-                    );
-                    emit_dashed_rect(
-                        &mut primitives,
-                        SceneRect {
-                            x: center_mid - bw * 0.5,
-                            y: top_y + dock_d,
-                            w: bw,
-                            h: bl,
-                        },
-                    );
-                    push_text(
-                        &mut primitives,
-                        center_mid,
-                        top_y + dock_d + bl * 0.5,
-                        format!(
-                            "USB {:.0}x{:.0}x{:.0}mm",
-                            usb.body_width_mm, usb.body_thickness_mm, usb.body_length_mm
-                        ),
-                        SceneFontRole::Mono,
-                        1.8,
-                        &pal.text_primary,
-                        SceneTextAlign::Center,
-                    );
-                }
-                MediaHolderKind::OpticalDisc => {
-                    let pocket = tri.media_pocket_size_mm;
-                    let sy = body_y + (body_h - pocket) * 0.5;
-                    emit_dashed_rect(
-                        &mut primitives,
-                        SceneRect {
-                            x: center_mid - pocket * 0.5,
-                            y: sy,
-                            w: pocket,
-                            h: pocket,
-                        },
-                    );
-                    push_text(
-                        &mut primitives,
-                        center_mid,
-                        sy + pocket * 0.5,
-                        "MEDIA POCKET".to_owned(),
-                        SceneFontRole::Mono,
-                        1.9,
-                        &pal.text_primary,
-                        SceneTextAlign::Center,
-                    );
-                }
-            }
-
-            push_text(
-                &mut primitives,
-                center_mid,
-                body_y + body_h - 6.0,
-                format!(
-                    "{} · VOL {}/{}",
-                    design.catalog_number, design.volume_index, design.total_volumes
-                ),
-                SceneFontRole::Mono,
-                1.85,
-                &pal.text_muted,
-                SceneTextAlign::Center,
-            );
-
-            emit_front_panel(&mut primitives, &mut interactive_slots, design, &flags, front_r, "pc-front");
-
-            let tab_y0 = body_y + (body_h - tab_h) * 0.5;
-            let tab_y1 = tab_y0 + tab_h;
-            if print_marks {
-                let tab_pts = vec![
-                    [tab_x, tab_y0],
-                    [tab_x + tab_w, tab_y0 + tri.tab_taper_mm],
-                    [tab_x + tab_w, tab_y1 - tri.tab_taper_mm],
-                    [tab_x, tab_y1],
-                ];
-                primitives.push(ScenePrimitive::Polygon {
-                    points: tab_pts,
-                    fill: Some(pal.surface_alt.clone()),
-                    fill_opacity: 1.0,
-                    stroke: Some("#5A6270".to_owned()),
-                    stroke_width: 0.24,
-                    stroke_opacity: 0.85,
-                });
-
-                let slit_x = x0 + 5.0;
-                push_line(
-                    &mut primitives,
-                    (slit_x, tab_y0),
-                    (slit_x, tab_y1),
-                    &pal.accent,
-                    0.35,
-                    0.9,
-                    true,
-                );
-
-                push_stroke_rect(
-                    &mut primitives,
-                    SceneRect {
-                        x: x0,
-                        y: body_y,
-                        w: inner_w + base_w + outer_w,
-                        h: body_h,
-                    },
-                    "#5A6270",
-                    0.24,
-                    0.85,
-                );
-
-                if design.show_fold_guides {
-                    push_line(
-                        &mut primitives,
-                        (center_x, body_y),
-                        (center_x, body_y + body_h),
-                        "#F59E0B",
-                        0.25,
-                        0.85,
-                        true,
-                    );
-                    push_line(
-                        &mut primitives,
-                        (outer_x, body_y),
-                        (outer_x, body_y + body_h),
-                        "#F59E0B",
-                        0.25,
-                        0.85,
-                        true,
-                    );
-                    push_line(
-                        &mut primitives,
-                        (tab_x, tab_y0),
-                        (tab_x, tab_y1),
-                        "#F59E0B",
-                        0.25,
-                        0.85,
-                        true,
-                    );
-                    push_line(
-                        &mut primitives,
-                        (center_x, body_y),
-                        (center_x + base_w, body_y),
-                        "#F59E0B",
-                        0.25,
-                        0.85,
-                        true,
-                    );
-                    push_line(
-                        &mut primitives,
-                        (center_x, body_y + body_h),
-                        (center_x + base_w, body_y + body_h),
-                        "#F59E0B",
-                        0.25,
-                        0.85,
-                        true,
-                    );
-                }
-            }
-        }
+        BoxArtTemplate::PapercraftInsert => return papercraft::build(design, options),
         BoxArtTemplate::StickerSheet => {
             let stk = &specs.sticker_sheet;
             if !print_marks {
@@ -3005,6 +2612,83 @@ mod tests {
             media_holder: MediaHolderKind::ModularUsb,
             usb_cradle: UsbCradleSpec::default(),
             micro_sd_backup_slot: false,
+            cardstock_thickness_mm: 0.45,
+        }
+    }
+
+    #[test]
+    fn game_card_always_marks_its_fold_even_when_optional_guides_are_disabled() {
+        let mut design = sample_design(BoxArtTemplate::GameCard);
+        design.show_fold_guides = false;
+        let geom = template_geometry(BoxArtTemplate::GameCard);
+        let scene = build_box_art_scene(
+            &design,
+            &SceneBuildOptions {
+                include_print_marks: true,
+                ..Default::default()
+            },
+        );
+        let fold_x = geom.origin_x_mm + geom.front_width_mm;
+        assert!(scene.primitives.iter().any(|p| matches!(
+            p,
+            ScenePrimitive::DashedLine { x1, y1, x2, y2, .. }
+                if (*x1 - fold_x).abs() < 0.001
+                    && (*x2 - fold_x).abs() < 0.001
+                    && (*y1 - geom.origin_y_mm).abs() < 0.001
+                    && (*y2 - (geom.origin_y_mm + geom.trim_height_mm)).abs() < 0.001
+        )));
+    }
+
+    #[test]
+    fn legacy_card_design_defaults_thickness_and_rejects_invalid_values() {
+        let design = sample_design(BoxArtTemplate::GameCard);
+        let mut json = serde_json::to_value(design).unwrap();
+        json.as_object_mut().unwrap().remove("cardstockThicknessMm");
+        let restored: BoxArtDesign = serde_json::from_value(json.clone()).unwrap();
+        assert!((restored.cardstock_thickness_mm - 0.45).abs() < 0.001);
+        for invalid in [0.0, 1.1] {
+            json["cardstockThicknessMm"] = serde_json::json!(invalid);
+            assert!(serde_json::from_value::<BoxArtDesign>(json.clone()).is_err());
+        }
+    }
+
+    #[test]
+    fn book_sleeve_fits_a4_and_has_a_real_disc_panel_and_lock() {
+        for holder in [MediaHolderKind::OpticalDisc, MediaHolderKind::MicroSd,
+            MediaHolderKind::FullSd, MediaHolderKind::ModularUsb] {
+            for thickness in [0.1, 1.0] {
+                let mut design = sample_design(BoxArtTemplate::PapercraftInsert);
+                design.media_holder = holder;
+                design.cardstock_thickness_mm = thickness;
+                design.usb_cradle.body_thickness_mm = 15.0;
+                design.usb_cradle.body_width_mm = 30.0;
+                design.micro_sd_backup_slot = true;
+                let scene = build_box_art_scene(&design, &SceneBuildOptions {
+                    include_print_marks: true, ..Default::default()
+                });
+                let back = scene.panels.iter().find(|p| p.id == "back").unwrap().rect;
+                let front = scene.panels.iter().find(|p| p.id == "front").unwrap().rect;
+                let spine = scene.panels.iter().find(|p| p.id == "spine").unwrap().rect;
+                let expected_width = if holder == MediaHolderKind::OpticalDisc { 126.0 } else { 100.0 };
+                assert_eq!(back.w, expected_width);
+                assert_eq!(front.w, expected_width);
+                assert!(back.x >= 5.0);
+                assert!(front.x + front.w + spine.w + 8.0 <= 292.0);
+                assert!(back.y >= 5.0 && back.y + back.h <= 205.0);
+                assert!(scene.primitives.iter().any(|p| matches!(
+                    p, ScenePrimitive::Line { x1, x2, y1, y2, .. }
+                        if (*x1 - (back.x + 5.0)).abs() < 0.001
+                            && (*x2 - *x1).abs() < 0.001
+                            && (*y2 - *y1 - 30.0).abs() < 0.001
+                )));
+                if holder != MediaHolderKind::OpticalDisc {
+                    assert!(scene.primitives.iter().any(|p| matches!(
+                        p, ScenePrimitive::Rect { x, y, w, h, stroke: Some(_), .. }
+                            if (*x - front.x).abs() < 0.001 && *y < back.y
+                                && *x + *w <= 292.0 && *y >= 5.0 && (*h - 8.0).abs() < 0.001
+                    )));
+                }
+            }
         }
     }
 
@@ -3034,10 +2718,12 @@ mod tests {
             assert_eq!(sheet.height_mm, geom.page_height_mm);
             assert!(sheet.include_print_marks);
             assert!(!sheet.panels.is_empty());
-            assert!(sheet
-                .primitives
-                .iter()
-                .any(|p| matches!(p, ScenePrimitive::CropMark { .. })));
+            if tpl != BoxArtTemplate::PapercraftInsert {
+                assert!(sheet
+                    .primitives
+                    .iter()
+                    .any(|p| matches!(p, ScenePrimitive::CropMark { .. })));
+            }
             assert!(sheet
                 .primitives
                 .iter()

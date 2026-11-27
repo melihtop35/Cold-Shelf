@@ -6,26 +6,28 @@ use super::artwork_io::{
     existing_valid_path, fetch_cover_candidate, inspect_image_dimensions_path, merge_gallery_asset,
     try_set_cover_from_candidate, update_cover_aspect_from_path,
 };
-use super::matcher::{normalize_for_matching, score_candidate, MIN_MATCH_CONFIDENCE};
-use super::providers::epic::search_epic_store_catalog;
+use super::matcher::{normalize_for_matching, MIN_MATCH_CONFIDENCE};
+use super::providers::epic::{search_epic_store_catalog, search_epic_store_catalog_scored};
 use super::providers::gog::{fetch_gog_product_by_id, parse_gog_catalog_candidates};
 use super::providers::load_steamgriddb_api_key;
 use super::providers::open_sources::{
     fetch_steamgriddb_assets, parse_steamgriddb_asset_urls, parse_steamgriddb_search_best_id,
-    resolve_amazon_local_metadata, search_lutris, search_pcgamingwiki, search_wikipedia_fallback,
+    resolve_amazon_local_metadata, search_lutris_scored, search_pcgamingwiki_scored,
+    search_wikipedia_fallback_scored,
 };
 use super::providers::steam::{
     fetch_steam_store_browse_items, fetch_steamcmd_library_assets, parse_steam_appdetails_json,
     parse_steam_storesearch_candidates,
 };
-use super::providers::xbox::{fetch_microsoft_store_by_id, search_microsoft_store};
+use super::providers::xbox::{fetch_microsoft_store_by_id, search_microsoft_store_scored};
 use super::steam_local::{
     collect_local_store_gallery_with_roots, enrich_steam_appid_exact, push_steam_cdn_gallery,
     resolve_local_store_cache_with_roots,
 };
 use super::types::{
-    generate_search_queries, metadata_game_key, normalize_title_for_search, percent_encode,
-    sanitize_cache_dir_name, ArtworkBundle, DownloadedCoverCandidate, MetadataResolveInput,
+    generate_fuzzy_fallback_queries, generate_search_queries, metadata_game_key,
+    normalize_title_for_search, percent_encode, sanitize_cache_dir_name, ArtworkBundle,
+    DownloadedCoverCandidate, MetadataResolveInput,
 };
 use crate::error::Result;
 use crate::model::{
@@ -397,7 +399,11 @@ fn resolve_via_unified_pipeline(
             // Identity-First Branch 1: Steam Exact-ID Lock
             let is_steam_exact = input.store == StoreKind::Steam
                 && !input.store_app_id.trim().is_empty()
-                && input.store_app_id.trim().chars().all(|c| c.is_ascii_digit());
+                && input
+                    .store_app_id
+                    .trim()
+                    .chars()
+                    .all(|c| c.is_ascii_digit());
 
             if is_steam_exact {
                 let steam_id = input.store_app_id.trim();
@@ -465,10 +471,31 @@ fn resolve_via_unified_pipeline(
                 let mut epic_cands =
                     search_epic_store_catalog(&client, &effective_title, ns_hint.as_deref());
                 epic_cands.sort_by(|a, b| b.confidence.total_cmp(&a.confidence));
-                if let Some(best) = epic_cands
+                let mut best_epic = epic_cands
                     .into_iter()
-                    .find(|c| c.confidence >= MIN_MATCH_CONFIDENCE)
-                {
+                    .find(|c| c.confidence >= MIN_MATCH_CONFIDENCE);
+                if best_epic.is_none() {
+                    for fq in generate_fuzzy_fallback_queries(&effective_title)
+                        .into_iter()
+                        .take(2)
+                    {
+                        let mut relaxed = search_epic_store_catalog_scored(
+                            &client,
+                            &fq,
+                            &effective_title,
+                            ns_hint.as_deref(),
+                        );
+                        relaxed.sort_by(|a, b| b.confidence.total_cmp(&a.confidence));
+                        if let Some(found) = relaxed
+                            .into_iter()
+                            .find(|c| c.confidence >= MIN_MATCH_CONFIDENCE)
+                        {
+                            best_epic = Some(found);
+                            break;
+                        }
+                    }
+                }
+                if let Some(best) = best_epic {
                     effective_title = best.title.clone();
                     apply_candidate_fields(
                         &mut meta,
@@ -694,54 +721,58 @@ fn enrich_steam_search_candidates(
     }
 }
 
-fn collect_provider_candidates(
+fn collect_provider_candidates_scored(
     client: &reqwest::blocking::Client,
-    search_title: &str,
+    search_query: &str,
+    score_target: &str,
     include_steam: bool,
     skip_ms_when_exact_found: bool,
 ) -> Vec<MetadataSearchCandidate> {
-    let (mut steam_cands, epic_cands, gog_cands, lutris_cands, pcgw_cands) = std::thread::scope(|s| {
-        let steam_h = s.spawn(|| {
-            if !include_steam {
-                return Vec::new();
-            }
-            let steam_url = format!(
-                "https://store.steampowered.com/api/storesearch/?term={}&l=english&cc=US",
-                percent_encode(search_title)
-            );
-            client
-                .get(&steam_url)
-                .send()
-                .ok()
-                .and_then(|r| r.text().ok())
-                .map(|body| parse_steam_storesearch_candidates(&body, search_title))
-                .unwrap_or_default()
-        });
-        let epic_h = s.spawn(|| search_epic_store_catalog(client, search_title, None));
-        let gog_h = s.spawn(|| {
-            let gog_url = format!(
-                "https://catalog.gog.com/v1/catalog?query=like:{}",
-                percent_encode(search_title)
-            );
-            client
-                .get(&gog_url)
-                .send()
-                .ok()
-                .and_then(|r| r.text().ok())
-                .map(|body| parse_gog_catalog_candidates(&body, search_title))
-                .unwrap_or_default()
-        });
-        let lutris_h = s.spawn(|| search_lutris(client, search_title));
-        let pcgw_h = s.spawn(|| search_pcgamingwiki(client, search_title));
+    let (mut steam_cands, epic_cands, gog_cands, lutris_cands, pcgw_cands) =
+        std::thread::scope(|s| {
+            let steam_h = s.spawn(|| {
+                if !include_steam {
+                    return Vec::new();
+                }
+                let steam_url = format!(
+                    "https://store.steampowered.com/api/storesearch/?term={}&l=english&cc=US",
+                    percent_encode(search_query)
+                );
+                client
+                    .get(&steam_url)
+                    .send()
+                    .ok()
+                    .and_then(|r| r.text().ok())
+                    .map(|body| parse_steam_storesearch_candidates(&body, score_target))
+                    .unwrap_or_default()
+            });
+            let epic_h = s.spawn(|| {
+                search_epic_store_catalog_scored(client, search_query, score_target, None)
+            });
+            let gog_h = s.spawn(|| {
+                let gog_url = format!(
+                    "https://catalog.gog.com/v1/catalog?query=like:{}",
+                    percent_encode(search_query)
+                );
+                client
+                    .get(&gog_url)
+                    .send()
+                    .ok()
+                    .and_then(|r| r.text().ok())
+                    .map(|body| parse_gog_catalog_candidates(&body, score_target))
+                    .unwrap_or_default()
+            });
+            let lutris_h = s.spawn(|| search_lutris_scored(client, search_query, score_target));
+            let pcgw_h = s.spawn(|| search_pcgamingwiki_scored(client, search_query, score_target));
 
-        (
-            steam_h.join().unwrap_or_default(),
-            epic_h.join().unwrap_or_default(),
-            gog_h.join().unwrap_or_default(),
-            lutris_h.join().unwrap_or_default(),
-            pcgw_h.join().unwrap_or_default(),
-        )
-    });
+            (
+                steam_h.join().unwrap_or_default(),
+                epic_h.join().unwrap_or_default(),
+                gog_h.join().unwrap_or_default(),
+                lutris_h.join().unwrap_or_default(),
+                pcgw_h.join().unwrap_or_default(),
+            )
+        });
 
     if include_steam && !steam_cands.is_empty() {
         enrich_steam_search_candidates(client, &mut steam_cands);
@@ -759,11 +790,77 @@ fn collect_provider_candidates(
             .iter()
             .any(|c| c.confidence >= 0.92 && (c.cover_url.is_some() || c.logo_url.is_some()));
     if !has_exact_already {
-        all.extend(search_microsoft_store(client, search_title));
+        all.extend(search_microsoft_store_scored(
+            client,
+            search_query,
+            score_target,
+        ));
     }
 
     apply_cross_provider_consensus(&mut all);
     all
+}
+
+fn collect_provider_candidates(
+    client: &reqwest::blocking::Client,
+    search_title: &str,
+    include_steam: bool,
+    skip_ms_when_exact_found: bool,
+) -> Vec<MetadataSearchCandidate> {
+    collect_provider_candidates_scored(
+        client,
+        search_title,
+        search_title,
+        include_steam,
+        skip_ms_when_exact_found,
+    )
+}
+
+fn collect_provider_candidates_with_fallback(
+    client: &reqwest::blocking::Client,
+    raw_title: &str,
+    min_confidence: f64,
+    include_steam: bool,
+    skip_ms_when_exact_found: bool,
+) -> Vec<MetadataSearchCandidate> {
+    let score_target = if normalize_title_for_search(raw_title).is_empty() {
+        raw_title.trim()
+    } else {
+        raw_title
+    };
+
+    for query in generate_search_queries(raw_title) {
+        let mut candidates = collect_provider_candidates_scored(
+            client,
+            &query,
+            score_target,
+            include_steam,
+            skip_ms_when_exact_found,
+        );
+        candidates.retain(|candidate| candidate.confidence >= min_confidence);
+        if !candidates.is_empty() {
+            return candidates;
+        }
+    }
+
+    for query in generate_fuzzy_fallback_queries(raw_title)
+        .into_iter()
+        .take(3)
+    {
+        let mut candidates = collect_provider_candidates_scored(
+            client,
+            &query,
+            score_target,
+            include_steam,
+            skip_ms_when_exact_found,
+        );
+        candidates.retain(|candidate| candidate.confidence >= min_confidence);
+        if !candidates.is_empty() {
+            return candidates;
+        }
+    }
+
+    Vec::new()
 }
 
 /// Returns `true` only when all 8 core artwork and metadata pillars are populated.
@@ -835,10 +932,7 @@ fn candidate_gap_fill_score(meta: &GameRichMetadata, cand: &MetadataSearchCandid
 
 /// Ranks metadata candidates by confidence (3% tolerance) while prioritizing providers
 /// that supply fields currently missing from `meta` (especially transparent logos).
-pub fn rank_candidates_for_gaps(
-    meta: &GameRichMetadata,
-    cands: &mut [MetadataSearchCandidate],
-) {
+pub fn rank_candidates_for_gaps(meta: &GameRichMetadata, cands: &mut [MetadataSearchCandidate]) {
     cands.sort_by(|a, b| {
         let conf_diff = (a.confidence - b.confidence).abs();
         if conf_diff <= 0.03 {
@@ -881,18 +975,21 @@ fn enrich_missing_fields_cross_library(
 
     if include_steam {
         let mut steam_cands = Vec::new();
-        for (q_idx, q_str) in queries.iter().enumerate() {
+        for q_str in queries
+            .iter()
+            .chain(generate_fuzzy_fallback_queries(raw_title).iter().take(3))
+        {
             let steam_url = format!(
                 "https://store.steampowered.com/api/storesearch/?term={}&l=english&cc=US",
                 percent_encode(q_str)
             );
-            if let Some(body) = client.get(&steam_url).send().ok().and_then(|r| r.text().ok()) {
+            if let Some(body) = client
+                .get(&steam_url)
+                .send()
+                .ok()
+                .and_then(|r| r.text().ok())
+            {
                 let mut parsed = parse_steam_storesearch_candidates(&body, score_against);
-                if q_idx > 0 {
-                    for c in &mut parsed {
-                        c.confidence = score_candidate(score_against, &c.title);
-                    }
-                }
                 parsed.retain(|c| c.confidence >= min_confidence);
                 if !parsed.is_empty() {
                     steam_cands = parsed;
@@ -917,20 +1014,13 @@ fn enrich_missing_fields_cross_library(
     }
 
     if !is_metadata_complete(meta) {
-        let mut candidates = Vec::new();
-        for (q_idx, q_str) in queries.iter().enumerate() {
-            let mut batch = collect_provider_candidates(client, q_str, false, true);
-            if q_idx > 0 {
-                for c in &mut batch {
-                    c.confidence = score_candidate(score_against, &c.title);
-                }
-            }
-            batch.retain(|c| c.confidence >= min_confidence);
-            if !batch.is_empty() {
-                candidates = batch;
-                break;
-            }
-        }
+        let mut candidates = collect_provider_candidates_with_fallback(
+            client,
+            score_against,
+            min_confidence,
+            false,
+            true,
+        );
 
         rank_candidates_for_gaps(meta, &mut candidates);
 
@@ -965,23 +1055,9 @@ fn enrich_missing_fields_cross_library(
                         );
                     }
                 }
-                apply_candidate_fields(
-                    meta,
-                    cand,
-                    Some(client),
-                    asset_dir,
-                    banner_fallback,
-                    false,
-                );
+                apply_candidate_fields(meta, cand, Some(client), asset_dir, banner_fallback, false);
             } else {
-                apply_candidate_fields(
-                    meta,
-                    cand,
-                    Some(client),
-                    asset_dir,
-                    banner_fallback,
-                    false,
-                );
+                apply_candidate_fields(meta, cand, Some(client), asset_dir, banner_fallback, false);
             }
             if is_metadata_complete(meta) {
                 break;
@@ -990,7 +1066,19 @@ fn enrich_missing_fields_cross_library(
     }
 
     if meta.description.is_none() {
-        if let Some(wiki) = search_wikipedia_fallback(client, &primary_query) {
+        let mut wiki = search_wikipedia_fallback_scored(client, &primary_query, score_against);
+        if wiki.is_none() {
+            for query in generate_fuzzy_fallback_queries(raw_title)
+                .into_iter()
+                .take(3)
+            {
+                wiki = search_wikipedia_fallback_scored(client, &query, score_against);
+                if wiki.is_some() {
+                    break;
+                }
+            }
+        }
+        if let Some(wiki) = wiki {
             if best_source.is_none() {
                 best_source = Some(("wikipedia".to_owned(), wiki.confidence));
             }
@@ -1008,7 +1096,9 @@ fn enrich_missing_fields_cross_library(
 
 /// Filters, deduplicates, and ranks interactive Fix Match candidates.
 /// Hides low-confidence noise (< 25%) whenever at least one candidate scores >= 25%.
-pub fn filter_search_candidates(mut cands: Vec<MetadataSearchCandidate>) -> Vec<MetadataSearchCandidate> {
+pub fn filter_search_candidates(
+    mut cands: Vec<MetadataSearchCandidate>,
+) -> Vec<MetadataSearchCandidate> {
     cands.sort_by(|a, b| {
         b.confidence
             .total_cmp(&a.confidence)
@@ -1046,7 +1136,23 @@ pub fn search_metadata_candidates(
         clean.as_str()
     };
 
-    let cands = collect_provider_candidates(&client, search_q, true, false);
+    let mut cands = collect_provider_candidates(&client, search_q, true, false);
+    if !cands
+        .iter()
+        .any(|candidate| candidate.confidence >= MIN_MATCH_CONFIDENCE)
+    {
+        for fallback_query in generate_fuzzy_fallback_queries(trimmed).into_iter().take(3) {
+            let mut fallback_candidates =
+                collect_provider_candidates_scored(&client, &fallback_query, trimmed, true, false);
+            let found_confident_match = fallback_candidates
+                .iter()
+                .any(|candidate| candidate.confidence >= MIN_MATCH_CONFIDENCE);
+            cands.append(&mut fallback_candidates);
+            if found_confident_match {
+                break;
+            }
+        }
+    }
 
     Ok(filter_search_candidates(cands))
 }
@@ -1224,6 +1330,16 @@ pub fn harvest_game_media_gallery(
     cache_root: &Path,
     existing: Option<&GameRichMetadata>,
 ) -> Result<Vec<MediaAssetOption>> {
+    harvest_game_media_gallery_for_kind(input, cache_root, existing, None)
+}
+
+pub fn harvest_game_media_gallery_for_kind(
+    input: &MetadataResolveInput,
+    cache_root: &Path,
+    existing: Option<&GameRichMetadata>,
+    preferred_kind: Option<MediaAssetKind>,
+) -> Result<Vec<MediaAssetOption>> {
+    use super::artwork_io::merge_gallery_asset_unlimited as merge_gallery_asset;
     let game_key = metadata_game_key(input.store, &input.store_app_id);
     let asset_dir = cache_root
         .join("artwork_cache")
@@ -1233,10 +1349,30 @@ pub fn harvest_game_media_gallery(
     let mut gallery: Vec<MediaAssetOption> = Vec::new();
     if let Some(ex) = existing {
         for (idx, p_opt, kind, label) in [
-            ("cached-cover", ex.cover_path.as_ref(), MediaAssetKind::Cover, "Cached Cover"),
-            ("cached-hero", ex.hero_path.as_ref(), MediaAssetKind::Hero, "Cached Hero"),
-            ("cached-logo", ex.logo_path.as_ref(), MediaAssetKind::Logo, "Cached Logo"),
-            ("cached-icon", ex.icon_path.as_ref(), MediaAssetKind::Icon, "Cached Icon"),
+            (
+                "cached-cover",
+                ex.cover_path.as_ref(),
+                MediaAssetKind::Cover,
+                "Cached Cover",
+            ),
+            (
+                "cached-hero",
+                ex.hero_path.as_ref(),
+                MediaAssetKind::Hero,
+                "Cached Hero",
+            ),
+            (
+                "cached-logo",
+                ex.logo_path.as_ref(),
+                MediaAssetKind::Logo,
+                "Cached Logo",
+            ),
+            (
+                "cached-icon",
+                ex.icon_path.as_ref(),
+                MediaAssetKind::Icon,
+                "Cached Icon",
+            ),
         ] {
             if let Some(p) = p_opt.filter(|p| p.is_file()) {
                 let dims = inspect_image_dimensions_path(p);
@@ -1278,7 +1414,11 @@ pub fn harvest_game_media_gallery(
 
         if input.store == StoreKind::Steam
             && !input.store_app_id.trim().is_empty()
-            && input.store_app_id.trim().chars().all(|c| c.is_ascii_digit())
+            && input
+                .store_app_id
+                .trim()
+                .chars()
+                .all(|c| c.is_ascii_digit())
         {
             let appid = input.store_app_id.trim();
             let browse_map = fetch_steam_store_browse_items(&client, &[appid]);
@@ -1370,7 +1510,11 @@ pub fn harvest_game_media_gallery(
                     );
                 }
             } else {
-                push_steam_cdn_gallery(&mut gallery, appid);
+                let mut cdn_assets = Vec::new();
+                push_steam_cdn_gallery(&mut cdn_assets, appid);
+                for item in cdn_assets {
+                    merge_gallery_asset(&mut gallery, item);
+                }
             }
             if let Some(cmd) = fetch_steamcmd_library_assets(&client, appid) {
                 for (idx, u) in cmd.logo_urls.into_iter().enumerate() {
@@ -1391,7 +1535,12 @@ pub fn harvest_game_media_gallery(
             }
             let details_url =
                 format!("https://store.steampowered.com/api/appdetails?appids={appid}&l=english");
-            if let Some(body) = client.get(&details_url).send().ok().and_then(|r| r.text().ok()) {
+            if let Some(body) = client
+                .get(&details_url)
+                .send()
+                .ok()
+                .and_then(|r| r.text().ok())
+            {
                 if let Some(details) = parse_steam_appdetails_json(&body, appid) {
                     if let Some(t) = details.title {
                         search_title = t;
@@ -1483,6 +1632,25 @@ pub fn harvest_game_media_gallery(
         if !q.is_empty() {
             let mut cands = collect_provider_candidates(&client, q, true, false);
             cands.retain(|c| c.confidence >= 0.85);
+            if cands.is_empty() {
+                for fallback_query in generate_fuzzy_fallback_queries(&search_title)
+                    .into_iter()
+                    .take(3)
+                {
+                    let mut fallback_cands = collect_provider_candidates_scored(
+                        &client,
+                        &fallback_query,
+                        &search_title,
+                        true,
+                        false,
+                    );
+                    fallback_cands.retain(|c| c.confidence >= 0.85);
+                    cands.extend(fallback_cands);
+                    if !cands.is_empty() {
+                        break;
+                    }
+                }
+            }
             cands.sort_by(|a, b| b.confidence.total_cmp(&a.confidence));
 
             for cand in cands.iter().take(6) {
@@ -1494,9 +1662,16 @@ pub fn harvest_game_media_gallery(
                         "https://store.steampowered.com/api/appdetails?appids={}&l=english",
                         cand.provider_id
                     );
-                    if let Some(body) = client.get(&details_url).send().ok().and_then(|r| r.text().ok()) {
-                        if let Some(details) = parse_steam_appdetails_json(&body, &cand.provider_id) {
-                            for (idx, ss_url) in details.screenshots.into_iter().take(4).enumerate() {
+                    if let Some(body) = client
+                        .get(&details_url)
+                        .send()
+                        .ok()
+                        .and_then(|r| r.text().ok())
+                    {
+                        if let Some(details) = parse_steam_appdetails_json(&body, &cand.provider_id)
+                        {
+                            for (idx, ss_url) in details.screenshots.into_iter().take(4).enumerate()
+                            {
                                 merge_gallery_asset(
                                     &mut gallery,
                                     MediaAssetOption {
@@ -1530,15 +1705,15 @@ pub fn harvest_game_media_gallery(
                     .and_then(|r| r.text().ok())
                 {
                     if let Some(sg_id) = parse_steamgriddb_search_best_id(&s_body, Some(q)) {
-                        for (ep, kind, label_prefix, extra_q) in [
-                            ("grids", MediaAssetKind::Cover, "SteamGridDB Cover", "?dimensions=600x900,342x482,660x930"),
-                            ("heroes", MediaAssetKind::Hero, "SteamGridDB Hero", ""),
-                            ("logos", MediaAssetKind::Logo, "SteamGridDB Logo", ""),
-                            ("icons", MediaAssetKind::Icon, "SteamGridDB Icon", ""),
-                        ] {
-                            let url = format!(
-                                "https://www.steamgriddb.com/api/v2/{ep}/game/{sg_id}{extra_q}"
-                            );
+                        let mut endpoints = [
+                            ("grids", MediaAssetKind::Cover, "SteamGridDB Cover"),
+                            ("heroes", MediaAssetKind::Hero, "SteamGridDB Hero"),
+                            ("logos", MediaAssetKind::Logo, "SteamGridDB Logo"),
+                            ("icons", MediaAssetKind::Icon, "SteamGridDB Icon"),
+                        ];
+                        endpoints.sort_by_key(|(_, kind, _)| Some(*kind) != preferred_kind);
+                        for (ep, kind, label_prefix) in endpoints {
+                            let url = format!("https://www.steamgriddb.com/api/v2/{ep}/game/{sg_id}");
                             if let Some(json) = client
                                 .get(&url)
                                 .bearer_auth(&api_key)
@@ -1547,8 +1722,10 @@ pub fn harvest_game_media_gallery(
                                 .filter(|r| r.status().is_success())
                                 .and_then(|r| r.text().ok())
                             {
-                                for (idx, (asset_u, w, h)) in
-                                    parse_steamgriddb_asset_urls(&json, 4).into_iter().enumerate()
+                                let limit = if Some(kind) == preferred_kind { 12 } else { 4 };
+                                for (idx, (asset_u, w, h)) in parse_steamgriddb_asset_urls(&json, limit)
+                                    .into_iter()
+                                    .enumerate()
                                 {
                                     merge_gallery_asset(
                                         &mut gallery,

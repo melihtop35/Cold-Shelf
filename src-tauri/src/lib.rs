@@ -86,6 +86,7 @@ pub fn run() {
             commands::media::set_game_artwork_slot_cmd,
             commands::media::save_studio_snapshot_png_cmd,
             commands::media::export_case_stl_cmd,
+            commands::media::build_printable_case_cmd,
             commands::media::build_box_art_scene_cmd,
             commands::media::get_physical_specs_cmd,
             commands::media::open_external_url_cmd,

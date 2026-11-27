@@ -328,6 +328,7 @@ fn persists_modular_usb_media_holder_and_cradle_dimensions_in_print_designs() {
             body_length_mm: 52.0,
         },
         micro_sd_backup_slot: false,
+        cardstock_thickness_mm: 0.45,
     };
 
     let now = Utc::now();

@@ -205,6 +205,7 @@ pub fn handle_export_stl(args: ExportStlArgs) -> coldshelf_core::Result<()> {
         media_holder: holder,
         usb_cradle,
         micro_sd_backup_slot: args.micro_sd_backup_slot,
+        cardstock_thickness_mm: 0.45,
     };
 
     let res = export_case_stl(&design, mode, &out_path)?;
@@ -221,6 +222,13 @@ pub fn handle_export_stl(args: ExportStlArgs) -> coldshelf_core::Result<()> {
             res.bytes_written,
             res.output_stl_path.display()
         );
+        if let Some(path) = &res.output_3mf_path {
+            for part in res.output_stl_paths.iter().skip(1) {
+                println!("STL part: {}", part.display());
+            }
+            println!("3MF: {}", path.display());
+            println!("Place objects on separate plates if needed; test fit before use.");
+        }
     }
     Ok(())
 }

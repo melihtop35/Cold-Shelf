@@ -75,6 +75,33 @@ export function TemplatePaletteControls({
         </select>
       </label>
 
+      {design.template === "game_card" && (
+        <p className="text-xs leading-relaxed text-zinc-400">
+          {t("views.print.cardAssembly")}
+        </p>
+      )}
+
+      {design.template === "papercraft_insert" && (
+        <p role="alert" className="text-xs leading-relaxed text-amber-300">
+          {t("views.print.papercraftWarning")}
+        </p>
+      )}
+
+      {(design.template === "game_card" || design.template === "papercraft_insert") && (
+        <label className="block space-y-1 text-xs text-zinc-300">
+          <span>{t("views.print.cardstockThickness", { thickness: design.cardstockThicknessMm.toFixed(2) })}</span>
+          <input
+            type="range"
+            min={0.1}
+            max={1}
+            step={0.05}
+            value={design.cardstockThicknessMm}
+            onChange={(e) => onChangeDesign({ cardstockThicknessMm: Number(e.target.value) })}
+            className="w-full accent-amber-500"
+          />
+        </label>
+      )}
+
       {supportsMediaHolder && (
         <div className="space-y-2 border-t border-white/[0.06] pt-3">
           <div className="text-xs font-semibold text-white">

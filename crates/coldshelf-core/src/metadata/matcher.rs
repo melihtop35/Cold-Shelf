@@ -57,7 +57,12 @@ const AUXILIARY_PENALTY_TOKENS: &[&str] = &[
     "bonus",
 ];
 
-fn parse_roman_token(tok: &str, idx: usize, len: usize, prev: Option<&str>) -> Option<&'static str> {
+fn parse_roman_token(
+    tok: &str,
+    idx: usize,
+    len: usize,
+    prev: Option<&str>,
+) -> Option<&'static str> {
     match tok {
         "ii" => Some("2"),
         "iii" => Some("3"),
@@ -105,6 +110,10 @@ pub fn normalize_for_matching(title: &str) -> String {
         if ch.is_ascii_alphanumeric() {
             out.push(ch);
             last_space = false;
+        } else if ch == '\'' {
+            // Collapse apostrophes inside words (e.g. "Baldur's" -> "baldurs", "Assassin's" -> "assassins")
+            // so possessive titles align cleanly with both unpunctuated queries and acronyms.
+            continue;
         } else if !last_space {
             out.push(' ');
             last_space = true;
@@ -122,7 +131,9 @@ pub fn tokenize_title(title: &str) -> Vec<String> {
     let len = raw.len();
     let mut out = Vec::with_capacity(len);
     for (idx, tok) in raw.iter().enumerate() {
-        let prev = idx.checked_sub(1).and_then(|p| raw.get(p).map(String::as_str));
+        let prev = idx
+            .checked_sub(1)
+            .and_then(|p| raw.get(p).map(String::as_str));
         if let Some(arabic) = parse_roman_token(tok, idx, len, prev) {
             out.push(arabic.to_owned());
         } else {
@@ -259,6 +270,39 @@ fn match_acronym_window(acronym: &str, target_tokens: &[String]) -> Option<(usiz
     None
 }
 
+fn split_acronym_and_digits(tok: &str) -> Option<(&str, &str)> {
+    let split_at = tok.find(|c: char| c.is_ascii_digit())?;
+    let (letters, digits) = tok.split_at(split_at);
+    if (2..=6).contains(&letters.len())
+        && letters.chars().all(|c| c.is_ascii_alphabetic())
+        && !digits.is_empty()
+        && digits.chars().all(|c| c.is_ascii_digit())
+    {
+        Some((letters, digits))
+    } else {
+        None
+    }
+}
+
+fn acronym_window_adds_real_coverage(
+    start: usize,
+    end: usize,
+    full_side: &[String],
+    covered_full: &[bool],
+) -> bool {
+    let mut newly_covered = 0usize;
+    let mut meaningful_tokens = 0usize;
+    for idx in start..end {
+        if !is_minor_connector(&full_side[idx]) {
+            meaningful_tokens += 1;
+        }
+        if !covered_full[idx] {
+            newly_covered += 1;
+        }
+    }
+    newly_covered > 0 && meaningful_tokens >= 2
+}
+
 fn acronym_directional_coverage(abbrev_side: &[String], full_side: &[String]) -> Option<f64> {
     if abbrev_side.is_empty() || full_side.is_empty() {
         return None;
@@ -267,7 +311,10 @@ fn acronym_directional_coverage(abbrev_side: &[String], full_side: &[String]) ->
     let mut covered_full = vec![false; full_side.len()];
     let mut matched_abbrev = 0usize;
     let mut used_acronym = false;
+    let mut unmatched_tokens: Vec<&str> = Vec::new();
 
+    // Pass 1: Lock exact token matches first so spurious 2-letter acronyms cannot
+    // claim credit for already-matched words.
     for tok in abbrev_side {
         if full_set.contains(tok.as_str()) {
             matched_abbrev += 1;
@@ -276,11 +323,38 @@ fn acronym_directional_coverage(abbrev_side: &[String], full_side: &[String]) ->
                     covered_full[idx] = true;
                 }
             }
-        } else if let Some((s, e)) = match_acronym_window(tok, full_side) {
-            matched_abbrev += 1;
-            used_acronym = true;
-            for flag in &mut covered_full[s..e] {
-                *flag = true;
+        } else {
+            unmatched_tokens.push(tok.as_str());
+        }
+    }
+
+    // Pass 2: Align remaining acronym tokens (and compact acronym+number tokens like "bg3")
+    // against uncovered initial sequences on the full side.
+    for tok in unmatched_tokens {
+        if let Some((s, e)) = match_acronym_window(tok, full_side) {
+            if acronym_window_adds_real_coverage(s, e, full_side, &covered_full) {
+                matched_abbrev += 1;
+                used_acronym = true;
+                for flag in &mut covered_full[s..e] {
+                    *flag = true;
+                }
+            }
+        } else if let Some((letters, digits)) = split_acronym_and_digits(tok) {
+            if full_set.contains(digits) {
+                if let Some((s, e)) = match_acronym_window(letters, full_side) {
+                    if acronym_window_adds_real_coverage(s, e, full_side, &covered_full) {
+                        matched_abbrev += 1;
+                        used_acronym = true;
+                        for flag in &mut covered_full[s..e] {
+                            *flag = true;
+                        }
+                        for (idx, f_tok) in full_side.iter().enumerate() {
+                            if f_tok == digits {
+                                covered_full[idx] = true;
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -357,8 +431,8 @@ fn jaro_winkler(a: &str, b: &str) -> f64 {
     }
 
     let m = matches as f64;
-    let jaro = (m / ac.len() as f64 + m / bc.len() as f64 + (m - transpositions as f64 / 2.0) / m)
-        / 3.0;
+    let jaro =
+        (m / ac.len() as f64 + m / bc.len() as f64 + (m - transpositions as f64 / 2.0) / m) / 3.0;
 
     let prefix = ac
         .iter()
@@ -377,8 +451,7 @@ fn auxiliary_penalty(q_tokens: &[String], c_tokens: &[String]) -> f64 {
         }
         if tok == "beta" {
             let is_trailing = idx + 1 == c_tokens.len();
-            let is_open_closed =
-                idx > 0 && matches!(c_tokens[idx - 1].as_str(), "open" | "closed");
+            let is_open_closed = idx > 0 && matches!(c_tokens[idx - 1].as_str(), "open" | "closed");
             return is_trailing || is_open_closed;
         }
         AUXILIARY_PENALTY_TOKENS.contains(&tok.as_str())
@@ -391,17 +464,11 @@ fn auxiliary_penalty(q_tokens: &[String], c_tokens: &[String]) -> f64 {
 }
 
 fn multiword_prefix_coverage(q_tokens: &[String], c_tokens: &[String]) -> f64 {
-    if q_tokens.len() >= 2
-        && c_tokens.len() > q_tokens.len()
-        && c_tokens.starts_with(q_tokens)
-    {
+    if q_tokens.len() >= 2 && c_tokens.len() > q_tokens.len() && c_tokens.starts_with(q_tokens) {
         let ratio = q_tokens.len() as f64 / c_tokens.len() as f64;
         return 0.98 * (0.65 + 0.35 * ratio);
     }
-    if c_tokens.len() >= 2
-        && q_tokens.len() > c_tokens.len()
-        && q_tokens.starts_with(c_tokens)
-    {
+    if c_tokens.len() >= 2 && q_tokens.len() > c_tokens.len() && q_tokens.starts_with(c_tokens) {
         let ratio = c_tokens.len() as f64 / q_tokens.len() as f64;
         return 0.98 * (0.65 + 0.35 * ratio);
     }
@@ -549,16 +616,28 @@ mod tests {
     #[test]
     fn rejects_sequel_and_numeral_conflicts_without_hardcoding() {
         let s1 = score_candidate("Alpha League 27", "Alpha League 26");
-        assert!(s1 < MIN_MATCH_CONFIDENCE, "Sequel 27 vs 26 must be rejected: {s1}");
+        assert!(
+            s1 < MIN_MATCH_CONFIDENCE,
+            "Sequel 27 vs 26 must be rejected: {s1}"
+        );
 
         let s2 = score_candidate("Orbital 2", "Orbital 3");
-        assert!(s2 < MIN_MATCH_CONFIDENCE, "Sequel 2 vs 3 must be rejected: {s2}");
+        assert!(
+            s2 < MIN_MATCH_CONFIDENCE,
+            "Sequel 2 vs 3 must be rejected: {s2}"
+        );
 
         let s3 = score_candidate("Orbital 2", "Orbital");
-        assert!(s3 < MIN_MATCH_CONFIDENCE, "Sequel vs base must be rejected: {s3}");
+        assert!(
+            s3 < MIN_MATCH_CONFIDENCE,
+            "Sequel vs base must be rejected: {s3}"
+        );
 
         let s4 = score_candidate("Orbital", "Orbital 2");
-        assert!(s4 < MIN_MATCH_CONFIDENCE, "Base vs sequel must be rejected: {s4}");
+        assert!(
+            s4 < MIN_MATCH_CONFIDENCE,
+            "Base vs sequel must be rejected: {s4}"
+        );
 
         let year_variant = score_candidate("Horizon Grid", "Horizon Grid 2023");
         assert!(
@@ -570,16 +649,28 @@ mod tests {
     #[test]
     fn matches_ordered_subsequence_and_penalizes_store_currency_or_lite_addons() {
         let abbr = score_candidate("AB CD 27", "AB Sports CD 27");
-        assert!(abbr >= MIN_MATCH_CONFIDENCE, "Ordered subsequence should pass: {abbr}");
+        assert!(
+            abbr >= MIN_MATCH_CONFIDENCE,
+            "Ordered subsequence should pass: {abbr}"
+        );
 
         let wrong_num = score_candidate("AB CD 27", "AB Sports CD 26");
-        assert!(wrong_num < MIN_MATCH_CONFIDENCE, "Numeral mismatch must block subsequence: {wrong_num}");
+        assert!(
+            wrong_num < MIN_MATCH_CONFIDENCE,
+            "Numeral mismatch must block subsequence: {wrong_num}"
+        );
 
         let lite = score_candidate("AB Sports CD 27", "AB Sports CD 27 Lite");
-        assert!(lite < MIN_MATCH_CONFIDENCE, "Lite variant should be penalized: {lite}");
+        assert!(
+            lite < MIN_MATCH_CONFIDENCE,
+            "Lite variant should be penalized: {lite}"
+        );
 
         let points = score_candidate("AB Sports CD 27", "AB Sports CD 27 - Points");
-        assert!(points < MIN_MATCH_CONFIDENCE, "Points pack should be penalized: {points}");
+        assert!(
+            points < MIN_MATCH_CONFIDENCE,
+            "Points pack should be penalized: {points}"
+        );
     }
 
     #[test]
@@ -597,7 +688,10 @@ mod tests {
         );
 
         let demo = score_candidate("Crystal Valley", "Crystal Valley Demo");
-        assert!(demo < MIN_MATCH_CONFIDENCE, "Demo should be rejected: {demo}");
+        assert!(
+            demo < MIN_MATCH_CONFIDENCE,
+            "Demo should be rejected: {demo}"
+        );
 
         let dlc = score_candidate("Starlight Odyssey", "Starlight Odyssey - Cosmetic Pack DLC");
         assert!(dlc < MIN_MATCH_CONFIDENCE, "DLC should be rejected: {dlc}");
@@ -622,5 +716,46 @@ mod tests {
             mismatch < MIN_MATCH_CONFIDENCE,
             "Non-matching acronym must be rejected: {mismatch}"
         );
+    }
+
+    #[test]
+    fn matches_acronym_prefix_with_original_title_and_compact_sequel_number() {
+        let abbreviation = score_candidate(
+            "TWD The Telltale Definitive Series",
+            "The Walking Dead: The Telltale Definitive Series",
+        );
+        assert!(
+            abbreviation >= MIN_MATCH_CONFIDENCE,
+            "Acronym plus subtitle should match: {abbreviation}"
+        );
+
+        let compact_number = score_candidate("BG3", "Baldur's Gate 3");
+        assert!(
+            compact_number >= MIN_MATCH_CONFIDENCE,
+            "Acronym and matching sequel number should match: {compact_number}"
+        );
+
+        let wrong_number = score_candidate("BG2", "Baldur's Gate 3");
+        assert!(
+            wrong_number < MIN_MATCH_CONFIDENCE,
+            "Acronym with conflicting sequel number should be rejected: {wrong_number}"
+        );
+    }
+
+    #[test]
+    fn acronym_alignment_must_cover_new_meaningful_tokens() {
+        let target = tokenize_title("The Walking Dead");
+        assert!(acronym_window_adds_real_coverage(
+            0,
+            target.len(),
+            &target,
+            &[true, false, false]
+        ));
+        assert!(!acronym_window_adds_real_coverage(
+            0,
+            target.len(),
+            &target,
+            &[true, true, true]
+        ));
     }
 }

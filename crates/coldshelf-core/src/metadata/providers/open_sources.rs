@@ -188,10 +188,7 @@ pub fn resolve_amazon_local_metadata(
 
 /// Parses PCGamingWiki Cargo API JSON response (`cargoquery`) into scored candidates.
 /// Preserves Steam AppID / GOG ID mappings so abbreviated titles resolve to exact vertical store posters.
-pub fn parse_pcgamingwiki_cargo_json(
-    json_str: &str,
-    query: &str,
-) -> Vec<MetadataSearchCandidate> {
+pub fn parse_pcgamingwiki_cargo_json(json_str: &str, query: &str) -> Vec<MetadataSearchCandidate> {
     let Ok(val) = serde_json::from_str::<serde_json::Value>(json_str) else {
         return Vec::new();
     };
@@ -314,7 +311,9 @@ fn clean_wikitext_field(raw: &str) -> String {
     let mut i = 0usize;
     while i < chars.len() {
         if i + 1 < chars.len() && chars[i] == '[' && chars[i + 1] == '[' {
-            if let Some(rel_end) = s[s.char_indices().nth(i).map(|(b, _)| b).unwrap_or(0)..].find("]]") {
+            if let Some(rel_end) =
+                s[s.char_indices().nth(i).map(|(b, _)| b).unwrap_or(0)..].find("]]")
+            {
                 let start_b = s.char_indices().nth(i).map(|(b, _)| b).unwrap_or(0);
                 let inner = &s[start_b + 2..start_b + rel_end];
                 let display = inner.rsplit('|').next().unwrap_or(inner);
@@ -431,7 +430,9 @@ pub fn parse_pcgamingwiki_wikitext_infobox(
         format!("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/library_600x900.jpg")
     });
     let preview_url = steam_id.as_ref().map(|id| {
-        format!("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/header.jpg")
+        format!(
+            "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/header.jpg"
+        )
     });
     let hero_url = steam_id.as_ref().map(|id| {
         format!("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/library_hero.jpg")
@@ -488,7 +489,11 @@ pub fn parse_lutris_search_json(json_str: &str, query: &str) -> Vec<MetadataSear
         if let Some(p_games) = item.get("provider_games").and_then(|v| v.as_array()) {
             for pg in p_games {
                 let svc = pg.get("service").and_then(|v| v.as_str()).unwrap_or("");
-                let slug = pg.get("slug").and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
+                let slug = pg
+                    .get("slug")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .unwrap_or("");
                 if !slug.is_empty() && slug.chars().all(|c| c.is_ascii_digit()) {
                     if svc == "steam" && steam_id.is_none() {
                         steam_id = Some(slug.to_owned());
@@ -603,12 +608,13 @@ pub fn parse_lutris_search_json(json_str: &str, query: &str) -> Vec<MetadataSear
     out
 }
 
-/// Queries the keyless Lutris Public API for vertical cover posters (`coverart`).
-pub fn search_lutris(
+/// Queries the keyless Lutris Public API using `search_query` and scores against `score_target`.
+pub(crate) fn search_lutris_scored(
     client: &reqwest::blocking::Client,
-    query: &str,
+    search_query: &str,
+    score_target: &str,
 ) -> Vec<MetadataSearchCandidate> {
-    let trimmed = query.trim();
+    let trimmed = search_query.trim();
     if trimmed.is_empty() {
         return Vec::new();
     }
@@ -625,15 +631,25 @@ pub fn search_lutris(
     let Ok(body) = resp.text() else {
         return Vec::new();
     };
-    parse_lutris_search_json(&body, trimmed)
+    parse_lutris_search_json(&body, score_target)
 }
 
-/// Queries the keyless PCGamingWiki MediaWiki Search + Infobox wikitext API (`action=query`).
-pub fn search_pcgamingwiki(
+/// Queries the keyless Lutris Public API for vertical cover posters (`coverart`).
+pub fn search_lutris(
     client: &reqwest::blocking::Client,
     query: &str,
 ) -> Vec<MetadataSearchCandidate> {
-    let trimmed = query.trim();
+    search_lutris_scored(client, query, query)
+}
+
+/// Queries PCGamingWiki MediaWiki Search + Infobox wikitext using `search_query`,
+/// scoring returned page titles against `score_target`.
+pub(crate) fn search_pcgamingwiki_scored(
+    client: &reqwest::blocking::Client,
+    search_query: &str,
+    score_target: &str,
+) -> Vec<MetadataSearchCandidate> {
+    let trimmed = search_query.trim();
     if trimmed.is_empty() {
         return Vec::new();
     }
@@ -664,7 +680,10 @@ pub fn search_pcgamingwiki(
     let candidate_titles: Vec<String> = hits
         .iter()
         .filter_map(|h| h.get("title").and_then(|v| v.as_str()).map(str::trim))
-        .filter(|t| !t.is_empty() && score_candidate(trimmed, t) >= 0.55)
+        .filter(|t| {
+            !t.is_empty()
+                && score_candidate(score_target, t).max(score_candidate(trimmed, t)) >= 0.50
+        })
         .take(3)
         .map(ToOwned::to_owned)
         .collect();
@@ -713,7 +732,8 @@ pub fn search_pcgamingwiki(
         else {
             continue;
         };
-        if let Some(cand) = parse_pcgamingwiki_wikitext_infobox(page_title, wikitext, trimmed) {
+        if let Some(cand) = parse_pcgamingwiki_wikitext_infobox(page_title, wikitext, score_target)
+        {
             out.push(cand);
         }
     }
@@ -721,14 +741,24 @@ pub fn search_pcgamingwiki(
     out
 }
 
-/// Optional keyless Wikipedia search + REST summary fallback strictly gated by `MIN_MATCH_CONFIDENCE`.
-pub fn search_wikipedia_fallback(
+/// Queries the keyless PCGamingWiki MediaWiki Search + Infobox wikitext API (`action=query`).
+pub fn search_pcgamingwiki(
     client: &reqwest::blocking::Client,
     query: &str,
+) -> Vec<MetadataSearchCandidate> {
+    search_pcgamingwiki_scored(client, query, query)
+}
+
+/// Optional keyless Wikipedia search + REST summary fallback strictly gated by `MIN_MATCH_CONFIDENCE`
+/// against `score_target`.
+pub(crate) fn search_wikipedia_fallback_scored(
+    client: &reqwest::blocking::Client,
+    search_query: &str,
+    score_target: &str,
 ) -> Option<MetadataSearchCandidate> {
     let search_url = format!(
         "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch={}%20video%20game&srlimit=3&format=json",
-        percent_encode(query)
+        percent_encode(search_query)
     );
     let body = client.get(&search_url).send().ok()?.text().ok()?;
     let val: serde_json::Value = serde_json::from_str(&body).ok()?;
@@ -740,7 +770,7 @@ pub fn search_wikipedia_fallback(
             .trim_end_matches(" (video game)")
             .trim_end_matches(" (game)")
             .trim();
-        let confidence = score_candidate(query, cleaned_title);
+        let confidence = score_candidate(score_target, cleaned_title);
         if confidence < MIN_MATCH_CONFIDENCE {
             continue;
         }
@@ -780,6 +810,14 @@ pub fn search_wikipedia_fallback(
         });
     }
     None
+}
+
+/// Optional keyless Wikipedia search + REST summary fallback strictly gated by `MIN_MATCH_CONFIDENCE`.
+pub fn search_wikipedia_fallback(
+    client: &reqwest::blocking::Client,
+    query: &str,
+) -> Option<MetadataSearchCandidate> {
+    search_wikipedia_fallback_scored(client, query, query)
 }
 
 /// Extracts the highest-scoring SteamGridDB game ID >= `MIN_MATCH_CONFIDENCE` from `/search/autocomplete/{term}`.
@@ -831,8 +869,14 @@ pub fn parse_steamgriddb_asset_urls(
     let mut out = Vec::new();
     for item in items.iter().take(limit) {
         if let Some(url) = item.get("url").and_then(|v| v.as_str()) {
-            let w = item.get("width").and_then(|v| v.as_u64()).and_then(|n| u32::try_from(n).ok());
-            let h = item.get("height").and_then(|v| v.as_u64()).and_then(|n| u32::try_from(n).ok());
+            let w = item
+                .get("width")
+                .and_then(|v| v.as_u64())
+                .and_then(|n| u32::try_from(n).ok());
+            let h = item
+                .get("height")
+                .and_then(|v| v.as_u64())
+                .and_then(|n| u32::try_from(n).ok());
             out.push((url.to_owned(), w, h));
         }
     }
@@ -855,9 +899,11 @@ pub fn parse_steamgriddb_asset_url(json: &str) -> Option<String> {
             }
         }
     }
-    items
-        .iter()
-        .find_map(|item| item.get("url").and_then(|v| v.as_str()).map(ToOwned::to_owned))
+    items.iter().find_map(|item| {
+        item.get("url")
+            .and_then(|v| v.as_str())
+            .map(ToOwned::to_owned)
+    })
 }
 
 /// Pluggable optional SteamGridDB provider sharing the unified pipeline's HTTP client & `asset_dir`.

@@ -44,7 +44,7 @@
     "trayHeightMm": 118.0,
     "backInlayWidthMm": 137.0,
     "trayOffsetYMm": 134.0,
-    "discRadiusMm": 57.0
+    "discRadiusMm": 60.0
   },
   "gameCard": {
     "widthMm": 63.0,
@@ -252,14 +252,14 @@
       "template": "papercraft_insert",
       "pageWidthMm": 297.0,
       "pageHeightMm": 210.0,
-      "trimWidthMm": 245.5,
-      "trimHeightMm": 156.0,
-      "bleedMm": 3.0,
-      "spineWidthMm": 78.0,
-      "frontWidthMm": 79.5,
-      "backWidthMm": 76.0,
-      "originXMm": 25.75,
-      "originYMm": 20.0,
+      "trimWidthMm": 265.75,
+      "trimHeightMm": 155.3,
+      "bleedMm": 0.0,
+      "spineWidthMm": 3.1,
+      "frontWidthMm": 126.0,
+      "backWidthMm": 126.0,
+      "originXMm": 15.625,
+      "originYMm": 27.349998,
       "landscape": true
     },
     "stickerSheet": {
