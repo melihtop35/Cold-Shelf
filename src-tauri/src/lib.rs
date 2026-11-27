@@ -15,7 +15,8 @@ pub fn run() {
         .setup(|app| {
             let log_dir = app.path().app_log_dir().ok();
             diagnostics::init_diagnostics(log_dir);
-            watcher::spawn_media_watcher(app.handle().clone());
+            let catalog_path = app.state::<AppState>().catalog_path.clone();
+            watcher::spawn_media_watcher(app.handle().clone(), catalog_path);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -40,6 +41,8 @@ pub fn run() {
             commands::storage::advise_media_cmd,
             commands::storage::recommend_best_fit_cmd,
             commands::storage::list_storage_devices,
+            commands::storage::delete_shelf_archive_cmd,
+            commands::storage::delete_archive_from_storage_cmd,
             commands::storage::inspect_coldshelf_media,
             commands::storage::scan_shelf_health_cmd,
             commands::storage::repair_shelf_volume_cmd,
@@ -51,6 +54,7 @@ pub fn run() {
             commands::restore::confirm_volume_swap,
             commands::restore::list_archive_extras_cmd,
             commands::restore::read_archive_extra_preview_cmd,
+            commands::restore::resolve_restore_target_cmd,
             commands::accounts::get_linked_accounts,
             commands::accounts::get_oauth_urls,
             commands::accounts::start_store_webview_login_cmd,
@@ -75,6 +79,10 @@ pub fn run() {
             commands::media::open_path_in_os_cmd,
             commands::media::reveal_path_in_folder_cmd,
             commands::media::read_local_image_data_url_cmd,
+            commands::media::fetch_game_media_gallery_cmd,
+            commands::media::cache_remote_media_asset_cmd,
+            commands::media::save_uploaded_media_asset_cmd,
+            commands::media::set_game_artwork_slot_cmd,
             commands::vault::plan_vault_bundles_cmd,
             commands::vault::start_vault_archive_job,
             commands::vault::inspect_coldshelf_vault_cmd,

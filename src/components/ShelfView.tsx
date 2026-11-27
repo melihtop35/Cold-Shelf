@@ -1,16 +1,22 @@
 import {
+  AlertTriangle,
+  Box,
   Disc3,
   HardDrive,
   Printer,
   RotateCcw,
   ShieldCheck,
+  Trash2,
   X,
 } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { useGamepad } from "../hooks/useGamepad";
 import {
+  deleteShelfArchive,
   formatBytes,
+  listSavedPrintDesigns,
+  type BoxArtDesign,
   type StoreKind,
   type UnifiedGameEntry,
 } from "../types/ipc";
@@ -22,6 +28,8 @@ import {
 import { resolveCachedImageDataUrl, useCachedImageDataUrl } from "../utils/artworkCache";
 import { formatLocaleDate, localizeMediaLabel } from "../utils/i18nFormat";
 import { playConsoleSelectSound } from "../utils/soundFx";
+import { BoxArt3DViewer } from "./print-studio/BoxArt3DViewer";
+import { buildAutoDesign, normalizeBoxArtDesign } from "./print-studio/templates";
 
 interface ShelfViewProps {
   games: UnifiedGameEntry[];
@@ -36,6 +44,7 @@ interface ShelfViewProps {
   onRestoreArchivePath: (path: string) => void;
   onPrintBoxArt: (game: UnifiedGameEntry) => void;
   onInspectMediaPath: (path: string) => void;
+  onShelfChanged?: () => void;
 }
 
 const SPINE_STRIPES = [
@@ -160,6 +169,7 @@ export function ShelfView({
   onRestoreArchivePath,
   onPrintBoxArt,
   onInspectMediaPath,
+  onShelfChanged,
 }: ShelfViewProps) {
   const { t, i18n } = useTranslation();
   const shelfGames = useMemo(
@@ -169,9 +179,48 @@ export function ShelfView({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [flipped, setFlipped] = useState(false);
+  const [inspect3d, setInspect3d] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deleteFilesFromDisk, setDeleteFilesFromDisk] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [errorNotice, setErrorNotice] = useState<string | null>(null);
+  const [savedDesigns, setSavedDesigns] = useState<Record<string, BoxArtDesign>>({});
+
+  useEffect(() => {
+    void listSavedPrintDesigns()
+      .then((list) => {
+        const map: Record<string, BoxArtDesign> = {};
+        for (const item of list) {
+          if (!map[item.gameKey]) {
+            try {
+              map[item.gameKey] = normalizeBoxArtDesign(
+                JSON.parse(item.designJson) as Partial<BoxArtDesign>,
+              );
+            } catch {
+              // ignore malformed JSON
+            }
+          }
+        }
+        setSavedDesigns(map);
+      })
+      .catch(() => {});
+  }, []);
 
   const selectedGame = shelfGames[selectedIndex] ?? null;
   const coverUrl = useCachedImageDataUrl(selectedGame?.metadata?.coverPath);
+  const heroUrl = useCachedImageDataUrl(
+    selectedGame?.metadata?.heroPath ?? selectedGame?.metadata?.coverPath,
+  );
+  const logoUrl = useCachedImageDataUrl(selectedGame?.metadata?.logoPath);
+  const selectedDesign = useMemo(() => {
+    if (!selectedGame) return null;
+    const key = `${selectedGame.store}:${selectedGame.storeAppId}`;
+    return (
+      savedDesigns[key] ??
+      buildAutoDesign(selectedGame, `#${String(selectedIndex + 1).padStart(3, "0")}`)
+    );
+  }, [selectedGame, selectedIndex, savedDesigns]);
   const activeArchive = selectedGame?.shelfArchives[0] ?? null;
   const vaultSiblings = useMemo(() => {
     if (!activeArchive?.vaultId) return [];
@@ -201,11 +250,48 @@ export function ShelfView({
       );
       if (openInspector) {
         setFlipped(false);
+        setDeleteConfirmOpen(false);
+        setDeleteFilesFromDisk(false);
+        setErrorNotice(null);
         setInspectorOpen(true);
       }
     },
     [onFocusGame, shelfGames, soundEnabled],
   );
+
+  const handleConfirmDelete = async () => {
+    if (!selectedGame || !activeArchive) return;
+    setDeleting(true);
+    setErrorNotice(null);
+    setStatusNotice(null);
+    try {
+      const res = await deleteShelfArchive(activeArchive.archiveId, deleteFilesFromDisk);
+      setDeleteConfirmOpen(false);
+      setDeleteFilesFromDisk(false);
+      if (selectedGame.shelfArchives.length <= 1) {
+        setInspectorOpen(false);
+        setInspect3d(false);
+      }
+      if (deleteFilesFromDisk && res.storageWasOffline) {
+        setStatusNotice(
+          t("views.shelf.deleteSuccessStorageOffline", { title: selectedGame.title }),
+        );
+      } else if (res.deletedFromStorage) {
+        setStatusNotice(
+          t("views.shelf.deleteSuccessWithStorage", { title: selectedGame.title }),
+        );
+      } else {
+        setStatusNotice(
+          t("views.shelf.deleteSuccessCatalogOnly", { title: selectedGame.title }),
+        );
+      }
+      onShelfChanged?.();
+    } catch (err) {
+      setErrorNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   useGamepad((action) => {
     if (shelfGames.length === 0) return;
@@ -249,10 +335,17 @@ export function ShelfView({
 
   if (shelfGames.length === 0) {
     return (
-      <div className="rounded-md border border-dashed border-white/15 bg-[#111318] p-10 text-center">
-        <Disc3 className="mx-auto h-10 w-10 text-zinc-600" aria-hidden="true" />
-        <p className="mt-3 text-sm font-semibold text-white">{t("views.shelf.emptyTitle")}</p>
-        <p className="mt-1 text-xs text-zinc-400">{t("views.shelf.emptyBody")}</p>
+      <div className="space-y-3">
+        {statusNotice && (
+          <div className="rounded-sm border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200">
+            {statusNotice}
+          </div>
+        )}
+        <div className="rounded-md border border-dashed border-white/15 bg-[#111318] p-10 text-center">
+          <Disc3 className="mx-auto h-10 w-10 text-zinc-600" aria-hidden="true" />
+          <p className="mt-3 text-sm font-semibold text-white">{t("views.shelf.emptyTitle")}</p>
+          <p className="mt-1 text-xs text-zinc-400">{t("views.shelf.emptyBody")}</p>
+        </div>
       </div>
     );
   }
@@ -265,6 +358,16 @@ export function ShelfView({
 
   return (
     <div className="space-y-5">
+      {statusNotice && (
+        <div className="rounded-sm border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200">
+          {statusNotice}
+        </div>
+      )}
+      {errorNotice && (
+        <div className="rounded-sm border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
+          {errorNotice}
+        </div>
+      )}
       <div className="flex items-center justify-between font-mono text-xs text-zinc-400">
         <span>{t("views.shelf.keyboardHint")}</span>
         <span>
@@ -468,8 +571,92 @@ export function ShelfView({
                 <ShieldCheck className="h-4 w-4 text-emerald-400" aria-hidden="true" />
                 {t("views.shelf.healthCheckAction")}
               </button>
+              <button
+                type="button"
+                onClick={() => setInspect3d((v) => !v)}
+                className={`inline-flex items-center gap-2 rounded-sm border px-4 py-2 text-xs font-medium ${
+                  inspect3d
+                    ? "border-amber-400 bg-amber-500/20 text-amber-300"
+                    : "border-white/15 bg-[#181B22] text-zinc-200 hover:border-amber-400"
+                }`}
+              >
+                <Box className="h-4 w-4 text-amber-400" aria-hidden="true" />
+                {inspect3d ? t("views.shelf.close3dToggle") : t("views.shelf.inspect3dToggle")}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteConfirmOpen((v) => !v);
+                  setDeleteFilesFromDisk(false);
+                  setErrorNotice(null);
+                }}
+                className="inline-flex items-center gap-2 rounded-sm border border-rose-500/35 bg-rose-500/10 px-4 py-2 text-xs font-medium text-rose-300 hover:border-rose-400 hover:bg-rose-500/20"
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                {t("views.shelf.deleteAction")}
+              </button>
             </div>
+
+            {deleteConfirmOpen && (
+              <div className="space-y-3 rounded-sm border border-rose-500/45 bg-rose-950/30 p-3.5 text-xs">
+                <div className="flex items-start gap-2 text-rose-200">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
+                  <div className="space-y-1">
+                    <p className="font-bold text-white">{t("views.shelf.deleteConfirmTitle")}</p>
+                    <p className="text-zinc-300">
+                      {t("views.shelf.deleteConfirmBody", {
+                        title: selectedGame.title,
+                        path: activeArchive.archivePath,
+                      })}
+                    </p>
+                  </div>
+                </div>
+                <label className="flex cursor-pointer items-center gap-2 rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 text-zinc-200">
+                  <input
+                    type="checkbox"
+                    checked={deleteFilesFromDisk}
+                    onChange={(e) => setDeleteFilesFromDisk(e.target.checked)}
+                    className="h-4 w-4 accent-rose-500"
+                  />
+                  <span>{t("views.shelf.deleteFilesOption")}</span>
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={deleting}
+                    onClick={() => void handleConfirmDelete()}
+                    className="inline-flex items-center gap-1.5 rounded-sm bg-rose-600 px-3.5 py-1.5 font-bold text-white hover:bg-rose-500 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    {t("views.shelf.deleteConfirmButton")}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deleting}
+                    onClick={() => {
+                      setDeleteConfirmOpen(false);
+                      setDeleteFilesFromDisk(false);
+                    }}
+                    className="rounded-sm border border-white/15 bg-[#181B22] px-3 py-1.5 text-zinc-200 hover:border-white/30"
+                  >
+                    {t("views.shelf.deleteCancelButton")}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
+        </section>
+      )}
+
+      {inspectorOpen && inspect3d && selectedDesign && (
+        <section className="rounded-md border border-white/10 bg-[#111318] p-4">
+          <BoxArt3DViewer
+            design={selectedDesign}
+            coverUrl={coverUrl}
+            heroUrl={heroUrl}
+            logoUrl={logoUrl}
+            qrMatrix={null}
+          />
         </section>
       )}
     </div>

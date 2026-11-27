@@ -290,6 +290,42 @@ pub struct GameLibraryStatus {
     pub owned_cloud_only: bool,
 }
 
+/// Visual category for artwork candidates collected across metadata providers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum MediaAssetKind {
+    Cover,
+    Hero,
+    Logo,
+    Screenshot,
+    Background,
+    Icon,
+}
+
+/// Individual artwork option (local cached file or remote provider URL) available for Print Studio & Shelf customization.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct MediaAssetOption {
+    pub id: String,
+    pub kind: MediaAssetKind,
+    pub provider: String,
+    pub label: String,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub url: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub local_path: Option<PathBuf>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub width: Option<u32>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub height: Option<u32>,
+}
+
 /// Rich game metadata and local artwork paths resolved by the multi-source keyless engine.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -322,6 +358,8 @@ pub struct GameRichMetadata {
     pub hero_path: Option<PathBuf>,
     pub logo_path: Option<PathBuf>,
     pub icon_path: Option<PathBuf>,
+    #[serde(default)]
+    pub gallery_assets: Vec<MediaAssetOption>,
     pub source: String,
     #[serde(default)]
     #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
@@ -353,6 +391,8 @@ pub struct MetadataSearchCandidate {
     pub preview_url: Option<String>,
     pub hero_url: Option<String>,
     pub logo_url: Option<String>,
+    #[serde(default)]
+    pub extra_assets: Vec<MediaAssetOption>,
     pub confidence: f64,
 }
 
@@ -565,6 +605,7 @@ mod tests {
             hero_path: Some(PathBuf::from("cache/hero.jpg")),
             logo_path: Some(PathBuf::from("cache/logo.png")),
             icon_path: None,
+            gallery_assets: Vec::new(),
             source: "local_steam_cache".to_owned(),
             match_confidence: Some(1.0),
             user_locked: false,

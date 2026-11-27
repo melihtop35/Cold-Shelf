@@ -3,6 +3,7 @@
 pub mod extract;
 pub mod source;
 pub mod store_register;
+pub mod target_resolver;
 pub mod verify;
 
 use crate::stores::RestorePostAction;
@@ -11,8 +12,12 @@ use std::path::PathBuf;
 
 pub use extract::restore_archive;
 pub use source::{
-    encode_base64, inspect_volume, list_archive_extras, read_archive_extra_bytes,
+    decode_base64, encode_base64, inspect_volume, list_archive_extras, read_archive_extra_bytes,
     SiblingOnlyVolumeProvider, VolumeProvider, VolumeSource,
+};
+pub use target_resolver::{
+    free_bytes_for_path, resolve_store_restore_targets, sanitize_install_dir_name,
+    RestoreTargetCandidate, RestoreTargetSuggestion,
 };
 pub use verify::verify_archive;
 pub(crate) use verify::parse_checksums_b3;

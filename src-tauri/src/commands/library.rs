@@ -60,6 +60,8 @@ pub async fn get_unified_library(
     tauri::async_runtime::spawn_blocking(move || {
         let installed = scan_all_games(&cfg);
         let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        let volumes = coldshelf_core::list_classified_storage_volumes();
+        let _ = coldshelf_core::reconcile_shelf_with_mounted_volumes(&catalog, &volumes);
         catalog
             .build_unified_library(&installed)
             .map_err(|e| e.to_string())
@@ -88,6 +90,8 @@ pub async fn get_grouped_library_cmd(
     tauri::async_runtime::spawn_blocking(move || {
         let installed = scan_all_games(&cfg);
         let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        let volumes = coldshelf_core::list_classified_storage_volumes();
+        let _ = coldshelf_core::reconcile_shelf_with_mounted_volumes(&catalog, &volumes);
         let unified = catalog
             .build_unified_library(&installed)
             .map_err(|e| e.to_string())?;

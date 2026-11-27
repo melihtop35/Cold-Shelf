@@ -1,5 +1,14 @@
-import { BookOpen, CheckCircle2, Disc3, HardDriveDownload, XCircle } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  BookOpen,
+  CheckCircle2,
+  Disc3,
+  FolderSearch,
+  HardDrive,
+  HardDriveDownload,
+  RefreshCw,
+  XCircle,
+} from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   cancelJob,
@@ -7,12 +16,14 @@ import {
   formatBytes,
   inspectColdShelfMedia,
   listArchiveExtras,
+  resolveRestoreTarget,
   startRestoreJob,
   subscribeEvent,
   type ArchiveManifest,
   type ExtraFileEntry,
   type JobProgressEvent,
   type RestoreResult,
+  type RestoreTargetSuggestion,
   type VolumeSwapEvent,
 } from "../types/ipc";
 import { localizeJobPhase, localizeRestorePostAction } from "../utils/i18nFormat";
@@ -20,15 +31,18 @@ import { ExtrasViewer } from "./ExtrasViewer";
 
 interface RestoreWizardProps {
   initialSourcePath: string;
+  onRestoreCompleted?: () => void;
 }
 
-export function RestoreWizard({ initialSourcePath }: RestoreWizardProps) {
+export function RestoreWizard({ initialSourcePath, onRestoreCompleted }: RestoreWizardProps) {
   const { t } = useTranslation();
   const [sourcePath, setSourcePath] = useState(initialSourcePath);
   const [targetDir, setTargetDir] = useState("");
   const [verifyFiles, setVerifyFiles] = useState(true);
   const [registerStore, setRegisterStore] = useState(true);
   const [manifest, setManifest] = useState<ArchiveManifest | null>(null);
+  const [targetSuggestion, setTargetSuggestion] = useState<RestoreTargetSuggestion | null>(null);
+  const [resolvingTarget, setResolvingTarget] = useState(false);
   const [extras, setExtras] = useState<ExtraFileEntry[]>([]);
   const [showExtras, setShowExtras] = useState(false);
 
@@ -39,11 +53,65 @@ export function RestoreWizard({ initialSourcePath }: RestoreWizardProps) {
   const [result, setResult] = useState<RestoreResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const userEditedTargetRef = useRef(false);
+  const onRestoreCompletedRef = useRef(onRestoreCompleted);
+  onRestoreCompletedRef.current = onRestoreCompleted;
+
+  const detectStoreTargetForManifest = useCallback(
+    async (m: ArchiveManifest, forceOverride = false) => {
+      setResolvingTarget(true);
+      try {
+        const suggestion = await resolveRestoreTarget(
+          m.game.store,
+          m.game.original_install_dir,
+          m.game.title,
+          m.archive.original_size_bytes,
+        );
+        setTargetSuggestion(suggestion);
+        if (forceOverride || !userEditedTargetRef.current) {
+          setTargetDir(suggestion.recommendedDir);
+        }
+      } catch {
+        setTargetSuggestion(null);
+      } finally {
+        setResolvingTarget(false);
+      }
+    },
+    [],
+  );
+
+  const loadManifestFromPath = useCallback(
+    async (pathToLoad: string, silentOnError = false) => {
+      const trimmed = pathToLoad.trim();
+      if (!trimmed) return;
+      if (!silentOnError) setError(null);
+      try {
+        const [m, extraList] = await Promise.all([
+          inspectColdShelfMedia(trimmed),
+          listArchiveExtras(trimmed).catch(() => []),
+        ]);
+        setManifest(m);
+        setExtras(extraList);
+        if (extraList.length > 0) {
+          setShowExtras(true);
+        }
+        await detectStoreTargetForManifest(m, false);
+      } catch (err) {
+        if (!silentOnError) {
+          setError(err instanceof Error ? err.message : String(err));
+        }
+      }
+    },
+    [detectStoreTargetForManifest],
+  );
+
   useEffect(() => {
     if (initialSourcePath) {
       setSourcePath(initialSourcePath);
+      userEditedTargetRef.current = false;
+      void loadManifestFromPath(initialSourcePath, true);
     }
-  }, [initialSourcePath]);
+  }, [initialSourcePath, loadManifestFromPath]);
 
   useEffect(() => {
     if (!activeJobId) return;
@@ -75,6 +143,7 @@ export function RestoreWizard({ initialSourcePath }: RestoreWizardProps) {
         setResult(ev.result);
         setSwapPrompt(null);
         setActiveJobId(null);
+        onRestoreCompletedRef.current?.();
       }
     });
     void register<{ jobId: string; error: string }>("coldshelf://job-error", (ev) => {
@@ -94,21 +163,8 @@ export function RestoreWizard({ initialSourcePath }: RestoreWizardProps) {
   }, [activeJobId]);
 
   async function handleLoadManifest() {
-    setError(null);
-    const trimmed = sourcePath.trim();
-    try {
-      const [m, extraList] = await Promise.all([
-        inspectColdShelfMedia(trimmed),
-        listArchiveExtras(trimmed).catch(() => []),
-      ]);
-      setManifest(m);
-      setExtras(extraList);
-      if (extraList.length > 0) {
-        setShowExtras(true);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
+    userEditedTargetRef.current = false;
+    await loadManifestFromPath(sourcePath, false);
   }
 
   async function handleStart(e: React.FormEvent) {
@@ -153,7 +209,10 @@ export function RestoreWizard({ initialSourcePath }: RestoreWizardProps) {
             <input
               required
               value={sourcePath}
-              onChange={(e) => setSourcePath(e.target.value)}
+              onChange={(e) => {
+                setSourcePath(e.target.value);
+                userEditedTargetRef.current = false;
+              }}
               placeholder={t("views.restore.sourcePlaceholder")}
               className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 font-mono text-sm text-white placeholder:text-zinc-500"
             />
@@ -191,16 +250,106 @@ export function RestoreWizard({ initialSourcePath }: RestoreWizardProps) {
           </div>
         )}
 
-        <label className="block space-y-1 text-xs text-zinc-300">
-          <span>{t("views.restore.targetLabel")}</span>
-          <input
-            required
-            value={targetDir}
-            onChange={(e) => setTargetDir(e.target.value)}
-            placeholder={t("views.restore.targetPlaceholder")}
-            className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 font-mono text-sm text-white placeholder:text-zinc-500"
-          />
-        </label>
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="min-w-64 flex-1 space-y-1 text-xs text-zinc-300">
+              <span>{t("views.restore.targetLabel")}</span>
+              <input
+                required
+                value={targetDir}
+                onChange={(e) => {
+                  userEditedTargetRef.current = true;
+                  setTargetDir(e.target.value);
+                }}
+                placeholder={t("views.restore.targetPlaceholder")}
+                className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 font-mono text-sm text-white placeholder:text-zinc-500"
+              />
+            </label>
+            {manifest && (
+              <button
+                type="button"
+                disabled={resolvingTarget}
+                onClick={() => {
+                  userEditedTargetRef.current = false;
+                  void detectStoreTargetForManifest(manifest, true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3 py-2 text-xs font-medium text-zinc-200 hover:border-emerald-400 disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 text-emerald-400 ${resolvingTarget ? "animate-spin" : ""}`}
+                  aria-hidden="true"
+                />
+                {t("views.restore.redetectTargetButton")}
+              </button>
+            )}
+          </div>
+
+          {manifest && targetSuggestion && (
+            <div className="space-y-2 rounded-sm border border-emerald-500/30 bg-emerald-500/[0.06] p-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-medium text-emerald-300">
+                  <FolderSearch className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {t("views.restore.detectedStoreBanner", {
+                      store: t(`stores.${targetSuggestion.store}`),
+                      folder: targetSuggestion.gameFolderName,
+                    })}
+                  </span>
+                </div>
+                <span className="font-mono text-[10px] text-zinc-400">
+                  {t(`views.restore.targetReasons.${targetSuggestion.reason}`, {
+                    defaultValue: targetSuggestion.reason,
+                  })}
+                </span>
+              </div>
+
+              {targetSuggestion.candidates.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {targetSuggestion.candidates.map((cand) => {
+                    const selected = targetDir.trim() === cand.suggestedGameDir;
+                    const enoughSpace =
+                      cand.freeBytes === 0 ||
+                      cand.freeBytes >= manifest.archive.original_size_bytes;
+                    return (
+                      <button
+                        key={cand.suggestedGameDir}
+                        type="button"
+                        onClick={() => {
+                          userEditedTargetRef.current = false;
+                          setTargetDir(cand.suggestedGameDir);
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-sm border px-2.5 py-1 font-mono text-[11px] transition-colors ${
+                          selected
+                            ? "border-emerald-400 bg-emerald-500/20 font-semibold text-white"
+                            : "border-white/10 bg-[#090A0D] text-zinc-300 hover:border-amber-400/60"
+                        }`}
+                      >
+                        <HardDrive className="h-3 w-3 text-amber-400" aria-hidden="true" />
+                        <span className="max-w-[240px] truncate">{cand.libraryRoot}</span>
+                        {cand.freeBytes > 0 && (
+                          <span
+                            className={`text-[10px] ${
+                              enoughSpace ? "text-emerald-300" : "text-amber-300"
+                            }`}
+                          >
+                            ({t("views.restore.candidateFreeSpace", {
+                              free: formatBytes(cand.freeBytes),
+                            })})
+                          </span>
+                        )}
+                        <span className="rounded-xs bg-white/10 px-1 py-0.5 text-[9px] text-zinc-300">
+                          {t(`views.restore.targetSources.${cand.source}`, {
+                            defaultValue: cand.source,
+                          })}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
 
         <div className="space-y-2 text-xs text-zinc-300">
           <label className="flex items-center gap-2">

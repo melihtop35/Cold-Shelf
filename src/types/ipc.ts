@@ -13,7 +13,9 @@ import type {
   BoxArtExportRequest,
   BoxArtExportResult,
   BoxArtPalette,
+  CachedMediaAssetDto,
   CatalogStats,
+  DeleteShelfArchiveResult,
   ExtraFileEntry,
   ExtraPreviewDto,
   GameEntry,
@@ -21,12 +23,14 @@ import type {
   GroupedGameEntry,
   LinkedAccountInfo,
   ManualGameSpec,
+  MediaAssetOption,
   MetadataSearchCandidate,
   OAuthConfigUrls,
   PrintCaseRequest,
   PrintCaseResult,
   QrMatrixDto,
   RestoreJobRequest,
+  RestoreTargetSuggestion,
   SavedPrintDesign,
   ShelfHealthReport,
   ShelfRepairReport,
@@ -98,6 +102,18 @@ export function mergeGroupMetadata(
     heroPath: primary?.heroPath ?? others.find((m) => m.heroPath)?.heroPath ?? null,
     logoPath: primary?.logoPath ?? others.find((m) => m.logoPath)?.logoPath ?? null,
     iconPath: primary?.iconPath ?? others.find((m) => m.iconPath)?.iconPath ?? null,
+    galleryAssets: [
+      ...(primary?.galleryAssets ?? []),
+      ...others.flatMap((m) => m.galleryAssets ?? []),
+    ].filter(
+      (item, idx, arr) =>
+        arr.findIndex(
+          (x) =>
+            (item.url && x.url === item.url) ||
+            (item.localPath && x.localPath === item.localPath) ||
+            x.id === item.id,
+        ) === idx,
+    ),
   };
 }
 
@@ -193,6 +209,7 @@ const MOCK_UNIFIED_GAMES: UnifiedGameEntry[] = [
       heroPath: null,
       logoPath: null,
       iconPath: null,
+      galleryAssets: [],
       source: "preview",
       matchConfidence: 1,
       userLocked: false,
@@ -750,6 +767,7 @@ export async function resolveSingleGameMetadata(
     heroPath: null,
     logoPath: null,
     iconPath: null,
+    galleryAssets: [],
     source: "preview",
     matchConfidence: 1,
     userLocked: false,
@@ -982,6 +1000,7 @@ export async function applyMetadataMatch(
     heroPath: null,
     logoPath: null,
     iconPath: null,
+    galleryAssets: [],
     source: `user_locked:${candidate.provider}`,
     matchConfidence: candidate.confidence,
     userLocked: true,
@@ -1006,6 +1025,166 @@ export async function logFrontendError(
       // Never throw from error logging
     }
   }
+}
+
+export async function resolveRestoreTarget(
+  store: StoreKind,
+  originalInstallDir: string,
+  gameTitle: string,
+  requiredBytes?: number | null,
+): Promise<RestoreTargetSuggestion> {
+  if (isTauriRuntime()) {
+    return invoke<RestoreTargetSuggestion>("resolve_restore_target_cmd", {
+      store,
+      originalInstallDir,
+      gameTitle,
+      requiredBytes: requiredBytes ?? null,
+    });
+  }
+  const folderName = originalInstallDir.split(/[\\/]/).filter(Boolean).pop() || gameTitle || "RestoredGame";
+  const root = store === "steam" ? "D:\\SteamLibrary" : `D:\\${store.toUpperCase()}Games`;
+  const recommendedDir = store === "steam" ? `${root}\\steamapps\\common\\${folderName}` : `${root}\\${folderName}`;
+  return {
+    store,
+    gameFolderName: folderName,
+    recommendedDir,
+    candidates: [
+      {
+        libraryRoot: root,
+        suggestedGameDir: recommendedDir,
+        source: store === "steam" ? "steam_vdf" : "fixed_drive_scan",
+        exists: true,
+        freeBytes: 256_000_000_000,
+        isRecommended: true,
+      },
+    ],
+    reason: "store_library_found",
+  };
+}
+
+export async function fetchGameMediaGallery(
+  title: string,
+  store: StoreKind,
+  storeAppId: string,
+  installPath?: string | null,
+): Promise<MediaAssetOption[]> {
+  if (isTauriRuntime()) {
+    return invoke<MediaAssetOption[]>("fetch_game_media_gallery_cmd", {
+      title,
+      store,
+      storeAppId,
+      installPath: installPath ?? null,
+    });
+  }
+  return [];
+}
+
+export async function cacheRemoteMediaAsset(
+  gameKey: string,
+  url: string,
+  slotHint: string,
+): Promise<CachedMediaAssetDto> {
+  if (isTauriRuntime()) {
+    return invoke<CachedMediaAssetDto>("cache_remote_media_asset_cmd", {
+      gameKey,
+      url,
+      slotHint,
+    });
+  }
+  return { localPath: url, dataUrl: url };
+}
+
+export async function saveUploadedMediaAsset(
+  gameKey: string,
+  fileName: string,
+  base64Data: string,
+): Promise<CachedMediaAssetDto> {
+  if (isTauriRuntime()) {
+    return invoke<CachedMediaAssetDto>("save_uploaded_media_asset_cmd", {
+      gameKey,
+      fileName,
+      base64Data,
+    });
+  }
+  return { localPath: `uploaded:${fileName}`, dataUrl: base64Data };
+}
+
+export async function setGameArtworkSlot(
+  gameKey: string,
+  slot: "cover" | "hero" | "logo" | "icon",
+  localPath: string,
+): Promise<GameRichMetadata> {
+  if (isTauriRuntime()) {
+    return invoke<GameRichMetadata>("set_game_artwork_slot_cmd", {
+      gameKey,
+      slot,
+      localPath,
+    });
+  }
+  return {
+    gameKey,
+    title: gameKey,
+    description: null,
+    developer: null,
+    publisher: null,
+    franchise: null,
+    canonicalId: null,
+    releaseYear: null,
+    genres: [],
+    coverPath: slot === "cover" ? localPath : null,
+    coverAspect: null,
+    coverWidth: null,
+    coverHeight: null,
+    heroPath: slot === "hero" ? localPath : null,
+    logoPath: slot === "logo" ? localPath : null,
+    iconPath: slot === "icon" ? localPath : null,
+    galleryAssets: [],
+    source: "user_custom_artwork",
+    matchConfidence: 1,
+    userLocked: true,
+    schemaVersion: 4,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export async function deleteShelfArchive(
+  archiveId: string,
+  deleteFilesOnStorage: boolean,
+): Promise<DeleteShelfArchiveResult> {
+  if (isTauriRuntime()) {
+    return invoke<DeleteShelfArchiveResult>("delete_shelf_archive_cmd", {
+      archiveId,
+      deleteFilesOnStorage,
+    });
+  }
+  return {
+    archiveId,
+    removedFromCatalog: true,
+    deletedFromStorage: deleteFilesOnStorage,
+    storageWasOffline: false,
+    deletedPaths: [],
+    updatedVault: false,
+  };
+}
+
+export async function deleteArchiveFromStorage(
+  archivePath: string,
+  archiveId?: string | null,
+): Promise<DeleteShelfArchiveResult> {
+  if (isTauriRuntime()) {
+    return invoke<DeleteShelfArchiveResult>("delete_archive_from_storage_cmd", {
+      archivePath,
+      archiveId: archiveId ?? null,
+    });
+  }
+  return {
+    archiveId: archiveId ?? "",
+    removedFromCatalog: true,
+    deletedFromStorage: true,
+    storageWasOffline: false,
+    deletedPaths: [archivePath],
+    updatedVault: false,
+  };
 }
 
 export async function subscribeEvent<T>(

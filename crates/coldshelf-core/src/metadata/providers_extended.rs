@@ -8,7 +8,7 @@
 
 use crate::metadata::matcher::{score_candidate, MIN_MATCH_CONFIDENCE};
 use crate::metadata::providers::percent_encode;
-use crate::model::MetadataSearchCandidate;
+use crate::model::{MediaAssetKind, MediaAssetOption, MetadataSearchCandidate};
 use rusqlite::{Connection, OpenFlags};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -135,7 +135,49 @@ pub fn parse_microsoft_displaycatalog_json(
     let mut preview_url = None;
     let mut hero_url = None;
     let mut logo_url = None;
+    let mut extra_assets = Vec::new();
     if let Some(images) = localized.get("Images").and_then(|v| v.as_array()) {
+        for (idx, img) in images.iter().enumerate() {
+            let p = img
+                .get("ImagePurpose")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
+            let Some(uri) = img.get("Uri").and_then(|v| v.as_str()).and_then(normalize_url) else {
+                continue;
+            };
+            let w = img.get("Width").and_then(|v| v.as_u64()).and_then(|n| u32::try_from(n).ok());
+            let h = img.get("Height").and_then(|v| v.as_u64()).and_then(|n| u32::try_from(n).ok());
+            let kind = if p.eq_ignore_ascii_case("Poster") || p.eq_ignore_ascii_case("BoxArt") {
+                MediaAssetKind::Cover
+            } else if p.eq_ignore_ascii_case("SuperHeroArt")
+                || p.eq_ignore_ascii_case("BrandedKeyArt")
+                || p.eq_ignore_ascii_case("TitledHeroArt")
+                || p.eq_ignore_ascii_case("Hero")
+            {
+                MediaAssetKind::Hero
+            } else if p.eq_ignore_ascii_case("Logo") {
+                MediaAssetKind::Logo
+            } else if p.eq_ignore_ascii_case("Screenshot") {
+                MediaAssetKind::Screenshot
+            } else if p.eq_ignore_ascii_case("Tile")
+                || p.eq_ignore_ascii_case("FeaturePromotionalSquareArt")
+            {
+                MediaAssetKind::Icon
+            } else {
+                continue;
+            };
+            extra_assets.push(MediaAssetOption {
+                id: format!("ms-{product_id}-{idx}"),
+                kind,
+                provider: "microsoft_store".to_owned(),
+                label: format!("{title} — MS {p}"),
+                url: Some(uri),
+                local_path: None,
+                width: w.filter(|&v| v > 0),
+                height: h.filter(|&v| v > 0),
+            });
+        }
         // First pass: prefer explicit vertical portrait images (Height > Width).
         for purpose in ["Poster", "BoxArt"] {
             if cover_url.is_none() {
@@ -205,6 +247,7 @@ pub fn parse_microsoft_displaycatalog_json(
         preview_url,
         hero_url,
         logo_url,
+        extra_assets,
         confidence,
     })
 }
@@ -345,7 +388,35 @@ pub fn parse_epic_graphql_json(
         let mut cover_url = None;
         let mut hero_url = None;
         let mut logo_url = None;
+        let mut extra_assets = Vec::new();
         if let Some(images) = el.get("keyImages").and_then(|v| v.as_array()) {
+            for (idx, img) in images.iter().enumerate() {
+                let k = img.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                let Some(u) = img.get("url").and_then(|v| v.as_str()).and_then(normalize_url) else {
+                    continue;
+                };
+                let kind = match k {
+                    "DieselGameBoxTall" | "OfferImageTall" | "CodeRedemption_340x440" => {
+                        MediaAssetKind::Cover
+                    }
+                    "DieselGameBox" | "OfferImageWide" | "DieselStoreFrontWide" | "FeaturedMedia" => {
+                        MediaAssetKind::Hero
+                    }
+                    "DieselGameBoxLogo" | "ProductLogo" => MediaAssetKind::Logo,
+                    "Thumbnail" => MediaAssetKind::Icon,
+                    _ => MediaAssetKind::Screenshot,
+                };
+                extra_assets.push(MediaAssetOption {
+                    id: format!("epic-{id}-{idx}"),
+                    kind,
+                    provider: "epic_graphql".to_owned(),
+                    label: format!("{title} — Epic {k}"),
+                    url: Some(u),
+                    local_path: None,
+                    width: None,
+                    height: None,
+                });
+            }
             for kind in ["DieselGameBoxTall", "OfferImageTall", "Thumbnail"] {
                 if cover_url.is_none() {
                     cover_url = images.iter().find_map(|img| {
@@ -394,6 +465,7 @@ pub fn parse_epic_graphql_json(
             preview_url,
             hero_url,
             logo_url,
+            extra_assets,
             confidence,
         });
     }
@@ -441,11 +513,12 @@ pub fn fetch_gog_product_by_id(
         return None;
     }
 
-    // Try GOG v2 / catalog endpoint first to obtain true vertical boxArtImage/coverVertical.
+    // Try GOG v2 / catalog endpoint first to obtain true vertical boxArtImage/coverVertical + screenshots.
     let mut vertical_cover: Option<String> = None;
     let mut v2_developer: Option<String> = None;
     let mut v2_publisher: Option<String> = None;
     let mut v2_genres: Vec<String> = Vec::new();
+    let mut extra_assets: Vec<MediaAssetOption> = Vec::new();
     let v2_url = format!("https://api.gog.com/v2/games/{trimmed}?locale=en-US");
     if let Some(v2_body) = client.get(&v2_url).send().ok().and_then(|r| r.text().ok()) {
         if let Ok(v2) = serde_json::from_str::<serde_json::Value>(&v2_body) {
@@ -455,7 +528,49 @@ pub fn fetch_gog_product_by_id(
                 .and_then(|b| b.get("href"))
                 .and_then(|v| v.as_str())
                 .and_then(normalize_url);
+            if let Some(bg_href) = v2
+                .get("_links")
+                .and_then(|l| l.get("backgroundImage"))
+                .and_then(|b| b.get("href"))
+                .and_then(|v| v.as_str())
+                .and_then(normalize_url)
+            {
+                extra_assets.push(MediaAssetOption {
+                    id: format!("gog-{trimmed}-v2bg"),
+                    kind: MediaAssetKind::Background,
+                    provider: "gog".to_owned(),
+                    label: "GOG Background".to_owned(),
+                    url: Some(bg_href),
+                    local_path: None,
+                    width: None,
+                    height: None,
+                });
+            }
             let emb = v2.get("_embedded");
+            if let Some(shots) = emb.and_then(|e| e.get("screenshots")).and_then(|s| s.as_array()) {
+                for (idx, shot) in shots.iter().take(6).enumerate() {
+                    if let Some(href) = shot
+                        .get("_links")
+                        .and_then(|l| l.get("self"))
+                        .and_then(|s| s.get("href"))
+                        .and_then(|v| v.as_str())
+                    {
+                        let formatted = href.replace("{formatter}", "ggvgm_2x");
+                        if let Some(url) = normalize_url(&formatted) {
+                            extra_assets.push(MediaAssetOption {
+                                id: format!("gog-{trimmed}-ss-{idx}"),
+                                kind: MediaAssetKind::Screenshot,
+                                provider: "gog".to_owned(),
+                                label: format!("GOG Screenshot {}", idx + 1),
+                                url: Some(url),
+                                local_path: None,
+                                width: None,
+                                height: None,
+                            });
+                        }
+                    }
+                }
+            }
             v2_developer = emb
                 .and_then(|e| e.get("developers"))
                 .and_then(|d| d.as_array())
@@ -535,6 +650,58 @@ pub fn fetch_gog_product_by_id(
         .and_then(normalize_url)
         .or_else(|| wide_logo.clone());
     let preview_url = vertical_cover.clone().or_else(|| wide_logo.clone());
+    if let Some(ref vc) = vertical_cover {
+        extra_assets.push(MediaAssetOption {
+            id: format!("gog-{trimmed}-boxart"),
+            kind: MediaAssetKind::Cover,
+            provider: "gog".to_owned(),
+            label: format!("{title} — GOG Box Art"),
+            url: Some(vc.clone()),
+            local_path: None,
+            width: None,
+            height: None,
+        });
+    }
+    if let Some(ref wl) = wide_logo {
+        extra_assets.push(MediaAssetOption {
+            id: format!("gog-{trimmed}-widelogo"),
+            kind: MediaAssetKind::Hero,
+            provider: "gog".to_owned(),
+            label: format!("{title} — GOG Wide Banner"),
+            url: Some(wl.clone()),
+            local_path: None,
+            width: None,
+            height: None,
+        });
+    }
+    if let Some(ref bg) = hero_url {
+        extra_assets.push(MediaAssetOption {
+            id: format!("gog-{trimmed}-hero"),
+            kind: MediaAssetKind::Background,
+            provider: "gog".to_owned(),
+            label: format!("{title} — GOG Background"),
+            url: Some(bg.clone()),
+            local_path: None,
+            width: None,
+            height: None,
+        });
+    }
+    if let Some(icon_u) = images
+        .and_then(|i| i.get("icon"))
+        .and_then(|v| v.as_str())
+        .and_then(normalize_url)
+    {
+        extra_assets.push(MediaAssetOption {
+            id: format!("gog-{trimmed}-icon"),
+            kind: MediaAssetKind::Icon,
+            provider: "gog".to_owned(),
+            label: format!("{title} — GOG Icon"),
+            url: Some(icon_u),
+            local_path: None,
+            width: None,
+            height: None,
+        });
+    }
 
     Some(MetadataSearchCandidate {
         provider: "gog_product".to_owned(),
@@ -549,6 +716,7 @@ pub fn fetch_gog_product_by_id(
         preview_url,
         hero_url,
         logo_url: None,
+        extra_assets,
         confidence: 1.0,
     })
 }
@@ -563,6 +731,7 @@ pub struct AmazonLocalMeta {
     pub cover_url: Option<String>,
     pub hero_url: Option<String>,
     pub icon_url: Option<String>,
+    pub extra_assets: Vec<MediaAssetOption>,
 }
 
 /// Reads Amazon Games local `ProductDetails.sqlite` (`game_product_info`) for `product_id`.
@@ -645,6 +814,86 @@ pub fn resolve_amazon_local_metadata(
             .and_then(|v| v.as_str())
             .and_then(normalize_url);
 
+        let mut extra_assets = Vec::new();
+        if let Some(ref c) = cover_url {
+            extra_assets.push(MediaAssetOption {
+                id: format!("amz-{product_id}-cover"),
+                kind: MediaAssetKind::Cover,
+                provider: "amazon".to_owned(),
+                label: "Amazon Box Art".to_owned(),
+                url: Some(c.clone()),
+                local_path: None,
+                width: None,
+                height: None,
+            });
+        }
+        if let Some(ref h) = hero_url {
+            extra_assets.push(MediaAssetOption {
+                id: format!("amz-{product_id}-hero"),
+                kind: MediaAssetKind::Hero,
+                provider: "amazon".to_owned(),
+                label: "Amazon Hero".to_owned(),
+                url: Some(h.clone()),
+                local_path: None,
+                width: None,
+                height: None,
+            });
+        }
+        if let Some(bg2) = details_inner
+            .get("BackgroundUrl2")
+            .and_then(|v| v.as_str())
+            .and_then(normalize_url)
+        {
+            extra_assets.push(MediaAssetOption {
+                id: format!("amz-{product_id}-bg2"),
+                kind: MediaAssetKind::Background,
+                provider: "amazon".to_owned(),
+                label: "Amazon Background 2".to_owned(),
+                url: Some(bg2),
+                local_path: None,
+                width: None,
+                height: None,
+            });
+        }
+        if let Some(logo_u) = details_inner
+            .get("LogoUrl")
+            .and_then(|v| v.as_str())
+            .and_then(normalize_url)
+        {
+            extra_assets.push(MediaAssetOption {
+                id: format!("amz-{product_id}-logo"),
+                kind: MediaAssetKind::Logo,
+                provider: "amazon".to_owned(),
+                label: "Amazon Logo".to_owned(),
+                url: Some(logo_u),
+                local_path: None,
+                width: None,
+                height: None,
+            });
+        }
+        if let Some(shots) = details_inner.get("Screenshots").and_then(|v| v.as_array()) {
+            for (idx, item) in shots.iter().take(6).enumerate() {
+                if let Some(u) = item
+                    .get("Url")
+                    .or(item.get("url"))
+                    .or(Some(item))
+                    .and_then(|v| v.as_str())
+                    .and_then(normalize_url)
+                {
+                    extra_assets.push(MediaAssetOption {
+                        id: format!("amz-{product_id}-ss-{idx}"),
+                        kind: MediaAssetKind::Screenshot,
+                        provider: "amazon".to_owned(),
+                        label: format!("Amazon Screenshot {}", idx + 1),
+                        url: Some(u),
+                        local_path: None,
+                        width: None,
+                        height: None,
+                    });
+                }
+            }
+        }
+
         return Some(AmazonLocalMeta {
             title,
             description,
@@ -653,6 +902,7 @@ pub fn resolve_amazon_local_metadata(
             cover_url,
             hero_url,
             icon_url,
+            extra_assets,
         });
     }
     None
@@ -763,6 +1013,7 @@ pub fn parse_pcgamingwiki_cargo_json(
             preview_url,
             hero_url,
             logo_url,
+            extra_assets: Vec::new(),
             confidence,
         });
     }
@@ -824,6 +1075,47 @@ pub fn parse_lutris_search_json(json_str: &str, query: &str) -> Vec<MetadataSear
             })
             .unwrap_or_default();
         let preview_url = cover_url.clone().or_else(|| hero_url.clone());
+        let mut extra_assets = Vec::new();
+        if let Some(ref c) = cover_url {
+            extra_assets.push(MediaAssetOption {
+                id: format!("lutris-{id}-cover"),
+                kind: MediaAssetKind::Cover,
+                provider: "lutris".to_owned(),
+                label: format!("{title} — Lutris Cover"),
+                url: Some(c.clone()),
+                local_path: None,
+                width: None,
+                height: None,
+            });
+        }
+        if let Some(ref h) = hero_url {
+            extra_assets.push(MediaAssetOption {
+                id: format!("lutris-{id}-hero"),
+                kind: MediaAssetKind::Hero,
+                provider: "lutris".to_owned(),
+                label: format!("{title} — Lutris Banner"),
+                url: Some(h.clone()),
+                local_path: None,
+                width: None,
+                height: None,
+            });
+        }
+        if let Some(icon_u) = item
+            .get("icon_url")
+            .and_then(|v| v.as_str())
+            .and_then(normalize_url)
+        {
+            extra_assets.push(MediaAssetOption {
+                id: format!("lutris-{id}-icon"),
+                kind: MediaAssetKind::Icon,
+                provider: "lutris".to_owned(),
+                label: format!("{title} — Lutris Icon"),
+                url: Some(icon_u),
+                local_path: None,
+                width: None,
+                height: None,
+            });
+        }
 
         out.push(MetadataSearchCandidate {
             provider: "lutris".to_owned(),
@@ -838,6 +1130,7 @@ pub fn parse_lutris_search_json(json_str: &str, query: &str) -> Vec<MetadataSear
             preview_url,
             hero_url,
             logo_url: None,
+            extra_assets,
             confidence,
         });
     }
@@ -948,6 +1241,7 @@ pub fn search_wikipedia_fallback(
             preview_url,
             hero_url: None,
             logo_url: None,
+            extra_assets: Vec::new(),
             confidence,
         });
     }

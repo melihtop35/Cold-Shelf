@@ -214,7 +214,18 @@
       "vaultSharedBadge": "Kasa: {{label}}",
       "vaultSiblingsLabel": "Bu Kasayı Paylaşan Oyunlar",
       "spineVaultTag": "CS-KASA",
-      "caseHeaderBadge": "COLDSHELF FİZİKSEL"
+      "caseHeaderBadge": "COLDSHELF FİZİKSEL",
+      "inspect3dToggle": "3B İncele",
+      "close3dToggle": "3B'yi Kapat",
+      "deleteAction": "Raftan Kaldır",
+      "deleteConfirmTitle": "Oyunu Fiziksel Raftan Kaldır",
+      "deleteConfirmBody": "'{{title}}' ({{path}}) kaydı Fiziksel Raf kataloğundan kaldırılsın mı?",
+      "deleteFilesOption": "Depolama birimindeki arşiv dosyalarını da kalıcı olarak sil",
+      "deleteConfirmButton": "Kaldırmayı Onayla",
+      "deleteCancelButton": "İptal",
+      "deleteSuccessCatalogOnly": "'{{title}}' Fiziksel Raftan kaldırıldı (depolamadaki dosyalar korundu).",
+      "deleteSuccessWithStorage": "'{{title}}' Fiziksel Raftan kaldırıldı ve depolamadaki arşiv dosyaları silindi.",
+      "deleteSuccessStorageOffline": "'{{title}}' Fiziksel Raftan kaldırıldı; ancak depolama birimi şu an bağlı olmadığı için diskteki dosyalar silinemedi."
     },
     "media": {
       "title": "Depolama Aygıtları ve Soğuk Medya",
@@ -284,7 +295,12 @@
       "syncSummary": "Arşiv ile Fark ({{oldVer}} -> {{newVer}}): +{{added}} eklenen, ~{{modified}} değişen, -{{deleted}} silinen ({{unchanged}} değişmedi)",
       "syncCompleted": "Sync-Back tamamlandı: +{{added}}, ~{{modified}}, -{{deleted}} ({{size}}).",
       "vaultBadge": "Kasa ({{count}} oyun)",
-      "vaultGamesList": "Kasada Bulunan Oyunlar"
+      "vaultGamesList": "Kasada Bulunan Oyunlar",
+      "deleteFromStorageButton": "Depolamadan Sil",
+      "deleteConfirmPrompt": "'{{title}}' oyununun {{path}} konumundaki ColdShelf arşiv dosyaları kalıcı olarak silinsin mi? Bu işlem oyunu Fiziksel Raftan da kaldırır.",
+      "deleteConfirmButton": "Kalıcı Olarak Sil",
+      "deleteCancelButton": "İptal",
+      "deletedFromStorageAndShelf": "'{{title}}' depolamadan silindi ve Fiziksel Raftan kaldırıldı."
     },
     "archive": {
       "title": "Arşivleme Sihirbazı",
@@ -423,6 +439,26 @@
       "pdfPreviewHint": "Fiziksel birimden yüklenen gömülü PDF kılavuz önizlemesi.",
       "extraFallback": "Ekstra",
       "pdfManualFallback": "PDF Kılavuz",
+      "redetectTargetButton": "Kütüphaneyi Yeniden Ara",
+      "detectedStoreBanner": "{{store}} kütüphanesi bulundu -> {{folder}}",
+      "candidateFreeSpace": "{{free}} boş alan",
+      "targetReasons": {
+        "store_library_found": "Bu bilgisayarda etkin {{store}} kütüphanesi bulundu",
+        "custom_path_found": "Ayarlanan ColdShelf mağaza dizinlerinden çözümlendi",
+        "default_store_fallback": "Mağaza kurulum klasörü bulunamadı — güvenli varsayılan yol kullanılıyor"
+      },
+      "targetSources": {
+        "steam_vdf": "Steam libraryfolders.vdf",
+        "gog_registry": "GOG Galaxy Kayıt Defteri",
+        "epic_installed": "Epic Kurulu Bildirimleri",
+        "amazon_sqlite": "Amazon Games SQLite",
+        "ea_registry": "EA App Kayıt Defteri",
+        "ubisoft_registry": "Ubisoft Connect Kayıt Defteri",
+        "xbox_gaming_root": "Xbox .GamingRoot",
+        "settings_custom": "Özel Mağaza Ayarı",
+        "fixed_drive_scan": "Sürücü Kütüphane Taraması",
+        "fallback_default": "Varsayılan Yedek Yol"
+      },
       "postActions": {
         "steam": "Steam bildirimi {{dest}} konumuna geri yüklendi. Dosyaları doğrulamak için Steam'i başlatın veya yeniden başlatın.",
         "gog": "DRM'siz GOG oyunu '{{title}}' {{dest}} konumuna geri yüklendi. DRM girişi gerekmez.",
@@ -469,6 +505,36 @@
         "games": "Oyunlar ({{count}})",
         "savedDesigns": "Kayıtlı Tasarımlar ({{count}})"
       },
+      "noneOption": "Yok",
+      "inspectorTabs": {
+        "style": "Stil ve Yüzey",
+        "images": "Görsel Yuvaları",
+        "gallery": "Medya Galerisi",
+        "details": "Metin ve Detay"
+      },
+      "slots": {
+        "cover": "Ön Kapak",
+        "logo": "Başlık Logosu",
+        "hero": "Arka Hero Afişi",
+        "back_bg": "Arka Plan Dokusu",
+        "screenshot_0": "Ekran Görüntüsü #1",
+        "screenshot_1": "Ekran Görüntüsü #2",
+        "screenshot_2": "Ekran Görüntüsü #3",
+        "spine": "Sırt Görseli",
+        "disc": "Disk / Etiket Görseli"
+      },
+      "slotBar": {
+        "activeSlot": "Düzenlenen",
+        "pickGallery": "Galeriden Seç",
+        "upload": "Görsel Yükle",
+        "fitCover": "Doldur (Cover)",
+        "fitContain": "Sığdır (Contain)",
+        "rotateLeft": "-15° Döndür",
+        "rotateRight": "+15° Döndür",
+        "flipH": "Yatay Çevir",
+        "flipV": "Dikey Çevir",
+        "clear": "Görseli Kaldır"
+      },
       "searchPlaceholder": "Kurulu, rafta veya buluttaki oyunlarda ara...",
       "hydratingMetadata": "Metadata ve kapak görseli getiriliyor...",
       "autoDesignReset": "Otomatik Tasarla (Akıllı Sıfırlama)",
@@ -479,16 +545,67 @@
       "zoom200": "%200",
       "toggleGuides": "Kesim ve Katlama Çizgileri",
       "resetFraming": "Kadrajı Sıfırla",
-      "dragToPanHint": "Kadrajı kaydırmak için tuvaldeki kapak görselini sürükleyin",
+      "dragToPanHint": "Seçmek için herhangi bir görsele tıklayın, kaydırmak için sürükleyin, tekerlekle yakınlaştırın veya dosya bırakın",
       "sections": {
         "template": "Şablon Geometrisi",
+        "stylePresets": "Koleksiyon Hazır Stilleri",
         "palette": "Uyarlanabilir Renk Paleti",
+        "physicalMaterial": "Fiziksel Kutu ve Kaplama",
+        "imageSlots": "Etkileşimli Tuval Yuvaları",
+        "slotAdjustments": "Seçili Görsel Kadrajı ve Rengi",
+        "mediaGallery": "Metadata Medya Galerisi ({{count}})",
         "frontCover": "Ön Kapak ve Kadraj",
         "spine": "Sırt Markalaması",
         "backAndGuides": "Arka Kapak ve Baskı İşaretleri",
+        "collectorBadges": "Yaş Derecesi, Sürüm ve Etiketler",
         "textOverrides": "Metadata ve Metin Düzenleme",
         "customArtwork": "Özel Görsel Yolları",
         "output": "Kalıcı Çıktı Klasörü"
+      },
+      "presets": {
+        "obsidian_collector": "Obsidiyen Koleksiyon",
+        "classic_retail": "Klasik Mağaza Baskısı",
+        "steelbook_metallic": "Metalik SteelBook",
+        "archival_museum": "Arşiv Müze Baskısı",
+        "holo_limited": "Holografik Sınırlı Baskı"
+      },
+      "caseColors": {
+        "blurayBlue": "Blu-ray Safir Mavisi",
+        "obsidianBlack": "Obsidiyen Siyah",
+        "xboxGreen": "Zümrüt Yeşili",
+        "crimsonRed": "Koleksiyon Kızılı",
+        "amberGold": "Arşiv Kehribarı",
+        "crystalClear": "Kristal Şeffaf"
+      },
+      "finishes": {
+        "glossy": "Parlak Vernik",
+        "matte": "Arşiv Mat",
+        "metallic": "Fırçalanmış Metal",
+        "holographic": "Holografik Folyo"
+      },
+      "fonts": {
+        "sans": "Modern Sans",
+        "mono": "Teknik Mono",
+        "serif": "Editoryal Serif",
+        "display": "Kalın Display"
+      },
+      "overlays": {
+        "gradient": "Degrade Vinyet",
+        "solid_bar": "Düz Sırt Şeridi",
+        "minimal": "Hafif Geçiş",
+        "none": "Yok (Temiz Görsel)"
+      },
+      "frames": {
+        "none": "Çerçevesiz",
+        "thin": "İnce Çizgi",
+        "double": "Koleksiyon Çift Çerçeve",
+        "retro_corner": "Retro Köşe Bracketları"
+      },
+      "patterns": {
+        "none": "Düz Yüzey",
+        "grid": "Hassas Izgara",
+        "scanlines": "CRT Tarama Çizgileri",
+        "dots": "Baskı Noktacıkları"
       },
       "paletteModes": {
         "auto_artwork": "Kapaktan Otomatik",
@@ -524,8 +641,26 @@
         "totalVolumes": "Toplam Birim",
         "coverPath": "Ön Kapak Görsel Yolu (isteğe bağlı)",
         "heroPath": "Hero Afiş Yolu (isteğe bağlı)",
-        "coverZoom": "Kapak Yakınlaştırma ({{val}}x)",
-        "customAccent": "Özel Vurgu Rengi (Hex)"
+        "coverZoom": "Yakınlaştırma ({{val}}x)",
+        "customAccent": "Özel Vurgu Rengi (Hex)",
+        "finishStyle": "Baskı ve Kutu Yüzeyi",
+        "fontFamily": "Tipografi Stili",
+        "frontStyle": "Ön Üst Şerit Düzeni",
+        "overlayStyle": "Ön Kapak Karartma Stili",
+        "overlayOpacity": "Karartma Yoğunluğu (%{{val}})",
+        "borderFrame": "Kapak Çerçevesi",
+        "backPattern": "Arka Kapak Deseni",
+        "imageUrlPlaceholder": "İndirip kullanmak için görsel URL yapıştırın (https://...)",
+        "offsetX": "Yatay Kaydırma ({{val}} mm)",
+        "offsetY": "Dikey Kaydırma ({{val}} mm)",
+        "rotation": "Döndürme ({{val}}°)",
+        "brightness": "Parlaklık (%{{val}})",
+        "contrast": "Kontrast (%{{val}})",
+        "saturation": "Doygunluk (%{{val}})",
+        "opacity": "Opaklık (%{{val}})",
+        "editionBadge": "Sürüm Kurdele Rozeti",
+        "ageRating": "Yaş / İçerik Derecesi",
+        "featureTags": "Özellik Etiketleri (virgülle ayırın)"
       },
       "toggles": {
         "spineBold": "Kalın Sırt Başlığı",
@@ -535,6 +670,8 @@
         "showDescription": "Oyun Özetini Göster",
         "showSpecsTable": "Donanım Özellik Tablosu",
         "showQrCode": "Vektör QR Kodunu Göster",
+        "showLogo": "Şeffaf Başlık Logosunu Göster",
+        "showScreenshots": "Arka Kapak Ekran Görüntülerini Göster",
         "showBleedAndCropMarks": "3mm Taşma ve Kesim Çizgileri",
         "showFoldGuides": "Kesikli Sırt Katlama Rehberleri",
         "showCalibrationRuler": "50mm Kalibrasyon Cetveli"
@@ -546,7 +683,55 @@
         "showInFolder": "Klasörde Göster",
         "editDesign": "Stüdyoda Düzenle",
         "duplicateDesign": "Çoğalt",
-        "deleteDesign": "Sil"
+        "deleteDesign": "Sil",
+        "undo": "Geri Al",
+        "redo": "Yinele",
+        "importUrl": "URL'den Al",
+        "harvestGallery": "Tüm Görselleri Topla",
+        "useInSlot": "Yuvaya Ata",
+        "applyToShelf": "Kapağı ve Hero'yu Rafa Uygula",
+        "shelfShort": "Rafa Uygula"
+      },
+      "galleryFilters": {
+        "all": "Tümü",
+        "cover": "Kapaklar",
+        "hero": "Hero",
+        "logo": "Logolar",
+        "screenshot": "Ekran Görüntüleri",
+        "background": "Arka Planlar",
+        "icon": "Simgeler"
+      },
+      "galleryTargetHint": "Herhangi bir görsele tıkladığınızda şu yuvaya atanır: {{slot}}",
+      "galleryEmpty": "Henüz toplanmış görsel yok. \"Tüm Görselleri Topla\" butonuna tıklayın veya kendi görselinizi yükleyin.",
+      "status": {
+        "slotUpdated": "{{slot}} görseli güncellendi",
+        "appliedToShelf": "Stüdyo görselleri oyunun ColdShelf raf kaydına uygulandı."
+      },
+      "viewer3d": {
+        "angles": {
+          "hero": "Hero Açısı",
+          "front": "Ön",
+          "spine": "Sırt",
+          "back": "Arka",
+          "top": "Üst"
+        },
+        "lighting": {
+          "studio": "Stüdyo",
+          "warm": "Sıcak Raf",
+          "vault": "Soğuk Kasa"
+        },
+        "openCase": "Kutuyu Aç",
+        "closeCase": "Kutuyu Kapat",
+        "popDisc": "Diski Çıkar",
+        "flipCard": "Kartı 180° Çevir",
+        "foldAngle": "Katlama Açısı",
+        "sheetView": "Düz A4 Sayfa",
+        "appliedOnMedia": "USB / SD / Disk Üzerinde",
+        "autoRotate": "Döndür",
+        "resetCamera": "Kamerayı Sıfırla",
+        "snapshot": "PNG Fotoğraf Çek",
+        "webglUnavailable": "Bu ortamda donanımsal WebGL 3B bağlamı kullanılamıyor; fiziksel boyut özeti gösteriliyor.",
+        "orbitHint": "Döndürmek için sürükleyin · Yakınlaştırmak için tekerlek · Kaydırmak için sağ tık"
       },
       "savedEmpty": "Henüz kayıtlı kutu tasarımı yok. Buradan erişmek için bir tasarım kaydedin veya PDF üretin.",
       "designSavedOk": "Tasarım Baskı Stüdyosu kataloğuna kaydedildi.",

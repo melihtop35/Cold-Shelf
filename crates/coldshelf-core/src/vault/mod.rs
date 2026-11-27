@@ -120,6 +120,45 @@ pub fn write_vault_manifest_atomic(vault_root: &Path, manifest: &VaultManifest) 
     Ok(())
 }
 
+/// Finds the nearest ColdShelf Vault root directory containing `coldshelf-vault.toml`
+/// by inspecting `archive_path` and up to three parent directories.
+pub fn find_vault_root_for_archive(archive_path: &Path) -> Option<PathBuf> {
+    let mut cur = Some(archive_path);
+    for _ in 0..4 {
+        let dir = cur?;
+        if dir.join(VAULT_MANIFEST_FILENAME).is_file() {
+            return Some(dir.to_path_buf());
+        }
+        cur = dir.parent();
+    }
+    None
+}
+
+/// Removes a game identified by `archive_id` from `coldshelf-vault.toml`.
+/// When the last game is removed, deletes `coldshelf-vault.toml` and removes the
+/// `games` directory if it is empty. Returns `true` if the manifest was modified.
+pub fn remove_game_from_vault(vault_root: &Path, archive_id: &str) -> Result<bool> {
+    let manifest_path = vault_root.join(VAULT_MANIFEST_FILENAME);
+    if !manifest_path.is_file() {
+        return Ok(false);
+    }
+    let mut manifest = load_vault_manifest(vault_root)?;
+    let before = manifest.games.len();
+    manifest.games.retain(|g| g.archive_id != archive_id);
+    if manifest.games.len() == before {
+        return Ok(false);
+    }
+
+    if manifest.games.is_empty() {
+        let _ = fs::remove_file(&manifest_path);
+        let _ = fs::remove_dir(vault_root.join("games"));
+    } else {
+        manifest.updated_at = Utc::now();
+        write_vault_manifest_atomic(vault_root, &manifest)?;
+    }
+    Ok(true)
+}
+
 /// Inspects a Multi-Game Vault directory and resolves full paths to every contained game archive.
 pub fn inspect_vault(vault_root: &Path) -> Result<VaultSummary> {
     let manifest = load_vault_manifest(vault_root)?;
@@ -128,6 +167,7 @@ pub fn inspect_vault(vault_root: &Path) -> Result<VaultSummary> {
     let games = manifest
         .games
         .iter()
+        .filter(|rec| vault_root.join(&rec.rel_dir).join("coldshelf.toml").is_file())
         .map(|rec| {
             total_original_bytes = total_original_bytes.saturating_add(rec.original_size_bytes);
             total_compressed_bytes =

@@ -213,6 +213,58 @@ pub fn encode_base64(input: &[u8]) -> String {
     out
 }
 
+/// Decodes a standard base64 string (optionally stripping a `data:...;base64,` prefix).
+pub fn decode_base64(input: &str) -> Result<Vec<u8>> {
+    let raw = input
+        .trim()
+        .split_once(";base64,")
+        .map(|(_, b)| b)
+        .unwrap_or(input.trim());
+
+    let mut clean = Vec::with_capacity(raw.len());
+    for b in raw.bytes() {
+        if !b.is_ascii_whitespace() {
+            clean.push(b);
+        }
+    }
+    if clean.len() % 4 != 0 {
+        return Err(ColdShelfError::InvalidPath(
+            "Invalid base64 payload length".to_owned(),
+        ));
+    }
+
+    let val_of = |c: u8| -> Result<u8> {
+        match c {
+            b'A'..=b'Z' => Ok(c - b'A'),
+            b'a'..=b'z' => Ok(c - b'a' + 26),
+            b'0'..=b'9' => Ok(c - b'0' + 52),
+            b'+' => Ok(62),
+            b'/' => Ok(63),
+            _ => Err(ColdShelfError::InvalidPath(
+                "Invalid base64 character".to_owned(),
+            )),
+        }
+    };
+
+    let mut out = Vec::with_capacity((clean.len() / 4) * 3);
+    for quad in clean.as_chunks::<4>().0 {
+        let a = val_of(quad[0])?;
+        let b = val_of(quad[1])?;
+        let c = if quad[2] == b'=' { 0 } else { val_of(quad[2])? };
+        let d = if quad[3] == b'=' { 0 } else { val_of(quad[3])? };
+        let triple =
+            ((a as u32) << 18) | ((b as u32) << 12) | ((c as u32) << 6) | (d as u32);
+        out.push(((triple >> 16) & 0xFF) as u8);
+        if quad[2] != b'=' {
+            out.push(((triple >> 8) & 0xFF) as u8);
+        }
+        if quad[3] != b'=' {
+            out.push((triple & 0xFF) as u8);
+        }
+    }
+    Ok(out)
+}
+
 /// Lists optional user-supplied extras and embedded artwork bundled in Volume 1 or `Disk1.iso`.
 pub fn list_archive_extras(volume_one_path: &Path) -> Result<Vec<ExtraFileEntry>> {
     let vol1 = VolumeSource::open_path(volume_one_path)?;

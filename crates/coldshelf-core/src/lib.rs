@@ -39,14 +39,16 @@ pub use print_studio::{
     default_pdf_filename, default_print_output_dir, extract_palette_from_image,
     format_box_art_filename, generate_box_art_pdf, generate_case_pdf, generate_qr_matrix,
     preset_palette, template_geometry, BoxArtDesign, BoxArtExportRequest, BoxArtExportResult,
-    BoxArtPalette, BoxArtTemplate, CaseTemplate, FrontCoverStyle, PaletteMode, PrintCaseRequest,
-    PrintCaseResult, QrMatrixDto, SavedPrintDesign, SpineAlignment, TemplateGeometry,
+    BoxArtPalette, BoxArtTemplate, CaseTemplate, FrontCoverStyle, ImageSlotTransform, PaletteMode,
+    PrintCaseRequest, PrintCaseResult, QrMatrixDto, SavedPrintDesign, SpineAlignment,
+    TemplateGeometry,
 };
 pub use syncback::{apply_sync_back, compute_sync_diff, SyncBackPlan, SyncBackResult};
 pub use vault::{
-    inspect_vault, load_vault_manifest, pack_games_into_vault, write_vault_manifest_atomic,
-    VaultGameRecord, VaultGameSummary, VaultManifest, VaultPackOptions, VaultPackResult,
-    VaultSummary, VAULT_MANIFEST_FILENAME, VAULT_SPEC_VERSION,
+    find_vault_root_for_archive, inspect_vault, load_vault_manifest, pack_games_into_vault,
+    remove_game_from_vault, write_vault_manifest_atomic, VaultGameRecord, VaultGameSummary,
+    VaultManifest, VaultPackOptions, VaultPackResult, VaultSummary, VAULT_MANIFEST_FILENAME,
+    VAULT_SPEC_VERSION,
 };
 pub use vault_planner::{
     extract_series_info, game_key, plan_vault_bundles, plan_vault_bundles_from_candidates,
@@ -58,7 +60,11 @@ pub use advisor::{
     MediaAdvisorReport, MediaRecommendation,
 };
 pub use archive::{pack_archive, ArchiveJobOptions, PackResult};
-pub use catalog::ColdShelfCatalog;
+pub use catalog::{
+    delete_archive_from_storage_with_volumes, delete_shelf_archive_with_volumes,
+    reconcile_shelf_with_mounted_volumes, ColdShelfCatalog, DeleteShelfArchiveResult,
+    ReconcileShelfResult,
+};
 pub use dedup::{
     default_store_priority_order, group_library_entries, normalize_store_priority_order, DedupConfig,
 };
@@ -66,20 +72,25 @@ pub use error::{ColdShelfError, Result};
 pub use manifest::{ArchiveManifest, ManifestExtensions, SPEC_VERSION};
 pub use model::{
     ArchiveManifestSummary, ArchiveSummary, CatalogStats, ChunkEntry, CoverAspect, ExtraFileEntry,
-    GameEntry, GameLibraryStatus, GameMetadata, GameRichMetadata, GroupedGameEntry, MediaPreset,
-    MetadataSearchCandidate, OwnedCloudGame, Platform, ProgressReporter, ShelfArchiveRecord,
-    StoreBadgeInfo, StoreCopyStatus, StoreKind, StoreManifestFormat, StoreManifestRef,
-    UnifiedGameEntry, VolumeInfo, CURRENT_METADATA_SCHEMA_VERSION, MAX_CHUNK_BYTES,
+    GameEntry, GameLibraryStatus, GameMetadata, GameRichMetadata, GroupedGameEntry,
+    MediaAssetKind, MediaAssetOption, MediaPreset, MetadataSearchCandidate, OwnedCloudGame,
+    Platform, ProgressReporter, ShelfArchiveRecord, StoreBadgeInfo, StoreCopyStatus, StoreKind,
+    StoreManifestFormat, StoreManifestRef, UnifiedGameEntry, VolumeInfo,
+    CURRENT_METADATA_SCHEMA_VERSION, MAX_CHUNK_BYTES,
 };
 pub use metadata::{
-    apply_metadata_candidate, metadata_game_key, normalize_title_for_search,
-    parse_gog_catalog_json, parse_steam_appdetails_json, parse_steam_storesearch_appid,
-    resolve_game_metadata, search_metadata_candidates, GogCatalogMatch, MetadataResolveInput,
+    apply_metadata_candidate, cache_remote_media_asset, harvest_game_media_gallery,
+    metadata_game_key, normalize_title_for_search, parse_gog_catalog_json,
+    parse_steam_appdetails_json, parse_steam_storesearch_appid, resolve_game_metadata,
+    save_uploaded_media_asset, search_metadata_candidates, GogCatalogMatch, MetadataResolveInput,
     SteamAppDetails,
 };
+pub use metadata::providers::inspect_image_dimensions_path;
 pub use restore::{
-    encode_base64, inspect_volume, list_archive_extras, read_archive_extra_bytes, restore_archive,
-    verify_archive, RestoreJobOptions, RestoreResult, SiblingOnlyVolumeProvider, VerifyReport,
+    decode_base64, encode_base64, free_bytes_for_path, inspect_volume, list_archive_extras,
+    read_archive_extra_bytes, resolve_store_restore_targets, restore_archive,
+    sanitize_install_dir_name, verify_archive, RestoreJobOptions, RestoreResult,
+    RestoreTargetCandidate, RestoreTargetSuggestion, SiblingOnlyVolumeProvider, VerifyReport,
     VolumeProvider,
 };
 pub use storage::{

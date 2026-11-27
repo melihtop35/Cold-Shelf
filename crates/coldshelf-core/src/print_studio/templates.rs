@@ -22,7 +22,7 @@ pub fn template_geometry(template: BoxArtTemplate) -> TemplateGeometry {
                 front_width_mm: half,
                 back_width_mm: half,
                 origin_x_mm: (page_width_mm - trim_width_mm) / 2.0,
-                origin_y_mm: (page_height_mm - trim_height_mm) / 2.0,
+                origin_y_mm: 20.0,
                 landscape: true,
             }
         }
@@ -44,7 +44,7 @@ pub fn template_geometry(template: BoxArtTemplate) -> TemplateGeometry {
                 front_width_mm: half,
                 back_width_mm: half,
                 origin_x_mm: (page_width_mm - trim_width_mm) / 2.0,
-                origin_y_mm: (page_height_mm - trim_height_mm) / 2.0,
+                origin_y_mm: 9.0,
                 landscape: true,
             }
         }
@@ -52,7 +52,7 @@ pub fn template_geometry(template: BoxArtTemplate) -> TemplateGeometry {
             let page_width_mm = 210.0;
             let page_height_mm = 297.0;
             let trim_width_mm = 150.0;
-            let trim_height_mm = 250.0;
+            let trim_height_mm = 252.0;
             TemplateGeometry {
                 template,
                 page_width_mm,
@@ -64,7 +64,7 @@ pub fn template_geometry(template: BoxArtTemplate) -> TemplateGeometry {
                 front_width_mm: 120.0,
                 back_width_mm: 137.0,
                 origin_x_mm: (page_width_mm - trim_width_mm) / 2.0,
-                origin_y_mm: 20.0,
+                origin_y_mm: 18.0,
                 landscape: false,
             }
         }
@@ -104,7 +104,7 @@ pub fn template_geometry(template: BoxArtTemplate) -> TemplateGeometry {
                 front_width_mm: 90.0,
                 back_width_mm: 90.0,
                 origin_x_mm: (page_width_mm - trim_width_mm) / 2.0,
-                origin_y_mm: (page_height_mm - trim_height_mm) / 2.0,
+                origin_y_mm: 25.0,
                 landscape: true,
             }
         }
@@ -112,7 +112,7 @@ pub fn template_geometry(template: BoxArtTemplate) -> TemplateGeometry {
             let page_width_mm = 210.0;
             let page_height_mm = 297.0;
             let trim_width_mm = 176.0;
-            let trim_height_mm = 246.0;
+            let trim_height_mm = 238.0;
             TemplateGeometry {
                 template,
                 page_width_mm,
@@ -124,7 +124,7 @@ pub fn template_geometry(template: BoxArtTemplate) -> TemplateGeometry {
                 front_width_mm: 84.0,
                 back_width_mm: 84.0,
                 origin_x_mm: (page_width_mm - trim_width_mm) / 2.0,
-                origin_y_mm: 22.0,
+                origin_y_mm: 24.0,
                 landscape: false,
             }
         }

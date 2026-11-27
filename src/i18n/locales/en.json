@@ -214,7 +214,18 @@
       "vaultSharedBadge": "Vault: {{label}}",
       "vaultSiblingsLabel": "Games Sharing This Vault",
       "spineVaultTag": "CS-VAULT",
-      "caseHeaderBadge": "COLDSHELF PHYSICAL"
+      "caseHeaderBadge": "COLDSHELF PHYSICAL",
+      "inspect3dToggle": "3D Inspect",
+      "close3dToggle": "Close 3D",
+      "deleteAction": "Remove from Shelf",
+      "deleteConfirmTitle": "Remove Game from Physical Shelf",
+      "deleteConfirmBody": "Remove '{{title}}' ({{path}}) from your Physical Shelf catalog?",
+      "deleteFilesOption": "Also permanently delete archive files on the storage device",
+      "deleteConfirmButton": "Confirm Remove",
+      "deleteCancelButton": "Cancel",
+      "deleteSuccessCatalogOnly": "Removed '{{title}}' from the Physical Shelf catalog (files kept on storage).",
+      "deleteSuccessWithStorage": "Removed '{{title}}' from the Physical Shelf and deleted its archive files from storage.",
+      "deleteSuccessStorageOffline": "Removed '{{title}}' from the Physical Shelf catalog, but the storage device is currently offline so disk files were not deleted."
     },
     "media": {
       "title": "Storage Devices & ColdShelf Media",
@@ -284,7 +295,12 @@
       "syncSummary": "Diff vs Archive ({{oldVer}} -> {{newVer}}): +{{added}} added, ~{{modified}} modified, -{{deleted}} deleted ({{unchanged}} unchanged)",
       "syncCompleted": "Sync-Back completed: +{{added}}, ~{{modified}}, -{{deleted}} ({{size}}).",
       "vaultBadge": "Vault ({{count}} games)",
-      "vaultGamesList": "Games in This Vault"
+      "vaultGamesList": "Games in This Vault",
+      "deleteFromStorageButton": "Delete from Storage",
+      "deleteConfirmPrompt": "Permanently delete ColdShelf archive files for '{{title}}' at {{path}}? This will also remove the game from your Physical Shelf.",
+      "deleteConfirmButton": "Delete Permanently",
+      "deleteCancelButton": "Cancel",
+      "deletedFromStorageAndShelf": "Deleted '{{title}}' from storage and removed it from the Physical Shelf."
     },
     "archive": {
       "title": "Archive Wizard",
@@ -423,6 +439,26 @@
       "pdfPreviewHint": "Embedded PDF manual preview loaded from physical volume.",
       "extraFallback": "Extra",
       "pdfManualFallback": "PDF Manual",
+      "redetectTargetButton": "Re-detect Library",
+      "detectedStoreBanner": "Detected {{store}} library -> {{folder}}",
+      "candidateFreeSpace": "{{free}} free",
+      "targetReasons": {
+        "store_library_found": "Active {{store}} library detected on this PC",
+        "custom_path_found": "Resolved from configured ColdShelf store directories",
+        "default_store_fallback": "Store installation folder not found — using safe default path"
+      },
+      "targetSources": {
+        "steam_vdf": "Steam libraryfolders.vdf",
+        "gog_registry": "GOG Galaxy Registry",
+        "epic_installed": "Epic Installed Manifests",
+        "amazon_sqlite": "Amazon Games SQLite",
+        "ea_registry": "EA App Registry",
+        "ubisoft_registry": "Ubisoft Connect Registry",
+        "xbox_gaming_root": "Xbox .GamingRoot",
+        "settings_custom": "Custom Store Setting",
+        "fixed_drive_scan": "Drive Library Scan",
+        "fallback_default": "Default Fallback"
+      },
       "postActions": {
         "steam": "Restored Steam manifest at {{dest}}. Launch or restart Steam to verify files.",
         "gog": "GOG DRM-free game '{{title}}' restored at {{dest}}. No DRM login required.",
@@ -469,6 +505,36 @@
         "games": "Games ({{count}})",
         "savedDesigns": "Saved Designs ({{count}})"
       },
+      "noneOption": "None",
+      "inspectorTabs": {
+        "style": "Style & Finish",
+        "images": "Image Slots",
+        "gallery": "Media Gallery",
+        "details": "Text & Specs"
+      },
+      "slots": {
+        "cover": "Front Cover",
+        "logo": "Title Logo",
+        "hero": "Back Hero Banner",
+        "back_bg": "Back Texture",
+        "screenshot_0": "Screenshot #1",
+        "screenshot_1": "Screenshot #2",
+        "screenshot_2": "Screenshot #3",
+        "spine": "Spine Badge",
+        "disc": "Disc / Media Art"
+      },
+      "slotBar": {
+        "activeSlot": "Editing",
+        "pickGallery": "Pick from Gallery",
+        "upload": "Upload Image",
+        "fitCover": "Fill (Cover)",
+        "fitContain": "Fit (Contain)",
+        "rotateLeft": "Rotate -15°",
+        "rotateRight": "Rotate +15°",
+        "flipH": "Flip H",
+        "flipV": "Flip V",
+        "clear": "Remove Image"
+      },
       "searchPlaceholder": "Filter installed, archived, or cloud games...",
       "hydratingMetadata": "Resolving metadata & artwork...",
       "autoDesignReset": "Auto-Design (Smart Reset)",
@@ -479,16 +545,67 @@
       "zoom200": "200%",
       "toggleGuides": "Crop & Fold Guides",
       "resetFraming": "Reset Framing",
-      "dragToPanHint": "Drag cover artwork on canvas to pan framing",
+      "dragToPanHint": "Click any artwork slot to select, drag to pan, scroll to zoom, or drop an image file onto it",
       "sections": {
         "template": "Template Geometry",
+        "stylePresets": "Collector Style Presets",
         "palette": "Adaptive Color Palette",
+        "physicalMaterial": "Physical Case & Finish",
+        "imageSlots": "Interactive Canvas Slots",
+        "slotAdjustments": "Selected Slot Transform & Color",
+        "mediaGallery": "Metadata Media Gallery ({{count}})",
         "frontCover": "Front Cover & Framing",
         "spine": "Spine Branding",
         "backAndGuides": "Back Cover & Print Marks",
+        "collectorBadges": "Ratings, Edition & Feature Tags",
         "textOverrides": "Metadata & Text Overrides",
         "customArtwork": "Custom Artwork Paths",
         "output": "Persistent Export Folder"
+      },
+      "presets": {
+        "obsidian_collector": "Obsidian Collector",
+        "classic_retail": "Classic Retail",
+        "steelbook_metallic": "SteelBook Metallic",
+        "archival_museum": "Archival Museum",
+        "holo_limited": "Holographic Limited"
+      },
+      "caseColors": {
+        "blurayBlue": "Blu-ray Sapphire Blue",
+        "obsidianBlack": "Obsidian Black",
+        "xboxGreen": "Emerald Green",
+        "crimsonRed": "Collector Crimson",
+        "amberGold": "Archive Amber",
+        "crystalClear": "Crystal Clear"
+      },
+      "finishes": {
+        "glossy": "Glossy Lacquer",
+        "matte": "Archival Matte",
+        "metallic": "Brushed Metallic",
+        "holographic": "Holographic Foil"
+      },
+      "fonts": {
+        "sans": "Modern Sans",
+        "mono": "Technical Mono",
+        "serif": "Editorial Serif",
+        "display": "Bold Display"
+      },
+      "overlays": {
+        "gradient": "Gradient Vignette",
+        "solid_bar": "Solid Spine Bar",
+        "minimal": "Minimal Fade",
+        "none": "None (Clean Art)"
+      },
+      "frames": {
+        "none": "No Border",
+        "thin": "Thin Hairline",
+        "double": "Collector Double Frame",
+        "retro_corner": "Retro Corner Brackets"
+      },
+      "patterns": {
+        "none": "Clean Surface",
+        "grid": "Precision Grid",
+        "scanlines": "CRT Scanlines",
+        "dots": "Halftone Dots"
       },
       "paletteModes": {
         "auto_artwork": "Auto from Artwork",
@@ -524,8 +641,26 @@
         "totalVolumes": "Total Volumes",
         "coverPath": "Cover Image Path (optional)",
         "heroPath": "Hero Banner Path (optional)",
-        "coverZoom": "Cover Zoom ({{val}}x)",
-        "customAccent": "Accent Hex Color"
+        "coverZoom": "Zoom ({{val}}x)",
+        "customAccent": "Accent Hex Color",
+        "finishStyle": "Print & Case Finish",
+        "fontFamily": "Typography Style",
+        "frontStyle": "Front Header Layout",
+        "overlayStyle": "Front Overlay Style",
+        "overlayOpacity": "Overlay Strength ({{val}}%)",
+        "borderFrame": "Cover Border Frame",
+        "backPattern": "Back Cover Texture Pattern",
+        "imageUrlPlaceholder": "Paste image URL (https://...) to download & use",
+        "offsetX": "Horizontal Pan ({{val}} mm)",
+        "offsetY": "Vertical Pan ({{val}} mm)",
+        "rotation": "Rotation ({{val}}°)",
+        "brightness": "Brightness ({{val}}%)",
+        "contrast": "Contrast ({{val}}%)",
+        "saturation": "Saturation ({{val}}%)",
+        "opacity": "Opacity ({{val}}%)",
+        "editionBadge": "Edition Ribbon Badge",
+        "ageRating": "Age / Content Rating",
+        "featureTags": "Feature Tags (comma separated)"
       },
       "toggles": {
         "spineBold": "Bold Spine Title",
@@ -535,6 +670,8 @@
         "showDescription": "Show Synopsis Description",
         "showSpecsTable": "Show Hardware Specs Table",
         "showQrCode": "Show Vector QR Code",
+        "showLogo": "Show Transparent Title Logo",
+        "showScreenshots": "Show Back Cover Screenshots",
         "showBleedAndCropMarks": "3mm Bleed & Crop Marks",
         "showFoldGuides": "Spine Fold Dashed Guides",
         "showCalibrationRuler": "50mm Calibration Ruler"
@@ -546,7 +683,55 @@
         "showInFolder": "Show in Folder",
         "editDesign": "Edit in Studio",
         "duplicateDesign": "Duplicate",
-        "deleteDesign": "Delete"
+        "deleteDesign": "Delete",
+        "undo": "Undo",
+        "redo": "Redo",
+        "importUrl": "Import URL",
+        "harvestGallery": "Harvest All Artwork",
+        "useInSlot": "Assign to Slot",
+        "applyToShelf": "Apply Cover & Hero to Shelf",
+        "shelfShort": "To Shelf"
+      },
+      "galleryFilters": {
+        "all": "All",
+        "cover": "Covers",
+        "hero": "Heroes",
+        "logo": "Logos",
+        "screenshot": "Screenshots",
+        "background": "Backgrounds",
+        "icon": "Icons"
+      },
+      "galleryTargetHint": "Clicking any artwork assigns it to: {{slot}}",
+      "galleryEmpty": "No harvested assets yet. Click \"Harvest All Artwork\" or upload your own file.",
+      "status": {
+        "slotUpdated": "Updated {{slot}} artwork",
+        "appliedToShelf": "Applied studio artwork to the game's ColdShelf record."
+      },
+      "viewer3d": {
+        "angles": {
+          "hero": "Hero Angle",
+          "front": "Front",
+          "spine": "Spine",
+          "back": "Back",
+          "top": "Top"
+        },
+        "lighting": {
+          "studio": "Studio",
+          "warm": "Warm Shelf",
+          "vault": "Cold Vault"
+        },
+        "openCase": "Open Case",
+        "closeCase": "Close Case",
+        "popDisc": "Pop Disc Out",
+        "flipCard": "Flip Card 180°",
+        "foldAngle": "Fold Tray",
+        "sheetView": "Flat A4 Sheet",
+        "appliedOnMedia": "Applied on USB / SD / Disc",
+        "autoRotate": "Turntable",
+        "resetCamera": "Reset Camera",
+        "snapshot": "Snapshot PNG",
+        "webglUnavailable": "Hardware WebGL 3D context is unavailable in this environment; showing physical dimensions summary.",
+        "orbitHint": "Drag to orbit · Scroll to zoom · Right-drag to pan"
       },
       "savedEmpty": "No saved print designs yet. Export or save a box art design to see it here.",
       "designSavedOk": "Design saved to Print Studio catalog.",

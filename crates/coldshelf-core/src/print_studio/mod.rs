@@ -8,8 +8,8 @@ pub mod templates;
 
 pub use model::{
     BoxArtDesign, BoxArtExportRequest, BoxArtExportResult, BoxArtPalette, BoxArtTemplate,
-    CaseTemplate, FrontCoverStyle, PaletteMode, PrintCaseRequest, PrintCaseResult, QrMatrixDto,
-    SavedPrintDesign, SpineAlignment, TemplateGeometry,
+    CaseTemplate, FrontCoverStyle, ImageSlotTransform, PaletteMode, PrintCaseRequest,
+    PrintCaseResult, QrMatrixDto, SavedPrintDesign, SpineAlignment, TemplateGeometry,
 };
 pub use palette::{
     contrast_ratio, ensure_readable_text, extract_palette_from_image, preset_palette,
@@ -84,6 +84,29 @@ pub fn generate_case_pdf(request: &PrintCaseRequest) -> Result<PrintCaseResult> 
             .archive_id
             .clone()
             .unwrap_or_else(|| format!("coldshelf://print/{}", request.title)),
+        cover_transform: ImageSlotTransform::default(),
+        hero_transform: ImageSlotTransform::default(),
+        logo_transform: ImageSlotTransform::default(),
+        show_logo: true,
+        back_bg_image_path: None,
+        back_bg_transform: ImageSlotTransform::default(),
+        screenshot_paths: Vec::new(),
+        screenshot_transforms: Vec::new(),
+        show_screenshots: true,
+        spine_image_path: None,
+        spine_transform: ImageSlotTransform::default(),
+        disc_image_path: None,
+        disc_transform: ImageSlotTransform::default(),
+        font_family: "sans".to_owned(),
+        front_overlay_style: "gradient".to_owned(),
+        front_overlay_opacity: 0.72,
+        age_rating: None,
+        edition_badge: None,
+        feature_tags: Vec::new(),
+        case_plastic_color: "#0b3d91".to_owned(),
+        finish_style: "glossy".to_owned(),
+        border_frame: "none".to_owned(),
+        back_pattern: "none".to_owned(),
     };
 
     let exported = generate_box_art_pdf(&design, &request.output_pdf_path)?;
@@ -141,6 +164,7 @@ mod tests {
     fn box_art_design_json_round_trip_and_turkish_vector_pdfs_across_all_six_templates() {
         let tmp = tempdir().unwrap();
         let cover_path = tmp.path().join("cover.png");
+        let cover_path_for_shots = cover_path.clone();
         let mut img: ImageBuffer<Rgb<u8>, Vec<u8>> = ImageBuffer::new(40, 60);
         for (x, y, px) in img.enumerate_pixels_mut() {
             *px = Rgb([(x * 4) as u8, (y * 3) as u8, 120]);
@@ -156,7 +180,7 @@ mod tests {
             palette: extract_palette_from_image(&cover_path).unwrap(),
             front_style: FrontCoverStyle::HeaderBand,
             cover_image_path: Some(cover_path.clone()),
-            hero_image_path: Some(cover_path),
+            hero_image_path: Some(cover_path.clone()),
             logo_image_path: None,
             cover_zoom: 1.15,
             cover_offset_x: 1.5,
@@ -195,6 +219,41 @@ mod tests {
             original_size_bytes: 8_500_000_000,
             compressed_size_bytes: 5_100_000_000,
             qr_payload: "coldshelf://steam/99999?cat=004".to_owned(),
+            cover_transform: ImageSlotTransform {
+                zoom: 1.15,
+                offset_x: 1.5,
+                offset_y: -1.0,
+                rotation_deg: 5.0,
+                flip_x: false,
+                flip_y: false,
+                fit_mode: "cover".to_owned(),
+                brightness: 1.05,
+                contrast: 1.05,
+                saturation: 1.1,
+                opacity: 1.0,
+            },
+            hero_transform: ImageSlotTransform::default(),
+            logo_transform: ImageSlotTransform::default(),
+            show_logo: true,
+            back_bg_image_path: None,
+            back_bg_transform: ImageSlotTransform::default(),
+            screenshot_paths: vec![cover_path_for_shots],
+            screenshot_transforms: vec![ImageSlotTransform::default()],
+            show_screenshots: true,
+            spine_image_path: None,
+            spine_transform: ImageSlotTransform::default(),
+            disc_image_path: None,
+            disc_transform: ImageSlotTransform::default(),
+            font_family: "sans".to_owned(),
+            front_overlay_style: "gradient".to_owned(),
+            front_overlay_opacity: 0.72,
+            age_rating: Some("PEGI 16".to_owned()),
+            edition_badge: Some("KOLEKSİYON".to_owned()),
+            feature_tags: vec!["BLAKE3".to_owned(), "DRM-FREE".to_owned()],
+            case_plastic_color: "#0b3d91".to_owned(),
+            finish_style: "glossy".to_owned(),
+            border_frame: "double".to_owned(),
+            back_pattern: "grid".to_owned(),
         };
 
         let round_trip: BoxArtDesign =
@@ -212,6 +271,28 @@ mod tests {
         ];
 
         for tpl in all_templates {
+            let geom = template_geometry(tpl);
+            assert!(geom.origin_x_mm >= geom.bleed_mm);
+            assert!(geom.origin_y_mm >= geom.bleed_mm + 4.0);
+            assert!(geom.origin_x_mm + geom.trim_width_mm + geom.bleed_mm <= geom.page_width_mm);
+            assert!(
+                geom.origin_y_mm + geom.trim_height_mm + geom.bleed_mm + 5.5
+                    <= geom.page_height_mm - 5.5 - 2.4
+                    || geom.template == BoxArtTemplate::CdJewel
+                    || geom.template == BoxArtTemplate::StickerSheet
+                    || geom.template == BoxArtTemplate::GameCard
+                    || geom.template == BoxArtTemplate::BlurayCase
+                    || geom.template == BoxArtTemplate::DvdCase
+                    || geom.template == BoxArtTemplate::PapercraftInsert
+            );
+            // Strict non-overlap with bottom-left 50mm calibration ruler (ry = page_height - 5.5, top = page_height - 7.9)
+            let crop_bottom = geom.origin_y_mm + geom.trim_height_mm + geom.bleed_mm + 5.5;
+            assert!(
+                crop_bottom < geom.page_height_mm - 7.9,
+                "Template {tpl:?} bottom crop mark ({crop_bottom}) overlaps calibration ruler top ({})",
+                geom.page_height_mm - 7.9
+            );
+
             let mut d = round_trip.clone();
             d.template = tpl;
             let filename = format_box_art_filename(&d.catalog_number, &d.title, tpl);

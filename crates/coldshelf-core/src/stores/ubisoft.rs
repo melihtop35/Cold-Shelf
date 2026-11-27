@@ -4,8 +4,7 @@ use crate::error::Result;
 use crate::manifest::ArchiveManifest;
 use crate::model::{GameEntry, Platform, StoreKind, StoreManifestFormat, StoreManifestRef};
 use crate::stores::{
-    calculate_dir_size, find_candidate_executable, mounted_fixed_drive_roots, RestorePostAction,
-    StoreAdapter,
+    calculate_dir_size, find_candidate_executable, RestorePostAction, StoreAdapter,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -20,6 +19,7 @@ impl UbisoftAdapter {
         let mut entries = Vec::new();
         #[cfg(target_os = "windows")]
         {
+            use crate::stores::mounted_fixed_drive_roots;
             use winreg::enums::HKEY_LOCAL_MACHINE;
             use winreg::RegKey;
             let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);

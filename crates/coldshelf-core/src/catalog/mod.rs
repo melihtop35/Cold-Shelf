@@ -1,9 +1,17 @@
 //! Local SQLite ColdShelf Catalog tracking archived shelf media and synced cloud ownership.
 
+pub mod shelf_sync;
+
+pub use shelf_sync::{
+    delete_archive_from_storage_with_volumes, delete_shelf_archive_with_volumes,
+    reconcile_shelf_with_mounted_volumes, DeleteShelfArchiveResult, ReconcileShelfResult,
+};
+
 use crate::error::Result;
 use crate::model::{
-    CatalogStats, CoverAspect, GameEntry, GameLibraryStatus, GameRichMetadata, OwnedCloudGame,
-    Platform, ShelfArchiveRecord, StoreKind, UnifiedGameEntry, CURRENT_METADATA_SCHEMA_VERSION,
+    CatalogStats, CoverAspect, GameEntry, GameLibraryStatus, GameRichMetadata, MediaAssetOption,
+    OwnedCloudGame, Platform, ShelfArchiveRecord, StoreKind, UnifiedGameEntry,
+    CURRENT_METADATA_SCHEMA_VERSION,
 };
 use crate::print_studio::{BoxArtTemplate, SavedPrintDesign};
 use chrono::{DateTime, Utc};
@@ -39,6 +47,32 @@ fn str_to_platform(s: &str) -> Platform {
     } else {
         Platform::Windows
     }
+}
+
+fn row_to_shelf_archive(row: &rusqlite::Row<'_>) -> rusqlite::Result<ShelfArchiveRecord> {
+    let store_s: String = row.get(1)?;
+    let orig: i64 = row.get(8)?;
+    let comp: i64 = row.get(9)?;
+    let ts_s: String = row.get(11)?;
+    let archived_at = DateTime::parse_from_rfc3339(&ts_s)
+        .map(|dt| dt.with_timezone(&Utc))
+        .unwrap_or_else(|_| Utc::now());
+    Ok(ShelfArchiveRecord {
+        archive_id: row.get(0)?,
+        store: str_to_store(&store_s),
+        store_app_id: row.get(2)?,
+        title: row.get(3)?,
+        build_version: row.get(4)?,
+        media_label: row.get(5)?,
+        shelf_id: row.get(6)?,
+        volume_count: row.get(7)?,
+        original_size_bytes: orig.max(0) as u64,
+        compressed_size_bytes: comp.max(0) as u64,
+        archive_path: row.get(10)?,
+        archived_at,
+        vault_id: row.get(12)?,
+        vault_label: row.get(13)?,
+    })
 }
 
 impl ColdShelfCatalog {
@@ -131,6 +165,10 @@ impl ColdShelfCatalog {
         let _ = conn.execute("ALTER TABLE game_metadata ADD COLUMN cover_aspect TEXT", []);
         let _ = conn.execute("ALTER TABLE game_metadata ADD COLUMN cover_width INTEGER", []);
         let _ = conn.execute("ALTER TABLE game_metadata ADD COLUMN cover_height INTEGER", []);
+        let _ = conn.execute(
+            "ALTER TABLE game_metadata ADD COLUMN gallery_assets_json TEXT NOT NULL DEFAULT '[]'",
+            [],
+        );
         // Invalidate stale unlocked metadata from older schema versions so mis-matched covers re-resolve cleanly.
         conn.execute(
             "DELETE FROM game_metadata WHERE user_locked = 0 AND schema_version < ?1",
@@ -182,37 +220,79 @@ impl ColdShelfCatalog {
                     archive_path, archived_at, vault_id, vault_label
              FROM shelf_archives ORDER BY archived_at DESC",
         )?;
-        let rows = stmt.query_map([], |row| {
-            let store_s: String = row.get(1)?;
-            let orig: i64 = row.get(8)?;
-            let comp: i64 = row.get(9)?;
-            let ts_s: String = row.get(11)?;
-            let archived_at = DateTime::parse_from_rfc3339(&ts_s)
-                .map(|dt| dt.with_timezone(&Utc))
-                .unwrap_or_else(|_| Utc::now());
-            Ok(ShelfArchiveRecord {
-                archive_id: row.get(0)?,
-                store: str_to_store(&store_s),
-                store_app_id: row.get(2)?,
-                title: row.get(3)?,
-                build_version: row.get(4)?,
-                media_label: row.get(5)?,
-                shelf_id: row.get(6)?,
-                volume_count: row.get(7)?,
-                original_size_bytes: orig.max(0) as u64,
-                compressed_size_bytes: comp.max(0) as u64,
-                archive_path: row.get(10)?,
-                archived_at,
-                vault_id: row.get(12)?,
-                vault_label: row.get(13)?,
-            })
-        })?;
+        let rows = stmt.query_map([], row_to_shelf_archive)?;
 
         let mut list = Vec::new();
         for r in rows {
             list.push(r?);
         }
         Ok(list)
+    }
+
+    /// Retrieves a single archived shelf record by `archive_id`.
+    pub fn get_shelf_archive(&self, archive_id: &str) -> Result<Option<ShelfArchiveRecord>> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT archive_id, store, store_app_id, title, build_version, media_label,
+                        shelf_id, volume_count, original_size_bytes, compressed_size_bytes,
+                        archive_path, archived_at, vault_id, vault_label
+                 FROM shelf_archives WHERE archive_id = ?1",
+                params![archive_id],
+                row_to_shelf_archive,
+            )
+            .optional()?;
+        Ok(row)
+    }
+
+    /// Removes a single archive record from the physical shelf catalog by `archive_id`.
+    pub fn delete_shelf_archive(&self, archive_id: &str) -> Result<bool> {
+        let removed = self.conn.execute(
+            "DELETE FROM shelf_archives WHERE archive_id = ?1",
+            params![archive_id],
+        )?;
+        Ok(removed > 0)
+    }
+
+    /// Removes multiple archive records in a single SQLite transaction.
+    pub fn delete_shelf_archives_by_ids(&self, archive_ids: &[String]) -> Result<usize> {
+        if archive_ids.is_empty() {
+            return Ok(0);
+        }
+        self.conn.execute_batch("BEGIN IMMEDIATE TRANSACTION")?;
+        let mut total_removed = 0usize;
+        let run: Result<()> = (|| {
+            let mut stmt = self
+                .conn
+                .prepare("DELETE FROM shelf_archives WHERE archive_id = ?1")?;
+            for id in archive_ids {
+                total_removed += stmt.execute(params![id])?;
+            }
+            Ok(())
+        })();
+        match run {
+            Ok(()) => {
+                self.conn.execute_batch("COMMIT")?;
+                Ok(total_removed)
+            }
+            Err(err) => {
+                let _ = self.conn.execute_batch("ROLLBACK");
+                Err(err)
+            }
+        }
+    }
+
+    /// Removes any shelf records whose `archive_path` matches `archive_path` (normalized across separators/case).
+    pub fn delete_shelf_archives_by_path(&self, archive_path: &str) -> Result<Vec<String>> {
+        let target = shelf_sync::normalize_path_cmp(Path::new(archive_path));
+        let matching_ids: Vec<String> = self
+            .list_shelf_archives()?
+            .into_iter()
+            .filter(|rec| shelf_sync::normalize_path_cmp(Path::new(&rec.archive_path)) == target)
+            .map(|rec| rec.archive_id)
+            .collect();
+        self.delete_shelf_archives_by_ids(&matching_ids)?;
+        Ok(matching_ids)
     }
 
     /// Replaces cached owned titles for a specific store account.
@@ -319,6 +399,8 @@ impl ColdShelfCatalog {
 
         let genres_json =
             serde_json::to_string(&meta.genres).unwrap_or_else(|_| "[]".to_owned());
+        let gallery_assets_json =
+            serde_json::to_string(&meta.gallery_assets).unwrap_or_else(|_| "[]".to_owned());
         let schema_version = if meta.schema_version == 0 {
             CURRENT_METADATA_SCHEMA_VERSION
         } else {
@@ -330,9 +412,9 @@ impl ColdShelfCatalog {
             "INSERT INTO game_metadata (
                 game_key, title, description, developer, publisher, franchise, canonical_id, release_year,
                 genres_json, cover_path, cover_aspect, cover_width, cover_height,
-                hero_path, logo_path, icon_path, source,
+                hero_path, logo_path, icon_path, gallery_assets_json, source,
                 match_confidence, schema_version, user_locked, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)
              ON CONFLICT(game_key) DO UPDATE SET
                 title = excluded.title,
                 description = CASE
@@ -392,6 +474,10 @@ impl ColdShelfCatalog {
                     WHEN excluded.user_locked = 1 OR excluded.schema_version > game_metadata.schema_version THEN excluded.icon_path
                     ELSE COALESCE(excluded.icon_path, game_metadata.icon_path)
                 END,
+                gallery_assets_json = CASE
+                    WHEN excluded.gallery_assets_json != '[]' THEN excluded.gallery_assets_json
+                    ELSE game_metadata.gallery_assets_json
+                END,
                 source = excluded.source,
                 match_confidence = excluded.match_confidence,
                 schema_version = excluded.schema_version,
@@ -422,6 +508,7 @@ impl ColdShelfCatalog {
                 meta.icon_path
                     .as_ref()
                     .map(|p| p.to_string_lossy().into_owned()),
+                gallery_assets_json,
                 meta.source,
                 meta.match_confidence,
                 schema_version,
@@ -442,10 +529,15 @@ impl ColdShelfCatalog {
         let hero_s: Option<String> = row.get(13)?;
         let logo_s: Option<String> = row.get(14)?;
         let icon_s: Option<String> = row.get(15)?;
-        let match_confidence: Option<f64> = row.get(17)?;
-        let schema_version: u32 = row.get::<_, Option<u32>>(18)?.unwrap_or(1);
-        let user_locked: bool = row.get::<_, Option<i64>>(19)?.unwrap_or(0) != 0;
-        let ts_s: String = row.get(20)?;
+        let gallery_raw: Option<String> = row.get(16)?;
+        let gallery_assets: Vec<MediaAssetOption> = gallery_raw
+            .as_deref()
+            .and_then(|s| serde_json::from_str(s).ok())
+            .unwrap_or_default();
+        let match_confidence: Option<f64> = row.get(18)?;
+        let schema_version: u32 = row.get::<_, Option<u32>>(19)?.unwrap_or(1);
+        let user_locked: bool = row.get::<_, Option<i64>>(20)?.unwrap_or(0) != 0;
+        let ts_s: String = row.get(21)?;
         let updated_at = DateTime::parse_from_rfc3339(&ts_s)
             .map(|dt| dt.with_timezone(&Utc))
             .unwrap_or_else(|_| Utc::now());
@@ -467,7 +559,8 @@ impl ColdShelfCatalog {
             hero_path: hero_s.map(PathBuf::from),
             logo_path: logo_s.map(PathBuf::from),
             icon_path: icon_s.map(PathBuf::from),
-            source: row.get(16)?,
+            gallery_assets,
+            source: row.get(17)?,
             match_confidence,
             user_locked,
             schema_version,
@@ -480,7 +573,7 @@ impl ColdShelfCatalog {
         let mut stmt = self.conn.prepare(
             "SELECT game_key, title, description, developer, publisher, franchise, canonical_id, release_year,
                     genres_json, cover_path, cover_aspect, cover_width, cover_height,
-                    hero_path, logo_path, icon_path, source,
+                    hero_path, logo_path, icon_path, gallery_assets_json, source,
                     match_confidence, schema_version, user_locked, updated_at
              FROM game_metadata WHERE game_key = ?1",
         )?;
@@ -495,7 +588,7 @@ impl ColdShelfCatalog {
         let mut stmt = self.conn.prepare(
             "SELECT game_key, title, description, developer, publisher, franchise, canonical_id, release_year,
                     genres_json, cover_path, cover_aspect, cover_width, cover_height,
-                    hero_path, logo_path, icon_path, source,
+                    hero_path, logo_path, icon_path, gallery_assets_json, source,
                     match_confidence, schema_version, user_locked, updated_at
              FROM game_metadata",
         )?;
@@ -907,6 +1000,16 @@ mod tests {
             hero_path: Some(PathBuf::from("cache/hero.jpg")),
             logo_path: Some(PathBuf::from("cache/logo.png")),
             icon_path: None,
+            gallery_assets: vec![MediaAssetOption {
+                id: "steam-ss-1".to_owned(),
+                kind: crate::model::MediaAssetKind::Screenshot,
+                provider: "steam".to_owned(),
+                label: "Screenshot 1".to_owned(),
+                url: Some("https://cdn.example/ss1.jpg".to_owned()),
+                local_path: None,
+                width: Some(1920),
+                height: Some(1080),
+            }],
             source: "steam_keyless".to_owned(),
             match_confidence: Some(1.0),
             user_locked: false,
@@ -918,6 +1021,8 @@ mod tests {
         let fetched = catalog.get_game_metadata("steam:620").unwrap().unwrap();
         assert_eq!(fetched.developer.as_deref(), Some("Valve"));
         assert_eq!(fetched.genres, vec!["Action", "Puzzle"]);
+        assert_eq!(fetched.gallery_assets.len(), 1);
+        assert_eq!(fetched.gallery_assets[0].id, "steam-ss-1");
 
         let installed = vec![GameEntry {
             title: "Portal 2".to_owned(),
@@ -1002,6 +1107,7 @@ mod tests {
                     hero_path: None,
                     logo_path: None,
                     icon_path: None,
+                    gallery_assets: vec![],
                     source: "steam_keyless".to_owned(),
                     match_confidence: Some(0.4),
                     user_locked: false,
@@ -1027,6 +1133,7 @@ mod tests {
                     hero_path: None,
                     logo_path: None,
                     icon_path: None,
+                    gallery_assets: vec![],
                     source: "user_locked:steam".to_owned(),
                     match_confidence: Some(1.0),
                     user_locked: true,

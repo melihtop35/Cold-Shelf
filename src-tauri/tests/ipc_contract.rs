@@ -2,6 +2,7 @@ use chrono::Utc;
 use coldshelf_app_lib::auth_webview::AccountAuthEventPayload;
 use coldshelf_app_lib::commands::archive::ArchiveJobRequest;
 use coldshelf_app_lib::commands::library::MetadataUpdatedPayload;
+use coldshelf_app_lib::commands::media::CachedMediaAssetDto;
 use coldshelf_app_lib::commands::restore::{ExtraPreviewDto, RestoreJobRequest};
 use coldshelf_app_lib::commands::vault::VaultArchiveJobRequest;
 use coldshelf_app_lib::commands::{AppInfo, JobProgressPayload, VolumeSwapRequiredPayload};
@@ -10,17 +11,18 @@ use coldshelf_core::{
     AccountSyncProgress, ArchiveManifest, ArchiveManifestSummary, ArchiveSummary, ArtworkBundle,
     BestFitRecommendation, BoxArtDesign, BoxArtExportRequest, BoxArtExportResult, BoxArtPalette,
     BoxArtTemplate, BundleScenario, BundleScenarioKind, CaseTemplate, CatalogStats, ChunkEntry,
-    ClassifiedStorageVolume, CoverAspect, DeviceCandidateEvaluation, ExtraFileEntry,
-    FrontCoverStyle, GameEntry, GameLibraryStatus, GameMetadata, GameRichMetadata,
-    GroupedGameEntry, LinkedAccountInfo, ManualGameSpec, MediaAdvisorReport, MediaPreset,
-    MediaRecommendation, MetadataSearchCandidate, OAuthConfigUrls, OsDriveType, PackResult,
-    PaletteMode, PartitionClass, PlannedGameItem, Platform, PrintCaseRequest, PrintCaseResult,
-    QrMatrixDto, RestorePostAction, RestoreResult, SavedPrintDesign, ShelfArchiveRecord,
-    ShelfHealthReport, ShelfHealthStatus, ShelfRepairReport, SpineAlignment, StoreBadgeInfo,
-    StorageBusType, StorageEligibility, StoreCopyStatus, StoreKind, StoreManifestFormat,
-    StoreManifestRef, SyncBackPlan, SyncBackResult, TemplateGeometry, UnifiedGameEntry,
-    VaultBundlePlan, VaultGameSummary, VaultPackResult, VaultSummary, VerifyReport, VolumeInfo,
-    CURRENT_METADATA_SCHEMA_VERSION,
+    ClassifiedStorageVolume, CoverAspect, DeleteShelfArchiveResult, DeviceCandidateEvaluation,
+    ExtraFileEntry, FrontCoverStyle, GameEntry, GameLibraryStatus, GameMetadata, GameRichMetadata,
+    GroupedGameEntry, ImageSlotTransform, LinkedAccountInfo, ManualGameSpec, MediaAdvisorReport,
+    MediaAssetKind, MediaAssetOption, MediaPreset, MediaRecommendation, MetadataSearchCandidate,
+    OAuthConfigUrls, OsDriveType, PackResult, PaletteMode, PartitionClass, PlannedGameItem,
+    Platform, PrintCaseRequest, PrintCaseResult, QrMatrixDto, ReconcileShelfResult,
+    RestorePostAction, RestoreResult, RestoreTargetCandidate, RestoreTargetSuggestion,
+    SavedPrintDesign, ShelfArchiveRecord, ShelfHealthReport, ShelfHealthStatus,
+    ShelfRepairReport, SpineAlignment, StoreBadgeInfo, StorageBusType, StorageEligibility,
+    StoreCopyStatus, StoreKind, StoreManifestFormat, StoreManifestRef, SyncBackPlan,
+    SyncBackResult, TemplateGeometry, UnifiedGameEntry, VaultBundlePlan, VaultGameSummary,
+    VaultPackResult, VaultSummary, VerifyReport, VolumeInfo, CURRENT_METADATA_SCHEMA_VERSION,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -52,6 +54,9 @@ fn render_ipc_ts_file() -> String {
         GameEntry::decl(),
         ShelfArchiveRecord::decl(),
         GameLibraryStatus::decl(),
+        MediaAssetKind::decl(),
+        MediaAssetOption::decl(),
+        CachedMediaAssetDto::decl(),
         GameRichMetadata::decl(),
         MetadataSearchCandidate::decl(),
         MetadataUpdatedPayload::decl(),
@@ -81,6 +86,8 @@ fn render_ipc_ts_file() -> String {
         VerifyReport::decl(),
         RestorePostAction::decl(),
         RestoreResult::decl(),
+        RestoreTargetCandidate::decl(),
+        RestoreTargetSuggestion::decl(),
         PackResult::decl(),
         JobProgressPayload::decl(),
         VolumeSwapRequiredPayload::decl(),
@@ -95,6 +102,7 @@ fn render_ipc_ts_file() -> String {
         SpineAlignment::decl(),
         BoxArtPalette::decl(),
         TemplateGeometry::decl(),
+        ImageSlotTransform::decl(),
         BoxArtDesign::decl(),
         BoxArtExportRequest::decl(),
         BoxArtExportResult::decl(),
@@ -106,6 +114,8 @@ fn render_ipc_ts_file() -> String {
         SyncBackResult::decl(),
         ShelfHealthReport::decl(),
         ShelfRepairReport::decl(),
+        DeleteShelfArchiveResult::decl(),
+        ReconcileShelfResult::decl(),
     ];
 
     let mut out = String::from(
@@ -352,6 +362,7 @@ fn serde_json_contract_round_trip_matches_camel_case_and_manifest_schemas() {
         hero_path: None,
         logo_path: None,
         icon_path: None,
+        gallery_assets: vec![],
         source: "local".to_owned(),
         match_confidence: Some(1.0),
         user_locked: false,

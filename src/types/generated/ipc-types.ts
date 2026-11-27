@@ -47,9 +47,15 @@ export type ShelfArchiveRecord = { archiveId: string, store: StoreKind, storeApp
 
 export type GameLibraryStatus = { installed: boolean, archivedOnShelf: boolean, ownedCloudOnly: boolean, };
 
-export type GameRichMetadata = { gameKey: string, title: string, description: string | null, developer: string | null, publisher: string | null, franchise?: string | null, canonicalId?: string | null, releaseYear: string | null, genres: Array<string>, coverPath: string | null, coverAspect?: CoverAspect | null, coverWidth?: number | null, coverHeight?: number | null, heroPath: string | null, logoPath: string | null, iconPath: string | null, source: string, matchConfidence?: number | null, userLocked: boolean, schemaVersion: number, updatedAt: string, };
+export type MediaAssetKind = "cover" | "hero" | "logo" | "screenshot" | "background" | "icon";
 
-export type MetadataSearchCandidate = { provider: string, providerId: string, title: string, releaseYear: string | null, developer: string | null, publisher: string | null, description: string | null, genres: Array<string>, coverUrl: string | null, previewUrl?: string | null, heroUrl: string | null, logoUrl: string | null, confidence: number, };
+export type MediaAssetOption = { id: string, kind: MediaAssetKind, provider: string, label: string, url?: string | null, localPath?: string | null, width?: number | null, height?: number | null, };
+
+export type CachedMediaAssetDto = { localPath: string, dataUrl: string, };
+
+export type GameRichMetadata = { gameKey: string, title: string, description: string | null, developer: string | null, publisher: string | null, franchise?: string | null, canonicalId?: string | null, releaseYear: string | null, genres: Array<string>, coverPath: string | null, coverAspect?: CoverAspect | null, coverWidth?: number | null, coverHeight?: number | null, heroPath: string | null, logoPath: string | null, iconPath: string | null, galleryAssets: Array<MediaAssetOption>, source: string, matchConfidence?: number | null, userLocked: boolean, schemaVersion: number, updatedAt: string, };
+
+export type MetadataSearchCandidate = { provider: string, providerId: string, title: string, releaseYear: string | null, developer: string | null, publisher: string | null, description: string | null, genres: Array<string>, coverUrl: string | null, previewUrl?: string | null, heroUrl: string | null, logoUrl: string | null, extraAssets: Array<MediaAssetOption>, confidence: number, };
 
 export type MetadataUpdatedPayload = { gameKey: string, metadata: GameRichMetadata, completed: number, total: number, };
 
@@ -105,6 +111,10 @@ export type RestorePostAction = { message: string, launchUri: string | null, };
 
 export type RestoreResult = { archiveId: string, gameTitle: string, destinationDir: string, restoredFiles: number, postAction: RestorePostAction | null, };
 
+export type RestoreTargetCandidate = { libraryRoot: string, suggestedGameDir: string, source: string, exists: boolean, freeBytes: number, isRecommended: boolean, };
+
+export type RestoreTargetSuggestion = { store: StoreKind, gameFolderName: string, recommendedDir: string, candidates: Array<RestoreTargetCandidate>, reason: string, };
+
 export type PackResult = { archiveId: string, outputPaths: Array<string>, volumeCount: number, originalSizeBytes: number, compressedSizeBytes: number, fileCount: number, streamBlake3: string, manifest: ArchiveManifest, };
 
 export type JobProgressPayload = { jobId: string, phase: string, currentFile: string, bytesProcessed: number, totalBytes: number, bytesPerSec: number, etaSeconds: number | null, currentVolume: number, totalVolumes: number, };
@@ -133,7 +143,9 @@ export type BoxArtPalette = { surface: string, surfaceAlt: string, accent: strin
 
 export type TemplateGeometry = { template: BoxArtTemplate, pageWidthMm: number, pageHeightMm: number, trimWidthMm: number, trimHeightMm: number, bleedMm: number, spineWidthMm: number, frontWidthMm: number, backWidthMm: number, originXMm: number, originYMm: number, landscape: boolean, };
 
-export type BoxArtDesign = { schemaVersion: number, designId: string | null, gameKey: string, template: BoxArtTemplate, paletteMode: PaletteMode, palette: BoxArtPalette, frontStyle: FrontCoverStyle, coverImagePath: string | null, heroImagePath: string | null, logoImagePath: string | null, coverZoom: number, coverOffsetX: number, coverOffsetY: number, heroZoom: number, heroOffsetX: number, heroOffsetY: number, spineAlignment: SpineAlignment, spineTitleBold: boolean, showCatalogNumber: boolean, showStoreBadge: boolean, showHeroStrip: boolean, showDescription: boolean, showSpecsTable: boolean, showQrCode: boolean, showBleedAndCropMarks: boolean, showFoldGuides: boolean, showCalibrationRuler: boolean, title: string, subtitle: string | null, store: StoreKind, catalogNumber: string, developer: string | null, publisher: string | null, releaseYear: string | null, genres: Array<string>, description: string | null, buildVersion: string, archiveId: string | null, mediaLabel: string | null, volumeIndex: number, totalVolumes: number, originalSizeBytes: number, compressedSizeBytes: number, qrPayload: string, };
+export type ImageSlotTransform = { zoom: number, offsetX: number, offsetY: number, rotationDeg: number, flipX: boolean, flipY: boolean, fitMode: string, brightness: number, contrast: number, saturation: number, opacity: number, };
+
+export type BoxArtDesign = { schemaVersion: number, designId: string | null, gameKey: string, template: BoxArtTemplate, paletteMode: PaletteMode, palette: BoxArtPalette, frontStyle: FrontCoverStyle, coverImagePath: string | null, heroImagePath: string | null, logoImagePath: string | null, coverZoom: number, coverOffsetX: number, coverOffsetY: number, heroZoom: number, heroOffsetX: number, heroOffsetY: number, spineAlignment: SpineAlignment, spineTitleBold: boolean, showCatalogNumber: boolean, showStoreBadge: boolean, showHeroStrip: boolean, showDescription: boolean, showSpecsTable: boolean, showQrCode: boolean, showBleedAndCropMarks: boolean, showFoldGuides: boolean, showCalibrationRuler: boolean, title: string, subtitle: string | null, store: StoreKind, catalogNumber: string, developer: string | null, publisher: string | null, releaseYear: string | null, genres: Array<string>, description: string | null, buildVersion: string, archiveId: string | null, mediaLabel: string | null, volumeIndex: number, totalVolumes: number, originalSizeBytes: number, compressedSizeBytes: number, qrPayload: string, coverTransform: ImageSlotTransform, heroTransform: ImageSlotTransform, logoTransform: ImageSlotTransform, showLogo: boolean, backBgImagePath: string | null, backBgTransform: ImageSlotTransform, screenshotPaths: Array<string>, screenshotTransforms: Array<ImageSlotTransform>, showScreenshots: boolean, spineImagePath: string | null, spineTransform: ImageSlotTransform, discImagePath: string | null, discTransform: ImageSlotTransform, fontFamily: string, frontOverlayStyle: string, frontOverlayOpacity: number, ageRating: string | null, editionBadge: string | null, featureTags: Array<string>, casePlasticColor: string, finishStyle: string, borderFrame: string, backPattern: string, };
 
 export type BoxArtExportRequest = { design: BoxArtDesign, outputPdfPath: string | null, outputDir: string | null, };
 
@@ -154,6 +166,10 @@ export type SyncBackResult = { archiveId: string, archiveVol1Dir: string, addedC
 export type ShelfHealthReport = { volumeDir: string, status: ShelfHealthStatus, redundancyPct: number, totalDataShards: number, totalParityShards: number, damagedDataShards: number[], damagedParityShards: number[], damagedFiles: Array<string>, message: string, };
 
 export type ShelfRepairReport = { volumeDir: string, repaired: boolean, repairedDataShards: number, repairedParityShards: number, finalStatus: ShelfHealthStatus, message: string, };
+
+export type DeleteShelfArchiveResult = { archiveId: string, removedFromCatalog: boolean, deletedFromStorage: boolean, storageWasOffline: boolean, deletedPaths: Array<string>, updatedVault: boolean, };
+
+export type ReconcileShelfResult = { prunedArchiveIds: Array<string>, prunedTitles: Array<string>, };
 
 export type JobProgressEvent = JobProgressPayload;
 export type VolumeSwapEvent = VolumeSwapRequiredPayload;

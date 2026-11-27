@@ -1,12 +1,13 @@
 use super::{
-    JobErrorPayload, JobFinishedPayload, JobStartedDto, TauriProgressReporter,
-    VolumeSwapRequiredPayload,
+    scan_config_from_settings, JobErrorPayload, JobFinishedPayload, JobStartedDto,
+    TauriProgressReporter, VolumeSwapRequiredPayload,
 };
 use crate::state::AppState;
 use coldshelf_core::{
-    encode_base64, list_archive_extras, read_archive_extra_bytes, restore_archive,
-    verify_archive, ColdShelfError, ExtraFileEntry, RestoreJobOptions, RestoreResult,
-    SiblingOnlyVolumeProvider, VerifyReport, VolumeProvider,
+    encode_base64, list_archive_extras, read_archive_extra_bytes, resolve_store_restore_targets,
+    restore_archive, verify_archive, ColdShelfError, ExtraFileEntry, RestoreJobOptions,
+    RestoreResult, RestoreTargetSuggestion, SiblingOnlyVolumeProvider, StoreKind, VerifyReport,
+    VolumeProvider,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -200,4 +201,31 @@ pub async fn read_archive_extra_preview_cmd(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn resolve_restore_target_cmd(
+    state: State<'_, AppState>,
+    store: StoreKind,
+    original_install_dir: String,
+    game_title: String,
+    required_bytes: Option<u64>,
+) -> Result<RestoreTargetSuggestion, String> {
+    let settings = state
+        .settings
+        .lock()
+        .map(|s| s.clone())
+        .map_err(|e| e.to_string())?;
+    let cfg = scan_config_from_settings(&settings);
+    tauri::async_runtime::spawn_blocking(move || {
+        resolve_store_restore_targets(
+            store,
+            &original_install_dir,
+            &game_title,
+            required_bytes,
+            &cfg,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())
 }

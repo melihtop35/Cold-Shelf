@@ -1,16 +1,27 @@
 use crate::state::AppState;
 use chrono::Utc;
 use coldshelf_core::{
-    default_print_output_dir, encode_base64, extract_palette_from_image, fetch_game_artwork,
-    format_box_art_filename, generate_box_art_pdf, generate_case_pdf, generate_qr_matrix,
-    has_steamgriddb_api_key, metadata_game_key, resolve_game_metadata, save_steamgriddb_api_key,
-    ArtworkBundle, BoxArtDesign, BoxArtExportRequest, BoxArtExportResult, BoxArtPalette,
-    ColdShelfCatalog, MetadataResolveInput, PrintCaseRequest, PrintCaseResult, QrMatrixDto,
-    SavedPrintDesign, StoreKind,
+    cache_remote_media_asset, decode_base64, default_print_output_dir, encode_base64,
+    extract_palette_from_image, fetch_game_artwork, format_box_art_filename, generate_box_art_pdf,
+    generate_case_pdf, generate_qr_matrix, harvest_game_media_gallery, has_steamgriddb_api_key,
+    inspect_image_dimensions_path, metadata_game_key, resolve_game_metadata,
+    save_steamgriddb_api_key, save_uploaded_media_asset, ArtworkBundle, BoxArtDesign,
+    BoxArtExportRequest, BoxArtExportResult, BoxArtPalette, ColdShelfCatalog, CoverAspect,
+    GameRichMetadata, MediaAssetOption, MetadataResolveInput, PrintCaseRequest, PrintCaseResult,
+    QrMatrixDto, SavedPrintDesign, StoreKind,
 };
+use serde::Serialize;
 use std::path::PathBuf;
 use tauri::State;
 use uuid::Uuid;
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CachedMediaAssetDto {
+    pub local_path: PathBuf,
+    pub data_url: String,
+}
 
 #[tauri::command]
 pub async fn save_steamgriddb_key(api_key: String) -> Result<bool, String> {
@@ -292,7 +303,7 @@ pub async fn open_path_in_os_cmd(path: PathBuf) -> Result<(), String> {
                 .arg(&path)
                 .spawn()
                 .map_err(|e| format!("Failed to open path: {e}"))?;
-            return Ok(());
+            Ok(())
         }
         #[cfg(all(unix, not(target_os = "macos")))]
         {
@@ -328,7 +339,7 @@ pub async fn reveal_path_in_folder_cmd(path: PathBuf) -> Result<(), String> {
                 .args(["-R", &path.to_string_lossy()])
                 .spawn()
                 .map_err(|e| format!("Failed to reveal file in Finder: {e}"))?;
-            return Ok(());
+            Ok(())
         }
         #[cfg(all(unix, not(target_os = "macos")))]
         {
@@ -371,6 +382,204 @@ pub async fn read_local_image_data_url_cmd(path: PathBuf) -> Result<Option<Strin
             "data:{mime};base64,{}",
             encode_base64(&bytes)
         )))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn encode_local_image_data_url(path: &std::path::Path) -> Result<String, String> {
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    let mime = match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        _ => "image/png",
+    };
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    Ok(format!("data:{mime};base64,{}", encode_base64(&bytes)))
+}
+
+#[tauri::command]
+pub async fn fetch_game_media_gallery_cmd(
+    state: State<'_, AppState>,
+    title: String,
+    store: StoreKind,
+    store_app_id: String,
+    install_path: Option<PathBuf>,
+) -> Result<Vec<MediaAssetOption>, String> {
+    let catalog_path = state.catalog_path.clone();
+    let cache_dir = state.cache_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let key = metadata_game_key(store, &store_app_id);
+        let catalog = ColdShelfCatalog::open(&catalog_path).ok();
+        let existing = catalog
+            .as_ref()
+            .and_then(|c| c.get_game_metadata(&key).ok().flatten());
+        let input = MetadataResolveInput {
+            title: title.clone(),
+            store,
+            store_app_id,
+            install_path,
+        };
+        let gallery =
+            harvest_game_media_gallery(&input, &cache_dir, existing.as_ref()).map_err(|e| e.to_string())?;
+
+        if let Some(cat) = catalog.as_ref() {
+            let mut updated = existing.unwrap_or_else(|| GameRichMetadata {
+                game_key: key,
+                title,
+                description: None,
+                developer: None,
+                publisher: None,
+                franchise: None,
+                canonical_id: None,
+                release_year: None,
+                genres: Vec::new(),
+                cover_path: None,
+                cover_aspect: None,
+                cover_width: None,
+                cover_height: None,
+                hero_path: None,
+                logo_path: None,
+                icon_path: None,
+                gallery_assets: Vec::new(),
+                source: "gallery_harvest".to_owned(),
+                match_confidence: None,
+                user_locked: false,
+                schema_version: coldshelf_core::CURRENT_METADATA_SCHEMA_VERSION,
+                updated_at: Utc::now(),
+            });
+            updated.gallery_assets = gallery.clone();
+            updated.updated_at = Utc::now();
+            let _ = cat.upsert_game_metadata(&updated);
+        }
+
+        Ok(gallery)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn cache_remote_media_asset_cmd(
+    state: State<'_, AppState>,
+    game_key: String,
+    url: String,
+    slot_hint: String,
+) -> Result<CachedMediaAssetDto, String> {
+    let cache_dir = state.cache_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let local_path = cache_remote_media_asset(&game_key, &url, &slot_hint, &cache_dir)
+            .map_err(|e| e.to_string())?;
+        let data_url = encode_local_image_data_url(&local_path)?;
+        Ok(CachedMediaAssetDto {
+            local_path,
+            data_url,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn save_uploaded_media_asset_cmd(
+    state: State<'_, AppState>,
+    game_key: String,
+    file_name: String,
+    base64_data: String,
+) -> Result<CachedMediaAssetDto, String> {
+    let cache_dir = state.cache_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = decode_base64(&base64_data).map_err(|e| e.to_string())?;
+        let local_path = save_uploaded_media_asset(&game_key, &file_name, &bytes, &cache_dir)
+            .map_err(|e| e.to_string())?;
+        let data_url = encode_local_image_data_url(&local_path)?;
+        Ok(CachedMediaAssetDto {
+            local_path,
+            data_url,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn set_game_artwork_slot_cmd(
+    state: State<'_, AppState>,
+    game_key: String,
+    slot: String,
+    local_path: PathBuf,
+) -> Result<GameRichMetadata, String> {
+    let catalog_path = state.catalog_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if !local_path.is_file() {
+            return Err(format!("Artwork file not found: {}", local_path.display()));
+        }
+        let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        let mut meta = catalog
+            .get_game_metadata(&game_key)
+            .map_err(|e| e.to_string())?
+            .unwrap_or_else(|| GameRichMetadata {
+                game_key: game_key.clone(),
+                title: game_key.clone(),
+                description: None,
+                developer: None,
+                publisher: None,
+                franchise: None,
+                canonical_id: None,
+                release_year: None,
+                genres: Vec::new(),
+                cover_path: None,
+                cover_aspect: None,
+                cover_width: None,
+                cover_height: None,
+                hero_path: None,
+                logo_path: None,
+                icon_path: None,
+                gallery_assets: Vec::new(),
+                source: "user_custom_artwork".to_owned(),
+                match_confidence: Some(1.0),
+                user_locked: true,
+                schema_version: coldshelf_core::CURRENT_METADATA_SCHEMA_VERSION,
+                updated_at: Utc::now(),
+            });
+
+        match slot.as_str() {
+            "cover" => {
+                meta.cover_path = Some(local_path.clone());
+                if let Some((w, h)) = inspect_image_dimensions_path(&local_path) {
+                    meta.cover_width = Some(w);
+                    meta.cover_height = Some(h);
+                    let ratio = (w as f64) / (h as f64);
+                    meta.cover_aspect = Some(if h > w && ratio <= 0.88 {
+                        CoverAspect::Portrait
+                    } else if ratio <= 1.15 {
+                        if h > w {
+                            CoverAspect::Portrait
+                        } else {
+                            CoverAspect::Square
+                        }
+                    } else {
+                        CoverAspect::Landscape
+                    });
+                }
+            }
+            "hero" => meta.hero_path = Some(local_path),
+            "logo" => meta.logo_path = Some(local_path),
+            "icon" => meta.icon_path = Some(local_path),
+            other => return Err(format!("Unsupported artwork slot '{other}'")),
+        }
+        meta.user_locked = true;
+        meta.updated_at = Utc::now();
+        catalog
+            .upsert_game_metadata(&meta)
+            .map_err(|e| e.to_string())?;
+        Ok(meta)
     })
     .await
     .map_err(|e| e.to_string())?

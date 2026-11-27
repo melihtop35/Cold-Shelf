@@ -37,6 +37,7 @@ import {
   type GameRichMetadata,
   type GroupedGameEntry,
   type MetadataUpdatedPayload,
+  type ReconcileShelfResult,
   type StorageDeviceDto,
   type StoreKind,
   type UnifiedGameEntry,
@@ -441,6 +442,10 @@ export function App() {
     void register("coldshelf://media-removed", () => {
       void refreshDevices();
     });
+    void register<ReconcileShelfResult>("coldshelf://shelf-reconciled", () => {
+      void refreshLibrary();
+      void refreshDevices();
+    });
     void register<AccountSyncProgress>("coldshelf://account-sync-progress", (ev) => {
       setAccountSyncProgress((prev) => {
         if (ev.stage === "done" || ev.stage === "error") {
@@ -611,6 +616,10 @@ export function App() {
                 setInitialInspectPath(path);
                 navigateToSection("media");
               }}
+              onShelfChanged={() => {
+                void refreshLibrary();
+                void refreshDevices();
+              }}
             />
           </ErrorBoundary>
         )}
@@ -625,6 +634,10 @@ export function App() {
               onRefresh={() => void refreshDevices()}
               onRestorePath={handleRestoreArchivePath}
               onPreviewRitual={(dev) => setRitualDevice(dev)}
+              onArchiveDeleted={() => {
+                void refreshDevices();
+                void refreshLibrary();
+              }}
             />
           </ErrorBoundary>
         )}
@@ -713,7 +726,10 @@ export function App() {
                     onArchivedSuccess={() => void refreshLibrary()}
                   />
                 ) : (
-                  <RestoreWizard initialSourcePath={selectedSourceForRestore} />
+                  <RestoreWizard
+                    initialSourcePath={selectedSourceForRestore}
+                    onRestoreCompleted={() => void refreshLibrary()}
+                  />
                 )}
               </ErrorBoundary>
             </div>

@@ -4,7 +4,7 @@
 use crate::accounts::keyring_store::{delete_secret, load_secret, store_secret};
 use crate::error::Result;
 use crate::metadata::matcher::{score_candidate, MIN_MATCH_CONFIDENCE};
-use crate::model::{CoverAspect, MetadataSearchCandidate, StoreKind};
+use crate::model::{CoverAspect, MediaAssetKind, MediaAssetOption, MetadataSearchCandidate, StoreKind};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Cursor;
@@ -58,6 +58,9 @@ pub struct SteamAppDetails {
     pub header_image: Option<String>,
     pub capsule_image: Option<String>,
     pub background_raw: Option<String>,
+    pub background: Option<String>,
+    pub screenshots: Vec<String>,
+    pub movie_thumbnails: Vec<String>,
 }
 
 /// Parsed match from GOG's public `catalog.gog.com/v1/catalog` JSON endpoint.
@@ -234,6 +237,55 @@ pub fn parse_steam_storesearch_candidates(
         let logo_url = Some(format!(
             "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id_str}/logo.png"
         ));
+        let mut extra_assets = Vec::new();
+        if let Some(ref c) = cover_url {
+            extra_assets.push(MediaAssetOption {
+                id: format!("steam-{id_str}-cover"),
+                kind: MediaAssetKind::Cover,
+                provider: "steam".to_owned(),
+                label: format!("{name} — Steam Cover"),
+                url: Some(c.clone()),
+                local_path: None,
+                width: Some(600),
+                height: Some(900),
+            });
+        }
+        if let Some(ref h) = hero_url {
+            extra_assets.push(MediaAssetOption {
+                id: format!("steam-{id_str}-hero"),
+                kind: MediaAssetKind::Hero,
+                provider: "steam".to_owned(),
+                label: format!("{name} — Steam Hero"),
+                url: Some(h.clone()),
+                local_path: None,
+                width: None,
+                height: None,
+            });
+        }
+        extra_assets.push(MediaAssetOption {
+            id: format!("steam-{id_str}-header"),
+            kind: MediaAssetKind::Hero,
+            provider: "steam".to_owned(),
+            label: format!("{name} — Steam Header"),
+            url: Some(format!(
+                "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id_str}/header.jpg"
+            )),
+            local_path: None,
+            width: Some(460),
+            height: Some(215),
+        });
+        if let Some(ref l) = logo_url {
+            extra_assets.push(MediaAssetOption {
+                id: format!("steam-{id_str}-logo"),
+                kind: MediaAssetKind::Logo,
+                provider: "steam".to_owned(),
+                label: format!("{name} — Steam Logo"),
+                url: Some(l.clone()),
+                local_path: None,
+                width: None,
+                height: None,
+            });
+        }
         out.push(MetadataSearchCandidate {
             provider: "steam".to_owned(),
             provider_id: id_str,
@@ -247,6 +299,7 @@ pub fn parse_steam_storesearch_candidates(
             preview_url,
             hero_url,
             logo_url,
+            extra_assets,
             confidence,
         });
     }
@@ -371,6 +424,42 @@ pub fn parse_steam_appdetails_json(json_str: &str, app_id: &str) -> Option<Steam
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(ToOwned::to_owned);
+    let background = data
+        .get("background")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+    let screenshots = data
+        .get("screenshots")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|item| {
+                    item.get("path_full")
+                        .or_else(|| item.get("path_thumbnail"))
+                        .and_then(|v| v.as_str())
+                })
+                .map(str::trim)
+                .filter(|s| s.starts_with("http://") || s.starts_with("https://"))
+                .take(8)
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    let movie_thumbnails = data
+        .get("movies")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|item| item.get("thumbnail").and_then(|v| v.as_str()))
+                .map(str::trim)
+                .filter(|s| s.starts_with("http://") || s.starts_with("https://"))
+                .take(3)
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
 
     Some(SteamAppDetails {
         title,
@@ -382,6 +471,9 @@ pub fn parse_steam_appdetails_json(json_str: &str, app_id: &str) -> Option<Steam
         header_image,
         capsule_image,
         background_raw,
+        background,
+        screenshots,
+        movie_thumbnails,
     })
 }
 
@@ -470,6 +562,31 @@ pub fn parse_gog_catalog_candidates(
         .filter_map(parse_gog_product_obj)
         .map(|m| {
             let preview_url = m.cover_vertical.clone().or_else(|| m.cover_horizontal.clone());
+            let mut extra_assets = Vec::new();
+            if let Some(ref cv) = m.cover_vertical {
+                extra_assets.push(MediaAssetOption {
+                    id: format!("gog-{}-cover", m.id),
+                    kind: MediaAssetKind::Cover,
+                    provider: "gog".to_owned(),
+                    label: format!("{} — GOG Box Art", m.title),
+                    url: Some(cv.clone()),
+                    local_path: None,
+                    width: None,
+                    height: None,
+                });
+            }
+            if let Some(ref ch) = m.cover_horizontal {
+                extra_assets.push(MediaAssetOption {
+                    id: format!("gog-{}-hero", m.id),
+                    kind: MediaAssetKind::Hero,
+                    provider: "gog".to_owned(),
+                    label: format!("{} — GOG Banner", m.title),
+                    url: Some(ch.clone()),
+                    local_path: None,
+                    width: None,
+                    height: None,
+                });
+            }
             MetadataSearchCandidate {
                 provider: "gog".to_owned(),
                 provider_id: m.id,
@@ -484,6 +601,7 @@ pub fn parse_gog_catalog_candidates(
                 preview_url,
                 hero_url: m.cover_horizontal,
                 logo_url: None,
+                extra_assets,
             }
         })
         .collect();
@@ -528,6 +646,31 @@ pub fn parse_steamgriddb_search_best_id(json: &str, query_title: Option<&str>) -
 /// Extracts the first SteamGridDB game ID from `/search/autocomplete/{term}` JSON.
 pub fn parse_steamgriddb_search_first_id(json: &str) -> Option<u64> {
     parse_steamgriddb_search_best_id(json, None)
+}
+
+/// Extracts up to `limit` downloadable asset URLs (with optional dimensions) from a SteamGridDB response.
+pub fn parse_steamgriddb_asset_urls(
+    json: &str,
+    limit: usize,
+) -> Vec<(String, Option<u32>, Option<u32>)> {
+    let Ok(parsed) = serde_json::from_str::<serde_json::Value>(json) else {
+        return Vec::new();
+    };
+    if parsed.get("success").and_then(|v| v.as_bool()) == Some(false) {
+        return Vec::new();
+    }
+    let Some(items) = parsed.get("data").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in items.iter().take(limit) {
+        if let Some(url) = item.get("url").and_then(|v| v.as_str()) {
+            let w = item.get("width").and_then(|v| v.as_u64()).and_then(|n| u32::try_from(n).ok());
+            let h = item.get("height").and_then(|v| v.as_u64()).and_then(|n| u32::try_from(n).ok());
+            out.push((url.to_owned(), w, h));
+        }
+    }
+    out
 }
 
 /// Extracts the best downloadable asset URL from a SteamGridDB `/grids|heroes|logos/game/{id}` JSON response.
@@ -705,6 +848,83 @@ pub fn resolve_local_store_cache_with_roots(
     }
 
     (cover, hero, logo, icon)
+}
+
+/// Scans local Steam `librarycache` roots and optional install dir for all available offline image variants.
+pub(crate) fn collect_local_store_gallery_with_roots(
+    input: &MetadataResolveInput,
+    steam_roots: &[PathBuf],
+) -> Vec<MediaAssetOption> {
+    let mut assets = Vec::new();
+    if input.store == StoreKind::Steam && !input.store_app_id.trim().is_empty() {
+        let appid = input.store_app_id.trim();
+        let candidates = [
+            ("library_600x900_2x.jpg", MediaAssetKind::Cover, "Steam Local 600x900 2x"),
+            ("library_600x900.jpg", MediaAssetKind::Cover, "Steam Local 600x900"),
+            ("library_capsule.jpg", MediaAssetKind::Cover, "Steam Local Capsule"),
+            ("library_hero.jpg", MediaAssetKind::Hero, "Steam Local Hero"),
+            ("header.jpg", MediaAssetKind::Hero, "Steam Local Header"),
+            ("logo.png", MediaAssetKind::Logo, "Steam Local Logo"),
+            ("icon.jpg", MediaAssetKind::Icon, "Steam Local Icon"),
+        ];
+        for root in steam_roots {
+            let lib_cache = root.join("appcache").join("librarycache");
+            if !lib_cache.is_dir() {
+                continue;
+            }
+            let appid_dir = lib_cache.join(appid);
+            for (fname, kind, label) in candidates {
+                let flat = lib_cache.join(format!("{appid}_{fname}"));
+                let found = if flat.is_file() {
+                    Some(flat)
+                } else {
+                    find_in_steam_appid_dir(&appid_dir, &[fname])
+                };
+                if let Some(p) = found {
+                    let dims = inspect_image_dimensions_path(&p);
+                    assets.push(MediaAssetOption {
+                        id: format!("local-steam-{appid}-{fname}"),
+                        kind,
+                        provider: "local_steam_cache".to_owned(),
+                        label: label.to_owned(),
+                        url: None,
+                        local_path: Some(p),
+                        width: dims.map(|(w, _)| w),
+                        height: dims.map(|(_, h)| h),
+                    });
+                }
+            }
+        }
+    }
+
+    if let Some(install_dir) = &input.install_path {
+        if install_dir.is_dir() {
+            for (fname, kind, label) in [
+                ("cover.jpg", MediaAssetKind::Cover, "Local Folder Cover"),
+                ("cover.png", MediaAssetKind::Cover, "Local Folder Cover"),
+                ("poster.jpg", MediaAssetKind::Cover, "Local Folder Poster"),
+                ("hero.jpg", MediaAssetKind::Hero, "Local Folder Hero"),
+                ("banner.jpg", MediaAssetKind::Hero, "Local Folder Banner"),
+                ("icon.png", MediaAssetKind::Icon, "Local Folder Icon"),
+            ] {
+                let p = install_dir.join(fname);
+                if p.is_file() {
+                    let dims = inspect_image_dimensions_path(&p);
+                    assets.push(MediaAssetOption {
+                        id: format!("local-dir-{fname}"),
+                        kind,
+                        provider: "local_install".to_owned(),
+                        label: label.to_owned(),
+                        url: None,
+                        local_path: Some(p),
+                        width: dims.map(|(w, _)| w),
+                        height: dims.map(|(_, h)| h),
+                    });
+                }
+            }
+        }
+    }
+    assets
 }
 
 fn extension_from_url(url: &str, default_ext: &str) -> &'static str {

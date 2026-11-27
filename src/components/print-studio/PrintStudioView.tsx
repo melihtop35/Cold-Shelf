@@ -1,32 +1,43 @@
 import { CheckCircle2, ExternalLink, FolderOpen, Printer, Save, Sparkles } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  cacheRemoteMediaAsset,
   defaultPrintOutputDir,
   deletePrintDesign,
   exportBoxArtPdf,
   extractBoxArtPalette,
+  fetchGameMediaGallery,
   generateQrMatrix,
   listSavedPrintDesigns,
   nextCatalogNumber,
   openPathInOs,
-  readLocalImageDataUrl,
   resolveSingleGameMetadata,
   revealPathInFolder,
   savePrintDesign,
+  saveUploadedMediaAsset,
+  setGameArtworkSlot,
   type BoxArtDesign,
   type BoxArtExportResult,
   type GameRichMetadata,
+  type MediaAssetOption,
   type PaletteMode,
   type QrMatrixDto,
   type SavedPrintDesign,
   type UnifiedGameEntry,
 } from "../../types/ipc";
+import { resolveCachedImageDataUrl } from "../../utils/artworkCache";
 import { BoxArtSvgCanvas } from "./BoxArtSvgCanvas";
-import { CustomizationInspector } from "./CustomizationInspector";
+import { CustomizationInspector, type InspectorTab } from "./CustomizationInspector";
 import { GamePickerSidebar } from "./GamePickerSidebar";
 import { SavedDesignsGallery } from "./SavedDesignsGallery";
-import { buildAutoDesign, presetPaletteForMode } from "./templates";
+import {
+  buildAutoDesign,
+  normalizeBoxArtDesign,
+  patchSlotImagePath,
+  presetPaletteForMode,
+  type ImageSlotId,
+} from "./templates";
 
 interface PrintStudioViewProps {
   games: UnifiedGameEntry[];
@@ -34,6 +45,8 @@ interface PrintStudioViewProps {
   initialGame?: UnifiedGameEntry | null;
   onGameMetadataResolved?: (meta: GameRichMetadata) => void;
 }
+
+const MAX_HISTORY = 40;
 
 export function PrintStudioView({
   games,
@@ -44,6 +57,8 @@ export function PrintStudioView({
   const { t } = useTranslation();
 
   const [sidebarTab, setSidebarTab] = useState<"games" | "saved">("games");
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("style");
+  const [activeSlot, setActiveSlot] = useState<ImageSlotId>("cover");
   const [selectedGame, setSelectedGame] = useState<UnifiedGameEntry | null>(
     initialGame ?? games[0] ?? null,
   );
@@ -52,18 +67,26 @@ export function PrintStudioView({
   const [design, setDesign] = useState<BoxArtDesign>(() =>
     buildAutoDesign(initialGame ?? games[0] ?? null, "#001"),
   );
+  const [historyPast, setHistoryPast] = useState<BoxArtDesign[]>([]);
+  const [historyFuture, setHistoryFuture] = useState<BoxArtDesign[]>([]);
+
   const [savedDesigns, setSavedDesigns] = useState<SavedPrintDesign[]>([]);
-  const [coverUrl, setCoverUrl] = useState<string | null>(null);
-  const [heroUrl, setHeroUrl] = useState<string | null>(null);
-  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [slotUrls, setSlotUrls] = useState<Partial<Record<ImageSlotId, string | null>>>({});
   const [isLandscapeCover, setIsLandscapeCover] = useState(false);
   const [qrMatrix, setQrMatrix] = useState<QrMatrixDto | null>(null);
+
+  const [galleryAssets, setGalleryAssets] = useState<MediaAssetOption[]>([]);
+  const [galleryLoading, setGalleryLoading] = useState(false);
+  const harvestedGameRef = useRef<string>("");
 
   const [hydrating, setHydrating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lastExport, setLastExport] = useState<BoxArtExportResult | null>(null);
+
+  const designRef = useRef(design);
+  designRef.current = design;
 
   const refreshSavedDesigns = useCallback(async () => {
     try {
@@ -84,11 +107,68 @@ export function PrintStudioView({
     }
   }, [defaultOutputDir, refreshSavedDesigns]);
 
+  const applyDesignChange = useCallback(
+    (patch: Partial<BoxArtDesign>, commitHistory = true) => {
+      setDesign((prev) => {
+        const hasKeys = Object.keys(patch).length > 0;
+        const next = hasKeys ? { ...prev, ...patch } : prev;
+        if (commitHistory && hasKeys) {
+          setHistoryPast((past) => [...past.slice(-(MAX_HISTORY - 1)), prev]);
+          setHistoryFuture([]);
+        }
+        return next;
+      });
+    },
+    [],
+  );
+
+  const handleUndo = useCallback(() => {
+    setHistoryPast((past) => {
+      if (past.length === 0) return past;
+      const previous = past[past.length - 1];
+      setHistoryFuture((fut) => [designRef.current, ...fut.slice(0, MAX_HISTORY - 1)]);
+      setDesign(previous);
+      return past.slice(0, -1);
+    });
+  }, []);
+
+  const handleRedo = useCallback(() => {
+    setHistoryFuture((fut) => {
+      if (fut.length === 0) return fut;
+      const next = fut[0];
+      setHistoryPast((past) => [...past.slice(-(MAX_HISTORY - 1)), designRef.current]);
+      setDesign(next);
+      return fut.slice(1);
+    });
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) {
+          handleRedo();
+        } else {
+          handleUndo();
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        handleRedo();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleUndo, handleRedo]);
+
   const hydrateForGame = useCallback(
     async (game: UnifiedGameEntry, keepTemplate = true) => {
       setSelectedGame(game);
       setError(null);
       setStatusMessage(null);
+      setHistoryPast([]);
+      setHistoryFuture([]);
 
       let enrichedMeta = game.metadata ?? null;
       const missingCoreInfo =
@@ -117,7 +197,10 @@ export function PrintStudioView({
         }
       }
 
-      const nextTemplate = keepTemplate ? design.template : "bluray_case";
+      setGalleryAssets(enrichedMeta?.galleryAssets ?? []);
+      harvestedGameRef.current = "";
+
+      const nextTemplate = keepTemplate ? designRef.current.template : "bluray_case";
       let autoPal = presetPaletteForMode("tactile_obsidian");
       if (enrichedMeta?.coverPath) {
         try {
@@ -131,7 +214,7 @@ export function PrintStudioView({
       freshDesign.paletteMode = enrichedMeta?.coverPath ? "auto_artwork" : "tactile_obsidian";
       setDesign(freshDesign);
     },
-    [catalogNumber, design.template, onGameMetadataResolved],
+    [catalogNumber, onGameMetadataResolved],
   );
 
   useEffect(() => {
@@ -143,25 +226,77 @@ export function PrintStudioView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialGame]);
 
+  const handleHarvestGallery = useCallback(async () => {
+    const g = selectedGame;
+    if (!g) return;
+    setGalleryLoading(true);
+    setError(null);
+    try {
+      const assets = await fetchGameMediaGallery(g.title, g.store, g.storeAppId, g.installPath);
+      setGalleryAssets(Array.isArray(assets) ? assets : []);
+      harvestedGameRef.current = `${g.store}:${g.storeAppId}`;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setGalleryLoading(false);
+    }
+  }, [selectedGame]);
+
   useEffect(() => {
-    let cancelled = false;
-    async function loadImages() {
-      const [c, h, l] = await Promise.all([
-        design.coverImagePath ? readLocalImageDataUrl(design.coverImagePath) : Promise.resolve(null),
-        design.heroImagePath ? readLocalImageDataUrl(design.heroImagePath) : Promise.resolve(null),
-        design.logoImagePath ? readLocalImageDataUrl(design.logoImagePath) : Promise.resolve(null),
-      ]);
-      if (!cancelled) {
-        setCoverUrl(c);
-        setHeroUrl(h ?? c);
-        setLogoUrl(l);
+    if (inspectorTab === "gallery" && selectedGame) {
+      const key = `${selectedGame.store}:${selectedGame.storeAppId}`;
+      if (harvestedGameRef.current !== key && galleryAssets.length <= 4) {
+        void handleHarvestGallery();
       }
     }
-    void loadImages();
+  }, [inspectorTab, selectedGame, galleryAssets.length, handleHarvestGallery]);
+
+  // Resolve data URLs for all image slots in parallel with shared cache
+  useEffect(() => {
+    let cancelled = false;
+    async function loadAllSlots() {
+      const [cover, hero, logo, backBg, spine, disc, ss0, ss1, ss2] = await Promise.all([
+        resolveCachedImageDataUrl(design.coverImagePath),
+        resolveCachedImageDataUrl(design.heroImagePath),
+        resolveCachedImageDataUrl(design.logoImagePath),
+        resolveCachedImageDataUrl(design.backBgImagePath),
+        resolveCachedImageDataUrl(design.spineImagePath),
+        resolveCachedImageDataUrl(design.discImagePath),
+        resolveCachedImageDataUrl(design.screenshotPaths[0]),
+        resolveCachedImageDataUrl(design.screenshotPaths[1]),
+        resolveCachedImageDataUrl(design.screenshotPaths[2]),
+      ]);
+      if (!cancelled) {
+        setSlotUrls({
+          cover,
+          hero: hero ?? cover,
+          logo,
+          back_bg: backBg,
+          spine,
+          disc,
+          screenshot_0: ss0,
+          screenshot_1: ss1,
+          screenshot_2: ss2,
+        });
+      }
+    }
+    void loadAllSlots();
     return () => {
       cancelled = true;
     };
-  }, [design.coverImagePath, design.heroImagePath, design.logoImagePath]);
+  }, [
+    design.coverImagePath,
+    design.heroImagePath,
+    design.logoImagePath,
+    design.backBgImagePath,
+    design.spineImagePath,
+    design.discImagePath,
+    design.screenshotPaths,
+  ]);
+
+  const coverUrl = slotUrls.cover ?? null;
+  const heroUrl = slotUrls.hero ?? null;
+  const logoUrl = slotUrls.logo ?? null;
 
   useEffect(() => {
     if (selectedGame?.metadata?.coverAspect === "landscape") {
@@ -207,28 +342,103 @@ export function PrintStudioView({
     };
   }, [design.qrPayload, design.showQrCode]);
 
-  const patchDesign = useCallback((patch: Partial<BoxArtDesign>) => {
-    setDesign((prev) => ({ ...prev, ...patch }));
-  }, []);
-
   const handleSelectPaletteMode = useCallback(
     async (mode: PaletteMode, customAccent?: string) => {
       if (mode === "auto_artwork" && design.coverImagePath) {
         try {
           const pal = await extractBoxArtPalette(design.coverImagePath);
-          setDesign((prev) => ({ ...prev, paletteMode: mode, palette: pal }));
+          applyDesignChange({ paletteMode: mode, palette: pal });
           return;
         } catch {
           // fallback below
         }
       }
-      setDesign((prev) => ({
-        ...prev,
+      applyDesignChange({
         paletteMode: mode,
-        palette: presetPaletteForMode(mode, customAccent ?? prev.palette.accent),
-      }));
+        palette: presetPaletteForMode(mode, customAccent ?? design.palette.accent),
+      });
     },
-    [design.coverImagePath],
+    [design.coverImagePath, design.palette.accent, applyDesignChange],
+  );
+
+  const handlePickGalleryAsset = useCallback(
+    async (asset: MediaAssetOption, targetSlot: ImageSlotId) => {
+      setError(null);
+      try {
+        let localPath = asset.localPath;
+        if (!localPath && asset.url) {
+          const cached = await cacheRemoteMediaAsset(design.gameKey, asset.url, targetSlot);
+          localPath = cached.localPath;
+        }
+        if (localPath) {
+          applyDesignChange(patchSlotImagePath(designRef.current, targetSlot, localPath));
+          setStatusMessage(
+            t("views.print.status.slotUpdated", { slot: t(`views.print.slots.${targetSlot}`) }),
+          );
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [design.gameKey, applyDesignChange, t],
+  );
+
+  const handleImportImageUrl = useCallback(
+    async (url: string, targetSlot: ImageSlotId) => {
+      setError(null);
+      try {
+        const cached = await cacheRemoteMediaAsset(design.gameKey, url, targetSlot);
+        applyDesignChange(patchSlotImagePath(designRef.current, targetSlot, cached.localPath));
+        setStatusMessage(
+          t("views.print.status.slotUpdated", { slot: t(`views.print.slots.${targetSlot}`) }),
+        );
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [design.gameKey, applyDesignChange, t],
+  );
+
+  const handleUploadImageToSlot = useCallback(
+    (slot: ImageSlotId, file: File) => {
+      setError(null);
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try {
+          const dataUrl = typeof reader.result === "string" ? reader.result : "";
+          const saved = await saveUploadedMediaAsset(design.gameKey, file.name, dataUrl);
+          applyDesignChange(patchSlotImagePath(designRef.current, slot, saved.localPath));
+          setStatusMessage(
+            t("views.print.status.slotUpdated", { slot: t(`views.print.slots.${slot}`) }),
+          );
+        } catch (err) {
+          setError(err instanceof Error ? err.message : String(err));
+        }
+      };
+      reader.readAsDataURL(file);
+    },
+    [design.gameKey, applyDesignChange, t],
+  );
+
+  const handleApplyToDigitalShelf = useCallback(
+    async (asset: MediaAssetOption, shelfSlot: "cover" | "hero" | "logo" | "icon") => {
+      if (!selectedGame) return;
+      setError(null);
+      try {
+        let localPath = asset.localPath;
+        if (!localPath && asset.url) {
+          const cached = await cacheRemoteMediaAsset(design.gameKey, asset.url, shelfSlot);
+          localPath = cached.localPath;
+        }
+        if (!localPath) return;
+        const updatedMeta = await setGameArtworkSlot(design.gameKey, shelfSlot, localPath);
+        onGameMetadataResolved?.(updatedMeta);
+        setStatusMessage(t("views.print.status.appliedToShelf"));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [selectedGame, design.gameKey, onGameMetadataResolved, t],
   );
 
   async function handleSaveDraft() {
@@ -298,7 +508,7 @@ export function PrintStudioView({
       )}
 
       {/* 3-Column Split Studio */}
-      <div className="grid gap-4 lg:grid-cols-[260px_1fr_300px]">
+      <div className="grid gap-4 lg:grid-cols-[240px_1fr_330px]">
         <GamePickerSidebar
           games={games}
           savedDesigns={savedDesigns}
@@ -313,7 +523,9 @@ export function PrintStudioView({
               onRevealFolder={(p) => void handleRevealFolder(p)}
               onEditDesign={(saved, parsed) => {
                 if (parsed) {
-                  setDesign({ ...parsed, designId: saved.designId });
+                  setDesign(normalizeBoxArtDesign({ ...parsed, designId: saved.designId }));
+                  setHistoryPast([]);
+                  setHistoryFuture([]);
                   if (saved.pdfPath) {
                     setLastExport({
                       designId: saved.designId,
@@ -331,11 +543,15 @@ export function PrintStudioView({
               }}
               onDuplicateDesign={(_saved, parsed) => {
                 if (parsed) {
-                  setDesign({
-                    ...parsed,
-                    designId: null,
-                    title: t("views.print.copyTitleFormat", { title: parsed.title }),
-                  });
+                  setDesign(
+                    normalizeBoxArtDesign({
+                      ...parsed,
+                      designId: null,
+                      title: t("views.print.copyTitleFormat", { title: parsed.title }),
+                    }),
+                  );
+                  setHistoryPast([]);
+                  setHistoryFuture([]);
                 }
               }}
               onDeleteDesign={(id) =>
@@ -347,17 +563,48 @@ export function PrintStudioView({
 
         <BoxArtSvgCanvas
           design={design}
+          activeSlot={activeSlot}
+          onSelectSlot={setActiveSlot}
           coverUrl={coverUrl}
           heroUrl={heroUrl}
           logoUrl={logoUrl}
+          backBgUrl={slotUrls.back_bg ?? null}
+          spineUrl={slotUrls.spine ?? null}
+          discUrl={slotUrls.disc ?? null}
+          screenshotUrls={[
+            slotUrls.screenshot_0 ?? null,
+            slotUrls.screenshot_1 ?? null,
+            slotUrls.screenshot_2 ?? null,
+          ]}
           isLandscapeCover={isLandscapeCover}
           qrMatrix={qrMatrix}
-          onChangeDesign={patchDesign}
+          canUndo={historyPast.length > 0}
+          canRedo={historyFuture.length > 0}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onChangeDesign={applyDesignChange}
+          onOpenGalleryForSlot={(slot) => {
+            setActiveSlot(slot);
+            setInspectorTab("gallery");
+          }}
+          onUploadImageToSlot={handleUploadImageToSlot}
         />
 
         <CustomizationInspector
           design={design}
-          onChangeDesign={patchDesign}
+          activeTab={inspectorTab}
+          onChangeTab={setInspectorTab}
+          activeSlot={activeSlot}
+          onSelectSlot={setActiveSlot}
+          slotUrls={slotUrls}
+          galleryAssets={galleryAssets}
+          galleryLoading={galleryLoading}
+          onRefreshGallery={() => void handleHarvestGallery()}
+          onPickGalleryAsset={(asset, slot) => void handlePickGalleryAsset(asset, slot)}
+          onImportImageUrl={(url, slot) => void handleImportImageUrl(url, slot)}
+          onUploadImageToSlot={handleUploadImageToSlot}
+          onApplyToDigitalShelf={(asset, shelfSlot) => void handleApplyToDigitalShelf(asset, shelfSlot)}
+          onChangeDesign={applyDesignChange}
           onSelectPaletteMode={(mode, acc) => void handleSelectPaletteMode(mode, acc)}
           onAutoDesignReset={() => {
             if (selectedGame) {

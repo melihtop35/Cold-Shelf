@@ -1,10 +1,14 @@
+use crate::state::AppState;
 use crate::watcher::collect_storage_devices;
 use coldshelf_core::{
-    advise_media, inspect_volume, list_classified_storage_volumes, recommend_best_fit_device,
-    repair_shelf_volume, scan_shelf_health, ArchiveManifest, BestFitRecommendation,
-    ClassifiedStorageVolume, MediaAdvisorReport, ShelfHealthReport, ShelfRepairReport,
+    advise_media, delete_archive_from_storage_with_volumes, delete_shelf_archive_with_volumes,
+    inspect_volume, list_classified_storage_volumes, recommend_best_fit_device,
+    reconcile_shelf_with_mounted_volumes, repair_shelf_volume, scan_shelf_health, ArchiveManifest,
+    BestFitRecommendation, ClassifiedStorageVolume, ColdShelfCatalog, DeleteShelfArchiveResult,
+    MediaAdvisorReport, ShelfHealthReport, ShelfRepairReport,
 };
 use std::path::PathBuf;
+use tauri::State;
 
 #[tauri::command]
 pub async fn advise_media_cmd(
@@ -32,10 +36,62 @@ pub async fn recommend_best_fit_cmd(
 }
 
 #[tauri::command]
-pub async fn list_storage_devices() -> Result<Vec<ClassifiedStorageVolume>, String> {
-    tauri::async_runtime::spawn_blocking(collect_storage_devices)
-        .await
+pub async fn list_storage_devices(
+    state: State<'_, AppState>,
+) -> Result<Vec<ClassifiedStorageVolume>, String> {
+    let catalog_path = state.catalog_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let volumes = collect_storage_devices();
+        if let Ok(catalog) = ColdShelfCatalog::open(&catalog_path) {
+            if let Ok(reconciled) = reconcile_shelf_with_mounted_volumes(&catalog, &volumes) {
+                if !reconciled.pruned_archive_ids.is_empty() {
+                    return collect_storage_devices();
+                }
+            }
+        }
+        volumes
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn delete_shelf_archive_cmd(
+    state: State<'_, AppState>,
+    archive_id: String,
+    delete_files_on_storage: bool,
+) -> Result<DeleteShelfArchiveResult, String> {
+    let catalog_path = state.catalog_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        let volumes = list_classified_storage_volumes();
+        delete_shelf_archive_with_volumes(&catalog, &archive_id, delete_files_on_storage, &volumes)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn delete_archive_from_storage_cmd(
+    state: State<'_, AppState>,
+    archive_path: PathBuf,
+    archive_id: Option<String>,
+) -> Result<DeleteShelfArchiveResult, String> {
+    let catalog_path = state.catalog_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        let volumes = list_classified_storage_volumes();
+        delete_archive_from_storage_with_volumes(
+            &catalog,
+            &archive_path,
+            archive_id.as_deref(),
+            &volumes,
+        )
         .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

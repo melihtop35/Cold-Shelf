@@ -10,8 +10,8 @@ use crate::error::{ColdShelfError, Result};
 use crate::manifest::ArchiveManifest;
 use crate::model::{GameEntry, Platform, StoreKind, StoreManifestFormat, StoreManifestRef};
 use crate::stores::{
-    calculate_dir_size, find_candidate_executable, join_drive_root, mounted_fixed_drive_roots,
-    RestorePostAction, StoreAdapter,
+    calculate_dir_size, find_candidate_executable, mounted_fixed_drive_roots, RestorePostAction,
+    StoreAdapter,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -192,6 +192,7 @@ fn looks_like_store_id(s: &str) -> bool {
     t.len() == 12 && t.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
+#[cfg(target_os = "windows")]
 fn clean_package_fallback_title(package_name: &str) -> String {
     let base = package_name.split('_').next().unwrap_or(package_name);
     let after_dot = base.rsplit('.').next().unwrap_or(base).trim();
@@ -229,6 +230,7 @@ impl XboxAdapter {
 
         #[cfg(target_os = "windows")]
         if roots.is_empty() {
+            use crate::stores::join_drive_root;
             if let Some(sys_drive) = std::env::var_os("SystemDrive") {
                 let candidate = join_drive_root(&sys_drive, "XboxGames");
                 if candidate.is_dir() {

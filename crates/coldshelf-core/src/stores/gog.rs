@@ -4,8 +4,7 @@ use crate::error::Result;
 use crate::manifest::ArchiveManifest;
 use crate::model::{GameEntry, Platform, StoreKind, StoreManifestFormat, StoreManifestRef};
 use crate::stores::{
-    calculate_dir_size, find_candidate_executable, join_drive_root, RestorePostAction,
-    StoreAdapter,
+    calculate_dir_size, find_candidate_executable, RestorePostAction, StoreAdapter,
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -42,6 +41,7 @@ impl GogAdapter {
         let mut roots = Vec::new();
         #[cfg(target_os = "windows")]
         {
+            use crate::stores::join_drive_root;
             use winreg::enums::HKEY_LOCAL_MACHINE;
             use winreg::RegKey;
             let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);

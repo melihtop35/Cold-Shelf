@@ -159,6 +159,64 @@ pub struct TemplateGeometry {
     pub landscape: bool,
 }
 
+/// Per-slot interactive transform & color adjustment parameters shared across 2D SVG, 3D WebGL, and PDF.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase", default)]
+pub struct ImageSlotTransform {
+    pub zoom: f32,
+    pub offset_x: f32,
+    pub offset_y: f32,
+    pub rotation_deg: f32,
+    pub flip_x: bool,
+    pub flip_y: bool,
+    pub fit_mode: String,
+    pub brightness: f32,
+    pub contrast: f32,
+    pub saturation: f32,
+    pub opacity: f32,
+}
+
+impl Default for ImageSlotTransform {
+    fn default() -> Self {
+        Self {
+            zoom: 1.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            rotation_deg: 0.0,
+            flip_x: false,
+            flip_y: false,
+            fit_mode: "cover".to_owned(),
+            brightness: 1.0,
+            contrast: 1.0,
+            saturation: 1.0,
+            opacity: 1.0,
+        }
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
+fn default_font_family() -> String {
+    "sans".to_owned()
+}
+fn default_front_overlay_style() -> String {
+    "gradient".to_owned()
+}
+fn default_front_overlay_opacity() -> f32 {
+    0.72
+}
+fn default_case_plastic_color() -> String {
+    "#0b3d91".to_owned()
+}
+fn default_finish_style() -> String {
+    "glossy".to_owned()
+}
+fn default_none_str() -> String {
+    "none".to_owned()
+}
+
 /// Parametric vector print design model shared 1:1 between React SVG preview and Rust `krilla` PDF.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -210,6 +268,54 @@ pub struct BoxArtDesign {
     #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub compressed_size_bytes: u64,
     pub qr_payload: String,
+
+    // Interactive slot transforms & extended media/style options (backward-compatible serde defaults)
+    #[serde(default)]
+    pub cover_transform: ImageSlotTransform,
+    #[serde(default)]
+    pub hero_transform: ImageSlotTransform,
+    #[serde(default)]
+    pub logo_transform: ImageSlotTransform,
+    #[serde(default = "default_true")]
+    pub show_logo: bool,
+    #[serde(default)]
+    pub back_bg_image_path: Option<PathBuf>,
+    #[serde(default)]
+    pub back_bg_transform: ImageSlotTransform,
+    #[serde(default)]
+    pub screenshot_paths: Vec<PathBuf>,
+    #[serde(default)]
+    pub screenshot_transforms: Vec<ImageSlotTransform>,
+    #[serde(default = "default_true")]
+    pub show_screenshots: bool,
+    #[serde(default)]
+    pub spine_image_path: Option<PathBuf>,
+    #[serde(default)]
+    pub spine_transform: ImageSlotTransform,
+    #[serde(default)]
+    pub disc_image_path: Option<PathBuf>,
+    #[serde(default)]
+    pub disc_transform: ImageSlotTransform,
+    #[serde(default = "default_font_family")]
+    pub font_family: String,
+    #[serde(default = "default_front_overlay_style")]
+    pub front_overlay_style: String,
+    #[serde(default = "default_front_overlay_opacity")]
+    pub front_overlay_opacity: f32,
+    #[serde(default)]
+    pub age_rating: Option<String>,
+    #[serde(default)]
+    pub edition_badge: Option<String>,
+    #[serde(default)]
+    pub feature_tags: Vec<String>,
+    #[serde(default = "default_case_plastic_color")]
+    pub case_plastic_color: String,
+    #[serde(default = "default_finish_style")]
+    pub finish_style: String,
+    #[serde(default = "default_none_str")]
+    pub border_frame: String,
+    #[serde(default = "default_none_str")]
+    pub back_pattern: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

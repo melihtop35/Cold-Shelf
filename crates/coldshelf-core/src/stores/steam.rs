@@ -43,7 +43,7 @@ impl SteamAdapter {
         roots
     }
 
-    fn expand_library_folders(steam_root: &Path) -> Vec<PathBuf> {
+    pub(crate) fn expand_library_folders(steam_root: &Path) -> Vec<PathBuf> {
         let mut libs = Vec::new();
         if steam_root.join("steamapps").is_dir() {
             libs.push(steam_root.to_path_buf());

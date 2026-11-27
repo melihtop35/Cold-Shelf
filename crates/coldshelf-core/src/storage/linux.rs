@@ -122,7 +122,7 @@ pub fn enumerate_volumes() -> Vec<ClassifiedStorageVolume> {
         );
 
         volumes.push(ClassifiedStorageVolume {
-            mount_path: mount_path.clone(),
+            mount_path,
             label,
             file_system: fs_str,
             bus_type,

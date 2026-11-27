@@ -1,7 +1,8 @@
-import { CheckCircle2, Disc3, HardDrive, Layers, Lock, RefreshCw, ShieldAlert, ShieldCheck, Sparkles, Wrench } from "lucide-react";
+import { CheckCircle2, Disc3, HardDrive, Layers, Lock, RefreshCw, ShieldAlert, ShieldCheck, Sparkles, Trash2, Wrench } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  deleteArchiveFromStorage,
   formatBytes,
   inspectColdShelfMedia,
   inspectColdShelfVault,
@@ -36,6 +37,7 @@ interface MediaViewProps {
   onRefresh: () => void;
   onRestorePath: (path: string) => void;
   onPreviewRitual?: (device: StorageDeviceDto) => void;
+  onArchiveDeleted?: () => void;
 }
 
 export function MediaView({
@@ -46,6 +48,7 @@ export function MediaView({
   onRefresh,
   onRestorePath,
   onPreviewRitual,
+  onArchiveDeleted,
 }: MediaViewProps) {
   const { t } = useTranslation();
   const [inspectPath, setInspectPath] = useState(initialInspectPath ?? "");
@@ -65,6 +68,12 @@ export function MediaView({
   const [syncGameKey, setSyncGameKey] = useState("");
   const [syncPlan, setSyncPlan] = useState<SyncBackPlan | null>(null);
   const [syncResult, setSyncResult] = useState<SyncBackResult | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{
+    path: string;
+    archiveId: string | null;
+    title: string;
+  } | null>(null);
+  const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -176,6 +185,44 @@ export function MediaView({
     }
   }
 
+  async function handleConfirmDeleteFromStorage() {
+    if (!pendingDelete) return;
+    const target = pendingDelete;
+    setError(null);
+    setDeleteNotice(null);
+    setBusyAction(true);
+    try {
+      await deleteArchiveFromStorage(target.path, target.archiveId);
+      setPendingDelete(null);
+      if (inspected && inspected.path === target.path) {
+        setInspected(null);
+        setHealthReport(null);
+        setRepairReport(null);
+        setSyncPlan(null);
+        setSyncResult(null);
+      }
+      if (inspectedVault) {
+        const remaining = inspectedVault.games.filter((g) => g.fullPath !== target.path);
+        setInspectedVault(
+          remaining.length === 0
+            ? null
+            : {
+                ...inspectedVault,
+                gameCount: remaining.length,
+                games: remaining,
+              },
+        );
+      }
+      setDeleteNotice(t("views.media.deletedFromStorageAndShelf", { title: target.title }));
+      onRefresh();
+      onArchiveDeleted?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
   return (
     <div className="space-y-5">
       <form
@@ -211,6 +258,46 @@ export function MediaView({
       {error && (
         <div className="rounded-sm border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-300">
           {t("common.errorPrefix")}: {error}
+        </div>
+      )}
+
+      {deleteNotice && (
+        <div className="flex items-center gap-2 rounded-sm border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-200">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+          <span>{deleteNotice}</span>
+        </div>
+      )}
+
+      {pendingDelete && (
+        <div
+          data-testid="media-delete-confirm"
+          className="space-y-2.5 rounded-sm border border-rose-500/45 bg-rose-950/35 p-3.5 text-xs"
+        >
+          <p className="text-rose-100">
+            {t("views.media.deleteConfirmPrompt", {
+              title: pendingDelete.title,
+              path: pendingDelete.path,
+            })}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={busyAction}
+              onClick={() => void handleConfirmDeleteFromStorage()}
+              className="inline-flex items-center gap-1.5 rounded-sm bg-rose-600 px-3 py-1.5 font-bold text-white hover:bg-rose-500 disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              {t("views.media.deleteConfirmButton")}
+            </button>
+            <button
+              type="button"
+              disabled={busyAction}
+              onClick={() => setPendingDelete(null)}
+              className="rounded-sm border border-white/15 bg-[#181B22] px-3 py-1.5 text-zinc-200"
+            >
+              {t("views.media.deleteCancelButton")}
+            </button>
+          </div>
         </div>
       )}
 
@@ -266,6 +353,21 @@ export function MediaView({
                 className="rounded-sm bg-amber-500 px-3.5 py-2 text-xs font-bold text-zinc-950"
               >
                 {t("views.media.restoreAction")}
+              </button>
+              <button
+                type="button"
+                disabled={busyAction}
+                onClick={() =>
+                  setPendingDelete({
+                    path: inspected.path,
+                    archiveId: inspected.manifest.archive_id,
+                    title: inspected.manifest.game.title,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 rounded-sm border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                {t("views.media.deleteFromStorageButton")}
               </button>
             </div>
           </div>
@@ -400,6 +502,21 @@ export function MediaView({
                   >
                     {t("views.media.restoreAction")}
                   </button>
+                  <button
+                    type="button"
+                    disabled={busyAction}
+                    onClick={() =>
+                      setPendingDelete({
+                        path: g.fullPath,
+                        archiveId: g.archiveId,
+                        title: g.title,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-sm border border-rose-500/35 bg-rose-500/10 px-2.5 py-1 text-rose-300 hover:bg-rose-500/20"
+                  >
+                    <Trash2 className="h-3 w-3" aria-hidden="true" />
+                    {t("views.media.deleteFromStorageButton")}
+                  </button>
                 </div>
               </div>
             ))}
@@ -503,6 +620,22 @@ export function MediaView({
                         >
                           {t("views.media.restoreAction")}
                         </button>
+                        <button
+                          type="button"
+                          disabled={busyAction}
+                          onClick={() =>
+                            dev.manifest &&
+                            setPendingDelete({
+                              path: dev.mountPath,
+                              archiveId: dev.manifest.archiveId,
+                              title: dev.manifest.gameTitle,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 rounded-sm border border-rose-500/35 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/20"
+                        >
+                          <Trash2 className="h-3 w-3" aria-hidden="true" />
+                          {t("views.media.deleteFromStorageButton")}
+                        </button>
                         {onPreviewRitual && (
                           <button
                             type="button"
@@ -540,13 +673,31 @@ export function MediaView({
                             className="flex items-center justify-between gap-2 rounded-sm bg-[#090A0D] px-2.5 py-1 text-xs"
                           >
                             <span className="truncate text-zinc-100">{g.title}</span>
-                            <button
-                              type="button"
-                              onClick={() => onRestorePath(g.fullPath)}
-                              className="shrink-0 rounded-sm bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-zinc-950"
-                            >
-                              {t("views.media.restoreAction")}
-                            </button>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => onRestorePath(g.fullPath)}
+                                className="rounded-sm bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-zinc-950"
+                              >
+                                {t("views.media.restoreAction")}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyAction}
+                                onClick={() =>
+                                  setPendingDelete({
+                                    path: g.fullPath,
+                                    archiveId: g.archiveId,
+                                    title: g.title,
+                                  })
+                                }
+                                aria-label={`${t("views.media.deleteFromStorageButton")} ${g.title}`}
+                                className="inline-flex items-center gap-1 rounded-sm border border-rose-500/35 bg-rose-500/10 px-2 py-0.5 text-[11px] text-rose-300 hover:bg-rose-500/20"
+                              >
+                                <Trash2 className="h-3 w-3" aria-hidden="true" />
+                                {t("views.media.deleteFromStorageButton")}
+                              </button>
+                            </div>
                           </div>
                         ))}
                       </div>
