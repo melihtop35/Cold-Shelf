@@ -215,6 +215,22 @@ impl ColdShelfCatalog {
         Ok(list)
     }
 
+    /// Atomically replaces the public PC Game Pass catalog, independently of account ownership.
+    pub fn replace_game_pass_catalog(&mut self, games: &[OwnedCloudGame]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM game_pass_catalog", [])?;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT OR REPLACE INTO game_pass_catalog (store_app_id, title) VALUES (?1, ?2)",
+            )?;
+            for game in games {
+                stmt.execute(params![game.store_app_id, game.title])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Merges locally installed games, physical shelf archives, and linked cloud ownership
     /// into a single unified 3-state library list.
     pub fn build_unified_library(&self, installed: &[GameEntry]) -> Result<Vec<UnifiedGameEntry>> {
@@ -243,6 +259,7 @@ impl ColdShelfCatalog {
                         archived_on_shelf: false,
                         owned_cloud_only: false,
                     },
+                    game_pass_catalog: None,
                     shelf_archives: Vec::new(),
                     installed_game: Some(g.clone()),
                     metadata: None,
@@ -276,6 +293,7 @@ impl ColdShelfCatalog {
                     archived_on_shelf: true,
                     owned_cloud_only: false,
                 },
+                game_pass_catalog: None,
                 shelf_archives: Vec::new(),
                 installed_game: None,
                 metadata: None,
@@ -307,6 +325,7 @@ impl ColdShelfCatalog {
                     archived_on_shelf: false,
                     owned_cloud_only: true,
                 },
+                game_pass_catalog: None,
                 shelf_archives: Vec::new(),
                 installed_game: None,
                 metadata: None,
@@ -316,6 +335,37 @@ impl ColdShelfCatalog {
                     None
                 },
             });
+        }
+
+        let mut stmt = self.conn.prepare("SELECT store_app_id, title FROM game_pass_catalog")?;
+        let catalog_games = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        for game in catalog_games {
+            let (id, title) = game?;
+            let key = (store_to_str(StoreKind::Xbox).to_owned(), id.clone());
+            let entry = map.entry(key).or_insert_with(|| UnifiedGameEntry {
+                title,
+                store: StoreKind::Xbox,
+                store_app_id: id,
+                build_version: "cloud".to_owned(),
+                install_path: None,
+                install_dir_name: None,
+                executable_rel_path: None,
+                size_bytes: 0,
+                platform: Platform::Windows,
+                status: GameLibraryStatus {
+                    installed: false,
+                    archived_on_shelf: false,
+                    owned_cloud_only: false,
+                },
+                game_pass_catalog: Some(true),
+                shelf_archives: Vec::new(),
+                installed_game: None,
+                metadata: None,
+                archival_blocked_reason: None,
+            });
+            entry.game_pass_catalog = Some(true);
         }
 
         let mut list: Vec<UnifiedGameEntry> = map

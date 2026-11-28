@@ -15,6 +15,8 @@ pub const AMAZON_DEVICE_TYPE: &str = "A2UMVHOX7UP4V7";
 pub const AMAZON_APP_NAME: &str = "AGSLauncher for Windows";
 pub const AMAZON_APP_VERSION: &str = "1.0.0";
 const AMAZON_RETURN_TO: &str = "https://www.amazon.com/ap/maplanding";
+const AMAZON_ENTITLEMENTS_URL: &str = "https://gaming.amazon.com/api/distribution/entitlements";
+const AMAZON_ENTITLEMENTS_KEY_ID: &str = "d5dc8b8b-86c8-4fc4-ae93-18c0def5314d";
 
 /// PKCE + Device Registration parameters for opening the official Amazon login page.
 #[derive(Debug, Clone)]
@@ -293,8 +295,7 @@ pub fn parse_entitlements_page_json(body: &str) -> Result<AmazonEntitlementsPage
     let arr = val
         .get("entitlements")
         .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
+        .ok_or_else(|| ColdShelfError::AccountError("Missing Amazon entitlements array".to_owned()))?;
 
     let mut games = Vec::new();
     for item in arr {
@@ -351,6 +352,20 @@ pub fn fetch_entitlements_with_progress(
     device_serial: &str,
     progress: Option<SyncProgressFn<'_>>,
 ) -> Result<Vec<OwnedCloudGame>> {
+    fetch_entitlements_from(
+        AMAZON_ENTITLEMENTS_URL,
+        access_token,
+        device_serial,
+        progress,
+    )
+}
+
+fn fetch_entitlements_from(
+    endpoint: &str,
+    access_token: &str,
+    device_serial: &str,
+    progress: Option<SyncProgressFn<'_>>,
+) -> Result<Vec<OwnedCloudGame>> {
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
         .user_agent("com.amazon.agslauncher.win/3.0.9202.1")
@@ -367,15 +382,16 @@ pub fn fetch_entitlements_with_progress(
             "Operation": "GetEntitlements",
             "clientId": "Sonic",
             "syncPoint": serde_json::Value::Null,
+            "keyId": AMAZON_ENTITLEMENTS_KEY_ID,
             "hardwareHash": hardware_hash,
-            "maxResults": 500,
+            "maxResults": 50,
         });
         if let Some(ref tok) = next_token {
             body["nextToken"] = serde_json::Value::String(tok.clone());
         }
 
         let resp = client
-            .post("https://gaming.amazon.com/api/distribution/entitlements")
+            .post(endpoint)
             .header("x-amz-target", "com.amazon.animusdistributionservice.entitlement.AnimusEntitlementsService.GetEntitlements")
             .header("Content-Encoding", "amz-1.0")
             .header("x-amzn-token", access_token)
@@ -405,8 +421,18 @@ pub fn fetch_entitlements_with_progress(
         );
 
         match page.next_token {
-            Some(tok) if seen_tokens.insert(tok.clone()) => next_token = Some(tok),
-            _ => break,
+            Some(tok) if !seen_tokens.insert(tok.clone()) => {
+                return Err(ColdShelfError::AccountError(
+                    "Amazon entitlements pagination repeated a token".to_owned(),
+                ));
+            }
+            Some(_) if page_idx == 100 => {
+                return Err(ColdShelfError::AccountError(
+                    "Amazon entitlements pagination exceeded 100 pages".to_owned(),
+                ));
+            }
+            Some(tok) => next_token = Some(tok),
+            None => break,
         }
     }
 
@@ -445,6 +471,8 @@ pub fn collect_owned_games(custom_paths: &[PathBuf]) -> Vec<OwnedCloudGame> {
 mod tests {
     use super::*;
     use crate::model::{Platform, StoreKind};
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
 
     #[test]
     fn builds_valid_pkce_s256_challenge_and_parses_redirect_outcomes() {
@@ -516,6 +544,78 @@ mod tests {
         assert_eq!(parsed.games.len(), 1);
         assert_eq!(parsed.games[0].title, "10 Second Ninja X");
         assert_eq!(parsed.next_token.as_deref(), Some("page_2_tok"));
+        assert!(parse_entitlements_page_json(r#"{"error":"invalid"}"#).is_err());
+    }
+
+    #[test]
+    fn entitlement_requests_include_required_fields_and_follow_pagination() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}/entitlements", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            for page in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let mut request = Vec::new();
+                let mut chunk = [0; 4096];
+                let (header_end, content_length) = loop {
+                    let n = stream.read(&mut chunk).unwrap();
+                    assert!(n > 0);
+                    request.extend_from_slice(&chunk[..n]);
+                    if let Some(pos) = request.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let headers = String::from_utf8_lossy(&request[..pos]).to_ascii_lowercase();
+                        assert!(headers.contains("x-amzn-token: test-token"));
+                        assert!(headers.contains("animusentitlementsservice.getentitlements"));
+                        let length = headers
+                            .lines()
+                            .find_map(|line| line.strip_prefix("content-length:"))
+                            .unwrap()
+                            .trim()
+                            .parse::<usize>()
+                            .unwrap();
+                        break (pos + 4, length);
+                    }
+                };
+                while request.len() < header_end + content_length {
+                    let n = stream.read(&mut chunk).unwrap();
+                    assert!(n > 0);
+                    request.extend_from_slice(&chunk[..n]);
+                }
+                let body: serde_json::Value = serde_json::from_slice(
+                    &request[header_end..header_end + content_length],
+                )
+                .unwrap();
+                assert_eq!(body["keyId"], "d5dc8b8b-86c8-4fc4-ae93-18c0def5314d");
+                assert_eq!(body["maxResults"], 50);
+                assert_eq!(
+                    body["hardwareHash"],
+                    "C96F1146FF76668E779FF36A0CFCF57600E9668B29D99369D128025CCA547BC9"
+                );
+                if page == 0 {
+                    assert!(body.get("nextToken").is_none());
+                } else {
+                    assert_eq!(body["nextToken"], "next-page");
+                }
+                let response = if page == 0 {
+                    r#"{"entitlements":[{"product":{"id":"game-1","title":"First"}}],"nextToken":"next-page"}"#
+                } else {
+                    r#"{"entitlements":[{"product":{"id":"game-2","title":"Second"}}]}"#
+                };
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    response.len(),
+                    response
+                )
+                .unwrap();
+            }
+        });
+        let games = fetch_entitlements_from(&endpoint, "test-token", "test-serial", None).unwrap();
+        server.join().unwrap();
+        assert_eq!(games.len(), 2);
+        assert_eq!(games[0].store_app_id, "game-1");
+        assert_eq!(games[1].store_app_id, "game-2");
     }
 
     #[test]

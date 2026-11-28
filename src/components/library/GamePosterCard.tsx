@@ -26,6 +26,7 @@ function badgeStatusLabel(
 ): string {
   if (badge.status === "installed") return t("views.library.copyStatusInstalled");
   if (badge.status === "archived_on_shelf") return t("views.library.copyStatusOnShelf");
+  if (badge.status === "game_pass_catalog") return t("views.library.copyStatusGamePass");
   return t("views.library.copyStatusCloud");
 }
 
@@ -143,6 +144,8 @@ export const GamePosterCard = memo(function GamePosterCard({
               ? ("installed" as const)
               : game.status.archivedOnShelf
                 ? ("archived_on_shelf" as const)
+                : game.gamePassCatalog && !game.status.ownedCloudOnly
+                  ? ("game_pass_catalog" as const)
                 : ("owned_cloud_only" as const),
             isPrimary: true,
           },
@@ -271,6 +274,12 @@ export const GamePosterCard = memo(function GamePosterCard({
             );
           })}
         </div>
+        {group.copies.some((copy) => copy.gamePassCatalog) &&
+          (game.status.installed || game.status.archivedOnShelf || game.status.ownedCloudOnly) && (
+            <span className="absolute left-2 top-2 z-20 rounded-sm border border-emerald-500/45 bg-[#090A0D]/90 px-1.5 py-1 font-mono text-[10px] text-emerald-200">
+              {t("views.library.copyStatusGamePass")}
+            </span>
+          )}
         {coverUrl && !imgFailed ? (
           isLandscapeCover ? (
             <>
@@ -316,7 +325,9 @@ export const GamePosterCard = memo(function GamePosterCard({
             <span className="font-mono text-[10px] text-zinc-500">
               {game.sizeBytes > 0
                 ? formatBytes(game.sizeBytes)
-                : t("views.library.statusBadges.cloudOnly")}
+                : game.gamePassCatalog && !game.status.ownedCloudOnly
+                  ? t("views.library.copyStatusGamePass")
+                  : t("views.library.statusBadges.cloudOnly")}
             </span>
           </div>
         )}
@@ -334,6 +345,10 @@ export const GamePosterCard = memo(function GamePosterCard({
             <span className="inline-flex items-center gap-1 rounded-sm border border-emerald-500/45 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-emerald-300">
               <HardDrive className="h-2.5 w-2.5" aria-hidden="true" />
               {t("views.library.statusBadges.installed")}
+            </span>
+          ) : game.gamePassCatalog && !game.status.ownedCloudOnly ? (
+            <span className="rounded-sm border border-emerald-500/45 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-emerald-200">
+              {t("views.library.copyStatusGamePass")}
             </span>
           ) : (
             <span className="inline-flex items-center gap-1 rounded-sm border border-sky-400/35 bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-sky-200">

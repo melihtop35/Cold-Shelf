@@ -31,10 +31,10 @@
 | **Steam** | `libraryfolders.vdf` + `appmanifest_*.acf` (Windows Registry &amp; Linux/Steam Deck paths) + isolated WebView owned library sync | Restores into `&lt;library&gt;/steamapps/common/`, regenerates `.acf`, triggers `steam://validate/&lt;appid&gt;` |
 | **GOG** | `goggame-*.info` + Windows Registry / standard GOG roots + isolated OAuth WebView sync | Self-contained DRM-free standalone restore |
 | **Epic Games** | `LauncherInstalled.dat`, `.item`, `.egstore` manifests + paginated OAuth WebView sync | Restores files with `.egstore` snapshot preservation &amp; import guidance |
-| **Amazon Games** | Read-only local SQLite (`GameInstallInfo.sqlite` / `ProductDetails.sqlite`) + PKCE WebView sync | Standalone folder restore with preserved launch metadata |
-| **Xbox / PC Game Pass** | `.GamingRoot` / `XboxGames` + Registry GDK packages + Xbox Live XSTS WebView sync (opt-in PC Game Pass catalog) | Readable unencrypted GDK packages restore cleanly; encrypted `WindowsApps` packages flagged safely |
+| **Amazon Games** | Read-only local SQLite (`GameInstallInfo.sqlite` / `ProductDetails.sqlite`) + PKCE WebView sync; on failure, cached and local games remain available without marking the account linked | Standalone folder restore with preserved launch metadata |
+| **Xbox / PC Game Pass** | `.GamingRoot` / `XboxGames` + Registry GDK packages + Xbox Live XSTS title history + public US PC Game Pass catalog | Imports installed games, play history, and separately marked catalog entries. Catalog availability does not verify a subscription or ownership, and may differ by region. Readable GDK packages restore cleanly; protected `WindowsApps` packages are flagged safely. |
 | **EA App / Origin** | Registry &amp; `__Installer/installerdata.xml` discovery + isolated EA WebView session sync | Restores game folder with EA "Locate game" guidance |
-| **Ubisoft Connect** | Registry &amp; `uplay_install.state` / `.manifest` discovery + Ubisoft WebView sync | Restores folder with `uplay://launch/&lt;id&gt;/0` &amp; "Locate installed game" guidance |
+| **Ubisoft Connect** | Registry &amp; `uplay_install.state` / `.manifest` discovery + Ubisoft WebView game-library sync | Restores folder with `uplay://launch/&lt;id&gt;/0` &amp; "Locate installed game" guidance |
 | **PlayStation (PSN)** | Isolated PlayStation WebView catalog sync (`catalog_only_store`; archiving intentionally disabled) | Catalog &amp; Print Studio box-art collector support |
 | **Manual / DRM-Free** | Arbitrary local folder with custom title, executable path, and version tag | Direct folder restore with launch executable summary |
 

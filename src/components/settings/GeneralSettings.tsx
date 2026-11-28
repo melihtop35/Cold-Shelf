@@ -7,6 +7,7 @@ import {
   type AppInfo,
   type StoreKind,
 } from "../../types/ipc";
+import type { LibraryHeroRotationMode } from "../../utils/libraryHero";
 import { StoreIcon } from "../StoreIcon";
 
 interface GeneralSettingsProps {
@@ -15,10 +16,12 @@ interface GeneralSettingsProps {
   hideDuplicates: boolean;
   fuzzyDuplicateMatching: boolean;
   storePriorityOrder: StoreKind[];
+  libraryHeroRotationMode: LibraryHeroRotationMode;
   splitOverrideCount: number;
   resetNotice: string | null;
   onToggleHideDuplicates: (value: boolean) => void;
   onToggleFuzzyMatching: (value: boolean) => void;
+  onLibraryHeroRotationModeChange: (mode: LibraryHeroRotationMode) => void;
   onMoveStorePriority: (store: StoreKind, direction: -1 | 1) => void;
   onResetSplitOverrides: () => void;
 }
@@ -29,10 +32,12 @@ export function GeneralSettings({
   hideDuplicates,
   fuzzyDuplicateMatching,
   storePriorityOrder,
+  libraryHeroRotationMode,
   splitOverrideCount,
   resetNotice,
   onToggleHideDuplicates,
   onToggleFuzzyMatching,
+  onLibraryHeroRotationModeChange,
   onMoveStorePriority,
   onResetSplitOverrides,
 }: GeneralSettingsProps) {
@@ -74,6 +79,36 @@ export function GeneralSettings({
             {t("language.turkishFull")}
           </button>
         </div>
+      </section>
+
+      <section className="space-y-4 rounded-md border border-white/[0.08] bg-[#111318] p-5">
+        <div>
+          <h2 className="text-base font-semibold text-white">
+            {t("views.settings.libraryHeroSection")}
+          </h2>
+          <p className="mt-1 text-xs text-zinc-400">
+            {t("views.settings.libraryHeroHint")}
+          </p>
+        </div>
+        <label className="flex items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#090A0D] p-3">
+          <span className="text-sm font-medium text-white">
+            {t("views.settings.libraryHeroModeLabel")}
+          </span>
+          <select
+            aria-label={t("views.settings.libraryHeroModeLabel")}
+            value={libraryHeroRotationMode}
+            onChange={(e) => {
+              const mode = e.target.value;
+              if (mode === "random" || mode === "sequential") {
+                onLibraryHeroRotationModeChange(mode);
+              }
+            }}
+            className="rounded-sm border border-white/15 bg-[#181B22] px-3 py-2 text-sm text-zinc-200"
+          >
+            <option value="random">{t("views.settings.libraryHeroRandom")}</option>
+            <option value="sequential">{t("views.settings.libraryHeroSequential")}</option>
+          </select>
+        </label>
       </section>
 
       <section className="space-y-4 rounded-md border border-white/[0.08] bg-[#111318] p-5">

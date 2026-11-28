@@ -3,6 +3,11 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type SupportedLanguage } from "../../i18n";
 import {
+  getLibraryHeroRotationMode,
+  setLibraryHeroRotationMode,
+  type LibraryHeroRotationMode,
+} from "../../utils/libraryHero";
+import {
   DEFAULT_STORE_PRIORITY_ORDER,
   defaultPrintOutputDir,
   getOAuthUrls,
@@ -64,6 +69,9 @@ export function SettingsView({
   const [compressionLevel, setCompressionLevel] = useState(settings.defaultCompressionLevel);
   const [ambientLighting, setAmbientLighting] = useState(settings.dynamicAmbientLighting ?? true);
   const [soundEffects, setSoundEffects] = useState(settings.uiSoundEffects ?? true);
+  const [libraryHeroRotationMode, setHeroRotationMode] = useState(
+    getLibraryHeroRotationMode,
+  );
   const [savedToast, setSavedToast] = useState(false);
 
   const [oauthUrls, setOauthUrls] = useState<OAuthConfigUrls | null>(null);
@@ -107,6 +115,11 @@ export function SettingsView({
       ...patch,
     });
     onSettingsSaved(updated);
+  }
+
+  function handleLibraryHeroRotationModeChange(mode: LibraryHeroRotationMode) {
+    setLibraryHeroRotationMode(mode);
+    setHeroRotationMode(mode);
   }
 
   function handleMoveStorePriority(store: StoreKind, direction: -1 | 1) {
@@ -265,6 +278,7 @@ export function SettingsView({
             hideDuplicates={settings.hideDuplicates ?? true}
             fuzzyDuplicateMatching={settings.fuzzyDuplicateMatching ?? true}
             storePriorityOrder={settings.storePriorityOrder ?? DEFAULT_STORE_PRIORITY_ORDER}
+            libraryHeroRotationMode={libraryHeroRotationMode}
             splitOverrideCount={splitOverrideCount}
             resetNotice={resetNotice}
             onToggleHideDuplicates={(value) => {
@@ -273,6 +287,7 @@ export function SettingsView({
             onToggleFuzzyMatching={(value) => {
               void persistDedupUpdate({ fuzzyDuplicateMatching: value });
             }}
+            onLibraryHeroRotationModeChange={handleLibraryHeroRotationModeChange}
             onMoveStorePriority={handleMoveStorePriority}
             onResetSplitOverrides={() => void handleResetSplitOverrides()}
           />

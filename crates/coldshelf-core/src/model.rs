@@ -412,6 +412,9 @@ pub struct UnifiedGameEntry {
     pub size_bytes: u64,
     pub platform: Platform,
     pub status: GameLibraryStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    pub game_pass_catalog: Option<bool>,
     pub shelf_archives: Vec<ShelfArchiveRecord>,
     pub installed_game: Option<GameEntry>,
     #[serde(default)]
@@ -430,6 +433,7 @@ pub enum StoreCopyStatus {
     Installed,
     ArchivedOnShelf,
     OwnedCloudOnly,
+    GamePassCatalog,
 }
 
 /// Top-right store emblem badge summary for a copy within a Duplicate Hider group.

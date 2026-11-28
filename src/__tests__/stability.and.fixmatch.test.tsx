@@ -20,6 +20,7 @@ import App from "../App";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { LibraryView } from "../components/LibraryView";
 import type { GroupedGameEntry, UnifiedGameEntry } from "../types/ipc";
+import { LIBRARY_HERO_ROTATION_STORAGE_KEY } from "../utils/libraryHero";
 
 function ThrowingChild({ shouldThrow }: { shouldThrow: boolean }) {
   if (shouldThrow) {
@@ -353,6 +354,118 @@ describe("Phase 2.10 Stability, StrictMode Cleanup & Fix Match Flows", () => {
     });
   });
 
+  it("keeps the library spotlight off the game currently hovered or focused", () => {
+    const thirdGame: UnifiedGameEntry = {
+      ...SAMPLE_GAME,
+      title: "Zenith",
+      store: "gog",
+      storeAppId: "zenith",
+      installPath: "C:\\Games\\Zenith",
+      installDirName: "Zenith",
+      installedGame: {
+        ...SAMPLE_GAME.installedGame!,
+        title: "Zenith",
+        store: "gog",
+        storeAppId: "zenith",
+        installPath: "C:\\Games\\Zenith",
+        installDirName: "Zenith",
+      },
+    };
+    const secondGame: UnifiedGameEntry = {
+      ...SAMPLE_GAME,
+      title: "Orbit Drift",
+      store: "steam",
+      storeAppId: "orbit-drift",
+      installPath: "C:\\Games\\OrbitDrift",
+      installDirName: "OrbitDrift",
+      installedGame: {
+        ...SAMPLE_GAME.installedGame!,
+        title: "Orbit Drift",
+        store: "steam",
+        storeAppId: "orbit-drift",
+        installPath: "C:\\Games\\OrbitDrift",
+        installDirName: "OrbitDrift",
+      },
+    };
+    const secondGroup: GroupedGameEntry = {
+      ...SAMPLE_GROUP,
+      groupId: "steam:orbit-drift",
+      primary: secondGame,
+      copies: [secondGame],
+      storeBadges: [
+        {
+          store: "steam",
+          gameKey: "steam:orbit-drift",
+          status: "installed",
+          isPrimary: true,
+        },
+      ],
+    };
+    const thirdGroup: GroupedGameEntry = {
+      ...secondGroup,
+      groupId: "gog:zenith",
+      primary: thirdGame,
+      copies: [thirdGame],
+      storeBadges: [
+        {
+          store: "gog",
+          gameKey: "gog:zenith",
+          status: "installed",
+          isPrimary: true,
+        },
+      ],
+    };
+
+    window.localStorage.setItem(LIBRARY_HERO_ROTATION_STORAGE_KEY, "sequential");
+    vi.useFakeTimers();
+    render(
+      <LibraryView
+        groupedGames={[SAMPLE_GROUP, secondGroup, thirdGroup]}
+        stats={{
+          archivedCount: 0,
+          totalOriginalBytes: 0,
+          totalCompressedBytes: 0,
+          totalSavedBytes: 0,
+          verifiedOrParityCount: 0,
+          healthPct: 100,
+        }}
+        loading={false}
+        soundEnabled={false}
+        dynamicAmbientLighting={false}
+        metadataSyncing={false}
+        linkedAccountsCount={0}
+        onOpenAccountsSettings={vi.fn()}
+        onRefresh={vi.fn()}
+        onSyncMetadata={vi.fn()}
+        onArchiveGame={vi.fn()}
+        onOpenArchiveDrawer={vi.fn()}
+        onFocusGame={vi.fn()}
+        onRestoreArchivePath={vi.fn()}
+        onPrintBoxArt={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("region", { name: "Nebula Runner" })).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(screen.getByRole("region", { name: "Orbit Drift" })).toBeInTheDocument();
+
+    const secondCard = screen.getAllByRole("button", { name: /Orbit Drift/i })[0];
+    const card = secondCard.closest("article");
+    expect(card).not.toBeNull();
+    fireEvent.mouseEnter(card!);
+    expect(screen.getByRole("region", { name: "Nebula Runner" })).toBeInTheDocument();
+
+    fireEvent.focus(secondCard);
+    expect(
+      screen.queryByRole("region", { name: "Orbit Drift" }),
+    ).not.toBeInTheDocument();
+    cleanup();
+    vi.useRealTimers();
+    window.localStorage.removeItem(LIBRARY_HERO_ROTATION_STORAGE_KEY);
+  });
+
   it("renders amber warning banner on cancelled auth and live sync progress in TopConsoleBar and AccountsSettings", async () => {
     const handlers = new Map<string, (event: { payload: unknown }) => void>();
     mockListen.mockImplementation(
@@ -467,6 +580,20 @@ describe("Phase 2.10 Stability, StrictMode Cleanup & Fix Match Flows", () => {
     const statusBox = warningBanner.closest("[data-tone]");
     expect(statusBox).toHaveAttribute("data-tone", "warning");
     expect(statusBox?.className).toContain("amber");
+
+    act(() => {
+      handlers.get("coldshelf://account-auth-result")?.({
+        payload: {
+          store: "ubisoft",
+          status: "error",
+          account: null,
+          message: "Credential save failed",
+        },
+      });
+    });
+    const ubisoftCard = screen.getByRole("button", { name: /Sign in with Ubisoft Connect/i }).closest("section");
+    if (!ubisoftCard) throw new Error("Ubisoft card not found");
+    expect(within(ubisoftCard).getByRole("alert")).toHaveTextContent("Credential save failed");
   });
 
   it("renders single & multi-store top-right badges, switches copies and splits duplicates in GameDetailModal, and auto-focuses filtered stores", async () => {

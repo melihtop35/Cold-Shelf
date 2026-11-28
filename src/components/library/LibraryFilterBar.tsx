@@ -147,8 +147,11 @@ export function LibraryFilterBar({
         </button>
         <button
           type="button"
+          disabled={loading}
+          aria-busy={loading}
+          title={loading ? t("views.library.loadingLibrary") : t("common.refresh")}
           onClick={onRefresh}
-          className="inline-flex items-center gap-1 rounded-sm border border-white/10 bg-[#181B22] px-2.5 py-1.5 text-xs text-zinc-200 hover:text-white"
+          className="inline-flex items-center gap-1 rounded-sm border border-white/10 bg-[#181B22] px-2.5 py-1.5 text-xs text-zinc-200 hover:text-white disabled:cursor-wait disabled:opacity-60"
         >
           <RefreshCw
             className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}

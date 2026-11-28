@@ -89,6 +89,10 @@ impl ColdShelfCatalog {
                 synced_at TEXT NOT NULL,
                 PRIMARY KEY (store, store_app_id)
             );
+            CREATE TABLE IF NOT EXISTS game_pass_catalog (
+                store_app_id TEXT PRIMARY KEY,
+                title TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS game_metadata (
                 game_key TEXT PRIMARY KEY,
                 title TEXT NOT NULL,

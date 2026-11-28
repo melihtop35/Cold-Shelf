@@ -9,6 +9,32 @@ use std::path::PathBuf;
 use tempfile::tempdir;
 
 #[test]
+fn game_pass_catalog_is_separate_from_owned_games_and_can_be_refreshed() {
+    let dir = tempdir().unwrap();
+    let mut catalog = ColdShelfCatalog::open(&dir.path().join("catalog.sqlite")).unwrap();
+    let game = |id: &str| OwnedCloudGame {
+        store: StoreKind::Xbox,
+        store_app_id: id.to_owned(),
+        title: id.to_owned(),
+        platform: Platform::Windows,
+    };
+    catalog.replace_owned_games(StoreKind::Xbox, &[game("owned")]).unwrap();
+    catalog.replace_game_pass_catalog(&[game("owned"), game("catalog-only")]).unwrap();
+    let library = catalog.build_unified_library(&[]).unwrap();
+    let owned = library.iter().find(|g| g.store_app_id == "owned").unwrap();
+    assert!(owned.status.owned_cloud_only && owned.game_pass_catalog == Some(true));
+    let catalog_only = library.iter().find(|g| g.store_app_id == "catalog-only").unwrap();
+    assert!(!catalog_only.status.owned_cloud_only && catalog_only.game_pass_catalog == Some(true));
+    assert_eq!(catalog.list_owned_games().unwrap().len(), 1);
+
+    catalog.replace_game_pass_catalog(&[game("new")]).unwrap();
+    let library = catalog.build_unified_library(&[]).unwrap();
+    assert!(library.iter().all(|g| g.store_app_id != "catalog-only"));
+    assert_eq!(library.iter().find(|g| g.store_app_id == "owned").unwrap().game_pass_catalog, None);
+    assert_eq!(library.iter().find(|g| g.store_app_id == "new").unwrap().game_pass_catalog, Some(true));
+}
+
+#[test]
 fn merges_installed_archived_and_cloud_only_states() {
     let dir = tempdir().unwrap();
     let mut catalog = ColdShelfCatalog::open(&dir.path().join("catalog.sqlite")).unwrap();

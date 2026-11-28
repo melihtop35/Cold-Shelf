@@ -36,12 +36,72 @@ fn defer_close_webview(app: AppHandle, label: String) {
         })
         .await;
         let app_for_main = app.clone();
-        let _ = app.run_on_main_thread(move || {
+        if let Err(err) = app.run_on_main_thread(move || {
             if let Some(win) = app_for_main.get_webview_window(&label) {
-                let _ = win.close();
+                if let Err(err) = win.close() {
+                    append_log(
+                        "WARN",
+                        "auth_webview",
+                        &format!("Failed to close {label}: {err}"),
+                    );
+                }
+            }
+        }) {
+            append_log(
+                "WARN",
+                "auth_webview",
+                &format!("Failed to schedule window close: {err}"),
+            );
+        }
+    });
+}
+
+fn is_ubisoft_completion_url(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.host_str() == Some("connect.ubisoft.com")
+        && url.port().is_none()
+        && url.path() == "/ready"
+}
+
+fn complete_ubisoft_login(app: AppHandle, label: String, handled: Arc<AtomicBool>) {
+    tauri::async_runtime::spawn(async move {
+        let _ = tauri::async_runtime::spawn_blocking(|| {
+            thread::sleep(Duration::from_millis(60));
+        })
+        .await;
+        let app_main = app.clone();
+        let label_main = label.clone();
+        let handled_main = Arc::clone(&handled);
+        let result = app.run_on_main_thread(move || {
+            let Some(win) = app_main.get_webview_window(&label_main) else {
+                return;
+            };
+            if let Err(err) = win.eval(
+                "if (typeof window.__coldShelfUbisoftComplete === 'function') { window.__coldShelfUbisoftComplete(); } else { window.location.href = 'https://coldshelf.internal/auth-callback?store=ubisoft&error=Ubisoft%20session%20reader%20unavailable'; }",
+            ) {
+                fail_ubisoft_login(&app_main, &label_main, &handled_main, &err.to_string());
             }
         });
+        if let Err(err) = result {
+            fail_ubisoft_login(&app, &label, &handled, &err.to_string());
+        }
     });
+}
+
+fn fail_ubisoft_login(app: &AppHandle, label: &str, handled: &AtomicBool, error: &str) {
+    append_log("ERROR", "auth_webview", &format!("Ubisoft completion failed: {error}"));
+    if !handled.swap(true, Ordering::SeqCst) {
+        emit_auth_result(
+            app,
+            AccountAuthEventPayload {
+                store: StoreKind::Ubisoft,
+                status: "error".to_owned(),
+                account: None,
+                message: Some("Could not read the Ubisoft session. Please sign in again.".to_owned()),
+            },
+        );
+        defer_close_webview(app.clone(), label.to_owned());
+    }
 }
 
 /// Closes any open auth window and safely retries wiping the WebView `data_directory`
@@ -116,6 +176,7 @@ pub(crate) async fn open_store_login_webview(
     let handled = Arc::new(AtomicBool::new(false));
     let handled_nav = Arc::clone(&handled);
     let handled_close = Arc::clone(&handled);
+    let ubisoft_completion_pending = Arc::new(AtomicBool::new(false));
     let app_nav = app.clone();
     let app_popup = app.clone();
     let app_close = app.clone();
@@ -158,6 +219,28 @@ pub(crate) async fn open_store_login_webview(
                 })
                 .on_navigation(move |url| {
                     let url_str = url.as_str();
+                    if store == StoreKind::Ubisoft && is_ubisoft_completion_url(url) {
+                        if !ubisoft_completion_pending.swap(true, Ordering::SeqCst) {
+                            complete_ubisoft_login(
+                                app_nav.clone(),
+                                label_nav.clone(),
+                                Arc::clone(&handled_nav),
+                            );
+                        }
+                        return false;
+                    }
+                    if matches!(store, StoreKind::Epic | StoreKind::Ea | StoreKind::Ubisoft)
+                        && url.host_str() == Some(AUTH_CALLBACK_HOST)
+                        && url.path() == "/close-social-popups"
+                    {
+                        for (popup_label, _) in app_nav.webview_windows() {
+                            if popup_label.starts_with(&format!("{label_nav}-popup-")) {
+                                defer_close_webview(app_nav.clone(), popup_label);
+                            }
+
+                        }
+                        return false;
+                    }
                     if url.host_str() == Some(AUTH_CALLBACK_HOST) {
                         if handled_nav.swap(true, Ordering::SeqCst) {
                             return false;
@@ -267,6 +350,12 @@ pub(crate) async fn open_store_login_webview(
         if let Some(script) = init_script {
             builder = builder.initialization_script(script);
         }
+        if store == StoreKind::Ea {
+            builder = builder.initialization_script(include_str!("ea_popup_init.js"));
+        }
+        if store == StoreKind::Ubisoft {
+            builder = builder.initialization_script(include_str!("ubisoft_popup_init.js"));
+        }
 
         match builder.build() {
             Ok(window) => {
@@ -305,4 +394,25 @@ pub(crate) async fn open_store_login_webview(
 
     rx.await
         .map_err(|_| "Auth window creation channel closed unexpectedly".to_owned())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recognizes_only_ubisoft_completion_redirect() {
+        assert!(is_ubisoft_completion_url(
+            &Url::parse("https://connect.ubisoft.com/ready?token=example").unwrap()
+        ));
+        for url in [
+            "http://connect.ubisoft.com/ready",
+            "https://connect.ubisoft.com:444/ready",
+            "https://connect.ubisoft.com/ready/other",
+            "https://other.ubisoft.com/ready",
+            "https://connect.ubisoft.com.evil.example/ready",
+        ] {
+            assert!(!is_ubisoft_completion_url(&Url::parse(url).unwrap()));
+        }
+    }
 }

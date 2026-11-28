@@ -12,13 +12,19 @@ use std::time::Duration;
 
 pub const UBI_APP_ID: &str = "f35adcb5-1911-440c-b1c9-48fdc1701c68";
 pub const UBI_GENOME_ID: &str = "5b36b900-65d8-47f3-93c8-86bdaa48ab50";
-const UBI_LEGACY_CLUB_APP_ID: &str = "314d4fef-e568-454a-ae06-43e3bece12a6";
+const UBI_LIBRARY_APP_ID: &str = "f68a4bb5-608a-4ff2-8123-be8ef797e0a6";
+const UBI_LIBRARY_URL: &str = "https://public-ubiservices.ubi.com/v1/profiles/me/uplay/graphql";
 pub const UBI_PLATFORM_TYPE: &str = "uplay";
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct UbisoftGameRow {
-    #[serde(alias = "spaceId", alias = "productId", alias = "uplayId", alias = "applicationId")]
+    #[serde(
+        alias = "spaceId",
+        alias = "productId",
+        alias = "uplayId",
+        alias = "applicationId"
+    )]
     id: Option<String>,
     #[serde(alias = "title", alias = "displayName")]
     name: Option<String>,
@@ -94,37 +100,121 @@ pub fn parse_ubisoft_applications_json(raw_json: &str) -> Result<Vec<OwnedCloudG
     Ok(out)
 }
 
-fn query_ubisoft_endpoint(
+fn fetch_ubisoft_library(
     client: &reqwest::blocking::Client,
     endpoint: &str,
-    clean_ticket: &str,
-    app_id: &str,
+    ticket: &str,
     session_id: Option<&str>,
-) -> std::result::Result<Vec<OwnedCloudGame>, (u16, String)> {
-    let mut req = client
-        .get(endpoint)
-        .header("Authorization", format!("Ubi_v1 t={clean_ticket}"))
-        .header("Ubi-AppId", app_id)
-        .header("Ubi-RequestedPlatformType", UBI_PLATFORM_TYPE);
-    if let Some(sid) = session_id.map(str::trim).filter(|s| !s.is_empty()) {
-        req = req.header("Ubi-SessionId", sid);
+) -> Result<Vec<OwnedCloudGame>> {
+    const PAGE_SIZE: usize = 50;
+    const MAX_PAGES: usize = 200;
+    const QUERY: &str = "query OwnedGames($limit: Int, $offset: Int) { viewer { games(limit: $limit, offset: $offset) { totalCount nodes { id spaceId name } } } }";
+    let mut by_id = BTreeMap::new();
+    let mut offset = 0;
+    for _ in 0..MAX_PAGES {
+        let mut req = client
+            .post(endpoint)
+            .header("Authorization", format!("Ubi_v1 t={ticket}"))
+            .header("Ubi-AppId", UBI_LIBRARY_APP_ID)
+            .header("Ubi-RequestedPlatformType", UBI_PLATFORM_TYPE)
+            .json(&serde_json::json!({
+                "operationName": "OwnedGames",
+                "query": QUERY,
+                "variables": { "limit": PAGE_SIZE, "offset": offset }
+            }));
+        if let Some(sid) = session_id.map(str::trim).filter(|s| !s.is_empty()) {
+            req = req.header("Ubi-SessionId", sid);
+        }
+        let response = req
+            .send()
+            .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        if !response.status().is_success() {
+            return Err(ColdShelfError::AccountError(format!(
+                "Ubisoft library request returned HTTP {}",
+                response.status()
+            )));
+        }
+        let body: serde_json::Value = response
+            .json()
+            .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        if body
+            .get("errors")
+            .and_then(|v| v.as_array())
+            .is_some_and(|e| !e.is_empty())
+        {
+            return Err(ColdShelfError::AccountError(
+                "Ubisoft library GraphQL request returned errors".to_owned(),
+            ));
+        }
+        let page = body.pointer("/data/viewer/games").ok_or_else(|| {
+            ColdShelfError::AccountError("Ubisoft library response is missing games".to_owned())
+        })?;
+        let nodes = page
+            .get("nodes")
+            .and_then(|v| v.as_array())
+            .ok_or_else(|| {
+                ColdShelfError::AccountError(
+                    "Ubisoft library response is missing game nodes".to_owned(),
+                )
+            })?;
+        let total = page
+            .get("totalCount")
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| {
+                ColdShelfError::AccountError(
+                    "Ubisoft library response is missing totalCount".to_owned(),
+                )
+            })?;
+        for node in nodes {
+            let id = node
+                .get("spaceId")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    ColdShelfError::AccountError(
+                        "Ubisoft library game is missing spaceId".to_owned(),
+                    )
+                })?;
+            let name = node
+                .get("name")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    ColdShelfError::AccountError("Ubisoft library game is missing name".to_owned())
+                })?;
+            by_id
+                .entry(id.to_owned())
+                .or_insert_with(|| OwnedCloudGame {
+                    store: StoreKind::Ubisoft,
+                    store_app_id: id.to_owned(),
+                    title: name.to_owned(),
+                    platform: Platform::Windows,
+                });
+        }
+        offset += nodes.len();
+        if offset as u64 >= total {
+            let mut games: Vec<_> = by_id.into_values().collect();
+            games.sort_by_key(|g| g.title.to_lowercase());
+            return Ok(games);
+        }
+        if nodes.is_empty() {
+            return Err(ColdShelfError::AccountError(
+                "Ubisoft library pagination ended before totalCount".to_owned(),
+            ));
+        }
     }
-    let resp = req.send().map_err(|e| (0, e.to_string()))?;
-    if !resp.status().is_success() {
-        let code = resp.status().as_u16();
-        let detail = resp.text().unwrap_or_default();
-        let snippet: String = detail.chars().take(120).collect();
-        return Err((code, format!("HTTP {code}: {snippet}")));
-    }
-    let body = resp.text().map_err(|e| (0, e.to_string()))?;
-    parse_ubisoft_applications_json(&body).map_err(|e| (0, e.to_string()))
+    Err(ColdShelfError::AccountError(
+        "Ubisoft library pagination exceeded 200 pages".to_owned(),
+    ))
 }
 
-/// Fetches owned Ubisoft Connect applications using `Ubi_v1` ticket + required headers.
+/// Fetches the Ubisoft Connect game library using the authenticated GraphQL endpoint.
 pub fn fetch_owned_games_with_progress(
     ticket: &str,
     session_id: Option<&str>,
-    user_id: Option<&str>,
+    _user_id: Option<&str>,
     progress: Option<SyncProgressFn<'_>>,
 ) -> Result<Vec<OwnedCloudGame>> {
     let clean_ticket = ticket.trim();
@@ -146,78 +236,10 @@ pub fn fetch_owned_games_with_progress(
         0,
         None,
         Some(1),
-        Some("Querying Ubisoft Services owned applications".to_owned()),
+        Some("Querying Ubisoft Connect game library".to_owned()),
     );
 
-    let clean_uid = user_id.map(str::trim).filter(|s| !s.is_empty());
-    let mut candidates: Vec<(String, &str)> = Vec::new();
-    if let Some(uid) = clean_uid {
-        candidates.push((
-            format!("https://public-ubiservices.ubi.com/v2/profiles/{uid}/applications"),
-            UBI_APP_ID,
-        ));
-        candidates.push((
-            format!("https://public-ubiservices.ubi.com/v2/profiles/{uid}/applications"),
-            UBI_LEGACY_CLUB_APP_ID,
-        ));
-    }
-    candidates.push((
-        "https://public-ubiservices.ubi.com/v1/profiles/me/applications".to_owned(),
-        UBI_APP_ID,
-    ));
-    candidates.push((
-        "https://public-ubiservices.ubi.com/v1/profiles/me/applications".to_owned(),
-        UBI_LEGACY_CLUB_APP_ID,
-    ));
-
-    let mut by_id: BTreeMap<String, OwnedCloudGame> = BTreeMap::new();
-    let mut any_ok = false;
-    let mut last_err: Option<(String, String)> = None;
-
-    for (endpoint, app_id) in &candidates {
-        match query_ubisoft_endpoint(&client, endpoint, clean_ticket, app_id, session_id) {
-            Ok(games) => {
-                any_ok = true;
-                for g in games {
-                    by_id.entry(g.store_app_id.clone()).or_insert(g);
-                }
-                if !by_id.is_empty() {
-                    break;
-                }
-            }
-            Err((code, msg)) => {
-                last_err = Some((endpoint.clone(), msg));
-                if code != 401 && code != 403 && code != 404 && code != 0 {
-                    break;
-                }
-            }
-        }
-    }
-
-    if by_id.is_empty() {
-        let owned_endpoint = match clean_uid {
-            Some(uid) => format!("https://public-ubiservices.ubi.com/v1/profiles/{uid}/ownedgames"),
-            None => "https://public-ubiservices.ubi.com/v1/profiles/me/ownedgames".to_owned(),
-        };
-        if let Ok(owned) =
-            query_ubisoft_endpoint(&client, &owned_endpoint, clean_ticket, UBI_APP_ID, session_id)
-        {
-            any_ok = true;
-            for g in owned {
-                by_id.entry(g.store_app_id.clone()).or_insert(g);
-            }
-        }
-    }
-
-    if !any_ok {
-        let (ep, msg) = last_err.unwrap_or_else(|| ("ubiservices".to_owned(), "Unknown error".to_owned()));
-        return Err(ColdShelfError::AccountError(format!(
-            "Ubisoft Services ({ep}) returned {msg}"
-        )));
-    }
-
-    let mut games: Vec<OwnedCloudGame> = by_id.into_values().collect();
-    games.sort_by_key(|g| g.title.to_lowercase());
+    let games = fetch_ubisoft_library(&client, UBI_LIBRARY_URL, clean_ticket, session_id)?;
     emit_progress(
         progress,
         StoreKind::Ubisoft,
@@ -317,6 +339,123 @@ pub fn reconcile_with_local(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    fn serve_library(responses: Vec<String>) -> (String, std::thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}/library", listener.local_addr().unwrap());
+        let handle = std::thread::spawn(move || {
+            let mut offset = 0;
+            for response in responses {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let mut request = Vec::new();
+                let mut buf = [0; 4096];
+                let (header_end, length) = loop {
+                    let n = stream.read(&mut buf).unwrap();
+                    assert!(n > 0);
+                    request.extend_from_slice(&buf[..n]);
+                    if let Some(pos) = request.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let headers = String::from_utf8_lossy(&request[..pos]).to_ascii_lowercase();
+                        assert!(headers.starts_with("post /library "));
+                        assert!(headers.contains("authorization: ubi_v1 t=test-ticket"));
+                        assert!(headers.contains("ubi-sessionid: test-session"));
+                        let length = headers
+                            .lines()
+                            .find_map(|line| line.strip_prefix("content-length:"))
+                            .unwrap()
+                            .trim()
+                            .parse::<usize>()
+                            .unwrap();
+                        break (pos + 4, length);
+                    }
+                };
+                while request.len() < header_end + length {
+                    let n = stream.read(&mut buf).unwrap();
+                    assert!(n > 0);
+                    request.extend_from_slice(&buf[..n]);
+                }
+                let body: serde_json::Value =
+                    serde_json::from_slice(&request[header_end..header_end + length]).unwrap();
+                assert_eq!(body["variables"]["offset"], offset);
+                let response_json: serde_json::Value = serde_json::from_str(&response).unwrap();
+                offset += response_json
+                    .pointer("/data/viewer/games/nodes")
+                    .and_then(|v| v.as_array())
+                    .map_or(0, |v| v.len());
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    response.len(),
+                    response
+                )
+                .unwrap();
+            }
+        });
+        (endpoint, handle)
+    }
+
+    #[test]
+    fn fetches_library_pages_with_names_instead_of_profile_applications() {
+        let first = serde_json::json!({"data":{"viewer":{"games":{
+            "totalCount": 2, "nodes":[{"spaceId":"game-one","name":"Watch Dogs 2","id":"node"}]
+        }}}})
+        .to_string();
+        let second = serde_json::json!({"data":{"viewer":{"games":{
+            "totalCount": 2, "nodes":[{"spaceId":"game-two","name":"Rayman Legends","id":"node-2"}]
+        }}}})
+        .to_string();
+        let (endpoint, server) = serve_library(vec![first, second]);
+        let games = fetch_ubisoft_library(
+            &reqwest::blocking::Client::new(),
+            &endpoint,
+            "test-ticket",
+            Some("test-session"),
+        )
+        .unwrap();
+        server.join().unwrap();
+        assert_eq!(games.len(), 2);
+        assert_eq!(games[0].store_app_id, "game-two");
+        assert_eq!(games[0].title, "Rayman Legends");
+        assert_eq!(games[1].title, "Watch Dogs 2");
+    }
+
+    #[test]
+    fn rejects_graphql_errors_and_incomplete_pages() {
+        for response in [
+            r#"{"errors":[{"message":"not authorized"}],"data":{"viewer":{"games":{"totalCount":0,"nodes":[]}}}}"#,
+            r#"{"data":{"viewer":{"games":{"totalCount":1,"nodes":[]}}}}"#,
+            r#"{"data":{"viewer":{"games":{"totalCount":1,"nodes":[{"spaceId":"id"}]}}}}"#,
+        ] {
+            let (endpoint, server) = serve_library(vec![response.to_owned()]);
+            assert!(fetch_ubisoft_library(
+                &reqwest::blocking::Client::new(),
+                &endpoint,
+                "test-ticket",
+                Some("test-session")
+            )
+            .is_err());
+            server.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn accepts_an_empty_library() {
+        let response = r#"{"data":{"viewer":{"games":{"totalCount":0,"nodes":[]}}}}"#;
+        let (endpoint, server) = serve_library(vec![response.to_owned()]);
+        let games = fetch_ubisoft_library(
+            &reqwest::blocking::Client::new(),
+            &endpoint,
+            "test-ticket",
+            Some("test-session"),
+        )
+        .unwrap();
+        server.join().unwrap();
+        assert!(games.is_empty());
+    }
 
     #[test]
     fn parses_ubisoft_session_payload_cleanly() {

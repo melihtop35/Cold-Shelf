@@ -150,7 +150,7 @@
       "title": "Unified Games Library",
       "subtitle": "View installed PC games, physical ColdShelf archives, and linked cloud-owned titles across Steam, GOG, Epic, Amazon, EA, Ubisoft, Xbox, PlayStation, and local folders.",
       "statusTabs": {
-        "all": "All Owned",
+        "all": "All Games",
         "installed": "Installed on PC",
         "shelf": "On Physical Shelf",
         "cloud": "Not Installed"
@@ -184,6 +184,7 @@
       "fixMatchButton": "Fix Match",
       "emptyTitle": "No Matching Games Found",
       "emptyDescription": "Configure custom store directories or link store accounts in Settings & Accounts.",
+      "loadingLibrary": "Scanning and grouping games. Large libraries may take a little while.",
       "buildLabel": "Build {{version}}",
       "modeGrid": "Grid View",
       "modeShelf": "3D Physical Shelf",
@@ -193,7 +194,9 @@
       "storeBadgeTooltipSep": " • ",
       "copyStatusInstalled": "Installed",
       "copyStatusOnShelf": "On Shelf",
-      "copyStatusCloud": "Cloud"
+      "copyStatusCloud": "Cloud",
+      "copyStatusGamePass": "Game Pass catalog",
+      "gamePassNotice": "Public US PC Game Pass and EA Play catalog; membership and access are not verified. The linked account count excludes catalog-only games."
     },
     "shelf": {
       "title": "Physical Shelf",
@@ -821,6 +824,11 @@
       "hideDuplicatesHint": "Groups multi-store copies into one library card while keeping all stores visible in the top-right badge.",
       "fuzzyMatchingLabel": "Fuzzy Title Matching",
       "fuzzyMatchingHint": "Allows minor subtitle, edition, and punctuation drift matching while strictly blocking sequel and demo merges.",
+      "libraryHeroSection": "Library Spotlight",
+      "libraryHeroHint": "Automatically rotates featured games without showing the game currently highlighted by your mouse or gamepad.",
+      "libraryHeroModeLabel": "Rotation order",
+      "libraryHeroRandom": "Random",
+      "libraryHeroSequential": "Sequential",
       "storePriorityLabel": "Store Priority Order",
       "storePriorityHint": "Breaks ties when choosing a group's primary card if copies share the same install status.",
       "moveUp": "Move up",
@@ -888,7 +896,6 @@
         "clearCacheButton": "Clear Cache & Re-match",
         "clearingCacheLabel": "Clearing Cache...",
         "clearCacheDone": "Cleared {{rows}} metadata record(s) and {{files}} cached artwork file(s); re-matching library.",
-        "includeXboxGamePass": "Include PC Game Pass catalog (~500+ titles)",
         "defaultAccountLabel": "{{store}} Account",
         "authModes": {
           "webview_session": "In-App Session",

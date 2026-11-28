@@ -77,6 +77,15 @@ fn url_form_pairs(raw: &str) -> Vec<(String, String)> {
 /// Returns `(display_name, deduplicated_games, raw_item_count)`.
 fn parse_ea_juno_graphql_page_json(raw_json: &str) -> Result<(Option<String>, Vec<OwnedCloudGame>, usize)> {
     let val: serde_json::Value = serde_json::from_str(raw_json)?;
+    if val
+        .get("errors")
+        .and_then(|v| v.as_array())
+        .is_some_and(|errors| !errors.is_empty())
+    {
+        return Err(ColdShelfError::AccountError(
+            "EA Juno GraphQL returned errors".to_owned(),
+        ));
+    }
     let me = val.get("data").and_then(|d| d.get("me"));
     let display_name = me
         .and_then(|m| {
@@ -94,24 +103,56 @@ fn parse_ea_juno_graphql_page_json(raw_json: &str) -> Result<(Option<String>, Ve
         .and_then(|m| m.get("ownedGameProducts"))
         .and_then(|o| o.get("items"))
         .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
+        .ok_or_else(|| {
+            ColdShelfError::AccountError("EA Juno GraphQL response is missing owned games".to_owned())
+        })?;
     let raw_count = items.len();
 
     let mut by_id: BTreeMap<String, OwnedCloudGame> = BTreeMap::new();
     for item in items {
-        let game_type = item
+        let product = item
+            .get("product")
+            .filter(|value| value.is_object())
+            .ok_or_else(|| {
+                ColdShelfError::AccountError(
+                    "EA Juno GraphQL returned an entitlement without product details".to_owned(),
+                )
+            })?;
+        let game_type = product
             .get("baseItem")
+            .or_else(|| item.get("baseItem"))
             .and_then(|b| b.get("gameType"))
             .and_then(|v| v.as_str())
             .unwrap_or("");
         if game_type.eq_ignore_ascii_case("DLC")
             || game_type.eq_ignore_ascii_case("EXTRA_CONTENT")
             || game_type.eq_ignore_ascii_case("ADDON")
+            || game_type.eq_ignore_ascii_case("EXPANSION")
+            || game_type.eq_ignore_ascii_case("MICRO_CONTENT")
         {
             continue;
         }
-        let product = item.get("product").unwrap_or(&item);
+        if product
+            .get("trialDetails")
+            .and_then(|details| details.get("trialType"))
+            .and_then(|v| v.as_str())
+            .is_some_and(|trial_type| !trial_type.trim().is_empty())
+        {
+            continue;
+        }
+        if let Some(methods) = product
+            .get("gameProductUser")
+            .and_then(|user| user.get("ownershipMethods"))
+            .and_then(|v| v.as_array())
+        {
+            if !methods.is_empty()
+                && methods.iter().all(|method| {
+                    method.as_str().is_some_and(|name| name.eq_ignore_ascii_case("XGP_VAULT"))
+                })
+            {
+                continue;
+            }
+        }
         let id = item
             .get("originOfferId")
             .or_else(|| product.get("id"))
@@ -222,82 +263,72 @@ pub fn fetch_owned_games_with_progress(
         .build()
         .map_err(|e| ColdShelfError::Http(e.to_string()))?;
 
-    let mut display_name: Option<String> = None;
-    let mut by_id: BTreeMap<String, OwnedCloudGame> = BTreeMap::new();
-    let mut juno_ok = false;
-    let mut juno_err: Option<String> = None;
-    const PAGE_LIMIT: usize = 200;
-
-    for page_idx in 0..10usize {
-        let offset = page_idx * PAGE_LIMIT;
-        emit_progress(
-            progress,
-            StoreKind::Ea,
-            "fetching_pages",
-            by_id.len(),
-            None,
-            Some((page_idx + 1) as u32),
-            Some("Querying EA Juno GraphQL ownedGameProducts".to_owned()),
-        );
-
-        let gql = serde_json::json!({
-            "query": format!(
-                "query getOwnedGames {{ me {{ player {{ displayName }} ownedGameProducts(paging: {{ limit: {PAGE_LIMIT}, offset: {offset} }}) {{ items {{ originOfferId baseItem {{ gameType }} product {{ id name }} }} }} }} }}"
-            )
-        });
-        match client
-            .post("https://service-aggregation-layer.juno.ea.com/graphql")
-            .bearer_auth(access_token)
-            .json(&gql)
-            .send()
-        {
-            Ok(resp) if resp.status().is_success() => {
-                if let Ok(body) = resp.text() {
-                    if let Ok((name, page_games, raw_count)) = parse_ea_juno_graphql_page_json(&body)
-                    {
-                        if display_name.is_none() {
-                            display_name = name;
-                        }
-                        let before = by_id.len();
-                        for g in page_games {
-                            by_id.entry(g.store_app_id.clone()).or_insert(g);
-                        }
-                        juno_ok = true;
-                        let added = by_id.len() - before;
-                        if raw_count < PAGE_LIMIT || (page_idx > 0 && added == 0) {
-                            break;
-                        }
-                        continue;
-                    }
-                }
-                juno_err = Some("EA Juno GraphQL returned unparseable body".to_owned());
-                break;
-            }
-            Ok(resp) => {
-                juno_err = Some(format!("EA Juno GraphQL returned HTTP {}", resp.status()));
-                break;
-            }
-            Err(err) => {
-                juno_err = Some(format!("EA Juno GraphQL failed: {err}"));
-                break;
-            }
+    const LIMIT: usize = 9999;
+    const QUERY: &str = r#"query {
+      me {
+        player { displayName }
+        ownedGameProducts(locale: "DEFAULT", storefronts: [EA], platforms: [PC],
+          entitlementEnabled: true, productFound: true,
+          ownershipMethod: [PURCHASE, REDEMPTION, ENTITLEMENT_GRANT, DIRECT_ENTITLEMENT],
+          type: [DIGITAL_FULL_GAME, PACKAGED_FULL_GAME], paging: { limit: 9999 }) {
+          items { originOfferId product { id name baseItem { gameType }
+            trialDetails { trialType } gameProductUser { ownershipMethods } } }
         }
-    }
+      }
+    }"#;
+    emit_progress(
+        progress,
+        StoreKind::Ea,
+        "fetching_pages",
+        0,
+        None,
+        Some(1),
+        Some("Querying EA Juno GraphQL ownedGameProducts".to_owned()),
+    );
+    let juno_result = (|| -> Result<(Option<String>, Vec<OwnedCloudGame>)> {
+        let resp = client
+            .get("https://service-aggregation-layer.juno.ea.com/graphql")
+            .query(&[("query", QUERY)])
+            .header("x-client-id", "EAX-JUNO-CLIENT")
+            .header("referer", "https://pc.ea.com/")
+            .bearer_auth(access_token)
+            .send()
+            .map_err(|e| {
+                ColdShelfError::Http(format!("EA Juno GraphQL failed: {}", e.without_url()))
+            })?;
+        if !resp.status().is_success() {
+            return Err(ColdShelfError::AccountError(format!(
+                "EA Juno GraphQL returned HTTP {}",
+                resp.status()
+            )));
+        }
+        let body = resp.text().map_err(|e| {
+            ColdShelfError::Http(format!("EA Juno GraphQL response failed: {}", e.without_url()))
+        })?;
+        let (name, games, count) = parse_ea_juno_graphql_page_json(&body)?;
+        if count >= LIMIT {
+            return Err(ColdShelfError::AccountError(
+                "EA Juno GraphQL result reached the request limit".to_owned(),
+            ));
+        }
+        Ok((name, games))
+    })();
 
-    if juno_ok && (!by_id.is_empty() || display_name.is_some()) {
-        let mut games: Vec<OwnedCloudGame> = by_id.into_values().collect();
-        games.sort_by_key(|g| g.title.to_lowercase());
-        emit_progress(
-            progress,
-            StoreKind::Ea,
-            "merging_catalog",
-            games.len(),
-            Some(games.len()),
-            None,
-            None,
-        );
-        return Ok((display_name, games));
-    }
+    let juno_err = match juno_result {
+        Ok((display_name, games)) => {
+            emit_progress(
+                progress,
+                StoreKind::Ea,
+                "merging_catalog",
+                games.len(),
+                Some(games.len()),
+                None,
+                None,
+            );
+            return Ok((display_name, games));
+        }
+        Err(err) => err.to_string(),
+    };
 
     // Fallback: identity pid + consolidatedentitlements
     let pid_resp = client
@@ -306,11 +337,8 @@ pub fn fetch_owned_games_with_progress(
         .send()
         .map_err(|e| ColdShelfError::Http(e.to_string()))?;
     if !pid_resp.status().is_success() {
-        let juno_ctx = juno_err
-            .map(|e| format!(" ({e})"))
-            .unwrap_or_default();
         return Err(ColdShelfError::AccountError(format!(
-            "EA identity request failed: HTTP {}{juno_ctx}",
+            "EA identity request failed: HTTP {} ({juno_err})",
             pid_resp.status()
         )));
     }
@@ -343,8 +371,8 @@ pub fn fetch_owned_games_with_progress(
         .map_err(|e| ColdShelfError::Http(e.to_string()))?;
     if !ent_resp.status().is_success() {
         return Err(ColdShelfError::AccountError(format!(
-            "EA consolidatedentitlements returned HTTP {}",
-            ent_resp.status()
+            "EA consolidatedentitlements returned HTTP {} ({juno_err})",
+            ent_resp.status(),
         )));
     }
     let body = ent_resp.text().map_err(|e| ColdShelfError::Http(e.to_string()))?;
@@ -480,8 +508,8 @@ mod tests {
                     "player": { "displayName": "ShepardN7" },
                     "ownedGameProducts": {
                         "items": [
-                            {"originOfferId":"OFB-EAST:101","baseItem":{"gameType":"BASE_GAME"},"product":{"id":"prod-1","name":"Mass Effect Trilogy"}},
-                            {"originOfferId":"OFB-EAST:102","baseItem":{"gameType":"DLC"},"product":{"id":"prod-2","name":"Soundtrack DLC"}}
+                            {"originOfferId":"OFB-EAST:101","product":{"id":"prod-1","name":"Mass Effect Trilogy","baseItem":{"gameType":"BASE_GAME"}}},
+                            {"originOfferId":"OFB-EAST:102","product":{"id":"prod-2","name":"Soundtrack DLC","baseItem":{"gameType":"DLC"}}}
                         ]
                     }
                 }
@@ -506,5 +534,41 @@ mod tests {
         let ent_games = parse_ea_consolidated_entitlements_json(ent_json).unwrap();
         assert_eq!(ent_games.len(), 1);
         assert_eq!(ent_games[0].title, "Titanfall 2");
+    }
+
+    #[test]
+    fn juno_rejects_graphql_errors_and_missing_data_but_accepts_empty_library() {
+        assert!(parse_ea_juno_graphql_json(
+            r#"{"data":{"me":{"ownedGameProducts":{"items":[]}}},"errors":[{"message":"failure"}]}"#
+        )
+        .is_err());
+        assert!(parse_ea_juno_graphql_json(r#"{"data":null}"#).is_err());
+        assert!(parse_ea_juno_graphql_json(r#"{"data":{"me":{"ownedGameProducts":{}}}}"#).is_err());
+        assert!(parse_ea_juno_graphql_json(
+            r#"{"data":{"me":{"ownedGameProducts":{"items":[{"originOfferId":"addon","product":null}]}}}}"#
+        )
+        .is_err());
+        let (_, games) =
+            parse_ea_juno_graphql_json(r#"{"data":{"me":{"ownedGameProducts":{"items":[]}}}}"#)
+                .unwrap();
+        assert!(games.is_empty());
+    }
+
+    #[test]
+    fn juno_excludes_addons_trials_and_subscription_only_products() {
+        let response = r#"{"data":{"me":{"ownedGameProducts":{"items":[
+            {"originOfferId":"owned","product":{"name":"Owned","baseItem":{"gameType":"BASE_GAME"},"gameProductUser":{"ownershipMethods":["PURCHASE"]}}},
+            {"originOfferId":"mixed","product":{"name":"Mixed","baseItem":{"gameType":"BASE_GAME"},"gameProductUser":{"ownershipMethods":["XGP_VAULT","PURCHASE"]}}},
+            {"originOfferId":"subscription","product":{"name":"Subscription","baseItem":{"gameType":"BASE_GAME"},"gameProductUser":{"ownershipMethods":["XGP_VAULT"]}}},
+            {"originOfferId":"trial","product":{"name":"Trial","baseItem":{"gameType":"BASE_GAME"},"trialDetails":{"trialType":"TIMED"}}},
+            {"originOfferId":"expansion","product":{"name":"Expansion","baseItem":{"gameType":"EXPANSION"}}},
+            {"originOfferId":"micro","product":{"name":"Microcontent","baseItem":{"gameType":"MICRO_CONTENT"}}},
+            {"originOfferId":"direct","product":{"name":"Direct","baseItem":{"gameType":"BASE_GAME"},"gameProductUser":{"ownershipMethods":["DIRECT_ENTITLEMENT"]}}},
+            {"originOfferId":"unknown","product":{"name":"Unknown"}}
+        ]}}}}"#;
+        let (_, games, count) = parse_ea_juno_graphql_page_json(response).unwrap();
+        let ids: Vec<_> = games.iter().map(|game| game.store_app_id.as_str()).collect();
+        assert_eq!(count, 8);
+        assert_eq!(ids, ["direct", "mixed", "owned", "unknown"]);
     }
 }

@@ -115,6 +115,8 @@ export function GameDetailModal({
         })
       : game.status.installed
         ? t("views.library.statusBadges.installed")
+        : game.gamePassCatalog && !game.status.ownedCloudOnly
+          ? t("views.library.copyStatusGamePass")
         : t("views.library.statusBadges.notInstalled");
 
   async function handleOpenInstallFolder() {
@@ -293,7 +295,9 @@ export function GameDetailModal({
                     ? t("views.library.copyStatusInstalled")
                     : copy.status.archivedOnShelf
                       ? t("views.library.copyStatusOnShelf")
-                      : t("views.library.copyStatusCloud");
+                      : copy.gamePassCatalog && !copy.status.ownedCloudOnly
+                        ? t("views.library.copyStatusGamePass")
+                        : t("views.library.copyStatusCloud");
                   const pillTone = copy.status.installed
                     ? "text-emerald-300 border-emerald-500/40 bg-emerald-500/10"
                     : copy.status.archivedOnShelf
@@ -335,6 +339,10 @@ export function GameDetailModal({
           <p className="text-sm leading-relaxed text-zinc-300">
             {displayMeta?.description || t("views.library.noHeroDescription")}
           </p>
+
+          {group.copies.some((copy) => copy.gamePassCatalog) && (
+            <p className="text-xs text-emerald-200">{t("views.library.gamePassNotice")}</p>
+          )}
 
           {/* Hardware & Store Telemetry Grid */}
           <div className="grid gap-3 rounded-sm border border-white/[0.08] bg-[#111318] p-4 font-mono text-xs sm:grid-cols-2 lg:grid-cols-3">

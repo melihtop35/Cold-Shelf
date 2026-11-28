@@ -150,7 +150,7 @@
       "title": "Birleşik Oyun Kütüphanesi",
       "subtitle": "Steam, GOG, Epic, Amazon, EA, Ubisoft, Xbox, PlayStation ve yerel klasörlerdeki oyunları, fiziksel ColdShelf arşivlerini ve bulut kütüphanenizi tek yerden yönetin.",
       "statusTabs": {
-        "all": "Tüm Sahip Olunanlar",
+        "all": "Tüm Oyunlar",
         "installed": "PC'de Kurulu",
         "shelf": "Fiziksel Rafta",
         "cloud": "Kurulu Değil"
@@ -184,6 +184,7 @@
       "fixMatchButton": "Eşleşmeyi Düzelt",
       "emptyTitle": "Eşleşen Oyun Bulunamadı",
       "emptyDescription": "Ayarlar ve Hesaplar bölümünden mağaza yolları ekleyin veya hesap bağlayın.",
+      "loadingLibrary": "Oyunlar taranıyor ve gruplanıyor. Büyük kütüphanelerde bu biraz sürebilir.",
       "buildLabel": "Derleme {{version}}",
       "modeGrid": "Kart Görünümü",
       "modeShelf": "3B Fiziksel Raf",
@@ -193,7 +194,9 @@
       "storeBadgeTooltipSep": " • ",
       "copyStatusInstalled": "Kurulu",
       "copyStatusOnShelf": "Rafta",
-      "copyStatusCloud": "Bulutta"
+      "copyStatusCloud": "Bulutta",
+      "copyStatusGamePass": "Game Pass kataloğu",
+      "gamePassNotice": "Herkese açık ABD PC Game Pass ve EA Play kataloğu; üyelik ve erişim doğrulanmaz. Bağlı hesap sayısına yalnızca katalogdan gelen oyunlar dahil değildir."
     },
     "shelf": {
       "title": "Fiziksel Raf",
@@ -821,6 +824,11 @@
       "hideDuplicatesHint": "Çoklu mağaza kopyalarını tek bir kartta toplarken sağ üstteki rozette tüm mağazaları gösterir.",
       "fuzzyMatchingLabel": "Bulanık Başlık Eşleştirme",
       "fuzzyMatchingHint": "Devam oyunları ve demoları kesin olarak ayırırken küçük noktalama ve sürüm farklarını eşleştirir.",
+      "libraryHeroSection": "Kütüphane Vitrini",
+      "libraryHeroHint": "Fare veya gamepad ile seçili olan oyunu göstermeden oyunları otomatik değiştirir.",
+      "libraryHeroModeLabel": "Gösterim sırası",
+      "libraryHeroRandom": "Rastgele",
+      "libraryHeroSequential": "Sırayla",
       "storePriorityLabel": "Mağaza Öncelik Sırası",
       "storePriorityHint": "Aynı kurulum durumuna sahip kopyalar arasında ana kartı seçerken kullanılır.",
       "moveUp": "Yukarı taşı",
@@ -888,7 +896,6 @@
         "clearCacheButton": "Önbelleği Temizle ve Yeniden Eşleştir",
         "clearingCacheLabel": "Önbellek Temizleniyor...",
         "clearCacheDone": "{{rows}} metadata kaydı ve {{files}} önbellek görsel dosyası temizlendi; yeniden eşleştirme başlatıldı.",
-        "includeXboxGamePass": "PC Game Pass kataloğunu dahil et (~500+ oyun)",
         "defaultAccountLabel": "{{store}} Hesabı",
         "authModes": {
           "webview_session": "Uygulama İçi Oturum",

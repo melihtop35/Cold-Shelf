@@ -3,7 +3,6 @@
 
 use crate::accounts::{emit_progress, SyncProgressFn};
 use crate::error::{ColdShelfError, Result};
-use crate::metadata::matcher::normalize_for_matching;
 use crate::model::{OwnedCloudGame, Platform, StoreKind};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -36,7 +35,6 @@ struct EpicAssetRow {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct EpicLibraryItemsResponse {
-    #[serde(default)]
     records: Vec<EpicLibraryRecord>,
     #[serde(default)]
     response_metadata: Option<EpicResponseMetadata>,
@@ -225,8 +223,6 @@ fn is_excluded_record_type(rt: &str) -> bool {
             | "DLC"
             | "DIGITAL_EXTRA"
             | "CONSUMABLE"
-            | "DEMO"
-            | "TRIAL"
             | "MOD"
             | "ENGINE"
             | "PLUGIN"
@@ -451,11 +447,19 @@ pub fn parse_catalog_bulk_items_json(body: &str) -> Result<HashMap<String, EpicC
     Ok(out)
 }
 
-/// Returns `true` only when a catalog item represents an ownable/playable base game rather than
-/// a DLC/add-on (`mainGameItem`), engine plugin, Fab/Unreal asset, soundtrack, or devkit editor.
+/// Excludes known DLC/add-ons and tools; unknown catalog categories remain eligible.
 pub fn is_catalog_item_base_game(item: &EpicCatalogItem) -> bool {
-    if item.main_game_item.is_some() {
-        return false;
+    if let Some(main_id) = item
+        .main_game_item
+        .as_ref()
+        .and_then(|main| main.get("id"))
+        .and_then(|id| id.as_str())
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+    {
+        if item.id.as_deref().map(str::trim) != Some(main_id) {
+            return false;
+        }
     }
     if let Some(ref item_type) = item.item_type {
         if matches!(
@@ -466,58 +470,34 @@ pub fn is_catalog_item_base_game(item: &EpicCatalogItem) -> bool {
         }
     }
 
-    if item.categories.is_empty() {
-        return true;
-    }
-
-    let mut has_game_category = false;
     for cat in &item.categories {
         let p = cat.path.trim().to_ascii_lowercase();
         if p.is_empty() {
             continue;
         }
-        let is_excluded_path = matches!(
-            p.as_str(),
-            "addons"
-                | "dlc"
-                | "engines"
-                | "plugins"
-                | "assets"
-                | "digitalextras"
-                | "soundtracks"
-                | "mods"
-                | "editors"
-                | "fab"
-                | "unreal"
-                | "marketplace"
-        ) || p.starts_with("addons/")
-            || p.starts_with("dlc/")
-            || p.starts_with("engines/")
-            || p.starts_with("plugins/")
-            || p.starts_with("assets/")
-            || p.starts_with("digitalextras/")
-            || p.starts_with("soundtracks/")
-            || p.starts_with("mods/")
-            || p.starts_with("editors/")
-            || p.starts_with("fab/")
-            || p.starts_with("unreal/")
-            || p.contains("/addons")
-            || p.contains("/dlc")
-            || p.contains("/editors");
+        let is_excluded_path = p.split('/').any(|part| {
+            matches!(
+                part,
+                "addons"
+                    | "dlc"
+                    | "engines"
+                    | "plugins"
+                    | "assets"
+                    | "digitalextras"
+                    | "soundtracks"
+                    | "mods"
+                    | "editors"
+                    | "fab"
+                    | "unreal"
+                    | "marketplace"
+            )
+        });
         if is_excluded_path {
             return false;
         }
-        if p == "games"
-            || p.starts_with("games/")
-            || p == "freegames"
-            || p == "applications"
-            || p.starts_with("applications/")
-        {
-            has_game_category = true;
-        }
     }
 
-    has_game_category
+    true
 }
 
 fn fetch_catalog_bulk_map(
@@ -525,7 +505,7 @@ fn fetch_catalog_bulk_map(
     access_token: &str,
     candidates: &[EpicLibraryCandidate],
     progress: Option<SyncProgressFn<'_>>,
-) -> HashMap<(String, String), EpicCatalogItem> {
+) -> Result<HashMap<(String, String), EpicCatalogItem>> {
     let mut ids_by_ns: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut seen_pair: HashSet<(String, String)> = HashSet::new();
 
@@ -551,20 +531,19 @@ fn fetch_catalog_bulk_map(
         }
     }
     if tasks.is_empty() {
-        return HashMap::new();
+        return Ok(HashMap::new());
     }
 
     let total_batches = tasks.len();
-    let queue = Mutex::new(tasks.into_iter().enumerate());
-    let results: Mutex<HashMap<(String, String), EpicCatalogItem>> = Mutex::new(HashMap::new());
+    let queue = Mutex::new(tasks.into_iter());
     let worker_count = total_batches.clamp(1, CATALOG_WORKERS);
-    let (tx, rx) = std::sync::mpsc::channel::<(usize, usize)>();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut results = HashMap::new();
 
-    std::thread::scope(|s| {
+    std::thread::scope(|s| -> Result<()> {
         for _ in 0..worker_count {
             let tx_worker = tx.clone();
             let queue_ref = &queue;
-            let results_ref = &results;
             let client_ref = client;
             s.spawn(move || loop {
                 let next_task = {
@@ -573,7 +552,7 @@ fn fetch_catalog_bulk_map(
                     };
                     guard.next()
                 };
-                let Some((idx, (ns, chunk))) = next_task else {
+                let Some((ns, chunk)) = next_task else {
                     break;
                 };
 
@@ -589,63 +568,76 @@ fn fetch_catalog_bulk_map(
                 query.push(("country", "US"));
                 query.push(("locale", "en-US"));
 
-                if let Ok(resp) = client_ref
-                    .get(&url)
-                    .query(&query)
-                    .bearer_auth(access_token)
-                    .send()
-                {
-                    if resp.status().is_success() {
-                        if let Ok(body) = resp.text() {
-                            if let Ok(parsed) = parse_catalog_bulk_items_json(&body) {
-                                let ns_low = ns.to_ascii_lowercase();
-                                if let Ok(mut out_guard) = results_ref.lock() {
-                                    for (cid, item) in parsed {
-                                        let key_id = item
-                                            .id
-                                            .as_deref()
-                                            .map(str::trim)
-                                            .filter(|s| !s.is_empty())
-                                            .unwrap_or(cid.as_str())
-                                            .to_owned();
-                                        out_guard.insert((ns_low.clone(), key_id), item);
-                                    }
-                                }
-                            }
-                        }
+                let result = (|| {
+                    let resp = client_ref
+                        .get(&url)
+                        .query(&query)
+                        .bearer_auth(access_token)
+                        .send()
+                        .map_err(|err| ColdShelfError::Http(format!("Epic catalog request failed: {err}")))?;
+                    if !resp.status().is_success() {
+                        return Err(ColdShelfError::AccountError(format!(
+                            "Epic catalog request failed: HTTP {}",
+                            resp.status()
+                        )));
                     }
-                }
+                    let body = resp
+                        .text()
+                        .map_err(|err| ColdShelfError::Http(err.to_string()))?;
+                    let parsed = parse_catalog_bulk_items_json(&body)?;
+                    Ok((ns.to_ascii_lowercase(), parsed))
+                })();
 
-                let resolved_so_far = results_ref.lock().map(|g| g.len()).unwrap_or(0);
-                let _ = tx_worker.send((idx + 1, resolved_so_far));
+                if tx_worker.send(result).is_err() {
+                    break;
+                }
             });
         }
         drop(tx);
-        for (done_batch, resolved_so_far) in rx {
-            if done_batch == 1 || done_batch % 5 == 0 || done_batch == total_batches {
+        let mut completed = 0;
+        for result in rx {
+            let (ns, parsed) = result?;
+            for (cid, item) in parsed {
+                let key_id = item
+                    .id
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(cid.as_str())
+                    .to_owned();
+                results.insert((ns.clone(), key_id), item);
+            }
+            completed += 1;
+            if completed == 1 || completed % 5 == 0 || completed == total_batches {
                 emit_progress(
                     progress,
                     StoreKind::Epic,
                     "resolving_metadata",
-                    resolved_so_far,
+                    results.len(),
                     Some(candidates.len()),
-                    Some(done_batch as u32),
+                    Some(completed as u32),
                     Some(format!(
-                        "Resolving catalog metadata ({done_batch}/{total_batches})"
+                        "Resolving catalog metadata ({completed}/{total_batches})"
                     )),
                 );
             }
         }
-    });
+        if completed != total_batches {
+            return Err(ColdShelfError::AccountError(
+                "Epic catalog requests did not complete".to_owned(),
+            ));
+        }
+        Ok(())
+    })?;
 
-    results.into_inner().unwrap_or_default()
+    Ok(results)
 }
 
 fn finalize_epic_candidates(
     candidates: Vec<EpicLibraryCandidate>,
     catalog_map: &HashMap<(String, String), EpicCatalogItem>,
 ) -> Vec<OwnedCloudGame> {
-    let mut by_app_id: BTreeMap<String, (String, OwnedCloudGame)> = BTreeMap::new();
+    let mut by_app_id: BTreeMap<String, OwnedCloudGame> = BTreeMap::new();
 
     for cand in candidates {
         let ns_low = cand.namespace.trim().to_ascii_lowercase();
@@ -668,11 +660,6 @@ fn finalize_epic_candidates(
         let cat_title = cat_item.and_then(|c| c.title.as_deref());
         let title = resolve_candidate_title(cat_title, &cand, &store_app_id);
 
-        // Drop completely opaque internal-only entries if catalog returned nothing AND label is still generic ("Live")
-        if cat_item.is_none() && is_generic_sandbox_label(&title) {
-            continue;
-        }
-
         let game = OwnedCloudGame {
             store: StoreKind::Epic,
             store_app_id: store_app_id.clone(),
@@ -681,10 +668,7 @@ fn finalize_epic_candidates(
         };
         by_app_id
             .entry(store_app_id)
-            .and_modify(|(existing_ns, existing)| {
-                if existing_ns.is_empty() && !ns_low.is_empty() {
-                    *existing_ns = ns_low.clone();
-                }
+            .and_modify(|existing| {
                 if (existing.title == existing.store_app_id
                     || is_generic_sandbox_label(&existing.title))
                     && !is_generic_sandbox_label(&game.title)
@@ -692,39 +676,33 @@ fn finalize_epic_candidates(
                     existing.title = game.title.clone();
                 }
             })
-            .or_insert((ns_low, game));
+            .or_insert(game);
     }
 
-    // Secondary deduplication within the same (namespace, normalized_title):
-    // Prefer entries with an explicit Windows appName (non-32-char hex) over bare catalogItemIds.
-    let mut by_ns_title: HashMap<(String, String), OwnedCloudGame> = HashMap::new();
-    let mut without_ns_title: Vec<OwnedCloudGame> = Vec::new();
-
-    for (ns_low, game) in by_app_id.into_values() {
-        let norm = normalize_for_matching(&game.title);
-        if ns_low.is_empty() || norm.is_empty() {
-            without_ns_title.push(game);
-            continue;
-        }
-        let key = (ns_low, norm);
-        match by_ns_title.get_mut(&key) {
-            Some(existing) => {
-                let existing_is_hex = is_hex32(&existing.store_app_id);
-                let cand_is_hex = is_hex32(&game.store_app_id);
-                if existing_is_hex && !cand_is_hex {
-                    *existing = game;
-                }
-            }
-            None => {
-                by_ns_title.insert(key, game);
-            }
-        }
-    }
-
-    let mut games: Vec<OwnedCloudGame> = by_ns_title.into_values().collect();
-    games.extend(without_ns_title);
+    let mut games: Vec<OwnedCloudGame> = by_app_id.into_values().collect();
     games.sort_by_key(|g| g.title.to_lowercase());
     games
+}
+
+fn next_library_cursor(
+    next: Option<String>,
+    seen: &mut HashSet<String>,
+    page: u32,
+) -> Result<Option<String>> {
+    let Some(next) = next else {
+        return Ok(None);
+    };
+    if !seen.insert(next.clone()) {
+        return Err(ColdShelfError::AccountError(format!(
+            "Epic library pagination repeated a cursor on page {page}"
+        )));
+    }
+    if page == 200 {
+        return Err(ColdShelfError::AccountError(
+            "Epic library pagination exceeded 200 pages".to_owned(),
+        ));
+    }
+    Ok(Some(next))
 }
 
 /// Fetches ALL owned Epic Games base games using `nextCursor` pagination + Windows assets + Catalog filtering.
@@ -745,8 +723,6 @@ pub fn fetch_owned_games_with_progress(
     let mut candidates_by_key: BTreeMap<(String, String), EpicLibraryCandidate> = BTreeMap::new();
     let mut cursor: Option<String> = None;
     let mut seen_cursors: HashSet<String> = HashSet::new();
-    let mut library_ok = false;
-
     for page_idx in 1..=200u32 {
         let mut req = client
             .get("https://library-service.live.use1a.on.epicgames.com/library/api/public/items")
@@ -756,28 +732,20 @@ pub fn fetch_owned_games_with_progress(
             req = req.query(&[("cursor", c.as_str())]);
         }
 
-        let resp = match req.send() {
-            Ok(r) => r,
-            Err(err) => {
-                if page_idx == 1 {
-                    return Err(ColdShelfError::Http(err.to_string()));
-                }
-                break;
-            }
-        };
+        let resp = req.send().map_err(|err| {
+            ColdShelfError::Http(format!("Epic library-service page {page_idx}: {err}"))
+        })?;
 
         if !resp.status().is_success() {
-            if page_idx == 1 {
-                break;
-            }
             return Err(ColdShelfError::AccountError(format!(
                 "Epic library-service page {page_idx} failed: HTTP {}",
                 resp.status()
             )));
         }
 
-        library_ok = true;
-        let body = resp.text().map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        let body = resp
+            .text()
+            .map_err(|e| ColdShelfError::Http(e.to_string()))?;
         let (page_candidates, next_cursor) = parse_library_items_page_candidates(&body)?;
         for c in page_candidates {
             let key = (
@@ -814,76 +782,69 @@ pub fn fetch_owned_games_with_progress(
             )),
         );
 
-        match next_cursor {
-            Some(next) if seen_cursors.insert(next.clone()) => cursor = Some(next),
-            _ => break,
+        match next_library_cursor(next_cursor, &mut seen_cursors, page_idx)? {
+            Some(next) => cursor = Some(next),
+            None => break,
         }
     }
 
     // Merge Windows launcher assets to enrich `app_name` and Windows-only titles before Catalog filtering.
-    if let Ok(assets_resp) = client
+    let assets_resp = client
         .get("https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/public/assets/Windows")
         .bearer_auth(access_token)
         .send()
-    {
-        if assets_resp.status().is_success() {
-            if let Ok(body) = assets_resp.text() {
-                if let Ok(asset_rows) = parse_assets_rows_filtered(&body) {
-                    for row in asset_rows {
-                        let ns = row.namespace.unwrap_or_default().trim().to_owned();
-                        let app_name = row
-                            .app_name
-                            .map(|s| s.trim().to_owned())
-                            .filter(|s| !s.is_empty());
-                        let catalog_item_id = row
-                            .catalog_item_id
-                            .map(|s| s.trim().to_owned())
-                            .filter(|s| !s.is_empty())
-                            .or_else(|| app_name.clone())
-                            .unwrap_or_default();
-                        if catalog_item_id.is_empty() && app_name.is_none() {
-                            continue;
-                        }
-                        let display_name = row
-                            .display_name
-                            .map(|s| s.trim().to_owned())
-                            .filter(|s| !s.is_empty());
-                        let key = (ns.to_ascii_lowercase(), catalog_item_id.clone());
-                        candidates_by_key
-                            .entry(key)
-                            .and_modify(|existing| {
-                                if existing.app_name.is_none() && app_name.is_some() {
-                                    existing.app_name = app_name.clone();
-                                }
-                                if existing.asset_display_name.is_none() && display_name.is_some() {
-                                    existing.asset_display_name = display_name.clone();
-                                }
-                            })
-                            .or_insert(EpicLibraryCandidate {
-                                namespace: ns,
-                                catalog_item_id,
-                                app_name,
-                                sandbox_name: String::new(),
-                                metadata_title: None,
-                                asset_display_name: display_name,
-                            });
-                    }
-                }
-            }
-        } else if !library_ok {
-            return Err(ColdShelfError::AccountError(format!(
-                "Epic library request failed: HTTP {}",
-                assets_resp.status()
-            )));
+        .map_err(|err| ColdShelfError::Http(format!("Epic launcher assets request failed: {err}")))?;
+    if !assets_resp.status().is_success() {
+        return Err(ColdShelfError::AccountError(format!(
+            "Epic launcher assets request failed: HTTP {}",
+            assets_resp.status()
+        )));
+    }
+    let body = assets_resp
+        .text()
+        .map_err(|err| ColdShelfError::Http(err.to_string()))?;
+    for row in parse_assets_rows_filtered(&body)? {
+        let ns = row.namespace.unwrap_or_default().trim().to_owned();
+        let app_name = row
+            .app_name
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let catalog_item_id = row
+            .catalog_item_id
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .or_else(|| app_name.clone())
+            .unwrap_or_default();
+        if catalog_item_id.is_empty() && app_name.is_none() {
+            continue;
         }
-    } else if !library_ok {
-        return Err(ColdShelfError::AccountError(
-            "Epic library request failed on both library-service and launcher assets".to_owned(),
-        ));
+        let display_name = row
+            .display_name
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let key = (ns.to_ascii_lowercase(), catalog_item_id.clone());
+        candidates_by_key
+            .entry(key)
+            .and_modify(|existing| {
+                if existing.app_name.is_none() && app_name.is_some() {
+                    existing.app_name = app_name.clone();
+                }
+                if existing.asset_display_name.is_none() && display_name.is_some() {
+                    existing.asset_display_name = display_name.clone();
+                }
+            })
+            .or_insert(EpicLibraryCandidate {
+                namespace: ns,
+                catalog_item_id,
+                app_name,
+                sandbox_name: String::new(),
+                metadata_title: None,
+                asset_display_name: display_name,
+            });
     }
 
     let candidates: Vec<EpicLibraryCandidate> = candidates_by_key.into_values().collect();
-    let catalog_map = fetch_catalog_bulk_map(&client, access_token, &candidates, progress);
+    let catalog_map = fetch_catalog_bulk_map(&client, access_token, &candidates, progress)?;
     let games = finalize_epic_candidates(candidates, &catalog_map);
 
     emit_progress(
@@ -982,7 +943,7 @@ mod tests {
     }
 
     #[test]
-    fn catalog_resolution_filters_dlcs_editors_and_deduplicates_live_and_production_editions() {
+    fn catalog_resolution_filters_dlcs_and_editors_but_keeps_distinct_apps() {
         let base_id = "02855a2f4c044aa1a813b19f8c447fe1".to_owned();
         let dup_hex_id = "81ed1e946da54050af4b3be7774ea038".to_owned();
         let dlc_id = "03855a2f4c044aa1a813b19f8c447fe2".to_owned();
@@ -1083,10 +1044,68 @@ mod tests {
         }
 
         let games = finalize_epic_candidates(candidates, &catalog_map);
-        assert_eq!(games.len(), 2);
-        assert_eq!(games[0].title, "Cyberpunk 2077");
-        assert_eq!(games[0].store_app_id, "Ginger");
-        assert_eq!(games[1].title, "Subnautica");
-        assert_eq!(games[1].store_app_id, "Jaguar");
+        assert_eq!(games.len(), 3);
+        assert!(games.iter().any(|g| g.store_app_id == "Ginger"));
+        assert!(games.iter().any(|g| g.store_app_id == dup_hex_id));
+        assert!(games.iter().any(|g| g.store_app_id == "Jaguar"));
+    }
+
+    #[test]
+    fn preserves_base_and_beta_apps_and_opaque_unresolved_records() {
+        let body = r#"{"records":[
+            {"namespace":"game","catalogItemId":"base","appName":"base-app","metadata":{"title":"Example Game"}},
+            {"namespace":"game","catalogItemId":"beta","appName":"beta-app","metadata":{"title":"Example Game (Beta)"}},
+            {"namespace":"other","catalogItemId":"123456789012345678901234567890ab","sandboxName":"Live"},
+            {"namespace":"demo","catalogItemId":"demo","appName":"demo-app","recordType":"DEMO"},
+            {"namespace":"trial","catalogItemId":"trial","appName":"trial-app","recordType":"TRIAL"},
+            {"namespace":"addon","catalogItemId":"addon","appName":"addon-app","recordType":"ADD_ON"}
+        ]}"#;
+        let (candidates, _) = parse_library_items_page_candidates(body).unwrap();
+        let games = finalize_epic_candidates(candidates, &HashMap::new());
+        assert_eq!(games.len(), 5);
+        for id in [
+            "base-app",
+            "beta-app",
+            "123456789012345678901234567890ab",
+            "demo-app",
+            "trial-app",
+        ] {
+            assert!(games.iter().any(|game| game.store_app_id == id), "{id}");
+        }
+    }
+
+    #[test]
+    fn catalog_only_excludes_known_non_game_categories_or_other_main_game() {
+        let item = |value: &str| serde_json::from_str::<EpicCatalogItem>(value).unwrap();
+        assert!(is_catalog_item_base_game(&item(
+            r#"{"id":"base","mainGameItem":{},"categories":[{"path":"new-category"}]}"#
+        )));
+        assert!(is_catalog_item_base_game(&item(
+            r#"{"id":"base","mainGameItem":{"id":"base"},"categories":[{"path":"games/dlc-free"}]}"#
+        )));
+        assert!(!is_catalog_item_base_game(&item(
+            r#"{"id":"addon","mainGameItem":{"id":"base"},"categories":[{"path":"games"}]}"#
+        )));
+        assert!(!is_catalog_item_base_game(&item(
+            r#"{"categories":[{"path":"applications"},{"path":"engines/ue4"}]}"#
+        )));
+    }
+
+    #[test]
+    fn pagination_rejects_repeated_cursors_and_incomplete_page_limit() {
+        let mut seen = HashSet::new();
+        assert_eq!(
+            next_library_cursor(Some("next".to_owned()), &mut seen, 1).unwrap(),
+            Some("next".to_owned())
+        );
+        assert!(next_library_cursor(Some("next".to_owned()), &mut seen, 2).is_err());
+        assert!(next_library_cursor(Some("more".to_owned()), &mut seen, 200).is_err());
+        assert_eq!(next_library_cursor(None, &mut seen, 200).unwrap(), None);
+    }
+
+    #[test]
+    fn malformed_library_response_is_not_an_empty_library() {
+        assert!(parse_library_items_page_candidates(r#"{"error":"unavailable"}"#).is_err());
+        assert!(parse_library_items_page_candidates(r#"{"records":[]}"#).is_ok());
     }
 }

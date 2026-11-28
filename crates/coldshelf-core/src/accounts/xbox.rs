@@ -14,34 +14,54 @@ use std::time::Duration;
 const XBOX_CLIENT_ID: &str = "00000000402b5328";
 const XBOX_REDIRECT_URI: &str = "https://login.live.com/oauth20_desktop.srf";
 pub const PC_GAMEPASS_SIGLS_ID: &str = "fdd9e2a7-0fee-49f6-ad69-4354098401ff";
+const EA_PLAY_SIGLS_ID: &str = "1d33fbb9-b895-4732-a8ca-a55c8b99fa2c";
 const DISPLAYCATALOG_BATCH_SIZE: usize = 20;
 const DISPLAYCATALOG_WORKERS: usize = 6;
 
-const KNOWN_GAMEPASS_PRODUCT_IDS: &[&str] = &[
+const PC_GAMEPASS_PRODUCT_IDS: &[&str] = &[
     "CFQ7TTC0KGQ8", // PC Game Pass
     "CFQ7TTC0KHS0", // Xbox Game Pass Ultimate
-    "CFQ7TTC0K6L8", // Xbox Game Pass Console
-    "CFQ7TTC0P85B", // Xbox Game Pass Core
-    "CFQ7TTC0QH5H", // Xbox Game Pass Standard
 ];
+
+fn deserialize_optional_id<'de, D>(deserializer: D) -> std::result::Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Id {
+        String(String),
+        Number(u64),
+    }
+
+    Ok(Option::<Id>::deserialize(deserializer)?.map(|id| match id {
+        Id::String(value) => value,
+        Id::Number(value) => value.to_string(),
+    }))
+}
 
 #[derive(Debug, Deserialize)]
 struct XboxTitlesEnvelope {
-    #[serde(default)]
     titles: Vec<XboxTitleRow>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct XboxTitleRow {
-    #[serde(alias = "id", alias = "pfn")]
+    #[serde(default, deserialize_with = "deserialize_optional_id")]
     title_id: Option<String>,
-    #[serde(alias = "title")]
-    name: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_optional_id")]
+    id: Option<String>,
     #[serde(default)]
+    pfn: Option<String>,
+    name: Option<String>,
+    title: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_optional_id")]
     modern_title_id: Option<String>,
     #[serde(default, rename = "type")]
     title_type: Option<String>,
+    #[serde(default)]
+    devices: Option<Vec<String>>,
     #[serde(default)]
     detail: Option<TitleHubDetail>,
 }
@@ -317,7 +337,7 @@ pub fn resolve_numeric_xuid(session: &XstsSession) -> String {
     session.xuid.clone()
 }
 
-/// Fetches played/owned Xbox titles from TitleHub using `maxItems=1000` and continuation tokens.
+/// Fetches Xbox play history from TitleHub using `maxItems=1000` and continuation tokens.
 pub fn fetch_titlehub_games(session: &XstsSession) -> Result<Vec<OwnedCloudGame>> {
     fetch_titlehub_games_with_progress(session, None)
 }
@@ -432,8 +452,18 @@ pub fn fetch_titlehub_games_with_progress(
         );
 
         match next_from_body.or(header_cont) {
-            Some(tok) if seen_tokens.insert(tok.clone()) => continuation = Some(tok),
-            _ => break,
+            Some(tok) if !seen_tokens.insert(tok.clone()) => {
+                return Err(ColdShelfError::AccountError(
+                    "Xbox TitleHub returned a repeated continuation token".to_owned(),
+                ));
+            }
+            Some(_) if page_idx == 25 => {
+                return Err(ColdShelfError::AccountError(
+                    "Xbox TitleHub exceeded the 25-page limit".to_owned(),
+                ));
+            }
+            Some(tok) => continuation = Some(tok),
+            None => break,
         }
     }
 
@@ -483,15 +513,12 @@ pub fn parse_microsoft_collections_detailed_json(
             .unwrap_or("")
             .trim()
             .to_ascii_lowercase();
-        let is_revoked = matches!(status_str.as_str(), "revoked" | "expired" | "canceled");
-
-        if !is_revoked
-            && (product_kind.eq_ignore_ascii_case("Pass")
-                || product_id_raw.as_deref().is_some_and(|pid| {
-                    KNOWN_GAMEPASS_PRODUCT_IDS
-                        .iter()
-                        .any(|gp| gp.eq_ignore_ascii_case(pid))
-                }))
+        if status_str == "active"
+            && product_id_raw.as_deref().is_some_and(|pid| {
+                PC_GAMEPASS_PRODUCT_IDS
+                    .iter()
+                    .any(|gp| gp.eq_ignore_ascii_case(pid))
+            })
         {
             has_game_pass = true;
         }
@@ -531,123 +558,15 @@ pub fn parse_microsoft_collections_json(raw_json: &str) -> Result<(Vec<OwnedClou
     Ok((games, cont))
 }
 
-/// Fetches owned Microsoft Store PC game entitlements + active Game Pass subscription state.
+/// Reports that publisher-scoped Store entitlements are not available to this client.
 pub fn fetch_microsoft_collections_detailed(
-    xbl_token: &str,
-    msa_access_token: &str,
-    progress: Option<SyncProgressFn<'_>>,
+    _xbl_token: &str,
+    _msa_access_token: &str,
+    _progress: Option<SyncProgressFn<'_>>,
 ) -> XboxCollectionsResult {
-    let Ok(client) = build_http_client() else {
-        return XboxCollectionsResult::default();
-    };
-    let mut auth_candidates: Vec<String> = Vec::new();
-    for rp in [
-        "http://mp.microsoft.com/",
-        "https://onestore.microsoft.com/",
-        "http://licensing.xboxlive.com",
-        "https://collections.mp.microsoft.com",
-    ] {
-        if let Ok(s) = authorize_xsts_for_relying_party(xbl_token, rp) {
-            auth_candidates.push(format!("XBL3.0 x={};{}", s.uhs, s.xsts_token));
-        }
-    }
-    auth_candidates.push(format!("Bearer {msa_access_token}"));
-
-    let mut out_by_id: BTreeMap<String, OwnedCloudGame> = BTreeMap::new();
-    let mut has_game_pass = false;
-    let mut warning: Option<String> = None;
-
-    for auth_header in auth_candidates {
-        let mut temp_games = Vec::new();
-        let mut temp_gp = false;
-        let mut continuation: Option<String> = None;
-        let mut seen_tokens: HashSet<String> = HashSet::new();
-        let mut page_ok = false;
-
-        for page_idx in 1..=25u32 {
-            let mut url =
-                "https://collections.mp.microsoft.com/v7.0/beneficiaries/me/products?maxPageSize=200"
-                    .to_owned();
-            if let Some(ref tok) = continuation {
-                url.push_str("&continuationToken=");
-                url.push_str(&crate::metadata::providers::percent_encode(tok));
-            }
-            let resp = match client
-                .get(&url)
-                .header("Authorization", &auth_header)
-                .header("MS-CV", "ColdShelf.1")
-                .header("Accept-Language", "en-US")
-                .send()
-            {
-                Ok(r) => r,
-                Err(e) => {
-                    warning = Some(format!("Collections HTTP error: {e}"));
-                    break;
-                }
-            };
-            if !resp.status().is_success() {
-                warning = Some(format!("Collections API returned HTTP {}", resp.status()));
-                break;
-            }
-            let Ok(body) = resp.text() else {
-                break;
-            };
-            let Ok((games, gp_page, next)) = parse_microsoft_collections_detailed_json(&body) else {
-                break;
-            };
-            page_ok = true;
-            temp_gp |= gp_page;
-            temp_games.extend(games);
-            emit_progress(
-                progress,
-                StoreKind::Xbox,
-                "fetching_pages",
-                temp_games.len(),
-                None,
-                Some(page_idx),
-                Some(format!("Microsoft Store entitlements: {}", temp_games.len())),
-            );
-            match next {
-                Some(tok) if seen_tokens.insert(tok.clone()) => continuation = Some(tok),
-                _ => break,
-            }
-        }
-
-        if page_ok {
-            warning = None;
-            has_game_pass = temp_gp;
-            for g in temp_games {
-                out_by_id.entry(g.store_app_id.clone()).or_insert(g);
-            }
-            break;
-        }
-    }
-
-    // Resolve any Microsoft Store product IDs whose title fell back to BigId via DisplayCatalog v7.
-    let missing_ids: Vec<String> = out_by_id
-        .values()
-        .filter(|g| g.title == g.store_app_id)
-        .map(|g| g.store_app_id.clone())
-        .collect();
-    if !missing_ids.is_empty() {
-        if let Ok(resolved) = resolve_displaycatalog_products(&missing_ids, progress) {
-            for r in resolved {
-                out_by_id
-                    .entry(r.store_app_id.clone())
-                    .and_modify(|existing| {
-                        if existing.title == existing.store_app_id {
-                            existing.title = r.title.clone();
-                        }
-                    })
-                    .or_insert(r);
-            }
-        }
-    }
-
     XboxCollectionsResult {
-        games: out_by_id.into_values().collect(),
-        has_game_pass,
-        warning,
+        warning: Some("Microsoft Store ownership and Game Pass subscription could not be verified: the Collections API requires authorized publisher access".to_owned()),
+        ..XboxCollectionsResult::default()
     }
 }
 
@@ -687,8 +606,7 @@ pub fn parse_displaycatalog_products_json(body: &str) -> Result<Vec<OwnedCloudGa
         .get("Products")
         .or_else(|| val.get("products"))
         .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
+        .ok_or_else(|| ColdShelfError::AccountError("DisplayCatalog response is missing Products".to_owned()))?;
 
     let mut by_id: BTreeMap<String, OwnedCloudGame> = BTreeMap::new();
     for prod in products {
@@ -732,6 +650,23 @@ pub fn parse_displaycatalog_products_json(body: &str) -> Result<Vec<OwnedCloudGa
     Ok(by_id.into_values().collect())
 }
 
+fn parse_displaycatalog_chunk(body: &str, requested_ids: &[String]) -> Result<Vec<OwnedCloudGame>> {
+    let value: serde_json::Value = serde_json::from_str(body)?;
+    let products = value.get("Products").or_else(|| value.get("products"))
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| ColdShelfError::AccountError("DisplayCatalog response is missing Products".to_owned()))?;
+    let returned: HashSet<String> = products.iter()
+        .filter_map(|product| product.get("ProductId").and_then(|id| id.as_str()))
+        .map(str::to_ascii_uppercase)
+        .collect();
+    if requested_ids.iter().any(|id| !returned.contains(&id.to_ascii_uppercase())) {
+        return Err(ColdShelfError::AccountError(
+            "DisplayCatalog returned an incomplete product batch".to_owned(),
+        ));
+    }
+    parse_displaycatalog_products_json(body)
+}
+
 /// Resolves Microsoft Store product BigIDs in parallel chunks of 20 via DisplayCatalog v7.
 pub fn resolve_displaycatalog_products(
     big_ids: &[String],
@@ -749,22 +684,16 @@ pub fn resolve_displaycatalog_products(
     let queue = Mutex::new(chunks.into_iter().enumerate());
     let resolved: Mutex<BTreeMap<String, OwnedCloudGame>> = Mutex::new(BTreeMap::new());
     let worker_count = total_chunks.clamp(1, DISPLAYCATALOG_WORKERS);
-    let (tx, rx) = std::sync::mpsc::channel::<(usize, usize)>();
+    let (tx, rx) = std::sync::mpsc::channel::<Result<Vec<OwnedCloudGame>>>();
 
-    std::thread::scope(|s| {
+    let fetch_result: Result<()> = std::thread::scope(|s| {
         for _ in 0..worker_count {
             let tx_worker = tx.clone();
             let queue_ref = &queue;
-            let resolved_ref = &resolved;
             let client_ref = &client;
             s.spawn(move || loop {
-                let next_task = {
-                    let Ok(mut g) = queue_ref.lock() else {
-                        break;
-                    };
-                    g.next()
-                };
-                let Some((idx, chunk)) = next_task else {
+                let next_task = queue_ref.lock().expect("catalog queue lock poisoned").next();
+                let Some((_, chunk)) = next_task else {
                     break;
                 };
                 let csv = chunk.join(",");
@@ -772,25 +701,41 @@ pub fn resolve_displaycatalog_products(
                     "https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds={}&market=US&languages=en-us&MS-CV=ColdShelf.1",
                     crate::metadata::providers::percent_encode(&csv)
                 );
-                if let Ok(resp) = client_ref.get(&url).send() {
-                    if resp.status().is_success() {
-                        if let Ok(body) = resp.text() {
-                            if let Ok(items) = parse_displaycatalog_products_json(&body) {
-                                if let Ok(mut guard) = resolved_ref.lock() {
-                                    for g in items {
-                                        guard.entry(g.store_app_id.clone()).or_insert(g);
-                                    }
-                                }
-                            }
-                        }
+                let result = (|| {
+                    let resp = client_ref.get(&url).send()
+                        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+                    if !resp.status().is_success() {
+                        return Err(ColdShelfError::AccountError(format!(
+                            "DisplayCatalog request failed: HTTP {}", resp.status()
+                        )));
                     }
+                    let body = resp.text().map_err(|e| ColdShelfError::Http(e.to_string()))?;
+                    parse_displaycatalog_chunk(&body, &chunk)
+                })();
+                if tx_worker.send(result).is_err() {
+                    break;
                 }
-                let count = resolved_ref.lock().map(|g| g.len()).unwrap_or(0);
-                let _ = tx_worker.send((idx + 1, count));
             });
         }
         drop(tx);
-        for (done_chunk, count) in rx {
+        let mut first_error = None;
+        let mut done_chunk = 0;
+        for result in rx {
+            done_chunk += 1;
+            match result {
+                Ok(items) => {
+                    let mut guard = resolved.lock().expect("catalog results lock poisoned");
+                    for game in items {
+                        guard.entry(game.store_app_id.clone()).or_insert(game);
+                    }
+                }
+                Err(error) => {
+                    if first_error.is_none() {
+                        first_error = Some(error);
+                    }
+                }
+            }
+            let count = resolved.lock().expect("catalog results lock poisoned").len();
             if done_chunk == 1 || done_chunk % 4 == 0 || done_chunk == total_chunks {
                 emit_progress(
                     progress,
@@ -803,49 +748,79 @@ pub fn resolve_displaycatalog_products(
                 );
             }
         }
+        match first_error {
+            Some(error) => Err(error),
+            None if done_chunk != total_chunks => Err(ColdShelfError::AccountError(
+                "DisplayCatalog did not complete all requests".to_owned(),
+            )),
+            None => Ok(()),
+        }
     });
+    fetch_result?;
 
     Ok(resolved
         .into_inner()
-        .unwrap_or_default()
+        .expect("catalog results lock poisoned")
         .into_values()
         .collect())
 }
 
-/// Fetches the active PC Game Pass catalog via official `catalog.gamepass.com` + `displaycatalog.mp.microsoft.com`.
+/// Fetches the public US PC Game Pass catalog; this does not verify account access.
 pub fn fetch_pc_gamepass_catalog_games(
     progress: Option<SyncProgressFn<'_>>,
 ) -> Result<Vec<OwnedCloudGame>> {
     let client = build_http_client()?;
-    let url = format!(
-        "https://catalog.gamepass.com/sigls/v2?id={PC_GAMEPASS_SIGLS_ID}&language=en-us&market=US"
-    );
-    let resp = client
-        .get(&url)
-        .send()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
-    if !resp.status().is_success() {
-        return Err(ColdShelfError::AccountError(format!(
-            "Game Pass catalog request failed: HTTP {}",
-            resp.status()
-        )));
+    let mut ids = Vec::new();
+    let mut seen = HashSet::new();
+    for sigl in [PC_GAMEPASS_SIGLS_ID, EA_PLAY_SIGLS_ID] {
+        let url = format!(
+            "https://catalog.gamepass.com/sigls/v2?id={sigl}&language=en-us&market=US"
+        );
+        let resp = client
+            .get(&url)
+            .send()
+            .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        if !resp.status().is_success() {
+            return Err(ColdShelfError::AccountError(format!(
+                "Game Pass catalog request failed: HTTP {}",
+                resp.status()
+            )));
+        }
+        let body = resp.text().map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        let feed_ids = parse_gamepass_sigls_json(&body)?;
+        if feed_ids.is_empty() {
+            return Err(ColdShelfError::AccountError(format!(
+                "Game Pass catalog {sigl} returned no products"
+            )));
+        }
+        for id in feed_ids {
+            if seen.insert(id.clone()) {
+                ids.push(id);
+            }
+        }
     }
-    let body = resp.text().map_err(|e| ColdShelfError::Http(e.to_string()))?;
-    let big_ids = parse_gamepass_sigls_json(&body)?;
-    resolve_displaycatalog_products(&big_ids, progress)
+    let games = resolve_displaycatalog_products(&ids, progress)?;
+    if games.is_empty() {
+        return Err(ColdShelfError::AccountError(
+            "Game Pass catalog contained no resolved games".to_owned(),
+        ));
+    }
+    Ok(games)
 }
 
 fn map_xbox_rows(rows: Vec<XboxTitleRow>) -> Vec<OwnedCloudGame> {
     let mut by_id: BTreeMap<String, OwnedCloudGame> = BTreeMap::new();
     for r in rows {
-        // Keep all games (Xbox PC, Play Anywhere, Game Pass, etc.) and only exclude explicit non-game apps.
         let keep = r.title_type.as_deref().is_none_or(|t| {
             !matches!(
                 t.trim().to_ascii_lowercase().as_str(),
                 "application" | "app" | "system" | "dlc"
             )
         });
-        if !keep {
+        let is_pc = r.devices.as_ref().is_none_or(|devices| {
+            devices.iter().any(|device| device.eq_ignore_ascii_case("PC"))
+        });
+        if !keep || !is_pc {
             continue;
         }
         let product_id = r
@@ -864,11 +839,14 @@ fn map_xbox_rows(rows: Vec<XboxTitleRow>) -> Vec<OwnedCloudGame> {
                     .map(|s| s.trim().to_owned())
                     .filter(|s| !s.is_empty())
             })
+            .or_else(|| r.id.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()))
+            .or_else(|| r.pfn.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()))
         else {
             continue;
         };
         let title = r
             .name
+            .or(r.title)
             .map(|s| s.trim().to_owned())
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| id.clone());
@@ -897,11 +875,12 @@ pub fn parse_xbox_games_json(raw_json: &str) -> Result<Vec<OwnedCloudGame>> {
     if trimmed.is_empty() {
         return Ok(Vec::new());
     }
-    if trimmed.starts_with('[') {
-        let rows: Vec<XboxTitleRow> = serde_json::from_str(trimmed)?;
+    let value: serde_json::Value = serde_json::from_str(trimmed)?;
+    if value.is_array() {
+        let rows: Vec<XboxTitleRow> = serde_json::from_value(value)?;
         return Ok(map_xbox_rows(rows));
     }
-    let env: XboxTitlesEnvelope = serde_json::from_str(trimmed)?;
+    let env: XboxTitlesEnvelope = serde_json::from_value(value)?;
     Ok(map_xbox_rows(env.titles))
 }
 
@@ -1038,6 +1017,77 @@ mod tests {
 
         let arr_json = r#"[{"id":"111","name":"Halo Infinite"}]"#;
         assert_eq!(parse_xbox_games_json(arr_json).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn parses_title_history_with_multiple_identifiers() {
+        let games = parse_xbox_games_json(
+            r#"{"titles":[
+                {"id":"legacy-id","titleId":"1805418762","titleId":1805418762,"modernTitleId":"modern-id","pfn":"package","name":"Forza","title":"Other"},
+                {"id":"fallback-id","pfn":"fallback-package","title":"Halo"}
+            ]}"#,
+        )
+        .unwrap();
+        assert_eq!(games.len(), 2);
+        assert_eq!(games[0].store_app_id, "modern-id");
+        assert_eq!(games[0].title, "Forza");
+        assert_eq!(games[1].store_app_id, "fallback-id");
+        assert_eq!(games[1].title, "Halo");
+    }
+
+    #[test]
+    fn title_history_excludes_console_only_games_and_apps() {
+        let games = parse_xbox_games_json(r#"{"titles":[
+            {"pfn":"pc.game","name":"PC game","type":"Game","devices":["PC"]},
+            {"pfn":"both.game","name":"Both","type":"Game","devices":["XboxOne","PC"]},
+            {"titleId":"123","name":"Console only","type":"Game","devices":["XboxSeries"]},
+            {"pfn":"app","name":"App","type":"Application","devices":["PC"]}
+        ]}"#).unwrap();
+        assert_eq!(games.len(), 2);
+        assert!(games.iter().any(|game| game.store_app_id == "pc.game"));
+        assert!(games.iter().any(|game| game.store_app_id == "both.game"));
+    }
+
+    #[test]
+    fn malformed_title_history_is_not_treated_as_an_empty_library() {
+        assert!(parse_xbox_games_json(r#"{"error":"unavailable"}"#).is_err());
+        assert!(parse_xbox_games_json(r#"{"titles":[]}"#).unwrap().is_empty());
+    }
+
+    #[test]
+    fn malformed_displaycatalog_is_not_treated_as_empty() {
+        assert!(parse_displaycatalog_products_json(r#"{"error":"unavailable"}"#).is_err());
+        assert!(parse_displaycatalog_products_json(r#"{"Products":[]}"#).unwrap().is_empty());
+        assert!(parse_displaycatalog_chunk(
+            r#"{"Products":[{"ProductId":"one","ProductKind":"Game"}]}"#,
+            &["one".to_owned(), "two".to_owned()],
+        ).is_err());
+    }
+
+    #[test]
+    fn game_pass_detection_requires_active_pc_eligible_subscription() {
+        for (id, status, expected) in [
+            ("CFQ7TTC0KGQ8", "Active", true),
+            ("CFQ7TTC0KHS0", "Active", true),
+            ("CFQ7TTC0K6L8", "Active", false),
+            ("CFQ7TTC0KGQ8", "Expired", false),
+            ("CFQ7TTC0KGQ8", "", false),
+            ("OTHERPASS", "Active", false),
+        ] {
+            let body = serde_json::json!({"items": [{
+                "productId": id, "productKind": "Pass", "status": status
+            }]}).to_string();
+            let (_, has_pc_pass, _) = parse_microsoft_collections_detailed_json(&body).unwrap();
+            assert_eq!(has_pc_pass, expected, "{id} {status}");
+        }
+    }
+
+    #[test]
+    fn collections_unavailable_is_reported_as_unknown_not_success() {
+        let result = fetch_microsoft_collections_detailed("", "", None);
+        assert!(result.warning.is_some());
+        assert!(!result.has_game_pass);
+        assert!(result.games.is_empty());
     }
 
     #[test]

@@ -8,7 +8,7 @@ use crate::model::{
 };
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 const GENERIC_EDITION_PHRASES: &[&str] = &[
     "digital deluxe edition",
@@ -551,8 +551,12 @@ fn are_entries_duplicate(
         }
     }
 
-    let jw = jaro_winkler(&sig_a.base_key, &sig_b.base_key);
     let jaccard = guarded_token_jaccard(&sig_a.base_tokens, &sig_b.base_tokens);
+    // Both scores must be at least 0.8 for their mean to reach the 0.9 match threshold.
+    if jaccard < 0.8 {
+        return false;
+    }
+    let jw = jaro_winkler(&sig_a.base_key, &sig_b.base_key);
     let combined = 0.5 * jw + 0.5 * jaccard;
     combined >= 0.90
 }
@@ -562,6 +566,8 @@ fn copy_status(entry: &UnifiedGameEntry) -> StoreCopyStatus {
         StoreCopyStatus::Installed
     } else if entry.status.archived_on_shelf {
         StoreCopyStatus::ArchivedOnShelf
+    } else if entry.game_pass_catalog.unwrap_or(false) && !entry.status.owned_cloud_only {
+        StoreCopyStatus::GamePassCatalog
     } else {
         StoreCopyStatus::OwnedCloudOnly
     }
@@ -576,6 +582,8 @@ fn copy_sort_rank(entry: &UnifiedGameEntry, priority_order: &[StoreKind]) -> (u8
         }
     } else if entry.status.archived_on_shelf {
         2
+    } else if entry.game_pass_catalog.unwrap_or(false) && !entry.status.owned_cloud_only {
+        4
     } else {
         3
     };
@@ -656,6 +664,15 @@ impl UnionFind {
     }
 }
 
+fn union_bucket(uf: &mut UnionFind, indices: &[usize]) {
+    let Some((&first, remaining)) = indices.split_first() else {
+        return;
+    };
+    for &index in remaining {
+        uf.union(first, index);
+    }
+}
+
 /// Groups cross-store and same-store SKU/promo duplicate entries non-destructively.
 pub fn group_library_entries(
     entries: &[UnifiedGameEntry],
@@ -674,30 +691,126 @@ pub fn group_library_entries(
         return singles;
     }
 
-    let signatures: Vec<TitleSignature> =
-        entries.iter().map(|e| extract_signature(&e.title)).collect();
+    let signatures: Vec<TitleSignature> = entries
+        .iter()
+        .map(|e| extract_signature(&e.title))
+        .collect();
     let excluded_flags: Vec<bool> = entries
         .iter()
         .map(|e| exclusions.contains(&game_key(e)))
         .collect();
 
     let mut uf = UnionFind::new(entries.len());
-    for i in 0..entries.len() {
-        if excluded_flags[i] {
+    let mut guard_buckets = HashMap::<(Vec<u32>, Vec<&'static str>), Vec<usize>>::new();
+    for (index, signature) in signatures.iter().enumerate() {
+        if excluded_flags[index] {
             continue;
         }
-        for j in (i + 1)..entries.len() {
-            if excluded_flags[j] {
+        guard_buckets
+            .entry((
+                signature.numerals.clone(),
+                signature.variants.iter().copied().collect(),
+            ))
+            .or_default()
+            .push(index);
+    }
+
+    for indices in guard_buckets.values() {
+        let mut canonical_groups = HashMap::<String, Vec<usize>>::new();
+        let mut title_groups = HashMap::<&str, Vec<usize>>::new();
+        let mut metadata_groups =
+            HashMap::<(String, Vec<u32>, Vec<&'static str>, i32), Vec<usize>>::new();
+
+        for &index in indices {
+            if let Some(canonical_id) = effective_canonical_id(&entries[index]) {
+                canonical_groups
+                    .entry(canonical_id)
+                    .or_default()
+                    .push(index);
+            }
+
+            let signature = &signatures[index];
+            if !signature.base_key.is_empty() {
+                title_groups
+                    .entry(signature.base_key.as_str())
+                    .or_default()
+                    .push(index);
+            }
+
+            if let Some(metadata) = entries[index].metadata.as_ref() {
+                let confident =
+                    metadata.user_locked || metadata.match_confidence.unwrap_or(0.0) >= 0.85;
+                if confident {
+                    if let Some(year) = parse_release_year(&entries[index]) {
+                        let metadata_signature = extract_signature(&metadata.title);
+                        if !metadata_signature.base_key.is_empty() {
+                            metadata_groups
+                                .entry((
+                                    metadata_signature.base_key,
+                                    metadata_signature.numerals,
+                                    metadata_signature.variants.iter().copied().collect(),
+                                    year,
+                                ))
+                                .or_default()
+                                .push(index);
+                        }
+                    }
+                }
+            }
+        }
+
+        for group in canonical_groups.values() {
+            union_bucket(&mut uf, group);
+        }
+        for group in title_groups.values() {
+            union_bucket(&mut uf, group);
+        }
+        for group in metadata_groups.values() {
+            union_bucket(&mut uf, group);
+        }
+
+        if !config.fuzzy_matching {
+            continue;
+        }
+
+        let mut token_index = HashMap::<&str, Vec<usize>>::new();
+        for &index in indices {
+            let signature = &signatures[index];
+            if signature.base_key.len() < 4 {
                 continue;
             }
-            if are_entries_duplicate(
-                &entries[i],
-                &entries[j],
-                &signatures[i],
-                &signatures[j],
-                config.fuzzy_matching,
-            ) {
-                uf.union(i, j);
+            let mut seen_tokens = HashSet::new();
+            for token in &signature.base_tokens {
+                if seen_tokens.insert(token.as_str()) {
+                    token_index.entry(token).or_default().push(index);
+                }
+            }
+        }
+
+        for &i in indices {
+            let sig_i = &signatures[i];
+            if sig_i.base_key.len() < 4 {
+                continue;
+            }
+            let mut candidates = HashSet::new();
+            for token in &sig_i.base_tokens {
+                let Some(shared_token_entries) = token_index.get(token.as_str()) else {
+                    continue;
+                };
+                for &j in shared_token_entries {
+                    if i >= j || entries[i].store == entries[j].store || !candidates.insert(j) {
+                        continue;
+                    }
+                    if are_entries_duplicate(
+                        &entries[i],
+                        &entries[j],
+                        sig_i,
+                        &signatures[j],
+                        config.fuzzy_matching,
+                    ) {
+                        uf.union(i, j);
+                    }
+                }
             }
         }
     }
@@ -753,6 +866,7 @@ mod tests {
                 archived_on_shelf: archived,
                 owned_cloud_only: !installed && !archived,
             },
+            game_pass_catalog: None,
             shelf_archives: vec![],
             installed_game: installed.then(|| GameEntry {
                 title: title.to_owned(),
@@ -767,6 +881,203 @@ mod tests {
             }),
             metadata: None,
             archival_blocked_reason: None,
+        }
+    }
+
+    fn pairwise_reference_groups(
+        entries: &[UnifiedGameEntry],
+        exclusions: &HashSet<String>,
+        config: &DedupConfig,
+    ) -> Vec<GroupedGameEntry> {
+        if !config.hide_duplicates {
+            return entries
+                .iter()
+                .cloned()
+                .map(|entry| build_grouped_entry(vec![entry], &config.store_priority_order))
+                .collect();
+        }
+
+        let signatures: Vec<TitleSignature> = entries
+            .iter()
+            .map(|entry| extract_signature(&entry.title))
+            .collect();
+        let excluded: Vec<bool> = entries
+            .iter()
+            .map(|entry| exclusions.contains(&game_key(entry)))
+            .collect();
+        let mut union_find = UnionFind::new(entries.len());
+        for i in 0..entries.len() {
+            if excluded[i] {
+                continue;
+            }
+            for j in (i + 1)..entries.len() {
+                if !excluded[j]
+                    && are_entries_duplicate(
+                        &entries[i],
+                        &entries[j],
+                        &signatures[i],
+                        &signatures[j],
+                        config.fuzzy_matching,
+                    )
+                {
+                    union_find.union(i, j);
+                }
+            }
+        }
+
+        let mut buckets: Vec<Vec<UnifiedGameEntry>> = vec![Vec::new(); entries.len()];
+        let mut roots = Vec::new();
+        for (index, entry) in entries.iter().enumerate() {
+            let root = union_find.find(index);
+            if buckets[root].is_empty() {
+                roots.push(root);
+            }
+            buckets[root].push(entry.clone());
+        }
+
+        let mut groups: Vec<GroupedGameEntry> = roots
+            .into_iter()
+            .map(|root| {
+                build_grouped_entry(
+                    std::mem::take(&mut buckets[root]),
+                    &config.store_priority_order,
+                )
+            })
+            .collect();
+        groups.sort_by_key(|group| (group.primary.title.to_lowercase(), group.group_id.clone()));
+        groups
+    }
+
+    fn group_memberships(groups: &[GroupedGameEntry]) -> Vec<Vec<String>> {
+        let mut memberships: Vec<Vec<String>> = groups
+            .iter()
+            .map(|group| {
+                let mut keys: Vec<String> = group.copies.iter().map(game_key).collect();
+                keys.sort();
+                keys
+            })
+            .collect();
+        memberships.sort();
+        memberships
+    }
+
+    fn set_confident_metadata(entry: &mut UnifiedGameEntry, title: &str) {
+        entry.metadata = Some(GameRichMetadata {
+            game_key: game_key(entry),
+            title: title.to_owned(),
+            description: None,
+            developer: None,
+            publisher: None,
+            franchise: None,
+            canonical_id: None,
+            release_year: Some("2020".to_owned()),
+            genres: vec![],
+            cover_path: None,
+            cover_aspect: None,
+            cover_width: None,
+            cover_height: None,
+            hero_path: None,
+            logo_path: None,
+            icon_path: None,
+            gallery_assets: vec![],
+            source: "test".to_owned(),
+            match_confidence: Some(1.0),
+            user_locked: false,
+            schema_version: 3,
+            updated_at: Utc::now(),
+        });
+    }
+
+    #[test]
+    fn catalog_copy_is_labeled_and_does_not_override_an_owned_copy() {
+        let owned = make_entry("Alpha Odyssey", StoreKind::Xbox, "owned", false, false);
+        let mut catalog = make_entry("Alpha Odyssey", StoreKind::Xbox, "catalog", false, false);
+        catalog.status.owned_cloud_only = false;
+        catalog.game_pass_catalog = Some(true);
+        let groups = group_library_entries(&[catalog, owned], &HashSet::new(), &DedupConfig::default());
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].primary.store_app_id, "owned");
+        let catalog_copy = groups[0].copies.iter().find(|c| c.game_pass_catalog == Some(true)).unwrap();
+        assert_eq!(copy_status(catalog_copy), StoreCopyStatus::GamePassCatalog);
+    }
+
+    #[test]
+    fn indexed_grouping_matches_pairwise_reference() {
+        let mut entries = vec![
+            make_entry(
+                "Chronicles of Aethel II",
+                StoreKind::Gog,
+                "600",
+                false,
+                true,
+            ),
+            make_entry(
+                "Chronicles of Aethel 2",
+                StoreKind::Ea,
+                "ea-600",
+                false,
+                false,
+            ),
+            make_entry(
+                "Delta Horizon™: Definitive Edition",
+                StoreKind::Steam,
+                "500",
+                true,
+                false,
+            ),
+            make_entry("Delta Horizon", StoreKind::Epic, "ep-delta", false, false),
+            make_entry(
+                "Nebula Adventure Squad",
+                StoreKind::Steam,
+                "700",
+                false,
+                false,
+            ),
+            make_entry(
+                "Nebula Adventur Squad",
+                StoreKind::Epic,
+                "ep-700",
+                false,
+                false,
+            ),
+            make_entry("Echo Base", StoreKind::Gog, "echo-gog", false, false),
+            make_entry(
+                "Echo Base - Amazon Prime",
+                StoreKind::Amazon,
+                "echo-amz",
+                false,
+                false,
+            ),
+            make_entry(
+                "Echo Base Remastered",
+                StoreKind::Steam,
+                "echo-remaster",
+                false,
+                false,
+            ),
+            make_entry("Echo Base", StoreKind::Epic, "echo-excluded", false, false),
+        ];
+        let mut metadata_alias_a =
+            make_entry("Store Alpha Alias", StoreKind::Steam, "meta-a", false, false);
+        let mut metadata_alias_b =
+            make_entry("Store Beta Alias", StoreKind::Epic, "meta-b", false, false);
+        set_confident_metadata(&mut metadata_alias_a, "Shared Metadata Title");
+        set_confident_metadata(&mut metadata_alias_b, "Shared Metadata Title");
+        entries.extend([metadata_alias_a, metadata_alias_b]);
+        let mut exclusions = HashSet::new();
+        exclusions.insert("epic:echo-excluded".to_owned());
+
+        for config in [
+            DedupConfig::default(),
+            DedupConfig {
+                hide_duplicates: true,
+                fuzzy_matching: false,
+                store_priority_order: default_store_priority_order(),
+            },
+        ] {
+            let actual = group_library_entries(&entries, &exclusions, &config);
+            let expected = pairwise_reference_groups(&entries, &exclusions, &config);
+            assert_eq!(group_memberships(&actual), group_memberships(&expected));
         }
     }
 

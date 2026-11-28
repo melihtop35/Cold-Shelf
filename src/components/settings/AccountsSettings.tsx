@@ -17,7 +17,6 @@ import {
   linkEpicAccount,
   linkGogAccount,
   linkSteamAccount,
-  saveSettings,
   startStoreWebviewLogin,
   subscribeEvent,
   syncAllAccounts,
@@ -51,6 +50,7 @@ interface AccountsSettingsProps {
 interface AuthBannerState {
   tone: "success" | "warning" | "error";
   text: string;
+  store: StoreKind;
 }
 
 const DIRECT_STORES: StoreKind[] = [
@@ -109,6 +109,7 @@ export function AccountsSettings({
           });
           setAuthBanner({
             tone: payload.status === "local_fallback" ? "warning" : "success",
+            store: payload.store,
             text:
               payload.message ??
               tr("views.settings.accounts.authSuccess", {
@@ -120,11 +121,13 @@ export function AccountsSettings({
         } else if (payload.status === "cancelled") {
           setAuthBanner({
             tone: "warning",
+            store: payload.store,
             text: tr("views.settings.accounts.authCancelled"),
           });
         } else if (payload.status === "error" && payload.message) {
           setAuthBanner({
             tone: "error",
+            store: payload.store,
             text: `${tr("common.errorPrefix")}: ${payload.message}`,
           });
         }
@@ -276,36 +279,14 @@ export function AccountsSettings({
                   </p>
                 )}
 
-                {store === "xbox" && (
-                  <label className="flex cursor-pointer items-center gap-2 rounded-sm border border-white/[0.06] bg-[#090A0D] px-3 py-2 text-xs text-zinc-300">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(settings.includeXboxGamePass)}
-                      disabled={accountBusy}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        void runAccountAction(async () => {
-                          const saved = await saveSettings({
-                            ...settings,
-                            includeXboxGamePass: checked,
-                          });
-                          onSettingsSaved(saved);
-                          if (connected) {
-                            const refreshed = await syncSingleAccount("xbox");
-                            onSettingsSaved({
-                              ...saved,
-                              linkedAccounts: [
-                                ...saved.linkedAccounts.filter((a) => a.store !== "xbox"),
-                                refreshed,
-                              ],
-                            });
-                          }
-                        });
-                      }}
-                      className="h-3.5 w-3.5 accent-amber-500"
-                    />
-                    <span>{t("views.settings.accounts.includeXboxGamePass")}</span>
-                  </label>
+                {store === "xbox" && connected && (
+                  <p className="text-xs text-zinc-400">{t("views.library.gamePassNotice")}</p>
+                )}
+
+                {authBanner?.tone === "error" && authBanner.store === store && (
+                  <p role="alert" className="rounded-sm border border-rose-500/40 bg-rose-500/10 p-2 text-xs text-rose-300">
+                    {authBanner.text}
+                  </p>
                 )}
 
                 {isSyncingNow && activeSync && (

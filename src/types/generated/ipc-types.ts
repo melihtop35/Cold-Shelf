@@ -63,9 +63,9 @@ export type MetadataUpdatedPayload = { gameKey: string, metadata: GameRichMetada
 
 export type ClearMetadataCacheResult = { deletedRows: number, clearedFiles: number, };
 
-export type UnifiedGameEntry = { title: string, store: StoreKind, storeAppId: string, buildVersion: string, installPath: string | null, installDirName: string | null, executableRelPath: string | null, sizeBytes: number, platform: Platform, status: GameLibraryStatus, shelfArchives: Array<ShelfArchiveRecord>, installedGame: GameEntry | null, metadata?: GameRichMetadata | null, archivalBlockedReason?: string | null, };
+export type UnifiedGameEntry = { title: string, store: StoreKind, storeAppId: string, buildVersion: string, installPath: string | null, installDirName: string | null, executableRelPath: string | null, sizeBytes: number, platform: Platform, status: GameLibraryStatus, gamePassCatalog?: boolean, shelfArchives: Array<ShelfArchiveRecord>, installedGame: GameEntry | null, metadata?: GameRichMetadata | null, archivalBlockedReason?: string | null, };
 
-export type StoreCopyStatus = "installed" | "archived_on_shelf" | "owned_cloud_only";
+export type StoreCopyStatus = "installed" | "archived_on_shelf" | "owned_cloud_only" | "game_pass_catalog";
 
 export type StoreBadgeInfo = { store: StoreKind, gameKey: string, status: StoreCopyStatus, isPrimary: boolean, };
 

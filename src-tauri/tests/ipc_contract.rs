@@ -543,6 +543,7 @@ fn serde_json_contract_round_trip_matches_camel_case_and_manifest_schemas() {
                 archived_on_shelf: false,
                 owned_cloud_only: false,
             },
+            game_pass_catalog: None,
             shelf_archives: vec![],
             installed_game: Some(game),
             metadata: Some(meta),

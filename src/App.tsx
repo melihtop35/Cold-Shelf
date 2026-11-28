@@ -125,6 +125,7 @@ export function App() {
   const [ritualDevice, setRitualDevice] = useState<StorageDeviceDto | null>(null);
   const [ipcError, setIpcError] = useState<string | null>(null);
 
+  const libraryRefreshInFlightRef = useRef(false);
   const enrichedOnceRef = useRef(false);
   const dynamicAmbientRef = useRef(settings.dynamicAmbientLighting);
   const lastFocusRef = useRef<FocusGameTarget | null>(null);
@@ -204,6 +205,8 @@ export function App() {
   );
 
   const refreshLibrary = useCallback(async () => {
+    if (libraryRefreshInFlightRef.current) return;
+    libraryRefreshInFlightRef.current = true;
     setLoadingGames(true);
     try {
       const [list, stats] = await Promise.all([getGroupedLibrary(), getCatalogStats()]);
@@ -213,6 +216,7 @@ export function App() {
     } catch (err) {
       setIpcError(err instanceof Error ? err.message : String(err));
     } finally {
+      libraryRefreshInFlightRef.current = false;
       setLoadingGames(false);
     }
   }, []);

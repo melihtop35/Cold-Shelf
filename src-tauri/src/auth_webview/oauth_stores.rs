@@ -9,7 +9,7 @@ use coldshelf_core::accounts::{
     amazon, ea, epic, gog, link_amazon_oauth_with_progress, link_amazon_with_fallback,
     link_ea_session_with_progress, link_epic_account_with_progress, link_gog_account_with_progress,
     link_playstation_session, link_ubisoft_session_with_progress,
-    link_xbox_oauth_code_with_options, link_xbox_session, playstation, ubisoft, xbox,
+    link_xbox_oauth_code_with_progress, link_xbox_session, playstation, ubisoft, xbox,
 };
 use coldshelf_core::{AccountSyncProgress, ColdShelfCatalog, LinkedAccountInfo, StoreKind};
 use std::collections::HashMap;
@@ -24,29 +24,7 @@ fn amazon_pkce_slot() -> &'static Mutex<Option<amazon::AmazonPkceChallenge>> {
 }
 
 fn epic_init_script() -> &'static str {
-    r#"(function () {
-  var sent = false;
-  function tryExtractEpic() {
-    if (sent) return;
-    var host = (window.location.hostname || '').toLowerCase();
-    var path = window.location.pathname || '';
-    if (host === 'www.epicgames.com' && path.indexOf('/id/api/redirect') === 0) {
-      var text = (document.body && (document.body.innerText || document.body.textContent)) || '';
-      try {
-        var parsed = JSON.parse(text);
-        if (parsed && parsed.authorizationCode) {
-          sent = true;
-          var q = new URLSearchParams();
-          q.set('store', 'epic');
-          q.set('code', String(parsed.authorizationCode));
-          window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
-        }
-      } catch (_) {}
-    }
-  }
-  window.addEventListener('DOMContentLoaded', tryExtractEpic);
-  setInterval(tryExtractEpic, 800);
-})();"#
+    include_str!("epic_init.js")
 }
 
 fn amazon_init_script() -> &'static str {
@@ -148,93 +126,28 @@ fn ea_init_script() -> &'static str {
 fn ubisoft_init_script() -> &'static str {
     r#"(function () {
   var sent = false;
-  var readySeenAt = 0;
-  var captured = { ticket: '', sessionId: '', userId: '', label: '' };
-  function ingestSessionObj(obj) {
-    if (!obj || typeof obj !== 'object') return;
-    if (obj.ticket && !captured.ticket) captured.ticket = String(obj.ticket);
-    if (obj.sessionId && !captured.sessionId) captured.sessionId = String(obj.sessionId);
-    if (obj.userId && !captured.userId) captured.userId = String(obj.userId);
-    if ((obj.nameOnPlatform || obj.username) && !captured.label) {
-      captured.label = String(obj.nameOnPlatform || obj.username);
-    }
-  }
-  if (window.fetch) {
-    var origFetch = window.fetch;
-    window.fetch = function () {
-      return origFetch.apply(this, arguments).then(function (resp) {
-        try {
-          if (resp && resp.url && resp.url.indexOf('/profiles/sessions') !== -1 && resp.clone) {
-            resp.clone().json().then(ingestSessionObj).catch(function () {});
-          }
-        } catch (_) {}
-        return resp;
-      });
-    };
-  }
-  if (window.XMLHttpRequest && window.XMLHttpRequest.prototype) {
-    var origOpen = window.XMLHttpRequest.prototype.open;
-    var origSend = window.XMLHttpRequest.prototype.send;
-    window.XMLHttpRequest.prototype.open = function (method, url) {
-      this.__cs_url = String(url || '');
-      return origOpen.apply(this, arguments);
-    };
-    window.XMLHttpRequest.prototype.send = function () {
-      this.addEventListener('load', function () {
-        try {
-          if (this.__cs_url && this.__cs_url.indexOf('/profiles/sessions') !== -1 && this.responseText) {
-            ingestSessionObj(JSON.parse(this.responseText));
-          }
-        } catch (_) {}
-      });
-      return origSend.apply(this, arguments);
-    };
-  }
-  function scanStorage(st) {
-    if (!st) return;
+  window.__coldShelfUbisoftComplete = function () {
+    if (sent) return;
+    var session;
     try {
-      for (var i = 0; i < st.length; i++) {
-        var k = st.key(i) || '';
-        var v = st.getItem(k) || '';
-        if (v && (v.charAt(0) === '{' || v.charAt(0) === '[')) {
-          try {
-            var obj = JSON.parse(v);
-            ingestSessionObj(obj);
-            if (obj && typeof obj === 'object') {
-              Object.keys(obj).forEach(function (subKey) {
-                ingestSessionObj(obj[subKey]);
-              });
-            }
-          } catch (_) {}
-        }
+      if (window.location.hostname === 'connect.ubisoft.com') {
+        session = JSON.parse(window.localStorage.getItem('PRODloginData') || 'null');
       }
     } catch (_) {}
-  }
-  function tryExtractUbisoft() {
-    if (sent) return;
-    scanStorage(window.localStorage);
-    scanStorage(window.sessionStorage);
-    var host = (window.location.hostname || '').toLowerCase();
-    var path = window.location.pathname || '';
-    if (host.endsWith('ubisoft.com') && path.indexOf('/login') === -1) {
-      if (!readySeenAt) readySeenAt = Date.now();
-      var el = document.querySelector('[data-testid="username"], .username, .ubi-username');
-      if (!captured.label && el) captured.label = (el.textContent || '').trim();
-      var waitedEnough = Date.now() - readySeenAt > 4000;
-      if (captured.ticket || (captured.label && waitedEnough)) {
-        sent = true;
-        var q = new URLSearchParams();
-        q.set('store', 'ubisoft');
-        if (captured.label) q.set('label', captured.label);
-        if (captured.ticket) q.set('token', captured.ticket);
-        if (captured.sessionId) q.set('session_id', captured.sessionId);
-        if (captured.userId) q.set('user_id', captured.userId);
-        window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
-      }
+    var q = new URLSearchParams();
+    q.set('store', 'ubisoft');
+    if (session && typeof session.ticket === 'string' && session.ticket.trim() &&
+        (!session.expirationDate || session.expirationDate > Date.now())) {
+      q.set('token', session.ticket);
+      if (session.sessionId) q.set('session_id', String(session.sessionId));
+      if (session.userId) q.set('user_id', String(session.userId));
+      if (session.nameOnPlatform || session.username) q.set('label', String(session.nameOnPlatform || session.username));
+    } else {
+      q.set('error', 'Ubisoft login completed, but no valid session ticket was found. Please sign in again.');
     }
-  }
-  window.addEventListener('DOMContentLoaded', tryExtractUbisoft);
-  setInterval(tryExtractUbisoft, 800);
+    sent = true;
+    window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
+  };
 })();"#
 }
 
@@ -338,7 +251,7 @@ pub(crate) fn finalize_auth_in_background(
 ) {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let (amazon_paths, ea_paths, ubisoft_paths, include_xbox_game_pass) = state
+        let (amazon_paths, ea_paths, ubisoft_paths) = state
             .settings
             .lock()
             .map(|s| {
@@ -346,7 +259,6 @@ pub(crate) fn finalize_auth_in_background(
                     s.amazon_paths.clone(),
                     s.ea_paths.clone(),
                     s.ubisoft_paths.clone(),
-                    s.include_xbox_game_pass,
                 )
             })
             .unwrap_or_default();
@@ -408,14 +320,15 @@ pub(crate) fn finalize_auth_in_background(
                         .map_err(|e| e.to_string()),
                     }
                 } else {
-                    let is_fallback = amazon_error_note.is_some();
                     link_amazon_with_fallback(
                         &mut catalog,
                         &amazon_paths,
                         Vec::new(),
-                        amazon_error_note,
+                        Some(amazon_error_note.unwrap_or_else(|| {
+                            "Amazon authorization could not be completed; synced local Amazon Games catalog instead.".to_owned()
+                        })),
                     )
-                    .map(|(info, _)| (info, is_fallback))
+                    .map(|(info, _)| (info, true))
                     .map_err(|e| e.to_string())
                 }
             }
@@ -437,6 +350,9 @@ pub(crate) fn finalize_auth_in_background(
                 .map_err(|e| e.to_string())
             }
             StoreKind::Ubisoft => {
+                if let Some(error) = params.get("error") {
+                    return Err(error.clone());
+                }
                 let label = params.get("label").map(String::as_str);
                 let token = params.get("token").map(String::as_str);
                 let session_id = params.get("session_id").map(String::as_str);
@@ -465,10 +381,9 @@ pub(crate) fn finalize_auth_in_background(
                     .map(String::as_str)
                     .filter(|s| !s.is_empty())
                 {
-                    let (info, _) = link_xbox_oauth_code_with_options(
+                    let (info, _) = link_xbox_oauth_code_with_progress(
                         &mut catalog,
                         code,
-                        include_xbox_game_pass,
                         Some(&progress_cb),
                     )
                     .map_err(|e| e.to_string())?;

@@ -1,3 +1,4 @@
+import { LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -7,6 +8,10 @@ import {
   type UnifiedGameEntry,
 } from "../../types/ipc";
 import { playConsoleSelectSound } from "../../utils/soundFx";
+import {
+  getLibraryHeroRotationMode,
+  type LibraryHeroRotationMode,
+} from "../../utils/libraryHero";
 import { FixMetadataModal } from "../FixMetadataModal";
 import { GameDetailModal } from "../GameDetailModal";
 import { StatsHeroStrip } from "../StatsHeroStrip";
@@ -50,6 +55,7 @@ export function LibraryView({
   const [sortBy, setSortBy] = useState<"title" | "size">("title");
   const [showManualForm, setShowManualForm] = useState(false);
   const [focusedKey, setFocusedKey] = useState<string>("");
+  const [heroRotationMode] = useState(getLibraryHeroRotationMode);
   const [detailState, setDetailState] = useState<DisplayGroupItem | null>(null);
   const [fixMatchGame, setFixMatchGame] = useState<UnifiedGameEntry | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -74,7 +80,9 @@ export function LibraryView({
         if (storeFilter !== "all") {
           if (statusFilter === "installed" && !displayCopy.status.installed) continue;
           if (statusFilter === "shelf" && !displayCopy.status.archivedOnShelf) continue;
-          if (statusFilter === "cloud" && !displayCopy.status.ownedCloudOnly) continue;
+          if (statusFilter === "cloud" &&
+            (displayCopy.status.installed || displayCopy.status.archivedOnShelf ||
+              (!displayCopy.status.ownedCloudOnly && !displayCopy.gamePassCatalog))) continue;
         } else {
           if (statusFilter === "installed" && !group.hasInstalledCopy) continue;
           if (statusFilter === "shelf" && !group.hasArchivedCopy) continue;
@@ -82,7 +90,7 @@ export function LibraryView({
             statusFilter === "cloud" &&
             (group.hasInstalledCopy ||
               group.hasArchivedCopy ||
-              !group.copies.some((c) => c.status.ownedCloudOnly))
+              !group.copies.some((c) => c.status.ownedCloudOnly || c.gamePassCatalog))
           ) {
             continue;
           }
@@ -109,6 +117,18 @@ export function LibraryView({
     );
   }, [groupedGames, storeFilter, statusFilter, search, sortBy, i18n.language]);
 
+  const [heroKey, setHeroKey] = useState(() => {
+    const candidates = filtered.filter(
+      (item) => gameKey(item.displayCopy) !== focusedKey,
+    );
+    if (candidates.length === 0) return "";
+    const index =
+      heroRotationMode === "random"
+        ? Math.floor(Math.random() * candidates.length)
+        : 0;
+    return gameKey(candidates[index].displayCopy);
+  });
+
   const focusedItem = useMemo(
     () =>
       filtered.find((item) => gameKey(item.displayCopy) === focusedKey) ??
@@ -118,6 +138,56 @@ export function LibraryView({
   );
   const focusedGame = focusedItem?.displayCopy ?? null;
   const focusedGameKey = focusedGame ? gameKey(focusedGame) : "";
+  const heroItem = useMemo(
+    () =>
+      filtered.find(
+        (item) =>
+          gameKey(item.displayCopy) === heroKey &&
+          gameKey(item.displayCopy) !== focusedKey,
+      ) ??
+      filtered.find((item) => gameKey(item.displayCopy) !== focusedKey) ??
+      null,
+    [filtered, focusedKey, heroKey],
+  );
+
+  const chooseNextHeroKey = useCallback(
+    (currentKey: string, mode: LibraryHeroRotationMode) => {
+      const candidates = filtered.filter(
+        (item) =>
+          gameKey(item.displayCopy) !== focusedKey &&
+          gameKey(item.displayCopy) !== currentKey,
+      );
+      if (candidates.length === 0) return currentKey;
+      if (mode === "random") {
+        return gameKey(candidates[Math.floor(Math.random() * candidates.length)].displayCopy);
+      }
+
+      const currentIndex = filtered.findIndex(
+        (item) => gameKey(item.displayCopy) === currentKey,
+      );
+      for (let offset = 1; offset <= filtered.length; offset += 1) {
+        const item = filtered[(currentIndex + offset + filtered.length) % filtered.length];
+        const key = gameKey(item.displayCopy);
+        if (key !== focusedKey && key !== currentKey) return key;
+      }
+      return gameKey(candidates[0].displayCopy);
+    },
+    [filtered, focusedKey],
+  );
+
+  useEffect(() => {
+    if (heroItem && gameKey(heroItem.displayCopy) !== heroKey) {
+      setHeroKey(gameKey(heroItem.displayCopy));
+    }
+  }, [heroItem, heroKey]);
+
+  useEffect(() => {
+    if (filtered.length < 2) return;
+    const intervalId = window.setInterval(() => {
+      setHeroKey((currentKey) => chooseNextHeroKey(currentKey, heroRotationMode));
+    }, 10_000);
+    return () => window.clearInterval(intervalId);
+  }, [chooseNextHeroKey, filtered.length, heroRotationMode]);
 
   useEffect(() => {
     if (!focusedItem) return;
@@ -216,14 +286,6 @@ export function LibraryView({
     soundEnabled,
   ]);
 
-  const focusedMergedMeta = useMemo(
-    () =>
-      focusedItem
-        ? mergeGroupMetadata(focusedItem.displayCopy, focusedItem.group.copies)
-        : null,
-    [focusedItem],
-  );
-
   async function handleAddManual(e: React.FormEvent) {
     e.preventDefault();
     setManualError(null);
@@ -248,10 +310,13 @@ export function LibraryView({
   return (
     <div className="space-y-5">
       {/* Artwork-First Hero Stage */}
-      {focusedGame && (
+      {heroItem && (
         <LibraryHeroBanner
-          focusedGame={focusedGame}
-          focusedMergedMeta={focusedMergedMeta}
+          focusedGame={heroItem.displayCopy}
+          focusedMergedMeta={mergeGroupMetadata(
+            heroItem.displayCopy,
+            heroItem.group.copies,
+          )}
           onArchiveGame={onArchiveGame}
           onRestoreArchivePath={onRestoreArchivePath}
           onPrintBoxArt={onPrintBoxArt}
@@ -349,7 +414,15 @@ export function LibraryView({
         <CloudConnectBanner onOpenAccountsSettings={onOpenAccountsSettings} />
       )}
 
-      {filtered.length === 0 ? (
+      {filtered.length === 0 && loading && groupedGames.length === 0 ? (
+        <div
+          role="status"
+          className="flex items-center justify-center gap-2 rounded-md border border-dashed border-white/15 bg-[#111318] p-10 text-center text-sm text-zinc-300"
+        >
+          <LoaderCircle className="h-4 w-4 animate-spin text-amber-400" aria-hidden="true" />
+          <span>{t("views.library.loadingLibrary")}</span>
+        </div>
+      ) : filtered.length === 0 ? (
         <div className="rounded-md border border-dashed border-white/15 bg-[#111318] p-10 text-center">
           <p className="text-sm font-semibold text-white">
             {t("views.library.emptyTitle")}

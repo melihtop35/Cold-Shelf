@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -420,6 +421,41 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
     delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
   });
 
+  it("coalesces StrictMode library loads and shows progress before the first result", async () => {
+    const baseImpl = mockInvoke.getMockImplementation()!;
+    let resolveGroups: ((groups: ReturnType<typeof wrapSingletonGroups>) => void) | undefined;
+    mockInvoke.mockImplementation((cmd: string, args: Record<string, unknown> = {}) => {
+      if (cmd === "get_grouped_library_cmd") {
+        return new Promise((resolve) => {
+          resolveGroups = resolve;
+        });
+      }
+      return baseImpl(cmd, args);
+    });
+
+    render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
+
+    expect(
+      await screen.findByText("Scanning and grouping games. Large libraries may take a little while."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("No Matching Games Found")).not.toBeInTheDocument();
+    await waitFor(() => expect(resolveGroups).toBeTypeOf("function"));
+    expect(
+      mockInvoke.mock.calls.filter(([cmd]) => cmd === "get_grouped_library_cmd"),
+    ).toHaveLength(1);
+
+    const completeLoad = resolveGroups;
+    if (!completeLoad) throw new Error("Library request was not started");
+    await act(async () => completeLoad(wrapSingletonGroups(SAMPLE_UNIFIED_GAMES)));
+    expect(
+      await screen.findByRole("button", { name: /Archive to Cold Storage: Portal 2/i }),
+    ).toBeInTheDocument();
+  });
+
   it("Flow 1: Slide-Over Archive Drawer passes gamePath to recommend_best_fit_cmd, supports Change Game, Back to Library, and Extras", async () => {
     const user = userEvent.setup();
     render(<App />);
@@ -718,6 +754,7 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
     await user.click(await screen.findByRole("button", { name: /Store Accounts/i }));
 
     expect(screen.queryByRole("button", { name: /Sync Local Amazon Catalog/i })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: /game pass/i })).toBeNull();
 
     for (const storeName of [
       "Steam",
@@ -744,6 +781,46 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
     });
 
     expect(screen.getByText(/Advanced \/ Manual Token Fallback/i)).toBeInTheDocument();
+  });
+
+  it("shows Game Pass catalog entries as unverified, not owned games", async () => {
+    const baseImpl = mockInvoke.getMockImplementation()!;
+    const entry = {
+      title: "Catalog Example",
+      store: "xbox",
+      storeAppId: "9EXAMPLE0001",
+      buildVersion: "cloud",
+      installPath: null,
+      installDirName: null,
+      executableRelPath: null,
+      sizeBytes: 0,
+      platform: "windows",
+      status: { installed: false, archivedOnShelf: false, ownedCloudOnly: false },
+      gamePassCatalog: true,
+      shelfArchives: [],
+      installedGame: null,
+      metadata: null,
+    };
+    mockInvoke.mockImplementation(async (cmd: string, args: Record<string, unknown> = {}) => {
+      if (cmd === "get_unified_library") return [entry];
+      if (cmd === "get_grouped_library_cmd") return [{
+        groupId: "xbox:9EXAMPLE0001",
+        primary: entry,
+        copies: [entry],
+        storeBadges: [{ store: "xbox", gameKey: "xbox:9EXAMPLE0001", status: "game_pass_catalog", isPrimary: true }],
+        hasInstalledCopy: false,
+        hasArchivedCopy: false,
+      }];
+      return baseImpl(cmd, args);
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+    const card = await screen.findByRole("button", { name: /Catalog Example.*Game Pass catalog/i });
+    expect(card).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Not Installed" }));
+    await user.click(await screen.findByRole("button", { name: /Catalog Example.*Game Pass catalog/i }));
+    expect(await screen.findByText(/membership and access are not verified/i)).toBeInTheDocument();
   });
 
   it("Flow 9b: Protected WindowsApps Xbox and PlayStation games disable archiving while readable GDK Xbox games remain archivable", async () => {
