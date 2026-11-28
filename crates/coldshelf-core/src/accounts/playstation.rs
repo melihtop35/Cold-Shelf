@@ -1,6 +1,6 @@
 //! Clean-room PlayStation Store Webview session parser (catalog-only; archiving disabled).
 
-use crate::error::Result;
+use crate::error::{ColdShelfError, Result};
 use crate::model::{OwnedCloudGame, Platform, StoreKind};
 use serde::Deserialize;
 use std::time::Duration;
@@ -55,48 +55,57 @@ pub struct ParsedPlaystationSession {
     pub cloud_games: Vec<OwnedCloudGame>,
 }
 
-/// Best-effort PSN NPSSO-to-access-token exchange with strict 20s timeout.
-/// Returns `Ok(Vec::new())` if Sony blocks automated code exchange so session-captured titles/ID remain intact.
-pub fn fetch_titles_with_npsso(npsso: &str) -> Vec<OwnedCloudGame> {
+fn authorization_code_from_redirect(location: &str) -> Result<String> {
+    let invalid = || ColdShelfError::AccountError("PlayStation authorization redirect is invalid".to_owned());
+    let parsed_loc = reqwest::Url::parse(location).map_err(|_| invalid())?;
+    if parsed_loc.scheme() != "com.scee.psxandroid.sceplibrary"
+        || parsed_loc.host_str() != Some("redirect")
+        || parsed_loc.port().is_some()
+        || !parsed_loc.username().is_empty()
+        || parsed_loc.password().is_some()
+        || !matches!(parsed_loc.path(), "" | "/")
+    {
+        return Err(invalid());
+    }
+    let codes: Vec<_> = parsed_loc.query_pairs()
+        .filter(|(k, _)| k == "code")
+        .map(|(_, v)| v.into_owned())
+        .collect();
+    match codes.as_slice() {
+        [code] if !code.is_empty() => Ok(code.clone()),
+        _ => Err(ColdShelfError::AccountError("PlayStation authorization code is missing or invalid".to_owned())),
+    }
+}
+
+/// Fetches PSN titles using an NPSSO session with a strict timeout.
+pub fn fetch_titles_with_npsso(npsso: &str) -> Result<Vec<OwnedCloudGame>> {
     let trimmed = npsso.trim();
     if trimmed.is_empty() {
-        return Vec::new();
+        return Err(ColdShelfError::AccountError("PlayStation session is missing".to_owned()));
     }
-    let Ok(client) = reqwest::blocking::Client::builder()
+    let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
         .redirect(reqwest::redirect::Policy::none())
         .user_agent(format!("ColdShelf/{}", crate::CORE_VERSION))
         .build()
-    else {
-        return Vec::new();
-    };
+        .map_err(|_| ColdShelfError::AccountError("Could not initialize PlayStation connection".to_owned()))?;
     let auth_url = "https://ca.account.sony.com/api/authz/v3/oauth/authorize?access_type=offline&client_id=09515159-7237-4370-9b40-3806e67c0891&redirect_uri=com.scee.psxandroid.sceplibrary://redirect&response_type=code&scope=psn:mobile.v2.core%20psn:clientapp";
-    let Ok(resp) = client
+    let resp = client
         .get(auth_url)
         .header("Cookie", format!("npsso={trimmed}"))
         .send()
-    else {
-        return Vec::new();
-    };
-    let Some(location) = resp
+        .map_err(|_| ColdShelfError::AccountError("PlayStation authorization request failed".to_owned()))?;
+    if !resp.status().is_redirection() {
+        return Err(ColdShelfError::AccountError(format!("PlayStation authorization failed: HTTP {}", resp.status())));
+    }
+    let location = resp
         .headers()
         .get(reqwest::header::LOCATION)
         .and_then(|v| v.to_str().ok())
-    else {
-        return Vec::new();
-    };
-    let Ok(parsed_loc) = reqwest::Url::parse(location) else {
-        return Vec::new();
-    };
-    let Some(code) = parsed_loc
-        .query_pairs()
-        .find(|(k, _)| k == "code")
-        .map(|(_, v)| v.into_owned())
-    else {
-        return Vec::new();
-    };
+        .ok_or_else(|| ColdShelfError::AccountError("PlayStation authorization response has no redirect".to_owned()))?;
+    let code = authorization_code_from_redirect(location)?;
 
-    let Ok(tok_resp) = client
+    let tok_resp = client
         .post("https://ca.account.sony.com/api/authz/v3/oauth/token")
         .header(
             "Authorization",
@@ -109,34 +118,26 @@ pub fn fetch_titles_with_npsso(npsso: &str) -> Vec<OwnedCloudGame> {
             ("token_format", "jwt"),
         ])
         .send()
-    else {
-        return Vec::new();
-    };
+        .map_err(|_| ColdShelfError::AccountError("PlayStation token exchange failed".to_owned()))?;
     if !tok_resp.status().is_success() {
-        return Vec::new();
+        return Err(ColdShelfError::AccountError(format!("PlayStation token exchange failed: HTTP {}", tok_resp.status())));
     }
-    let Ok(tok_json) = tok_resp.json::<serde_json::Value>() else {
-        return Vec::new();
-    };
-    let Some(access_token) = tok_json.get("access_token").and_then(|v| v.as_str()) else {
-        return Vec::new();
-    };
-    let Ok(titles_resp) = client
+    let tok_json = tok_resp.json::<serde_json::Value>()
+        .map_err(|_| ColdShelfError::AccountError("PlayStation token response is invalid".to_owned()))?;
+    let access_token = tok_json.get("access_token").and_then(|v| v.as_str()).filter(|v| !v.is_empty())
+        .ok_or_else(|| ColdShelfError::AccountError("PlayStation token response is invalid".to_owned()))?;
+    let titles_resp = client
         .get("https://m.np.playstation.com/api/gamelist/v2/users/me/titles?limit=200")
         .bearer_auth(access_token)
         .send()
-    else {
-        return Vec::new();
-    };
+        .map_err(|_| ColdShelfError::AccountError("PlayStation library request failed".to_owned()))?;
     if !titles_resp.status().is_success() {
-        return Vec::new();
+        return Err(ColdShelfError::AccountError(format!("PlayStation library request failed: HTTP {}", titles_resp.status())));
     }
-    let Ok(val) = titles_resp.json::<serde_json::Value>() else {
-        return Vec::new();
-    };
-    let Some(arr) = val.get("titles").and_then(|v| v.as_array()) else {
-        return Vec::new();
-    };
+    let val = titles_resp.json::<serde_json::Value>()
+        .map_err(|_| ColdShelfError::AccountError("PlayStation library response is invalid".to_owned()))?;
+    let arr = val.get("titles").and_then(|v| v.as_array())
+        .ok_or_else(|| ColdShelfError::AccountError("PlayStation library response is invalid".to_owned()))?;
     let mut out = Vec::new();
     for item in arr {
         let Some(id) = item
@@ -163,7 +164,7 @@ pub fn fetch_titles_with_npsso(npsso: &str) -> Vec<OwnedCloudGame> {
     }
     out.sort_by_key(|g| g.title.to_lowercase());
     out.dedup_by(|a, b| a.store_app_id == b.store_app_id);
-    out
+    Ok(out)
 }
 
 /// Validates and normalizes captured PlayStation Webview session metadata and game list.
@@ -196,6 +197,28 @@ pub fn parse_playstation_session_payload(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn authorization_redirect_requires_expected_target_and_single_code() {
+        assert_eq!(
+            authorization_code_from_redirect("com.scee.psxandroid.sceplibrary://redirect?code=example").unwrap(),
+            "example"
+        );
+        for location in [
+            "https://example.com/?code=example",
+            "com.scee.psxandroid.sceplibrary://other?code=example",
+            "com.scee.psxandroid.sceplibrary://redirect/other?code=example",
+            "com.scee.psxandroid.sceplibrary://redirect?code=one&code=two",
+            "com.scee.psxandroid.sceplibrary://redirect?code=",
+        ] {
+            assert!(authorization_code_from_redirect(location).is_err());
+        }
+    }
+
+    #[test]
+    fn empty_session_is_an_error_not_an_empty_library() {
+        assert!(fetch_titles_with_npsso(" ").is_err());
+    }
 
     #[test]
     fn parses_playstation_session_payload_cleanly() {

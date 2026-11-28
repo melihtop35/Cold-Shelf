@@ -130,9 +130,17 @@ pub fn extract_amazon_auth_result(url: &str) -> AmazonRedirectOutcome {
         return AmazonRedirectOutcome::NotFinal;
     };
     let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
-    let is_amazon_host =
-        host == "www.amazon.com" || host.ends_with(".amazon.com") || host.contains(".amazon.");
-    if !is_amazon_host {
+    let domains = [
+        "amazon.com", "amazon.com.tr", "amazon.co.uk", "amazon.de", "amazon.fr",
+        "amazon.it", "amazon.es", "amazon.co.jp", "amazon.ca", "amazon.com.au",
+        "amazon.com.br", "amazon.in", "amazon.nl", "amazon.se", "amazon.pl",
+        "amazon.sg", "amazon.ae", "amazon.sa", "amazon.com.mx", "amazon.com.be",
+        "amazon.eg",
+    ];
+    let is_amazon_host = domains.iter().any(|domain| {
+        host == *domain || host.strip_suffix(domain).is_some_and(|prefix| prefix.ends_with('.'))
+    });
+    if parsed.scheme() != "https" || parsed.port().is_some() || !is_amazon_host {
         return AmazonRedirectOutcome::NotFinal;
     }
 
@@ -499,6 +507,14 @@ mod tests {
                 "https://www.amazon.com.tr/ap/maplanding?openid.oa2.authorization_code=amzn_code_tr"
             ),
             AmazonRedirectOutcome::Code("amzn_code_tr".to_owned())
+        );
+        assert_eq!(
+            extract_amazon_auth_result("https://www.amazon.evil.example/ap/maplanding?code=x"),
+            AmazonRedirectOutcome::NotFinal
+        );
+        assert_eq!(
+            extract_amazon_auth_result("http://www.amazon.com/ap/maplanding?code=x"),
+            AmazonRedirectOutcome::NotFinal
         );
         assert_eq!(
             extract_amazon_auth_result(

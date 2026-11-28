@@ -127,12 +127,11 @@ pub fn extract_authorization_code_from_json(body: &str) -> Option<String> {
         return None;
     }
     if trimmed.starts_with('{') {
-        if let Ok(parsed) = serde_json::from_str::<EpicRedirectCodeBody>(trimmed) {
-            return parsed
-                .authorization_code
-                .map(|s| s.trim().to_owned())
-                .filter(|s| !s.is_empty());
-        }
+        return serde_json::from_str::<EpicRedirectCodeBody>(trimmed)
+            .ok()?
+            .authorization_code
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
     }
     if trimmed.chars().all(|c| !c.is_whitespace()) {
         return Some(trimmed.to_owned());
@@ -142,11 +141,13 @@ pub fn extract_authorization_code_from_json(body: &str) -> Option<String> {
 
 /// Exchanges an Epic authorization code for OAuth2 tokens.
 pub fn exchange_code(authorization_code: &str) -> Result<EpicTokenResponse> {
-    let clean_code = extract_authorization_code_from_json(authorization_code)
-        .unwrap_or_else(|| authorization_code.trim().to_owned());
+    let clean_code = extract_authorization_code_from_json(authorization_code).ok_or_else(|| {
+        ColdShelfError::AccountError("Invalid Epic authorization code".to_owned())
+    })?;
 
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| ColdShelfError::Http(e.to_string()))?;
 
@@ -173,6 +174,7 @@ pub fn exchange_code(authorization_code: &str) -> Result<EpicTokenResponse> {
 pub fn refresh_access_token(refresh_token: &str) -> Result<EpicTokenResponse> {
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| ColdShelfError::Http(e.to_string()))?;
 
@@ -889,6 +891,9 @@ mod tests {
             Some("raw_code_555")
         );
         assert!(extract_authorization_code_from_json("{}").is_none());
+        assert!(extract_authorization_code_from_json("{invalid").is_none());
+        assert!(extract_authorization_code_from_json("  ").is_none());
+        assert!(exchange_code("{invalid").is_err());
     }
 
     #[test]

@@ -15,7 +15,6 @@ import {
   IPC_EVENTS,
   isStoreArchivable,
   linkEpicAccount,
-  linkGogAccount,
   linkSteamAccount,
   startStoreWebviewLogin,
   subscribeEvent,
@@ -78,7 +77,6 @@ export function AccountsSettings({
   const { t, i18n } = useTranslation();
   const [steamId64, setSteamId64] = useState("");
   const [steamApiKey, setSteamApiKey] = useState("");
-  const [gogCode, setGogCode] = useState("");
   const [epicCode, setEpicCode] = useState("");
   const [pendingStore, setPendingStore] = useState<StoreKind | null>(null);
   const [authBanner, setAuthBanner] = useState<AuthBannerState | null>(null);
@@ -162,6 +160,7 @@ export function AccountsSettings({
             void runAccountAction(async () => {
               const updated = await syncAllAccounts();
               onSettingsSaved({ ...settings, linkedAccounts: updated });
+              onLibraryChanged();
             })
           }
           className="inline-flex items-center gap-1.5 rounded-sm bg-amber-500 px-3.5 py-2 text-xs font-bold text-zinc-950 disabled:opacity-50"
@@ -438,48 +437,6 @@ export function AccountsSettings({
               className="w-full rounded-sm border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-300"
             >
               {t("views.settings.accounts.linkSteamButton")}
-            </button>
-          </div>
-
-          {/* Manual GOG */}
-          <div className="space-y-2 rounded-sm border border-white/[0.06] bg-[#111318] p-3">
-            <h4 className="text-xs font-bold text-white">{t("stores.gog")}</h4>
-            {oauthUrls && (
-              <a
-                href={oauthUrls.gogAuthUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 text-[11px] text-amber-400 hover:underline"
-              >
-                <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                {t("views.settings.accounts.openAuthPage")}
-              </a>
-            )}
-            <input
-              value={gogCode}
-              onChange={(e) => setGogCode(e.target.value)}
-              placeholder={t("views.settings.accounts.authCodeLabel")}
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 font-mono text-xs text-white"
-            />
-            <button
-              type="button"
-              disabled={accountBusy}
-              onClick={() =>
-                void runAccountAction(async () => {
-                  const info = await linkGogAccount(gogCode);
-                  onSettingsSaved({
-                    ...settings,
-                    linkedAccounts: [
-                      ...settings.linkedAccounts.filter((a) => a.store !== "gog"),
-                      info,
-                    ],
-                  });
-                  setGogCode("");
-                })
-              }
-              className="w-full rounded-sm border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-300"
-            >
-              {t("views.settings.accounts.linkGogButton")}
             </button>
           </div>
 

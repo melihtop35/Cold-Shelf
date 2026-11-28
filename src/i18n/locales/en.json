@@ -9,6 +9,15 @@
     "platformWindows": "Windows",
     "platformLinux": "Linux / Steam Deck"
   },
+  "updates": {
+    "available": "ColdShelf {{version}} is available.",
+    "finishWork": "Finish active operations before installing. The application may close.",
+    "install": "Download and install update",
+    "installing": "Downloading and installing…",
+    "restart": "Update installed. Restart ColdShelf to use it.",
+    "error": "Update failed: {{error}}",
+    "unsupported": "Automatic updates are available for Windows installers and Linux AppImage. Update Debian packages through your package manager or by installing a new package."
+  },
   "nav": {
     "ariaLabel": "Primary navigation",
     "library": "Unified Library",

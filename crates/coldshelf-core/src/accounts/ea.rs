@@ -205,7 +205,7 @@ pub fn parse_ea_consolidated_entitlements_json(raw_json: &str) -> Result<Vec<Own
         .get("entitlements")
         .and_then(|v| v.as_array())
         .cloned()
-        .unwrap_or_default();
+        .ok_or_else(|| ColdShelfError::AccountError("EA response is missing entitlements".to_owned()))?;
     let mut by_id: BTreeMap<String, OwnedCloudGame> = BTreeMap::new();
     for ent in arr {
         let ent_type = ent
@@ -454,8 +454,8 @@ pub fn parse_ea_session_payload(
 pub fn reconcile_with_local(
     cloud_games: Vec<OwnedCloudGame>,
     custom_paths: &[PathBuf],
-) -> Vec<OwnedCloudGame> {
-    let local = EaAdapter.scan_games(custom_paths).unwrap_or_default();
+) -> Result<Vec<OwnedCloudGame>> {
+    let local = EaAdapter.scan_games(custom_paths)?;
     let mut by_id: BTreeMap<String, OwnedCloudGame> = BTreeMap::new();
     for g in local.into_iter().map(|e| OwnedCloudGame {
         store: StoreKind::Ea,
@@ -470,12 +470,18 @@ pub fn reconcile_with_local(
     }
     let mut merged: Vec<OwnedCloudGame> = by_id.into_values().collect();
     merged.sort_by_key(|g| g.title.to_lowercase());
-    merged
+    Ok(merged)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_entitlements_is_not_an_empty_library() {
+        assert!(parse_ea_consolidated_entitlements_json("{}").is_err());
+        assert!(parse_ea_consolidated_entitlements_json(r#"{"entitlements":[]}"#).unwrap().is_empty());
+    }
 
     #[test]
     fn parses_ea_session_payload_cleanly() {

@@ -34,6 +34,9 @@ qrcode.workspace = true
 image.workspace = true
 sha2.workspace = true
 manifold-csg = "0.4.2"
+cap-std = "4"
+cap-fs-ext = "4"
+tempfile.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
@@ -48,6 +51,3 @@ windows-sys = { version = "0.59", features = [
 [target.'cfg(not(windows))'.dependencies]
 sysinfo.workspace = true
 keyring = { version = "3", features = ["sync-secret-service"] }
-
-[dev-dependencies]
-tempfile.workspace = true

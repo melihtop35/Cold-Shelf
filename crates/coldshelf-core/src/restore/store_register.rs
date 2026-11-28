@@ -1,11 +1,11 @@
 //! Post-restore store registration helper (Steam .acf / GOG / Epic / Amazon / Manual).
 
 use super::source::VolumeSource;
-use crate::error::Result;
+use crate::error::{ColdShelfError, Result};
 use crate::manifest::ArchiveManifest;
 use crate::stores::{adapter_for, RestorePostAction};
 use std::fs;
-use std::path::Path;
+use std::path::{Component, Path};
 
 pub(crate) fn register_restored_with_store(
     vol1: &VolumeSource,
@@ -13,12 +13,18 @@ pub(crate) fn register_restored_with_store(
     destination_dir: &Path,
 ) -> Result<RestorePostAction> {
     let temp_snap_dir = if !vol1_manifest.store_manifest.snapshot_files.is_empty() {
-        let dir = destination_dir.join(".coldshelf-restore-tmp");
-        fs::create_dir_all(&dir)?;
+        let dir = tempfile::tempdir()?;
         for fname in &vol1_manifest.store_manifest.snapshot_files {
-            if let Ok(bytes) = vol1.read_bytes(&format!(".coldshelf/store_snapshot/{fname}")) {
-                fs::write(dir.join(fname), bytes)?;
+            if !matches!(
+                Path::new(fname).components().collect::<Vec<_>>().as_slice(),
+                [Component::Normal(_)]
+            ) {
+                return Err(ColdShelfError::InvalidPath(format!(
+                    "invalid store snapshot filename '{fname}'"
+                )));
             }
+            let bytes = vol1.read_bytes(&format!(".coldshelf/store_snapshot/{fname}"))?;
+            fs::write(dir.path().join(fname), bytes)?;
         }
         Some(dir)
     } else {
@@ -29,10 +35,7 @@ pub(crate) fn register_restored_with_store(
     let action = adapter.register_restored_game(
         destination_dir,
         vol1_manifest,
-        temp_snap_dir.as_deref(),
+        temp_snap_dir.as_ref().map(|dir| dir.path()),
     )?;
-    if let Some(dir) = temp_snap_dir {
-        let _ = fs::remove_dir_all(dir);
-    }
     Ok(action)
 }

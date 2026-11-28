@@ -290,10 +290,6 @@ export async function linkSteamAccount(
   return invoke<LinkedAccountInfo>("link_steam_account", { steamId64, apiKey });
 }
 
-export async function linkGogAccount(authCode: string): Promise<LinkedAccountInfo> {
-  return invoke<LinkedAccountInfo>("link_gog_account", { authCode });
-}
-
 export async function linkEpicAccount(authCode: string): Promise<LinkedAccountInfo> {
   return invoke<LinkedAccountInfo>("link_epic_account", { authCode });
 }

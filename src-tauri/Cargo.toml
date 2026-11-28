@@ -24,6 +24,7 @@ coldshelf-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-updater = "2"
 dirs.workspace = true
 uuid.workspace = true
 chrono.workspace = true

@@ -98,10 +98,15 @@ impl AppState {
         let catalog_path = base_dir.join("catalog.sqlite");
         let cache_dir = base_dir.join("cache");
 
-        let settings = fs::read_to_string(&settings_path)
+        let mut settings = fs::read_to_string(&settings_path)
             .ok()
             .and_then(|raw| serde_json::from_str::<AppSettings>(&raw).ok())
             .unwrap_or_default();
+        for account in &mut settings.linked_accounts {
+            if account.store == StoreKind::Gog && account.auth_mode.as_deref() == Some("oauth2") {
+                account.status_note = Some("GOG sign-in must be renewed for the web session.".to_owned());
+            }
+        }
 
         Self {
             settings: Mutex::new(settings),
@@ -114,40 +119,78 @@ impl AppState {
         }
     }
 
-    pub fn persist_settings(&self, updated: AppSettings) -> Result<AppSettings, String> {
+    fn write_settings(&self, updated: &AppSettings) -> Result<(), String> {
         if let Some(parent) = self.settings_path.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        let json = serde_json::to_string_pretty(&updated).map_err(|e| e.to_string())?;
+        let json = serde_json::to_string_pretty(updated).map_err(|e| e.to_string())?;
         fs::write(&self.settings_path, json).map_err(|e| e.to_string())?;
-        if let Ok(mut guard) = self.settings.lock() {
-            *guard = updated.clone();
-        }
+        Ok(())
+    }
+
+    pub fn persist_settings(&self, mut updated: AppSettings) -> Result<AppSettings, String> {
+        let mut guard = self.settings.lock().map_err(|e| e.to_string())?;
+        updated.linked_accounts = guard.linked_accounts.clone();
+        self.write_settings(&updated)?;
+        *guard = updated.clone();
         Ok(updated)
     }
 
     pub fn upsert_linked_account(&self, info: LinkedAccountInfo) -> Result<Vec<LinkedAccountInfo>, String> {
-        let mut settings = self
-            .settings
-            .lock()
-            .map(|s| s.clone())
-            .map_err(|e| e.to_string())?;
+        let mut guard = self.settings.lock().map_err(|e| e.to_string())?;
+        let mut settings = guard.clone();
         settings.linked_accounts.retain(|a| a.store != info.store);
         settings.linked_accounts.push(info);
         let list = settings.linked_accounts.clone();
-        self.persist_settings(settings)?;
+        self.write_settings(&settings)?;
+        *guard = settings;
         Ok(list)
     }
 
     pub fn remove_linked_account(&self, store: StoreKind) -> Result<Vec<LinkedAccountInfo>, String> {
-        let mut settings = self
-            .settings
-            .lock()
-            .map(|s| s.clone())
-            .map_err(|e| e.to_string())?;
+        let mut guard = self.settings.lock().map_err(|e| e.to_string())?;
+        let mut settings = guard.clone();
         settings.linked_accounts.retain(|a| a.store != store);
         let list = settings.linked_accounts.clone();
-        self.persist_settings(settings)?;
+        self.write_settings(&settings)?;
+        *guard = settings;
         Ok(list)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saving_stale_settings_does_not_restore_signed_out_account() {
+        let dir = std::env::temp_dir().join(format!("coldshelf-settings-test-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let state = AppState {
+            settings: Mutex::new(AppSettings::default()),
+            settings_path: dir.join("settings.json"),
+            catalog_path: dir.join("catalog.sqlite"),
+            cache_dir: dir.join("cache"),
+            cancel_tokens: Mutex::new(HashMap::new()),
+            metadata_enrichment_running: Arc::new(AtomicBool::new(false)),
+            metadata_enrichment_generation: Arc::new(AtomicU64::new(0)),
+        };
+        let account = LinkedAccountInfo {
+            store: StoreKind::Epic,
+            linked: true,
+            account_label: None,
+            last_synced_at: None,
+            owned_count: 0,
+            auth_mode: None,
+            status_note: None,
+        };
+        state.upsert_linked_account(account).unwrap();
+        let stale = state.settings.lock().unwrap().clone();
+        state.remove_linked_account(StoreKind::Epic).unwrap();
+        state.persist_settings(stale).unwrap();
+        assert!(state.settings.lock().unwrap().linked_accounts.is_empty());
+        let persisted: AppSettings = serde_json::from_str(&fs::read_to_string(&state.settings_path).unwrap()).unwrap();
+        assert!(persisted.linked_accounts.is_empty());
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

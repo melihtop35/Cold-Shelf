@@ -23,6 +23,13 @@ fn amazon_pkce_slot() -> &'static Mutex<Option<amazon::AmazonPkceChallenge>> {
     AMAZON_PKCE_PENDING.get_or_init(|| Mutex::new(None))
 }
 
+fn check_playstation_account(existing: Option<&str>, current: &str) -> Result<(), String> {
+    if !existing.is_some_and(|label| label.eq_ignore_ascii_case(current)) {
+        return Err("Disconnect the existing PlayStation account before linking a different account.".to_owned());
+    }
+    Ok(())
+}
+
 fn epic_init_script() -> &'static str {
     include_str!("epic_init.js")
 }
@@ -34,7 +41,12 @@ fn amazon_init_script() -> &'static str {
     if (sent) return;
     var host = (window.location.hostname || '').toLowerCase();
     var path = window.location.pathname || '';
-    if (host.indexOf('.amazon.') === -1 && !host.endsWith('amazon.com')) return;
+    var domains = ['amazon.com', 'amazon.com.tr', 'amazon.co.uk', 'amazon.de', 'amazon.fr',
+      'amazon.it', 'amazon.es', 'amazon.co.jp', 'amazon.ca', 'amazon.com.au', 'amazon.com.br',
+      'amazon.in', 'amazon.nl', 'amazon.se', 'amazon.pl', 'amazon.sg', 'amazon.ae',
+      'amazon.sa', 'amazon.com.mx', 'amazon.com.be', 'amazon.eg'];
+    if (window.location.protocol !== 'https:' || window.location.port ||
+        !domains.some(function (d) { return host === d || host.endsWith('.' + d); })) return;
     var qParams = new URLSearchParams(window.location.search || '');
     var code = qParams.get('openid.oa2.authorization_code');
     if (!code && path.indexOf('/ap/maplanding') !== -1) {
@@ -73,7 +85,8 @@ fn ea_init_script() -> &'static str {
     var host = (window.location.hostname || '').toLowerCase();
     var path = window.location.pathname || '';
     var hash = window.location.hash || '';
-    if (hash.indexOf('access_token=') !== -1) {
+    if (window.location.protocol === 'https:' && !window.location.port &&
+        host === 'accounts.ea.com' && path === '/connect/auth' && hash.indexOf('access_token=') !== -1) {
       var hp = new URLSearchParams(hash.slice(1));
       var hTok = hp.get('access_token');
       if (hTok) {
@@ -158,7 +171,8 @@ fn xbox_init_script() -> &'static str {
     if (sent) return;
     var host = (window.location.hostname || '').toLowerCase();
     var path = window.location.pathname || '';
-    if (host.endsWith('xbox.com') && path.indexOf('/auth/') === -1) {
+    if (window.location.protocol === 'https:' && !window.location.port &&
+        (host === 'xbox.com' || host.endsWith('.xbox.com')) && path.indexOf('/auth/') === -1) {
       var gtEl = document.querySelector('#mectrl_currentAccount_primary, [data-testid="gamertag"]');
       var gamertag = gtEl ? (gtEl.textContent || '').trim() : '';
       if (gamertag) {
@@ -181,13 +195,15 @@ fn playstation_init_script() -> &'static str {
   function tryExtractPsn() {
     if (sent) return;
     var host = (window.location.hostname || '').toLowerCase();
-    if (host.endsWith('playstation.com') && host !== 'id.sonyentertainmentnetwork.com' && host !== 'ca.account.sony.com') {
+    if (window.location.protocol === 'https:' && !window.location.port &&
+        (host === 'playstation.com' || host.endsWith('.playstation.com'))) {
       var idEl = document.querySelector('[data-qa="shared-nav-account-online-id"], .psw-online-id');
       var onlineId = idEl ? (idEl.textContent || '').trim() : '';
       if (onlineId) {
         sent = true;
         var q = new URLSearchParams();
         q.set('store', 'playstation');
+        q.set('nonce', '__COLD_SHELF_CALLBACK_NONCE__');
         q.set('online_id', onlineId);
         if (window.fetch) {
           window.fetch('https://ca.account.sony.com/api/v1/ssocookie', { credentials: 'include' })
@@ -250,6 +266,31 @@ pub(crate) fn finalize_auth_in_background(
     amazon_error_note: Option<String>,
 ) {
     tauri::async_runtime::spawn_blocking(move || {
+        let operations = super::store_operations(store);
+        let _operation_lock = operations.map(|ops| ops.blocking_lock());
+        if let Some(ops) = operations {
+            if params.get("generation").and_then(|value| value.parse::<u64>().ok())
+                != Some(ops.generation())
+            {
+                return;
+            }
+        }
+        let _gog_lock = if store == StoreKind::Gog {
+            let Ok(guard) = super::GOG_OPERATION_LOCK.lock() else {
+                emit_auth_result(&app, AccountAuthEventPayload {
+                    store, status: "error".to_owned(), account: None,
+                    message: Some("GOG operation lock failed".to_owned()),
+                });
+                return;
+            };
+            if params.get("generation").and_then(|value| value.parse::<u64>().ok())
+                != Some(super::gog_generation()) {
+                return;
+            }
+            Some(guard)
+        } else {
+            None
+        };
         let state = app.state::<AppState>();
         let (amazon_paths, ea_paths, ubisoft_paths) = state
             .settings
@@ -271,10 +312,13 @@ pub(crate) fn finalize_auth_in_background(
         let result: Result<(LinkedAccountInfo, bool), String> = (|| match store {
             StoreKind::Steam => finalize_steam_auth(&state.catalog_path, &params, &progress_cb),
             StoreKind::Gog => {
-                let code = params.get("code").map(String::as_str).unwrap_or("");
+                let session: gog::GogWebSession = serde_json::from_str(
+                    params.get("session").ok_or("GOG session missing")?,
+                )
+                .map_err(|_| "GOG session is invalid".to_owned())?;
                 let mut catalog =
                     ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
-                link_gog_account_with_progress(&mut catalog, code, Some(&progress_cb))
+                link_gog_account_with_progress(&mut catalog, &session, Some(&progress_cb))
                     .map(|(info, _)| (info, false))
                     .map_err(|e| e.to_string())
             }
@@ -391,10 +435,10 @@ pub(crate) fn finalize_auth_in_background(
                         "INFO",
                         "xbox_sync",
                         &format!(
-                            "linked={} count={} note={}",
+                            "linked={} count={} has_note={}",
                             info.linked,
                             info.owned_count,
-                            info.status_note.as_deref().unwrap_or("none")
+                            info.status_note.is_some()
                         ),
                     );
                     Ok((info, false))
@@ -409,19 +453,35 @@ pub(crate) fn finalize_auth_in_background(
                 }
             }
             StoreKind::Playstation => {
-                let online_id = params.get("online_id").map(String::as_str);
-                let account_id = params.get("account_id").map(String::as_str);
-                let token = params.get("token").map(String::as_str);
-                let games = params.get("games").map(String::as_str);
+                let online_id = params.get("online_id").map(String::as_str)
+                    .map(str::trim).filter(|id| !id.is_empty())
+                    .ok_or("Could not read the PlayStation account; please sign in again")?;
+                let token = params.get("token").map(String::as_str)
+                    .filter(|token| !token.trim().is_empty())
+                    .ok_or("Could not read the PlayStation session; please sign in again")?;
+                let settings = state.settings.lock().map_err(|e| e.to_string())?;
+                if let Some(existing) = settings.linked_accounts.iter()
+                    .find(|account| account.store == StoreKind::Playstation)
+                {
+                    check_playstation_account(existing.account_label.as_deref(), online_id)?;
+                }
+                drop(settings);
                 let mut catalog =
                     ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
-                link_playstation_session(&mut catalog, online_id, account_id, token, games)
+                link_playstation_session(&mut catalog, Some(online_id), None, Some(token), None)
                     .map(|(info, _)| (info, false))
                     .map_err(|e| e.to_string())
             }
+
             StoreKind::Manual => Err("Manual store does not support webview login".to_owned()),
         })();
 
+        if operations.is_some_and(|ops| {
+            params.get("generation").and_then(|value| value.parse::<u64>().ok())
+                != Some(ops.generation())
+        }) {
+            return;
+        }
         match result {
             Ok((info, is_fallback)) => {
                 if let Err(e) = state.upsert_linked_account(info.clone()) {
@@ -464,7 +524,7 @@ pub(crate) fn finalize_auth_in_background(
                 );
             }
             Err(err) => {
-                append_log("WARN", "auth_webview", &format!("{}: {err}", store.as_str()));
+                append_log("WARN", "auth_webview", &format!("{}: authentication or synchronization failed", store.as_str()));
                 emit_sync_progress(
                     &app,
                     AccountSyncProgress {
@@ -488,4 +548,16 @@ pub(crate) fn finalize_auth_in_background(
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn playstation_relink_rejects_different_account() {
+        assert!(check_playstation_account(Some("PlayerOne"), "playerone").is_ok());
+        assert!(check_playstation_account(None, "PlayerOne").is_err());
+        assert!(check_playstation_account(Some("PlayerOne"), "PlayerTwo").is_err());
+    }
 }

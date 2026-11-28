@@ -23,7 +23,9 @@ pub(crate) fn steam_init_script() -> &'static str {
   function tryExtractSteam() {
     if (sent) return;
     var host = (window.location.hostname || '').toLowerCase();
-    if (!host.endsWith('steamcommunity.com') && !host.endsWith('steampowered.com')) return;
+    function isDomain(domain) { return host === domain || host.endsWith('.' + domain); }
+    if (window.location.protocol !== 'https:' || window.location.port ||
+        (!isDomain('steamcommunity.com') && !isDomain('steampowered.com'))) return;
     var path = window.location.pathname || '';
     if (path.indexOf('/login') === 0) return;
 
@@ -75,7 +77,7 @@ pub(crate) fn steam_init_script() -> &'static str {
       return;
     }
 
-    if (host.endsWith('steampowered.com') && !fetchedCfg && window.fetch) {
+    if (isDomain('steampowered.com') && !fetchedCfg && window.fetch) {
       fetchedCfg = true;
       window.fetch('https://store.steampowered.com/pointssummary/ajaxgetasyncconfig', { credentials: 'include' })
         .then(function (r) { return r.json(); })
@@ -98,7 +100,7 @@ pub(crate) fn steam_init_script() -> &'static str {
       return;
     }
 
-    if (host.endsWith('steamcommunity.com') && window.fetch) {
+    if (isDomain('steamcommunity.com') && window.fetch) {
       window.fetch('https://steamcommunity.com/chat/clientjstoken', { credentials: 'include' })
         .then(function (r) { return r.json(); })
         .then(function (d) {

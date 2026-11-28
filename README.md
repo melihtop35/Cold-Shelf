@@ -29,7 +29,7 @@
 | Store | Local Discovery &amp; Cloud Sync | Restore &amp; Re-Registration |
 | :--- | :--- | :--- |
 | **Steam** | `libraryfolders.vdf` + `appmanifest_*.acf` (Windows Registry &amp; Linux/Steam Deck paths) + isolated WebView owned library sync | Restores into `&lt;library&gt;/steamapps/common/`, regenerates `.acf`, triggers `steam://validate/&lt;appid&gt;` |
-| **GOG** | `goggame-*.info` + Windows Registry / standard GOG roots + isolated OAuth WebView sync | Self-contained DRM-free standalone restore |
+| **GOG** | `goggame-*.info` + Windows Registry / standard GOG roots + web-session library sync | Self-contained DRM-free standalone restore |
 | **Epic Games** | `LauncherInstalled.dat`, `.item`, `.egstore` manifests + paginated OAuth WebView sync | Restores files with `.egstore` snapshot preservation &amp; import guidance |
 | **Amazon Games** | Read-only local SQLite (`GameInstallInfo.sqlite` / `ProductDetails.sqlite`) + PKCE WebView sync; on failure, cached and local games remain available without marking the account linked | Standalone folder restore with preserved launch metadata |
 | **Xbox / PC Game Pass** | `.GamingRoot` / `XboxGames` + Registry GDK packages + Xbox Live XSTS title history + public US PC Game Pass catalog | Imports installed games, play history, and separately marked catalog entries. Catalog availability does not verify a subscription or ownership, and may differ by region. Readable GDK packages restore cleanly; protected `WindowsApps` packages are flagged safely. |
@@ -37,6 +37,27 @@
 | **Ubisoft Connect** | Registry &amp; `uplay_install.state` / `.manifest` discovery + Ubisoft WebView game-library sync | Restores folder with `uplay://launch/&lt;id&gt;/0` &amp; "Locate installed game" guidance |
 | **PlayStation (PSN)** | Isolated PlayStation WebView catalog sync (`catalog_only_store`; archiving intentionally disabled) | Catalog &amp; Print Studio box-art collector support |
 | **Manual / DRM-Free** | Arbitrary local folder with custom title, executable path, and version tag | Direct folder restore with launch executable summary |
+
+### Account security and limitations
+
+- GOG sign-in uses a private WebView session and stores the captured session cookies in the OS keyring (Windows Credential Manager or Linux Secret Service); no GOG OAuth client secret is embedded. Existing GOG OAuth links require signing in again, and the old refresh token is deleted during migration. The existing library remains available until a complete sync succeeds. Sessions expire no later than 24 hours after capture, or earlier when a captured cookie expires, and require another sign-in. The unofficial web endpoints can change; libraries reporting hidden products are not replaced because completeness cannot be established.
+- Epic and PlayStation still use embedded client credentials, including a Base64-encoded PlayStation credential. Base64 is not encryption, and credentials distributed in a desktop application are extractable. These are client credentials, not user passwords; their presence alone does not establish account compromise. No supported secret-free flow with the permissions needed to read the existing libraries has been established. Epic's [authentication documentation](https://dev.epicgames.com/docs/en-US/web-api-ref/authentication) describes client-credential-based flows; [Playnite's Epic integration](https://github.com/JosefNemec/PlayniteExtensions/blob/master/source/Libraries/EpicLibrary/Services/EpicAccountClient.cs) also uses embedded client credentials. Sony offers a [partner program](https://partners.playstation.net/en-us/), but its availability does not establish the permissions needed for this integration. An authorized provider-issued public client with PKCE or an authorized confidential backend would require provider support and appropriate library permissions; neither is assumed available.
+- Other providers use a mixture of public client IDs, user-provided API keys, OAuth tokens, and web sessions. User credentials stored by ColdShelf use the OS keyring, but the existing non-GOG WebView profiles can also retain browser data on disk; their protection depends on the platform and user profile. Treat the local account and its browser data as sensitive. Existing auth callbacks for some providers carry temporary credentials in intercepted navigation URLs; callback origin authentication and provider-side revocation are not guaranteed.
+- Signing out waits for local keyring and WebView-profile cleanup before reporting success; this does not guarantee revocation at the provider. Epic and PlayStation operations are serialized with sign-out, and their login-window callbacks require a per-window nonce. The nonce protects ColdShelf's local bridge; it is not provider-verified OAuth state or PKCE. Other providers' concurrent sign-ins have not all been verified against sign-out. Partial Steam/PlayStation results retain cached titles and can leave stale entries. Bulk synchronization continues after an individual store fails and shows a warning on the affected account.
+- The new GOG flow requires verification with a real GOG account on both platforms, including sign-in, repeat and bulk sync, expiration, and sign-out. Verify Epic and PlayStation sign-in, sync, and sign-out with real accounts as well, including signing out during an in-flight operation. Never share passwords, tokens, cookies, or credential-bearing URLs when reporting results.
+
+The current integration review distinguishes the following:
+
+| Store | Authentication and remaining caveat |
+| :--- | :--- |
+| Steam | A user-supplied API key or WebView session token is used; API requests can carry a credential in the query string, so upstream infrastructure may see it. Partial community-page fallbacks retain cached titles. |
+| GOG | A private WebView session is captured into the OS keyring. Its unofficial endpoint and cookie compatibility still require real-account testing. |
+| Epic | An embedded client credential and keyring refresh token are used. Linking requires a refresh token and a successful library fetch before replacing the stored token; the documented EOS login flows do not establish secret-free access to the user's entire store library. |
+| Amazon | Device authorization uses PKCE and a generated device identifier; the refresh token is stored in the keyring. API failures retain cached and local titles. |
+| EA | WebView session tokens are stored in the keyring; the existing implicit-token flow and non-GOG browser profile remain limitations. Failed cloud fetches retain cached entries. |
+| Ubisoft | A session ticket is stored in the keyring; its metadata and existing WebView profile also need protection. Missing or failed sessions retain cached titles. |
+| Xbox | The Microsoft client ID is public, not a client secret; tokens are kept in the keyring. The current OAuth flow does not establish PKCE support. Failed history retrieval retains cached titles. |
+| PlayStation | An NPSSO-based unofficial flow and embedded Base64 client credential remain. Linking requires a session and a successful title request; a different displayed account requires disconnecting the old one first. The displayed account label is not independently verified against a stable provider account ID. The title endpoint is limited and can be incomplete, so cached entries are retained rather than treated as a definitive library. |
 
 ### Supported Storage Media &amp; Formats
 
@@ -100,13 +121,15 @@ coldshelf print-case --template bluray --title "My Game" --store steam --app-id 
 coldshelf export-stl --template bluray --holder modular_usb --mode full_case --usb-connector usb_c --usb-dims 22x9x50 --json
 ```
 
+Restore stages the archive in a temporary directory beside the destination, so that filesystem needs enough free space for the extracted files. Files are installed individually after stream verification; an interruption or installation error can leave a partially restored destination.
+
 ---
 
 ## Developer Build Instructions
 
 ### Prerequisites
 - **Node.js** 22.22.2+, 24.15.0+, or 26+ and `npm` (matching the supported major versions of the test dependencies)
-- **Rust** stable toolchain (1.89 or newer) via [`rustup`](https://rustup.rs/)
+- **Rust** stable toolchain (1.92 or newer) via [`rustup`](https://rustup.rs/)
 - **CMake and a C++ compiler** for the native case-geometry library (on Windows, run from a Visual Studio developer shell with CMake on `PATH`).
 - **Windows:** Visual Studio 2022 Build Tools (*"Desktop development with C++"*) and Microsoft Edge WebView2
 - **Linux / Steam Deck:** `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `patchelf`, `libssl-dev`, `pkg-config`, `libsecret-1-dev`
@@ -143,6 +166,16 @@ The development image includes CMake, libsecret, and patchelf for the Rust works
 docker compose build
 docker compose run --rm dev sh -c "npm run typecheck && npm test && npm run build && cargo test --workspace -j 1 && cargo clippy --workspace --all-targets -- -D warnings"
 ```
+
+---
+
+## Signed Updates and Releases
+
+The desktop app checks GitHub's latest stable release at startup. On x86-64 Windows NSIS and Linux AppImage installations, it offers an update and downloads and installs it only after confirmation; the updater verifies its signature. Finish active operations before updating. AppImage users must restart the app afterward. Debian packages are not automatically updated: install a newer package or use a configured package manager.
+
+For a signed release, keep the private signing key outside Git and configure the GitHub Actions repository secret `TAURI_SIGNING_PRIVATE_KEY` with its contents. Configure `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if the key is password-protected. Never commit or share the private key. The public key in `src-tauri/tauri.conf.json` must match the signing key.
+
+Increase the version in the workspace `Cargo.toml`, `package.json`, and `src-tauri/tauri.conf.json` above the installed version, and regenerate `Cargo.lock` and `package-lock.json`. Create and push a matching stable tag such as `v1.2.3`, then manually run **Signed stable release** using that tag as the workflow ref. After Windows and Linux tests and signed builds pass, the workflow creates the installers, signatures, and `latest.json` on a draft release and publishes it as latest. Beta builds are prereleases and do not become latest. Existing beta releases that were previously marked stable must be corrected separately in GitHub; until a signed stable release exists, update checks may report an error.
 
 ---
 

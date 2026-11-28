@@ -235,6 +235,7 @@ export function GeneralSettings({
           )}
         </div>
         <div className="pt-1">
+          <p className="mb-3 text-xs text-zinc-400">{t("updates.unsupported")}</p>
           <button
             type="button"
             onClick={() => void openExternalUrl("https://meganss.com.tr")}

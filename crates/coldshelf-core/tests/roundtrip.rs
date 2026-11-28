@@ -15,7 +15,9 @@ fn make_pseudo_random_bytes(len: usize, seed_init: u64) -> Vec<u8> {
     let mut seed = seed_init;
     let mut out = vec![0u8; len];
     for b in &mut out {
-        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         *b = (seed >> 56) as u8;
     }
     out
@@ -25,7 +27,11 @@ fn create_sample_game_tree(dir: &Path) {
     fs::create_dir_all(dir.join("bin")).unwrap();
     fs::create_dir_all(dir.join("assets/levels")).unwrap();
     fs::write(dir.join("game.exe"), b"MZ-COLDSHELF-GAME-EXE").unwrap();
-    fs::write(dir.join("bin/config.json"), br#"{"resolution":"1920x1080"}"#).unwrap();
+    fs::write(
+        dir.join("bin/config.json"),
+        br#"{"resolution":"1920x1080"}"#,
+    )
+    .unwrap();
     // Large incompressible blobs so compressed stream reliably spans multiple volumes
     fs::write(
         dir.join("assets/pack1.bin"),
@@ -37,6 +43,186 @@ fn create_sample_game_tree(dir: &Path) {
         make_pseudo_random_bytes(320 * 1024, 222),
     )
     .unwrap();
+}
+
+fn pack_restore_fixture(root: &Path) -> PathBuf {
+    let source = root.join("source");
+    fs::create_dir_all(source.join("sub")).unwrap();
+    fs::write(source.join("sub/data.bin"), b"verified data").unwrap();
+    let game = ManualAdapter::from_spec(&ManualGameSpec {
+        title: "Restore fixture".to_owned(),
+        install_path: source.clone(),
+        executable_rel_path: None,
+        version_tag: None,
+    })
+    .unwrap();
+    pack_archive(
+        &game,
+        &ArchiveJobOptions {
+            source_dir: source,
+            output_dir: root.join("archive"),
+            media_preset: MediaPreset::SingleDrive,
+            custom_volume_bytes: None,
+            max_chunk_bytes: None,
+            compression_level: 1,
+            emit_iso: false,
+            parity_redundancy_pct: None,
+            extra_files: Vec::new(),
+        },
+        None,
+        None,
+    )
+    .unwrap()
+    .output_paths[0]
+        .clone()
+}
+
+#[test]
+fn corrupt_restore_does_not_replace_existing_files() {
+    let tmp = tempdir().unwrap();
+    let archive = pack_restore_fixture(tmp.path());
+    let checksums = archive.join(".coldshelf/checksums.b3");
+    fs::write(&checksums, format!("{}  sub/data.bin\n", "0".repeat(64))).unwrap();
+    let destination = tmp.path().join("destination");
+    fs::create_dir_all(destination.join("sub")).unwrap();
+    fs::write(destination.join("sub/data.bin"), b"existing data").unwrap();
+
+    let result = restore_archive(
+        &RestoreJobOptions {
+            volume_one_path: archive,
+            destination_dir: destination.clone(),
+            verify_extracted_files: true,
+            register_with_store: false,
+        },
+        &SiblingOnlyVolumeProvider,
+        None,
+        None,
+    );
+    assert!(result.is_err());
+    assert_eq!(
+        fs::read(destination.join("sub/data.bin")).unwrap(),
+        b"existing data"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn restore_rejects_destination_symlinks() {
+    use std::os::unix::fs::symlink;
+    let tmp = tempdir().unwrap();
+    let archive = pack_restore_fixture(tmp.path());
+    let destination = tmp.path().join("destination");
+    let outside = tmp.path().join("outside");
+    fs::create_dir_all(&destination).unwrap();
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("data.bin"), b"outside data").unwrap();
+    symlink(&outside, destination.join("sub")).unwrap();
+
+    let result = restore_archive(
+        &RestoreJobOptions {
+            volume_one_path: archive,
+            destination_dir: destination,
+            verify_extracted_files: true,
+            register_with_store: false,
+        },
+        &SiblingOnlyVolumeProvider,
+        None,
+        None,
+    );
+    assert!(result.is_err());
+    assert_eq!(fs::read(outside.join("data.bin")).unwrap(), b"outside data");
+}
+
+#[cfg(unix)]
+#[test]
+fn restore_rejects_existing_file_symlink() {
+    use std::os::unix::fs::symlink;
+    let tmp = tempdir().unwrap();
+    let archive = pack_restore_fixture(tmp.path());
+    let destination = tmp.path().join("destination");
+    let outside = tmp.path().join("outside");
+    fs::create_dir_all(destination.join("sub")).unwrap();
+    fs::write(&outside, b"outside data").unwrap();
+    symlink(&outside, destination.join("sub/data.bin")).unwrap();
+    let result = restore_archive(
+        &RestoreJobOptions {
+            volume_one_path: archive,
+            destination_dir: destination,
+            verify_extracted_files: true,
+            register_with_store: false,
+        },
+        &SiblingOnlyVolumeProvider,
+        None,
+        None,
+    );
+    assert!(result.is_err());
+    assert_eq!(fs::read(outside).unwrap(), b"outside data");
+}
+
+#[cfg(windows)]
+#[test]
+fn restore_rejects_directory_junctions() {
+    let tmp = tempdir().unwrap();
+    let archive = pack_restore_fixture(tmp.path());
+    let destination = tmp.path().join("destination");
+    let outside = tmp.path().join("outside");
+    fs::create_dir_all(&destination).unwrap();
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("data.bin"), b"outside data").unwrap();
+    let junction = destination.join("sub");
+    let status = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(&junction)
+        .arg(&outside)
+        .status()
+        .unwrap();
+    assert!(status.success(), "failed to create test junction");
+    let result = restore_archive(
+        &RestoreJobOptions {
+            volume_one_path: archive,
+            destination_dir: destination,
+            verify_extracted_files: true,
+            register_with_store: false,
+        },
+        &SiblingOnlyVolumeProvider,
+        None,
+        None,
+    );
+    assert!(result.is_err());
+    assert_eq!(fs::read(outside.join("data.bin")).unwrap(), b"outside data");
+    fs::remove_dir(junction).unwrap();
+}
+
+#[test]
+fn restore_rejects_unsafe_store_metadata() {
+    let tmp = tempdir().unwrap();
+    let archive = pack_restore_fixture(tmp.path());
+    let mut manifest = inspect_volume(&archive).unwrap();
+    manifest.store_manifest.snapshot_files = vec!["../escape".to_owned()];
+    fs::write(
+        archive.join("coldshelf.toml"),
+        manifest.to_toml_string().unwrap(),
+    )
+    .unwrap();
+    let options = RestoreJobOptions {
+        volume_one_path: archive.clone(),
+        destination_dir: tmp.path().join("destination"),
+        verify_extracted_files: true,
+        register_with_store: true,
+    };
+    assert!(restore_archive(&options, &SiblingOnlyVolumeProvider, None, None).is_err());
+    assert!(!tmp.path().join("escape").exists());
+
+    manifest.store_manifest.snapshot_files.clear();
+    manifest.game.store = StoreKind::Steam;
+    manifest.game.store_app_id = "../../escape".to_owned();
+    fs::write(
+        archive.join("coldshelf.toml"),
+        manifest.to_toml_string().unwrap(),
+    )
+    .unwrap();
+    assert!(restore_archive(&options, &SiblingOnlyVolumeProvider, None, None).is_err());
+    assert!(!tmp.path().join("escape.acf").exists());
 }
 
 struct MapVolumeProvider {
@@ -106,9 +292,17 @@ fn single_volume_steam_roundtrip_writes_acf_and_matches_bytes() {
     .unwrap();
 
     assert_eq!(packed.volume_count, 1);
-    assert!(packed.output_paths[0].join("payload/data.tar.zst").is_file());
+    assert!(packed.output_paths[0]
+        .join("payload/data.tar.zst")
+        .is_file());
 
-    let verify = verify_archive(&packed.output_paths[0], &SiblingOnlyVolumeProvider, None, None).unwrap();
+    let verify = verify_archive(
+        &packed.output_paths[0],
+        &SiblingOnlyVolumeProvider,
+        None,
+        None,
+    )
+    .unwrap();
     assert_eq!(verify.verified_files, 4);
     assert!(verify.stream_blake3_valid);
 
@@ -128,7 +322,10 @@ fn single_volume_steam_roundtrip_writes_acf_and_matches_bytes() {
 
     assert_eq!(restored.restored_files, 4);
     assert_eq!(
-        restored.post_action.as_ref().and_then(|a| a.launch_uri.as_deref()),
+        restored
+            .post_action
+            .as_ref()
+            .and_then(|a| a.launch_uri.as_deref()),
         Some("steam://validate/4242")
     );
     assert!(tmp
@@ -251,8 +448,13 @@ fn multi_volume_and_split_iso_roundtrip_and_corruption_detection() {
     corrupted[0] ^= 0xFF;
     fs::write(&chunk_path, corrupted).unwrap();
 
-    let err = verify_archive(&loose_pack.output_paths[0], &SiblingOnlyVolumeProvider, None, None)
-        .unwrap_err();
+    let err = verify_archive(
+        &loose_pack.output_paths[0],
+        &SiblingOnlyVolumeProvider,
+        None,
+        None,
+    )
+    .unwrap_err();
     assert!(matches!(err, ColdShelfError::ChecksumMismatch { .. }));
 }
 
@@ -331,7 +533,10 @@ fn parity_pack_bitrot_repair_and_syncback_roundtrip() {
     assert_eq!(sync_res.modified_count, 1);
     assert!(sync_res.parity_regenerated);
 
-    assert_eq!(scan_shelf_health(vol1).unwrap().status, ShelfHealthStatus::Healthy);
+    assert_eq!(
+        scan_shelf_health(vol1).unwrap().status,
+        ShelfHealthStatus::Healthy
+    );
     verify_archive(vol1, &SiblingOnlyVolumeProvider, None, None).unwrap();
 
     let restored = tmp.path().join("RestoredAfterSync");
@@ -347,8 +552,14 @@ fn parity_pack_bitrot_repair_and_syncback_roundtrip() {
         None,
     )
     .unwrap();
-    assert_eq!(fs::read(restored.join("game.exe")).unwrap(), b"MZ-PATCHED-V2");
-    assert_eq!(fs::read(restored.join("dlc_pack.bin")).unwrap(), b"BONUS-LEVEL-DATA");
+    assert_eq!(
+        fs::read(restored.join("game.exe")).unwrap(),
+        b"MZ-PATCHED-V2"
+    );
+    assert_eq!(
+        fs::read(restored.join("dlc_pack.bin")).unwrap(),
+        b"BONUS-LEVEL-DATA"
+    );
 }
 
 #[test]
@@ -400,10 +611,12 @@ fn extras_pack_list_preview_and_iso_roundtrip() {
     let vol1 = &loose.output_paths[0];
     let extras = list_archive_extras(vol1).unwrap();
     assert_eq!(extras.len(), 3);
-    let (mime_pdf, pdf_bytes) = read_archive_extra_bytes(vol1, ".coldshelf/extras/manual.pdf").unwrap();
+    let (mime_pdf, pdf_bytes) =
+        read_archive_extra_bytes(vol1, ".coldshelf/extras/manual.pdf").unwrap();
     assert_eq!(mime_pdf, "application/pdf");
     assert!(pdf_bytes.starts_with(b"%PDF-1.4"));
-    let (mime_txt, txt_bytes) = read_archive_extra_bytes(vol1, ".coldshelf/extras/hints.txt").unwrap();
+    let (mime_txt, txt_bytes) =
+        read_archive_extra_bytes(vol1, ".coldshelf/extras/hints.txt").unwrap();
     assert_eq!(mime_txt, "text/plain; charset=utf-8");
     assert_eq!(txt_bytes, b"Up Up Down Down");
     assert!(read_archive_extra_bytes(vol1, "../coldshelf.toml").is_err());
@@ -432,7 +645,8 @@ fn extras_pack_list_preview_and_iso_roundtrip() {
     let iso1 = &iso_pack.output_paths[0];
     let iso_extras = list_archive_extras(iso1).unwrap();
     assert_eq!(iso_extras.len(), 3);
-    let (_mime, iso_png) = read_archive_extra_bytes(iso1, ".coldshelf/extras/world_map.png").unwrap();
+    let (_mime, iso_png) =
+        read_archive_extra_bytes(iso1, ".coldshelf/extras/world_map.png").unwrap();
     assert_eq!(iso_png, b"\x89PNG\r\n\x1a\nFAKEPNG");
 
     let restored_dir = tmp.path().join("restored_extras_iso");

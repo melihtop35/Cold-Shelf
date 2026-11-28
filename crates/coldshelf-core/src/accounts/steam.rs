@@ -15,6 +15,7 @@ struct SteamOwnedGamesEnvelope {
 
 #[derive(Debug, Deserialize)]
 struct SteamOwnedGamesResponse {
+    game_count: usize,
     #[serde(default)]
     games: Vec<SteamOwnedGameRow>,
 }
@@ -63,6 +64,11 @@ fn map_steam_rows(rows: Vec<SteamOwnedGameRow>) -> Vec<OwnedCloudGame> {
 /// Parses a Steam Web API `GetOwnedGames` JSON payload into `OwnedCloudGame` entries.
 pub fn parse_owned_games_json(body: &str) -> Result<Vec<OwnedCloudGame>> {
     let env: SteamOwnedGamesEnvelope = serde_json::from_str(body)?;
+    if env.response.game_count != env.response.games.len() {
+        return Err(ColdShelfError::AccountError(
+            "Steam owned games response is incomplete".to_owned(),
+        ));
+    }
     Ok(map_steam_rows(env.response.games))
 }
 
@@ -304,7 +310,7 @@ pub fn fetch_owned_games_from_community_page(
         .timeout(std::time::Duration::from_secs(20))
         .user_agent(STEAM_USER_AGENT)
         .build()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
     let url = format!("https://steamcommunity.com/profiles/{steam_id64}/games/?tab=all");
     let resp = client
         .get(&url)
@@ -328,6 +334,7 @@ fn fetch_owned_games_query(
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
         .user_agent(STEAM_USER_AGENT)
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| ColdShelfError::Http(e.to_string()))?;
 
@@ -336,7 +343,7 @@ fn fetch_owned_games_query(
         .get(endpoint)
         .query(query)
         .send()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
 
     if !resp.status().is_success() {
         return Err(ColdShelfError::AccountError(format!(
@@ -344,7 +351,7 @@ fn fetch_owned_games_query(
             resp.status()
         )));
     }
-    let body = resp.text().map_err(|e| ColdShelfError::Http(e.to_string()))?;
+    let body = resp.text().map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
     parse_owned_games_json(&body)
 }
 
@@ -369,6 +376,9 @@ mod tests {
         assert_eq!(games[0].title, "Portal");
         assert_eq!(games[1].store_app_id, "620");
         assert_eq!(games[1].title, "Portal 2");
+        assert!(parse_owned_games_json(r#"{"response":{}}"#).is_err());
+        assert!(parse_owned_games_json(r#"{"response":{"game_count":1,"games":[]}}"#).is_err());
+        assert!(parse_owned_games_json(r#"{"response":{"game_count":0}}"#).unwrap().is_empty());
     }
 
     #[test]

@@ -7,19 +7,48 @@ pub mod watcher;
 use state::AppState;
 use tauri::Manager;
 
+#[tauri::command]
+fn update_installation_kind() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "windows"
+    } else if cfg!(target_os = "linux") && std::env::var_os("APPIMAGE").is_some() {
+        "appimage"
+    } else {
+        "unsupported"
+    }
+}
+
 /// Launches the Tauri v2 desktop application.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::load())
         .setup(|app| {
             let log_dir = app.path().app_log_dir().ok();
             diagnostics::init_diagnostics(log_dir);
+            let legacy_gog = app.state::<AppState>().settings.lock()
+                .map(|settings| settings.linked_accounts.iter().any(|account|
+                    account.store == coldshelf_core::StoreKind::Gog
+                        && account.auth_mode.as_deref() == Some("oauth2")))
+                .unwrap_or(false);
+            if legacy_gog {
+                if let Err(error) = coldshelf_core::accounts::remove_legacy_gog_token() {
+                    diagnostics::append_log("ERROR", "gog_migration", &error.to_string());
+                    if let Ok(mut settings) = app.state::<AppState>().settings.lock() {
+                        if let Some(account) = settings.linked_accounts.iter_mut()
+                            .find(|account| account.store == coldshelf_core::StoreKind::Gog) {
+                            account.status_note = Some("Could not remove the old GOG credential; unlock the system keyring and try signing in again.".to_owned());
+                        }
+                    }
+                }
+            }
             let catalog_path = app.state::<AppState>().catalog_path.clone();
             watcher::spawn_media_watcher(app.handle().clone(), catalog_path);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            update_installation_kind,
             diagnostics::log_frontend_error_cmd,
             commands::get_app_info,
             commands::get_settings,
@@ -60,7 +89,6 @@ pub fn run() {
             commands::accounts::get_oauth_urls,
             commands::accounts::start_store_webview_login_cmd,
             commands::accounts::link_steam_account,
-            commands::accounts::link_gog_account,
             commands::accounts::link_epic_account,
             commands::accounts::sync_single_account_cmd,
             commands::accounts::sync_all_accounts,

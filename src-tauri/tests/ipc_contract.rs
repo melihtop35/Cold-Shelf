@@ -303,6 +303,7 @@ fn capabilities_and_tauri_conf_security_and_brand_audit() {
     let conf_raw =
         fs::read_to_string(manifest_dir.join("tauri.conf.json")).expect("read tauri.conf.json");
     let conf: serde_json::Value = serde_json::from_str(&conf_raw).expect("parse tauri.conf.json");
+    assert_eq!(conf["plugins"]["updater"]["requireSignedVersion"], true);
     assert_eq!(conf["bundle"]["publisher"].as_str(), Some("meganss"));
     assert_eq!(
         conf["bundle"]["homepage"].as_str(),

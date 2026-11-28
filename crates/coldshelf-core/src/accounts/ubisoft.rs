@@ -317,8 +317,8 @@ pub fn parse_ubisoft_session_payload(
 pub fn reconcile_with_local(
     cloud_games: Vec<OwnedCloudGame>,
     custom_paths: &[PathBuf],
-) -> Vec<OwnedCloudGame> {
-    let local = UbisoftAdapter.scan_games(custom_paths).unwrap_or_default();
+) -> Result<Vec<OwnedCloudGame>> {
+    let local = UbisoftAdapter.scan_games(custom_paths)?;
     let mut by_id: BTreeMap<String, OwnedCloudGame> = BTreeMap::new();
     for g in local.into_iter().map(|e| OwnedCloudGame {
         store: StoreKind::Ubisoft,
@@ -333,7 +333,7 @@ pub fn reconcile_with_local(
     }
     let mut merged: Vec<OwnedCloudGame> = by_id.into_values().collect();
     merged.sort_by_key(|g| g.title.to_lowercase());
-    merged
+    Ok(merged)
 }
 
 #[cfg(test)]

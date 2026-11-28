@@ -113,7 +113,11 @@ pub fn login_url() -> String {
 pub fn extract_oauth_code_from_redirect_url(url: &str) -> Option<String> {
     let parsed = reqwest::Url::parse(url).ok()?;
     let host = parsed.host_str()?.to_ascii_lowercase();
-    if host != "login.live.com" || !parsed.path().contains("oauth20_desktop.srf") {
+    if parsed.scheme() != "https"
+        || parsed.port().is_some()
+        || host != "login.live.com"
+        || parsed.path() != "/oauth20_desktop.srf"
+    {
         return None;
     }
     parsed
@@ -382,8 +386,7 @@ pub fn fetch_titlehub_games_with_progress(
                     break;
                 }
                 let st = r.status();
-                let snippet: String = r.text().unwrap_or_default().chars().take(120).collect();
-                last_err = Some(format!("HTTP {st}: {snippet}"));
+                last_err = Some(format!("HTTP {st}"));
                 if st.as_u16() != 400 && st.as_u16() != 404 {
                     break;
                 }
@@ -406,7 +409,7 @@ pub fn fetch_titlehub_games_with_progress(
                 .header("x-xbl-contract-version", "2")
                 .header("Accept-Language", "en-US")
                 .send()
-                .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+                .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
             if r.status().is_success() {
                 resp_opt = Some(r);
             } else {
@@ -428,7 +431,7 @@ pub fn fetch_titlehub_games_with_progress(
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(ToOwned::to_owned);
-        let body = resp.text().map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        let body = resp.text().map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
         let next_from_body = serde_json::from_str::<serde_json::Value>(&body)
             .ok()
             .and_then(|v| {
@@ -1097,6 +1100,8 @@ mod tests {
         );
         assert_eq!(code.as_deref(), Some("M.R3_BAY.abc123"));
         assert!(extract_oauth_code_from_redirect_url("https://www.xbox.com/").is_none());
+        assert!(extract_oauth_code_from_redirect_url("http://login.live.com/oauth20_desktop.srf?code=x").is_none());
+        assert!(extract_oauth_code_from_redirect_url("https://login.live.com/other/oauth20_desktop.srf?code=x").is_none());
 
         let xsts = parse_xsts_response_json(
             r#"{"Token":"xsts_tok","DisplayClaims":{"xui":[{"uhs":"userhash1","xid":"2533274790000001","gtg":"Archivist"}]}}"#,

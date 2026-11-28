@@ -9,9 +9,62 @@ pub use window::{auth_session_dir, auth_window_label, wipe_auth_session_dir};
 use coldshelf_core::{AccountSyncProgress, LinkedAccountInfo, StoreKind};
 use serde::Serialize;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 use tauri::{AppHandle, Emitter};
 
 pub(crate) const AUTH_CALLBACK_HOST: &str = "coldshelf.internal";
+static GOG_GENERATION: AtomicU64 = AtomicU64::new(0);
+pub(crate) static GOG_OPERATION_LOCK: Mutex<()> = Mutex::new(());
+
+pub(crate) struct StoreOperations {
+    lock: tokio::sync::Mutex<()>,
+    generation: AtomicU64,
+}
+
+impl StoreOperations {
+    const fn new() -> Self {
+        Self {
+            lock: tokio::sync::Mutex::const_new(()),
+            generation: AtomicU64::new(0),
+        }
+    }
+
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn invalidate(&self) {
+        self.generation.fetch_add(1, Ordering::SeqCst);
+    }
+
+    pub(crate) async fn lock(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.lock.lock().await
+    }
+
+    fn blocking_lock(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.lock.blocking_lock()
+    }
+}
+
+static EPIC_OPERATIONS: StoreOperations = StoreOperations::new();
+static PLAYSTATION_OPERATIONS: StoreOperations = StoreOperations::new();
+
+pub(crate) fn store_operations(store: StoreKind) -> Option<&'static StoreOperations> {
+    match store {
+        StoreKind::Epic => Some(&EPIC_OPERATIONS),
+        StoreKind::Playstation => Some(&PLAYSTATION_OPERATIONS),
+        _ => None,
+    }
+}
+
+pub(crate) fn gog_generation() -> u64 {
+    GOG_GENERATION.load(Ordering::SeqCst)
+}
+
+pub(crate) fn invalidate_gog_login() {
+    GOG_GENERATION.fetch_add(1, Ordering::SeqCst);
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -40,4 +93,61 @@ pub async fn open_store_login_webview(
     language: &str,
 ) -> Result<(), String> {
     window::open_store_login_webview(app, base_dir, store, language).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::{mpsc, Arc};
+    use std::thread;
+
+    #[test]
+    fn sign_out_invalidates_queued_operation_and_waits_for_current_operation() {
+        let operations = Arc::new(StoreOperations::new());
+        let generation = operations.generation();
+        let guard = operations.blocking_lock();
+        let (started_tx, started_rx) = mpsc::channel();
+        let (finished_tx, finished_rx) = mpsc::channel();
+        let queued = Arc::clone(&operations);
+        let thread = thread::spawn(move || {
+            started_tx.send(()).unwrap();
+            let _guard = queued.blocking_lock();
+            finished_tx.send(queued.generation() == generation).unwrap();
+        });
+        started_rx.recv().unwrap();
+        operations.invalidate();
+        assert!(finished_rx.try_recv().is_err());
+        drop(guard);
+        assert!(!finished_rx.recv().unwrap());
+        thread.join().unwrap();
+    }
+
+    #[test]
+    fn sign_out_cleans_up_after_an_in_flight_write() {
+        let operations = Arc::new(StoreOperations::new());
+        let stored = Arc::new(AtomicBool::new(false));
+        let (started_tx, started_rx) = mpsc::channel();
+        let (continue_tx, continue_rx) = mpsc::channel();
+        let running_ops = Arc::clone(&operations);
+        let running_stored = Arc::clone(&stored);
+        let worker = thread::spawn(move || {
+            let _guard = running_ops.blocking_lock();
+            started_tx.send(()).unwrap();
+            continue_rx.recv().unwrap();
+            running_stored.store(true, Ordering::SeqCst);
+        });
+        started_rx.recv().unwrap();
+        operations.invalidate();
+        let logout_ops = Arc::clone(&operations);
+        let logout_stored = Arc::clone(&stored);
+        let logout = thread::spawn(move || {
+            let _guard = logout_ops.blocking_lock();
+            logout_stored.store(false, Ordering::SeqCst);
+        });
+        continue_tx.send(()).unwrap();
+        worker.join().unwrap();
+        logout.join().unwrap();
+        assert!(!stored.load(Ordering::SeqCst));
+    }
 }

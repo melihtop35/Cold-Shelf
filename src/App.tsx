@@ -10,6 +10,7 @@ import { MediaView } from "./components/MediaView";
 import { PrintStudioView } from "./components/PrintStudioView";
 import { RestoreWizard } from "./components/RestoreWizard";
 import { SettingsView } from "./components/settings";
+import { UpdateNotice } from "./components/UpdateNotice";
 import { ShelfView } from "./components/ShelfView";
 import { NAV_ORDER, TopConsoleBar, type NavSection } from "./components/TopConsoleBar";
 import { useGamepad } from "./hooks/useGamepad";
@@ -627,6 +628,7 @@ export function App() {
       />
 
       <main className="relative z-10 mx-auto w-full max-w-7xl flex-1 space-y-5 px-5 pb-16 pt-5">
+        <UpdateNotice />
         {ipcError && (
           <div
             role="alert"

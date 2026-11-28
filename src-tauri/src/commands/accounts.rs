@@ -6,7 +6,7 @@ use coldshelf_core::accounts;
 use coldshelf_core::{
     AccountSyncProgress, ColdShelfCatalog, LinkedAccountInfo, OAuthConfigUrls, StoreKind,
 };
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 #[tauri::command]
 pub fn get_linked_accounts(state: State<'_, AppState>) -> Result<Vec<LinkedAccountInfo>, String> {
@@ -28,6 +28,24 @@ pub async fn start_store_webview_login_cmd(
     state: State<'_, AppState>,
     store: StoreKind,
 ) -> Result<(), String> {
+    let operations = auth_webview::store_operations(store);
+    let generation = operations.map(|ops| ops.generation());
+    let _operation_lock = match operations {
+        Some(ops) => Some(ops.lock().await),
+        None => None,
+    };
+    if operations.zip(generation).is_some_and(|(ops, generation)| ops.generation() != generation) {
+        return Err("The account operation was cancelled by sign-out.".to_owned());
+    }
+    if store == StoreKind::Gog {
+        accounts::remove_legacy_gog_token().map_err(|e| e.to_string())?;
+        if app.get_webview_window(&auth_webview::auth_window_label(store)).is_none() {
+            if store == StoreKind::Gog {
+                auth_webview::invalidate_gog_login();
+            }
+            auth_webview::wipe_auth_session_dir(&app, &state.base_dir(), store).await?;
+        }
+    }
     let base_dir = state.base_dir();
     let language = state
         .settings
@@ -58,35 +76,18 @@ pub async fn link_steam_account(
 }
 
 #[tauri::command]
-pub async fn link_gog_account(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    auth_code: String,
-) -> Result<LinkedAccountInfo, String> {
-    let catalog_path = state.catalog_path.clone();
-    let app_prog = app.clone();
-    let (info, _) = tauri::async_runtime::spawn_blocking(move || {
-        let mut catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
-        let cb = move |p: AccountSyncProgress| {
-            let _ = app_prog.emit("coldshelf://account-sync-progress", p);
-        };
-        accounts::link_gog_account_with_progress(&mut catalog, &auth_code, Some(&cb))
-            .map_err(|e| e.to_string())
-    })
-    .await
-    .map_err(|e| e.to_string())??;
-
-    state.upsert_linked_account(info.clone())?;
-    let _ = trigger_background_metadata_enrichment(&app, &state, false);
-    Ok(info)
-}
-
-#[tauri::command]
 pub async fn link_epic_account(
     app: AppHandle,
     state: State<'_, AppState>,
     auth_code: String,
 ) -> Result<LinkedAccountInfo, String> {
+    let operations = auth_webview::store_operations(StoreKind::Epic)
+        .ok_or("Epic operation lock unavailable")?;
+    let generation = operations.generation();
+    let _operation_lock = operations.lock().await;
+    if operations.generation() != generation {
+        return Err("The account operation was cancelled by sign-out.".to_owned());
+    }
     let catalog_path = state.catalog_path.clone();
     let app_prog = app.clone();
     let (info, _) = tauri::async_runtime::spawn_blocking(move || {
@@ -100,6 +101,9 @@ pub async fn link_epic_account(
     .await
     .map_err(|e| e.to_string())??;
 
+    if operations.generation() != generation {
+        return Err("The account operation was cancelled by sign-out.".to_owned());
+    }
     state.upsert_linked_account(info.clone())?;
     let _ = trigger_background_metadata_enrichment(&app, &state, false);
     Ok(info)
@@ -111,6 +115,24 @@ pub async fn sync_single_account_cmd(
     state: State<'_, AppState>,
     store: StoreKind,
 ) -> Result<LinkedAccountInfo, String> {
+    sync_one_account(&app, &state, store, false).await
+}
+
+async fn sync_one_account(
+    app: &AppHandle,
+    state: &AppState,
+    store: StoreKind,
+    tolerate_failure: bool,
+) -> Result<LinkedAccountInfo, String> {
+    let operations = auth_webview::store_operations(store);
+    let generation = operations.map(|ops| ops.generation());
+    let _operation_lock = match operations {
+        Some(ops) => Some(ops.lock().await),
+        None => None,
+    };
+    if operations.zip(generation).is_some_and(|(ops, generation)| ops.generation() != generation) {
+        return Err("The account operation was cancelled by sign-out.".to_owned());
+    }
     let settings = state
         .settings
         .lock()
@@ -125,6 +147,7 @@ pub async fn sync_single_account_cmd(
     let scan_config = scan_config_from_settings(&settings);
     let catalog_path = state.catalog_path.clone();
     let app_prog = app.clone();
+    let existing_for_failure = existing.clone();
 
     let refreshed = tauri::async_runtime::spawn_blocking(move || {
         let mut catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
@@ -135,17 +158,27 @@ pub async fn sync_single_account_cmd(
             .map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| e.to_string())??;
+    .map_err(|e| e.to_string())?;
+    let refreshed = match refreshed {
+        Ok(refreshed) => refreshed,
+        Err(_) if tolerate_failure => {
+            failed_sync_account(existing_for_failure)
+        }
+        Err(error) => return Err(error),
+    };
+    if operations.zip(generation).is_some_and(|(ops, generation)| ops.generation() != generation) {
+        return Err("The account operation was cancelled by sign-out.".to_owned());
+    }
 
     if refreshed.status_note.is_some() || store == StoreKind::Xbox {
         crate::diagnostics::append_log(
             "INFO",
             "account_sync",
             &format!(
-                "store={} count={} note={}",
+                "store={} count={} has_note={}",
                 store.as_str(),
                 refreshed.owned_count,
-                refreshed.status_note.as_deref().unwrap_or("none")
+                refreshed.status_note.is_some()
             ),
         );
     }
@@ -160,38 +193,39 @@ pub async fn sync_all_accounts(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Vec<LinkedAccountInfo>, String> {
-    let settings = state
+    let linked = state
         .settings
         .lock()
-        .map(|s| s.clone())
+        .map(|s| s.linked_accounts.clone())
         .map_err(|e| e.to_string())?;
-    let scan_config = scan_config_from_settings(&settings);
-    let catalog_path = state.catalog_path.clone();
-    let linked = settings.linked_accounts.clone();
-    let app_prog = app.clone();
+    for store in sync_accounts_with(&linked, |store| sync_one_account(&app, &state, store, true)).await {
+        crate::diagnostics::append_log(
+            "WARN",
+            "account_sync",
+            &format!("store={} synchronization skipped", store.as_str()),
+        );
+    }
+    let accounts = state.settings.lock().map(|s| s.linked_accounts.clone()).map_err(|e| e.to_string())?;
+    Ok(accounts)
+}
 
-    let updated = tauri::async_runtime::spawn_blocking(move || {
-        let mut catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
-        let cb = move |p: AccountSyncProgress| {
-            let _ = app_prog.emit("coldshelf://account-sync-progress", p);
-        };
-        let mut out = Vec::new();
-        for acc in &linked {
-            let res =
-                accounts::refresh_account_with_progress(&mut catalog, acc, &scan_config, Some(&cb))
-                    .map_err(|e| e.to_string())?;
-            out.push(res);
+async fn sync_accounts_with<F, Fut>(linked: &[LinkedAccountInfo], mut sync: F) -> Vec<StoreKind>
+where
+    F: FnMut(StoreKind) -> Fut,
+    Fut: std::future::Future<Output = Result<LinkedAccountInfo, String>>,
+{
+    let mut skipped = Vec::new();
+    for account in linked {
+        if sync(account.store).await.is_err() {
+            skipped.push(account.store);
         }
-        Ok::<Vec<LinkedAccountInfo>, String>(out)
-    })
-    .await
-    .map_err(|e| e.to_string())??;
+    }
+    skipped
+}
 
-    let mut new_settings = settings;
-    new_settings.linked_accounts = updated.clone();
-    state.persist_settings(new_settings)?;
-    let _ = trigger_background_metadata_enrichment(&app, &state, false);
-    Ok(updated)
+fn failed_sync_account(mut account: LinkedAccountInfo) -> LinkedAccountInfo {
+    account.status_note = Some("Synchronization failed; retry or sign in again.".to_owned());
+    account
 }
 
 #[tauri::command]
@@ -200,6 +234,18 @@ pub async fn unlink_account(
     state: State<'_, AppState>,
     store: StoreKind,
 ) -> Result<(), String> {
+    let operations = auth_webview::store_operations(store);
+    if let Some(ops) = operations {
+        ops.invalidate();
+    }
+    let _operation_lock = match operations {
+        Some(ops) => {
+            let guard = ops.lock().await;
+            ops.invalidate();
+            Some(guard)
+        }
+        None => None,
+    };
     let label = state
         .settings
         .lock()
@@ -209,15 +255,62 @@ pub async fn unlink_account(
         .find(|a| a.store == store)
         .and_then(|a| a.account_label.clone());
 
+    auth_webview::wipe_auth_session_dir(&app, &state.base_dir(), store).await?;
     let catalog_path = state.catalog_path.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let _gog_lock = if store == StoreKind::Gog {
+            Some(auth_webview::GOG_OPERATION_LOCK.lock().map_err(|_| "GOG operation lock failed".to_owned())?)
+        } else {
+            None
+        };
         let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
         accounts::unlink_account(&catalog, store, label.as_deref()).map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())??;
 
-    auth_webview::wipe_auth_session_dir(&app, &state.base_dir(), store);
     state.remove_linked_account(store)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn account(store: StoreKind, count: usize) -> LinkedAccountInfo {
+        LinkedAccountInfo {
+            store,
+            linked: true,
+            account_label: None,
+            last_synced_at: None,
+            owned_count: count,
+            auth_mode: None,
+            status_note: None,
+        }
+    }
+
+    #[test]
+    fn failed_sync_preserves_account() {
+        let output = failed_sync_account(account(StoreKind::Epic, 10));
+        assert_eq!(output.owned_count, 10);
+        assert!(output.status_note.as_deref().unwrap().contains("failed"));
+    }
+
+    #[test]
+    fn bulk_sync_continues_after_cancelled_store() {
+        let input = vec![account(StoreKind::Epic, 1), account(StoreKind::Playstation, 2)];
+        let seen = std::sync::Mutex::new(Vec::new());
+        let skipped = tauri::async_runtime::block_on(sync_accounts_with(&input, |store| {
+            seen.lock().unwrap().push(store);
+            async move {
+                if store == StoreKind::Epic {
+                    Err("cancelled".to_owned())
+                } else {
+                    Ok(account(store, 2))
+                }
+            }
+        }));
+        assert_eq!(*seen.lock().unwrap(), vec![StoreKind::Epic, StoreKind::Playstation]);
+        assert_eq!(skipped, vec![StoreKind::Epic]);
+    }
 }

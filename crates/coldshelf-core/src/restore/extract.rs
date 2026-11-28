@@ -7,10 +7,13 @@ use super::{RestoreJobOptions, RestoreResult};
 use crate::error::{ColdShelfError, Result};
 use crate::manifest::ArchiveManifest;
 use crate::model::ProgressReporter;
+use cap_fs_ext::DirExt;
+use cap_std::ambient_authority;
+use cap_std::fs::{Dir, OpenOptions};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
-use std::path::Path;
+use std::path::{Component, Path};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(crate) struct StreamVerifyArgs<'a> {
@@ -25,7 +28,9 @@ pub(crate) struct StreamVerifyArgs<'a> {
 }
 
 /// Shared streaming verification + optional file extraction over `MultiVolumeChunkReader`.
-pub(crate) fn stream_verify_and_maybe_extract(args: StreamVerifyArgs<'_>) -> Result<(usize, usize)> {
+pub(crate) fn stream_verify_and_maybe_extract(
+    args: StreamVerifyArgs<'_>,
+) -> Result<(usize, usize)> {
     let StreamVerifyArgs {
         volume_one_path,
         vol1_manifest,
@@ -201,7 +206,24 @@ pub fn restore_archive(
     }
 
     let expected_checksums = parse_checksums_b3(&vol1.read_bytes(".coldshelf/checksums.b3")?)?;
-    fs::create_dir_all(&options.destination_dir)?;
+    let destination = std::path::absolute(&options.destination_dir)?;
+    let parent = destination.parent().ok_or_else(|| {
+        ColdShelfError::InvalidPath("restore destination must not be a filesystem root".to_owned())
+    })?;
+    let name = destination
+        .file_name()
+        .ok_or_else(|| ColdShelfError::InvalidPath("invalid restore destination".to_owned()))?;
+    fs::create_dir_all(parent)?;
+    let parent_dir = Dir::open_ambient_dir(parent, ambient_authority())?;
+    match parent_dir.create_dir(name) {
+        Ok(()) => {}
+        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(err) => return Err(err.into()),
+    }
+    let destination_dir = parent_dir.open_dir_nofollow(name)?;
+    let staging = tempfile::Builder::new()
+        .prefix(".coldshelf-restore-")
+        .tempdir_in(parent)?;
 
     let (_verified_chunks, restored_files) = stream_verify_and_maybe_extract(StreamVerifyArgs {
         volume_one_path: &options.volume_one_path,
@@ -210,9 +232,12 @@ pub fn restore_archive(
         volume_provider,
         progress,
         cancel,
-        extract_to: Some(&options.destination_dir),
+        extract_to: Some(staging.path()),
         verify_files: options.verify_extracted_files,
     })?;
+
+    let staged_dir = Dir::open_ambient_dir(staging.path(), ambient_authority())?;
+    install_staged_files(&staged_dir, &destination_dir, staging.path(), cancel)?;
 
     let post_action = if options.register_with_store {
         Some(register_restored_with_store(
@@ -231,4 +256,123 @@ pub fn restore_archive(
         restored_files,
         post_action,
     })
+}
+
+fn open_destination_parent(root: &Dir, path: &Path) -> Result<Dir> {
+    let mut dir = root.try_clone()?;
+    for component in path.components() {
+        let Component::Normal(name) = component else {
+            return Err(ColdShelfError::InvalidPath(format!(
+                "unsafe restore path '{}'",
+                path.display()
+            )));
+        };
+        match dir.create_dir(name) {
+            Ok(()) => {}
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(err) => return Err(err.into()),
+        }
+        dir = dir.open_dir_nofollow(name)?;
+    }
+    Ok(dir)
+}
+
+fn install_staged_files(
+    staged: &Dir,
+    destination: &Dir,
+    staging_path: &Path,
+    cancel: Option<&AtomicBool>,
+) -> Result<()> {
+    for entry in walkdir::WalkDir::new(staging_path).min_depth(1) {
+        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+            return Err(ColdShelfError::Cancelled);
+        }
+        let entry = entry.map_err(|err| ColdShelfError::InvalidPath(err.to_string()))?;
+        let relative = entry.path().strip_prefix(staging_path).map_err(|err| {
+            ColdShelfError::InvalidPath(format!("invalid staged restore path: {err}"))
+        })?;
+        if entry.file_type().is_dir() {
+            open_destination_parent(destination, relative)?;
+            continue;
+        }
+        if !entry.file_type().is_file() {
+            return Err(ColdShelfError::InvalidPath(format!(
+                "unsupported staged restore entry '{}'",
+                relative.display()
+            )));
+        }
+        let parent =
+            open_destination_parent(destination, relative.parent().unwrap_or(Path::new("")))?;
+        let name = relative.file_name().ok_or_else(|| {
+            ColdShelfError::InvalidPath(format!("invalid restore path '{}'", relative.display()))
+        })?;
+        match parent.symlink_metadata(name) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err(ColdShelfError::InvalidPath(format!(
+                    "refusing to overwrite symbolic link '{}'",
+                    relative.display()
+                )));
+            }
+            Ok(_) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err.into()),
+        }
+        match staged.rename(relative, &parent, name) {
+            Ok(()) => continue,
+            Err(err) if err.kind() == io::ErrorKind::CrossesDevices => {}
+            Err(err) => return Err(err.into()),
+        }
+        let temporary_name = format!(".coldshelf-restore-{}", uuid::Uuid::new_v4());
+        let mut temporary = parent.open_with(
+            &temporary_name,
+            OpenOptions::new().write(true).create_new(true),
+        )?;
+        let result = (|| -> Result<()> {
+            let mut source = staged.open(relative)?;
+            io::copy(&mut source, &mut temporary)?;
+            temporary.flush()?;
+            drop(temporary);
+            parent.rename(&temporary_name, &parent, name)?;
+            Ok(())
+        })();
+        if let Err(err) = result {
+            if let Err(cleanup_err) = parent.remove_file(&temporary_name) {
+                return Err(ColdShelfError::InvalidPath(format!(
+                    "restore failed: {err}; failed to remove temporary file '{temporary_name}': {cleanup_err}"
+                )));
+            }
+            return Err(err);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::MetadataExt;
+
+    #[test]
+    fn installs_across_filesystems_when_available() {
+        let Ok(destination) = tempfile::tempdir_in("/dev/shm") else {
+            eprintln!("Skipping cross-filesystem test: /dev/shm unavailable");
+            return;
+        };
+        let staged = tempfile::tempdir().unwrap();
+        if fs::metadata(destination.path()).unwrap().dev()
+            == fs::metadata(staged.path()).unwrap().dev()
+        {
+            eprintln!("Skipping cross-filesystem test: temporary directories share a filesystem");
+            return;
+        }
+        fs::write(staged.path().join("data"), b"verified").unwrap();
+        fs::write(destination.path().join("data"), b"old").unwrap();
+        let source = Dir::open_ambient_dir(staged.path(), ambient_authority()).unwrap();
+        let target = Dir::open_ambient_dir(destination.path(), ambient_authority()).unwrap();
+        install_staged_files(&source, &target, staged.path(), None).unwrap();
+        assert_eq!(
+            fs::read(destination.path().join("data")).unwrap(),
+            b"verified"
+        );
+    }
 }

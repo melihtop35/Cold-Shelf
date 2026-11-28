@@ -5,9 +5,9 @@
     if (sent) return;
     var host = (window.location.hostname || '').toLowerCase();
     var path = window.location.pathname || '';
-    if (host !== 'www.epicgames.com') return;
+    if (window.location.protocol !== 'https:' || window.location.port || host !== 'www.epicgames.com') return;
 
-    if (path.indexOf('/id/api/redirect') === 0) {
+    if (path === '/id/api/redirect') {
       var text = (document.body && (document.body.innerText || document.body.textContent)) || '';
       try {
         var parsed = JSON.parse(text);
@@ -15,6 +15,7 @@
           sent = true;
           var q = new URLSearchParams();
           q.set('store', 'epic');
+          q.set('nonce', '__COLD_SHELF_CALLBACK_NONCE__');
           q.set('code', String(parsed.authorizationCode));
           window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
         }
@@ -35,7 +36,7 @@
     var hasVerification = hasCodeField || singleDigitFields.length === 6;
     if (hasVerification && !verificationSeen) {
       verificationSeen = true;
-      window.location.href = 'https://coldshelf.internal/close-social-popups';
+      window.location.href = 'https://coldshelf.internal/close-social-popups?nonce=__COLD_SHELF_CALLBACK_NONCE__';
     } else if (!hasVerification) {
       verificationSeen = false;
     }

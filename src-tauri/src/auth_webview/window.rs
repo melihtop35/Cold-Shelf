@@ -56,11 +56,110 @@ fn defer_close_webview(app: AppHandle, label: String) {
     });
 }
 
+fn watch_gog_login(app: AppHandle, label: String, handled: Arc<AtomicBool>) {
+    let generation = super::gog_generation();
+    tauri::async_runtime::spawn_blocking(move || {
+        let account_url = Url::parse("https://www.gog.com/account/getFilteredProducts").unwrap();
+        let identity_url = Url::parse("https://www.gog.com/userData.json").unwrap();
+        let menu_url = Url::parse("https://menu.gog.com/v1/account/basic").unwrap();
+        for _ in 0..150 {
+            if handled.load(Ordering::SeqCst) {
+                return;
+            }
+            let Some(window) = app.get_webview_window(&label) else {
+                return;
+            };
+            let read = |url: &Url| -> Result<(String, i64), String> {
+                let cookies = window.cookies_for_url(url.clone()).map_err(|e| e.to_string())?;
+                let expires_at = cookies.iter()
+                    .filter_map(|cookie| cookie.expires_datetime().map(|expiry| expiry.unix_timestamp()))
+                    .min().unwrap_or(i64::MAX);
+                Ok((cookies.iter().map(|c| format!("{}={}", c.name(), c.value())).collect::<Vec<_>>().join("; "), expires_at))
+            };
+            let session = match (read(&account_url), read(&identity_url), read(&menu_url)) {
+                (Ok((account_cookies, account_expiry)), Ok((identity_cookies, identity_expiry)), Ok((menu_cookies, menu_expiry))) => gog::GogWebSession {
+                    account_cookies,
+                    identity_cookies,
+                    menu_cookies,
+                    expires_at: (chrono::Utc::now().timestamp() + 24 * 60 * 60)
+                        .min(account_expiry).min(identity_expiry).min(menu_expiry),
+                },
+                _ => {
+                    if !handled.swap(true, Ordering::SeqCst) {
+                        emit_auth_result(&app, AccountAuthEventPayload {
+                            store: StoreKind::Gog,
+                            status: "error".to_owned(),
+                            account: None,
+                            message: Some("Could not read the GOG web session.".to_owned()),
+                        });
+                        defer_close_webview(app.clone(), label.clone());
+                    }
+                    return;
+                }
+            };
+            if !session.account_cookies.is_empty()
+                && !session.menu_cookies.is_empty()
+                && !session.identity_cookies.is_empty()
+                && matches!(gog::session_username(&session), Ok(Some(_)))
+            {
+                if handled.swap(true, Ordering::SeqCst) {
+                    return;
+                }
+                match serde_json::to_string(&session) {
+                    Ok(serialized) => {
+                        let mut params = HashMap::new();
+                        params.insert("session".to_owned(), serialized);
+                        params.insert("generation".to_owned(), generation.to_string());
+                        finalize_auth_in_background(app.clone(), StoreKind::Gog, params, None);
+                    }
+                    Err(_) => emit_auth_result(&app, AccountAuthEventPayload {
+                        store: StoreKind::Gog,
+                        status: "error".to_owned(),
+                        account: None,
+                        message: Some("Could not prepare the GOG web session.".to_owned()),
+                    }),
+                }
+                defer_close_webview(app.clone(), label.clone());
+                return;
+            }
+            thread::sleep(Duration::from_secs(2));
+        }
+        if !handled.swap(true, Ordering::SeqCst) {
+            emit_auth_result(&app, AccountAuthEventPayload {
+                store: StoreKind::Gog,
+                status: "error".to_owned(),
+                account: None,
+                message: Some("GOG sign-in timed out; please try again.".to_owned()),
+            });
+            defer_close_webview(app, label);
+        }
+    });
+}
+
 fn is_ubisoft_completion_url(url: &Url) -> bool {
     url.scheme() == "https"
         && url.host_str() == Some("connect.ubisoft.com")
         && url.port().is_none()
         && url.path() == "/ready"
+}
+
+fn is_auth_callback(url: &Url, store: StoreKind, nonce: Option<&str>) -> bool {
+    let valid_origin = url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.host_str() == Some(AUTH_CALLBACK_HOST)
+        && url.path() == "/auth-callback"
+        && url.query_pairs().filter(|(key, _)| key == "store")
+            .map(|(_, value)| value == store.as_str()).collect::<Vec<_>>() == [true];
+    valid_origin && has_valid_nonce(url, nonce)
+}
+
+fn has_valid_nonce(url: &Url, nonce: Option<&str>) -> bool {
+    nonce.map_or(true, |expected| {
+        url.query_pairs().filter(|(key, _)| key == "nonce")
+            .map(|(_, value)| value == expected).collect::<Vec<_>>() == [true]
+    })
 }
 
 fn complete_ubisoft_login(app: AppHandle, label: String, handled: Arc<AtomicBool>) {
@@ -104,28 +203,38 @@ fn fail_ubisoft_login(app: &AppHandle, label: &str, handled: &AtomicBool, error:
     }
 }
 
-/// Closes any open auth window and safely retries wiping the WebView `data_directory`
-/// after WebView2 releases open file handles (called on Sign Out).
-pub fn wipe_auth_session_dir(app: &AppHandle, base_dir: &Path, store: StoreKind) {
+/// Closes auth windows and waits for their profile directory to be removed.
+pub async fn wipe_auth_session_dir(app: &AppHandle, base_dir: &Path, store: StoreKind) -> Result<(), String> {
     let label = auth_window_label(store);
     let app_for_close = app.clone();
-    let label_for_close = label.clone();
-    let _ = app.run_on_main_thread(move || {
-        if let Some(existing) = app_for_close.get_webview_window(&label_for_close) {
-            let _ = existing.close();
-        }
-    });
-    let dir = auth_session_dir(base_dir, store);
-    if dir.exists() {
-        thread::spawn(move || {
-            for _ in 0..8 {
-                if !dir.exists() || fs::remove_dir_all(&dir).is_ok() {
-                    break;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.run_on_main_thread(move || {
+        let result: Result<(), String> = (|| {
+            for (window_label, window) in app_for_close.webview_windows() {
+                if window_label == label || window_label.starts_with(&format!("{label}-popup-")) {
+                    window.close().map_err(|e| e.to_string())?;
                 }
-                thread::sleep(Duration::from_millis(350));
             }
-        });
+            Ok(())
+        })();
+        let _ = tx.send(result);
+    }).map_err(|e| e.to_string())?;
+    rx.await.map_err(|_| "Could not close authentication windows".to_owned())??;
+    let dir = auth_session_dir(base_dir, store);
+    tauri::async_runtime::spawn_blocking(move || remove_session_dir(&dir))
+        .await.map_err(|e| e.to_string())?
+}
+
+fn remove_session_dir(dir: &Path) -> Result<(), String> {
+    for attempt in 0..8 {
+        match fs::remove_dir_all(dir) {
+            Ok(()) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) if attempt == 7 => return Err(format!("Could not clear authentication session: {e}")),
+            Err(_) => thread::sleep(Duration::from_millis(350)),
+        }
     }
+    unreachable!()
 }
 
 pub(crate) async fn open_store_login_webview(
@@ -173,9 +282,17 @@ pub(crate) async fn open_store_login_webview(
 
     let (start_url_str, init_script) = store_launch_config(store);
     let start_url = Url::parse(&start_url_str).map_err(|e| e.to_string())?;
+    let callback_nonce = super::store_operations(store)
+        .map(|_| uuid::Uuid::new_v4().simple().to_string());
+    let generation = super::store_operations(store).map(|ops| ops.generation());
+    let init_script = init_script.map(|script| match &callback_nonce {
+        Some(nonce) => script.replace("__COLD_SHELF_CALLBACK_NONCE__", nonce),
+        None => script.to_owned(),
+    });
     let handled = Arc::new(AtomicBool::new(false));
     let handled_nav = Arc::clone(&handled);
     let handled_close = Arc::clone(&handled);
+    let handled_gog = Arc::clone(&handled);
     let ubisoft_completion_pending = Arc::new(AtomicBool::new(false));
     let app_nav = app.clone();
     let app_popup = app.clone();
@@ -195,20 +312,23 @@ pub(crate) async fn open_store_login_webview(
                 .inner_size(980.0, 760.0)
                 .center()
                 .data_directory(session_dir)
-                .on_new_window(move |url, features| {
+                .on_new_window(move |_url, features| {
                     let seq = popup_seq.fetch_add(1, Ordering::Relaxed);
                     let popup_label = format!("{label_popup_prefix}-popup-{seq}");
                     let Ok(blank_url) = Url::parse("about:blank") else {
                         return NewWindowResponse::Deny;
                     };
-                    let popup_builder = WebviewWindowBuilder::new(
+                    let mut popup_builder = WebviewWindowBuilder::new(
                         &app_popup,
                         &popup_label,
                         WebviewUrl::External(blank_url),
                     )
                     .window_features(features)
-                    .title(url.as_str())
+                    .title("ColdShelf sign in")
                     .data_directory(session_dir_popup.clone());
+                    if store == StoreKind::Gog {
+                    popup_builder = popup_builder.incognito(true);
+                    }
                     match popup_builder.build() {
                         Ok(window) => NewWindowResponse::Create { window },
                         Err(err) => {
@@ -230,9 +350,14 @@ pub(crate) async fn open_store_login_webview(
                         return false;
                     }
                     if matches!(store, StoreKind::Epic | StoreKind::Ea | StoreKind::Ubisoft)
+                        && url.scheme() == "https"
+                        && url.port().is_none()
                         && url.host_str() == Some(AUTH_CALLBACK_HOST)
                         && url.path() == "/close-social-popups"
                     {
+                        if !has_valid_nonce(url, callback_nonce.as_deref()) {
+                            return false;
+                        }
                         for (popup_label, _) in app_nav.webview_windows() {
                             if popup_label.starts_with(&format!("{label_nav}-popup-")) {
                                 defer_close_webview(app_nav.clone(), popup_label);
@@ -242,19 +367,31 @@ pub(crate) async fn open_store_login_webview(
                         return false;
                     }
                     if url.host_str() == Some(AUTH_CALLBACK_HOST) {
+                        if store == StoreKind::Gog || !is_auth_callback(url, store, callback_nonce.as_deref()) {
+                            return false;
+                        }
                         if handled_nav.swap(true, Ordering::SeqCst) {
                             return false;
                         }
-                        let params: HashMap<String, String> = url
+                        let mut params: HashMap<String, String> = url
                             .query_pairs()
                             .map(|(k, v)| (k.into_owned(), v.into_owned()))
                             .collect();
+                        if let Some(generation) = generation {
+                            params.insert("generation".to_owned(), generation.to_string());
+                        }
                         finalize_auth_in_background(app_nav.clone(), store, params, None);
                         defer_close_webview(app_nav.clone(), label_nav.clone());
                         return false;
                     }
 
-                    if store == StoreKind::Ea {
+                    if store == StoreKind::Ea
+                        && ((url.scheme() == "nucleus" && url.path() == "rest")
+                            || (url.scheme() == "https"
+                                && url.port().is_none()
+                                && url.host_str() == Some("accounts.ea.com")
+                                && url.path() == "/connect/auth"))
+                    {
                         if let Some(tok) = ea::extract_access_token_from_url_or_json(url_str) {
                             if handled_nav.swap(true, Ordering::SeqCst) {
                                 return false;
@@ -264,24 +401,6 @@ pub(crate) async fn open_store_login_webview(
                             finalize_auth_in_background(
                                 app_nav.clone(),
                                 StoreKind::Ea,
-                                params,
-                                None,
-                            );
-                            defer_close_webview(app_nav.clone(), label_nav.clone());
-                            return false;
-                        }
-                    }
-
-                    if store == StoreKind::Gog {
-                        if let Some(code) = gog::extract_code_from_redirect_url(url_str) {
-                            if handled_nav.swap(true, Ordering::SeqCst) {
-                                return false;
-                            }
-                            let mut params = HashMap::new();
-                            params.insert("code".to_owned(), code);
-                            finalize_auth_in_background(
-                                app_nav.clone(),
-                                StoreKind::Gog,
                                 params,
                                 None,
                             );
@@ -325,7 +444,7 @@ pub(crate) async fn open_store_login_webview(
                                 defer_close_webview(app_nav.clone(), label_nav.clone());
                                 return false;
                             }
-                            amazon::AmazonRedirectOutcome::Error(err_msg) => {
+                            amazon::AmazonRedirectOutcome::Error(_) => {
                                 if handled_nav.swap(true, Ordering::SeqCst) {
                                     return false;
                                 }
@@ -333,9 +452,7 @@ pub(crate) async fn open_store_login_webview(
                                     app_nav.clone(),
                                     StoreKind::Amazon,
                                     HashMap::new(),
-                                    Some(format!(
-                                        "Amazon OAuth unavailable ({err_msg}); synced local Amazon Games catalog instead."
-                                    )),
+                                    Some("Amazon OAuth unavailable; synced local Amazon Games catalog instead.".to_owned()),
                                 );
                                 defer_close_webview(app_nav.clone(), label_nav.clone());
                                 return false;
@@ -348,7 +465,10 @@ pub(crate) async fn open_store_login_webview(
                 });
 
         if let Some(script) = init_script {
-            builder = builder.initialization_script(script);
+            builder = builder.initialization_script(&script);
+        }
+        if store == StoreKind::Gog {
+            builder = builder.incognito(true);
         }
         if store == StoreKind::Ea {
             builder = builder.initialization_script(include_str!("ea_popup_init.js"));
@@ -359,6 +479,9 @@ pub(crate) async fn open_store_login_webview(
 
         match builder.build() {
             Ok(window) => {
+                if store == StoreKind::Gog {
+                    watch_gog_login(app_for_build.clone(), label.clone(), handled_gog);
+                }
                 window.on_window_event(move |event| {
                     if matches!(
                         event,
@@ -399,6 +522,39 @@ pub(crate) async fn open_store_login_webview(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn callback_requires_exact_origin_path_and_store() {
+        assert!(is_auth_callback(&Url::parse("https://coldshelf.internal/auth-callback?store=epic&nonce=expected&code=x").unwrap(), StoreKind::Epic, Some("expected")));
+        for raw in [
+            "http://coldshelf.internal/auth-callback?store=epic",
+            "https://coldshelf.internal:444/auth-callback?store=epic",
+            "https://coldshelf.internal/other?store=epic",
+            "https://coldshelf.internal/auth-callback?store=gog",
+            "https://coldshelf.internal/auth-callback?store=epic&store=epic",
+            "https://coldshelf.internal.evil.example/auth-callback?store=epic",
+            "https://coldshelf.internal/auth-callback?store=epic",
+            "https://coldshelf.internal/auth-callback?store=epic&nonce=wrong",
+            "https://coldshelf.internal/auth-callback?store=epic&nonce=expected&nonce=expected",
+        ] {
+            assert!(!is_auth_callback(&Url::parse(raw).unwrap(), StoreKind::Epic, Some("expected")));
+        }
+        assert!(is_auth_callback(&Url::parse("https://coldshelf.internal/auth-callback?store=playstation&nonce=expected").unwrap(), StoreKind::Playstation, Some("expected")));
+        assert!(!is_auth_callback(&Url::parse("https://coldshelf.internal/auth-callback?store=playstation&nonce=wrong").unwrap(), StoreKind::Playstation, Some("expected")));
+    }
+
+    #[test]
+    fn session_cleanup_removes_directory_and_is_idempotent() {
+        let dir = std::env::temp_dir().join(format!("coldshelf-auth-test-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("session"), "test").unwrap();
+        remove_session_dir(&dir).unwrap();
+        assert!(!dir.exists());
+        remove_session_dir(&dir).unwrap();
+        fs::write(&dir, "not a directory").unwrap();
+        assert!(remove_session_dir(&dir).is_err());
+        fs::remove_file(dir).unwrap();
+    }
 
     #[test]
     fn recognizes_only_ubisoft_completion_redirect() {

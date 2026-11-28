@@ -4,9 +4,12 @@ use crate::error::{ColdShelfError, Result};
 use crate::manifest::ArchiveManifest;
 use crate::model::{GameEntry, Platform, StoreKind, StoreManifestFormat, StoreManifestRef};
 use crate::stores::vdf::{escape_vdf_str, parse_vdf, VdfValue};
-use crate::stores::{calculate_dir_size, find_candidate_executable, RestorePostAction, StoreAdapter};
+use crate::stores::{
+    calculate_dir_size, find_candidate_executable, RestorePostAction, StoreAdapter,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 /// Steam store adapter using clean-room VDF/ACF parsing.
@@ -255,9 +258,9 @@ impl StoreAdapter for SteamAdapter {
         snapshot_dir: Option<&Path>,
     ) -> Result<RestorePostAction> {
         let appid = &manifest.game.store_app_id;
-        if appid.is_empty() {
+        if appid.is_empty() || !appid.bytes().all(|byte| byte.is_ascii_digit()) {
             return Err(ColdShelfError::StoreError(
-                "missing Steam appid in coldshelf.toml".to_owned(),
+                "invalid Steam appid in coldshelf.toml".to_owned(),
             ));
         }
 
@@ -270,18 +273,32 @@ impl StoreAdapter for SteamAdapter {
 
         let dest_acf = match steamapps_dir {
             Some(dir) if dir.is_dir() => dir.join(&acf_name),
-            _ => target_dir
-                .parent()
-                .unwrap_or(target_dir)
-                .join(&acf_name),
+            _ => target_dir.parent().unwrap_or(target_dir).join(&acf_name),
         };
 
-        let snapshot_acf = snapshot_dir.map(|d| d.join(&acf_name)).filter(|p| p.is_file());
-        if let Some(src) = snapshot_acf {
-            fs::copy(src, &dest_acf)?;
-        } else {
-            fs::write(&dest_acf, Self::build_acf_content(manifest))?;
+        match fs::symlink_metadata(&dest_acf) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(ColdShelfError::InvalidPath(format!(
+                    "refusing to overwrite symbolic link '{}'",
+                    dest_acf.display()
+                )));
+            }
+            Ok(_) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err.into()),
         }
+        let snapshot_acf = snapshot_dir
+            .map(|d| d.join(&acf_name))
+            .filter(|p| p.is_file());
+        let mut staged = tempfile::NamedTempFile::new_in(dest_acf.parent().ok_or_else(|| {
+            ColdShelfError::InvalidPath("invalid Steam manifest path".to_owned())
+        })?)?;
+        if let Some(src) = snapshot_acf {
+            io::copy(&mut fs::File::open(src)?, &mut staged)?;
+        } else {
+            staged.write_all(Self::build_acf_content(manifest).as_bytes())?;
+        }
+        staged.persist(&dest_acf).map_err(|err| err.error)?;
 
         Ok(RestorePostAction {
             message: format!(
