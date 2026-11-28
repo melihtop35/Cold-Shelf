@@ -109,7 +109,7 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
     },
   );
 
-  it("uses the supplied printable parts and hinge in both case previews", () => {
+  it("shows the single print layout and animates the assembled case separately", () => {
     const makeTex = () => new THREE.CanvasTexture(document.createElement("canvas"));
     const textures = {
       front: makeTex(), back: makeTex(), spine: makeTex(),
@@ -123,25 +123,34 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
       assemblyTransform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
     };
     const printable: PrintableCase = {
-      parts: [{ ...part, name: "body" }, { ...part, name: "lid" }],
+      parts: [
+        { ...part, name: "body" },
+        { ...part, name: "lid" },
+        { ...part, name: "holder", assemblyTransform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 67.5, 95, 1.4, 1] },
+      ],
+      printParts: [{ ...part, name: "body" }, { ...part, name: "lid" }, { ...part, name: "holder" }],
+      outerWidthMm: 135,
+      outerHeightMm: 190,
       outerDepthMm: 14,
-      hingeOriginMm: [-3.45, 0, 5],
+      hingeOriginMm: [3.2, 0, 7.5],
     };
     const print = buildPrintableCaseModel(design, printable, textures, false);
     const art = buildPrintableCaseModel(design, printable, textures, true);
     expect(print.group.getObjectByName("printable-body")).toBeTruthy();
-    const lid = print.group.getObjectByName("printable-lid")!;
-    expect(lid.parent!.position.toArray()).toEqual([-3.45, 0, 5]);
+    expect(print.group.getObjectByName("printable-lid")).toBeTruthy();
+    expect(print.group.getObjectByName("printable-holder")).toBeTruthy();
+    const lid = art.group.getObjectByName("printable-lid")!;
+    expect(lid.parent!.position.toArray()).toEqual([3.2, 0, 7.5]);
     expect(print.group.getObjectByName("optical-disc")).toBeUndefined();
     expect(art.group.getObjectByName("optical-disc")).toBeTruthy();
-    print.updateAnimation(1, { openAngleDeg: 90, discPopped: false, isFlipped: false, foldProgress: 0, appliedStickers: false });
+    art.updateAnimation(1, { openAngleDeg: 90, discPopped: false, isFlipped: false, foldProgress: 0, appliedStickers: false });
     expect(lid.parent!.rotation.y).toBeCloseTo(-Math.PI / 2);
     print.dispose();
     art.dispose();
     Object.values(textures).forEach((texture) => texture.dispose());
   });
 
-  it("places CD media on the separate printable tray", () => {
+  it("places CD media on the modular holder and prints three separate parts", () => {
     const makeTex = () => new THREE.CanvasTexture(document.createElement("canvas"));
     const textures = {
       front: makeTex(), back: makeTex(), spine: makeTex(),
@@ -154,15 +163,91 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
       assemblyTransform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 2.5, 3, 2.4, 1],
     };
     const printable: PrintableCase = {
-      parts: [{ ...part, name: "body" }, { ...part, name: "lid" }, { ...part, name: "tray" }],
-      outerDepthMm: 10.4,
-      hingeOriginMm: [-3.45, 0, 4.4],
+      parts: [
+        { ...part, name: "body", assemblyTransform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] },
+        { ...part, name: "lid" },
+        { ...part, name: "holder", assemblyTransform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 75.5, 62.5, 1.4, 1] },
+      ],
+      printParts: [{ ...part, name: "body" }, { ...part, name: "lid" }, { ...part, name: "holder" }],
+      outerWidthMm: 142,
+      outerHeightMm: 125,
+      outerDepthMm: 10,
+      hingeOriginMm: [3.2, 0, 5],
     };
     const handle = buildPrintableCaseModel(design, printable, textures, true);
-    expect(handle.group.getObjectByName("printable-tray")).toBeTruthy();
-    expect(handle.group.getObjectByName("optical-disc")!.position.z).toBeCloseTo(4.6);
+    const print = buildPrintableCaseModel(design, printable, textures, false);
+    expect(handle.group.getObjectByName("printable-holder")).toBeTruthy();
+    expect(handle.group.getObjectByName("optical-disc")!.position.z).toBeCloseTo(5.8);
+    expect(print.group.getObjectByName("printable-holder")!.position.x).toBeGreaterThan(0);
+    expect(print.group.getObjectByName("printable-body")).toBeTruthy();
+    expect(print.group.getObjectByName("printable-lid")).toBeTruthy();
+    print.dispose();
     handle.dispose();
     Object.values(textures).forEach((texture) => texture.dispose());
+  });
+
+  it("places the Blu-ray disc at the receiver and the USB beside it on the case floor", () => {
+    const makeTex = () => new THREE.CanvasTexture(document.createElement("canvas"));
+    const textures = {
+      front: makeTex(), back: makeTex(), spine: makeTex(),
+      disc: makeTex(), tray: makeTex(), stickerSheet: makeTex(),
+    };
+    const design = buildAutoDesign(SAMPLE_GAME, "#005", "bluray_case");
+    const part: Omit<PrintableCase["parts"][number], "name"> = {
+      verticesMm: [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+      triangles: [[0, 1, 2]],
+      assemblyTransform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+    };
+    const printable: PrintableCase = {
+      parts: [
+        { ...part, name: "body" },
+        { ...part, name: "lid" },
+        { ...part, name: "holder", assemblyTransform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 68.5, 85, 1.4, 1] },
+      ],
+      printParts: [],
+      outerWidthMm: 135,
+      outerHeightMm: 170,
+      outerDepthMm: 12,
+      hingeOriginMm: [3.2, 0, 6.5],
+    };
+    design.mediaHolder = "optical_disc";
+    const discView = buildPrintableCaseModel(design, printable, textures, true);
+    expect(discView.group.getObjectByName("optical-disc")!.position.x).toBe(68.5);
+    design.mediaHolder = "modular_usb";
+    design.usbCradle = { connector: "usb_a", bodyWidthMm: 18, bodyThicknessMm: 8, bodyLengthMm: 45 };
+    const usbView = buildPrintableCaseModel(design, printable, textures, true);
+    const usb = usbView.group.getObjectByName("printable-modular_usb-media")!;
+    expect(usb.position.x).toBeCloseTo(83.1);
+    expect(usb.position.y).toBeCloseTo(85);
+    expect(usb.position.z - 8 / 2).toBeCloseTo(1.4);
+    usbView.updateAnimation(1, { openAngleDeg: 0, discPopped: false, isFlipped: false, foldProgress: 0, appliedStickers: false });
+    expect(usb.position.z - 8 / 2).toBeCloseTo(1.4);
+    discView.dispose();
+    usbView.dispose();
+    Object.values(textures).forEach((texture) => texture.dispose());
+  });
+
+  it.each([
+    ["cd_jewel", "6.8"],
+    ["bluray_case", "8.8"],
+    ["dvd_case", "10.8"],
+  ] as const)("limits the %s USB thickness without silently changing saved values", (template, limit) => {
+    const design = buildAutoDesign(SAMPLE_GAME, "#005", template);
+    design.mediaHolder = "modular_usb";
+    design.usbCradle.bodyThicknessMm = 15;
+    const onChangeDesign = vi.fn();
+    render(<TemplatePaletteControls design={design} onChangeDesign={onChangeDesign} onSelectPaletteMode={vi.fn()} />);
+    const thickness = screen.getByLabelText(/USB Body Thickness/i) as HTMLInputElement;
+    expect(thickness.max).toBe(limit);
+    expect(thickness.step).toBe("0.1");
+    expect(screen.getByRole("alert").textContent).toContain(`${limit} mm`);
+    expect(design.usbCradle.bodyThicknessMm).toBe(15);
+    fireEvent.click(screen.getByRole("button", { name: "Apply maximum" }));
+    expect(onChangeDesign).toHaveBeenCalledWith(
+      { usbCradle: { ...design.usbCradle, bodyThicknessMm: Number(limit) } },
+    );
+    expect((screen.getByLabelText(/USB Body Width/i) as HTMLInputElement).max).toBe("30");
+    expect((screen.getByLabelText(/USB Body Length/i) as HTMLInputElement).max).toBe("75");
   });
 
   it("models the pocket card as two adjacent folded sheet layers", () => {
@@ -299,6 +384,10 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
     expect(angleSlider.value).toBe("110");
     fireEvent.change(angleSlider, { target: { value: "45" } });
     expect(angleSlider.value).toBe("45");
+    fireEvent.click(screen.getByRole("button", { name: "Print geometry" }));
+    expect(screen.queryByLabelText(/Open Angle/i)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Finished design" }));
+    expect(screen.getByLabelText(/Open Angle/i)).toBeTruthy();
   });
 
   it("PrintStudioView updates modular media holder + custom USB dimensions and exports 1:1 STL via IPC", async () => {
@@ -316,9 +405,8 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
           const req = (args as { request: { design: { mediaHolder: string; usbCradle: { bodyWidthMm: number } }; mode: string } }).request;
           return {
             outputStlPath: "C:\\Users\\Test\\Documents\\ColdShelf\\PrintStudio\\Models3D\\ColdShelf_004_Bluray_ModularUSB_24x8x45mm.stl",
-            outputStlPaths: ["C:\\Models\\body.stl", "C:\\Models\\lid.stl"],
-            output3mfPath: "C:\\Models\\case.3mf",
-            outerDepthMm: 14.0,
+            outputStlPaths: ["C:\\Models\\case.stl", "C:\\Models\\case_lid.stl", "C:\\Models\\case_holder.stl"],
+            outerDepthMm: 12.0,
             template: "bluray_case",
             mode: req.mode,
             mediaHolder: req.design.mediaHolder,
@@ -348,8 +436,8 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
     const usbCBtn = screen.getByRole("button", { name: "USB-C" });
     fireEvent.click(usbCBtn);
 
-    // Switch STL mode to Full Printable Case + Tray and click Export 1:1 STL
-    const fullCaseBtn = screen.getByRole("button", { name: /Full Printable Case \+ Tray/i });
+    // Switch STL mode to Full Printable Case + Modular Holder and click Export 1:1 STL
+    const fullCaseBtn = screen.getByRole("button", { name: /Full Printable Case \+ Modular Holder/i });
     fireEvent.click(fullCaseBtn);
 
     const exportStlBtn = screen.getByRole("button", { name: /Export 1:1 STL/i });
@@ -376,10 +464,10 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
     expect(
       await screen.findByText(/Bounding Box: 142\.0 × 171\.0 × 7\.0 mm · Triangles: 2468/i),
     ).toBeTruthy();
-    const saved = await screen.findByText(/STL parts and 3MF saved/i);
-    expect(saved.textContent).toContain("C:\\Models\\body.stl");
-    expect(saved.textContent).toContain("C:\\Models\\lid.stl");
-    expect(saved.textContent).toContain("C:\\Models\\case.3mf");
+    const saved = await screen.findByText(/Three STL parts saved/i);
+    expect(saved.textContent).toContain("C:\\Models\\case.stl");
+    expect(saved.textContent).toContain("C:\\Models\\case_lid.stl");
+    expect(saved.textContent).toContain("C:\\Models\\case_holder.stl");
 
     // Verify all 4 modular media holders switch cleanly
     for (const label of [/Optical Disc Hub/i, /MicroSD Card Bay/i, /Full SD Card Bay/i, /Modular USB Cradle/i]) {

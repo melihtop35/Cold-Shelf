@@ -635,6 +635,8 @@
         "top": "Üst Hizalı",
         "center": "Ortalı"
       },
+      "usbThicknessLimit": "Bu kutuda USB kalınlığı en fazla {{max}} mm olabilir. Kaydedilmiş değeri düzenleyin.",
+      "usbThicknessApplyLimit": "Azami değeri uygula",
       "fields": {
         "title": "Başlık",
         "subtitle": "Alt Başlık / Sürüm",
@@ -740,7 +742,7 @@
         },
         "previewHint": {
           "art": "Kapak görselleri ayrı kâğıt baskıdır; STL dosyalarında renk veya görsel yoktur.",
-          "print": "Gerçek STL parçaları gösteriliyor. Parçaları gerektiğinde ayrı tablalarda basın."
+          "print": "Baskı yerleşimi gösteriliyor: gövde, kapak ve seçili modüler tutucu ayrı STL parçalarıdır."
         },
         "angles": {
           "hero": "Hero Açısı",
@@ -773,17 +775,17 @@
         "orbitHint": "Döndürmek için sürükleyin · Yakınlaştırmak için tekerlek · Kaydırmak için sağ tık"
       },
       "stl": {
-        "sectionTitle": "1:1 mm 3B Baskı (STL / 3MF)",
+        "sectionTitle": "1:1 mm 3B Baskı (STL)",
         "modes": {
           "snap_in_adapter": "Tak-Çıkar Medya Adaptörü",
-          "full_printable_case": "Tam Basılabilir Kutu + Yuva"
+          "full_printable_case": "Tam Basılabilir Kutu + Modüler Tutucu"
         },
         "exportButton": "1:1 STL Dışa Aktar",
         "telemetry": "Sınır Kutusu: {{w}} × {{d}} × {{h}} mm · Üçgen: {{tris}}",
         "exportedTo": "1:1 STL kaydedildi: {{path}}",
-        "partsSaved": "STL parçaları ve 3MF kaydedildi: {{paths}}. 3MF nesnelerini gerekirse dilimleyicide ayrı tablalara taşıyın. Kutu derinliği: {{depth}} mm.",
-        "printGuide": "Parçaları 220 × 220 mm tablaya ayrı yerleştirin. Kapak klipslerini gövde millerine geçirin, kapanış dillerini yuvalarına bastırın. PETG önerilir; PLA geçmeleri daha kırılgan olabilir. Önce örnek baskıyla deneyin; destek gerekebilir. Kalınlaşan kutularda standart kâğıt kapak sırtı ayrıca uyarlanmalıdır.",
-        "cdInsertGuide": "CD kapağı en fazla 0,8 mm kalınlığında 120 × 120 mm kitapçık alır. 150 × 118 mm arka kartı en fazla 0,2 mm kâğıda basın, sırtlarını katlayıp gövdeye yerleştirin ve iç tepsiyi üzerine geçirin. Opak gövdede kart dışarıdan görünmez."
+        "partsSaved": "Üç STL parçası kaydedildi: {{paths}}. Gövde, kapak ve seçili modüler tutucuyu ayrı dilimleyin. Kapalı kutu derinliği: {{depth}} mm.",
+        "printGuide": "Gövde, kapak ve seçili medya tutucusu üç ayrı STL'dir; her birini tablaya düz yerleştirip ayrı dilimleyin. Tutucuyu gövde içindeki ortak geçmeli raya bastırarak takın. Kaynak montaj rehberi menteşe pimi uçlarında destek önerir. PETG veya PLA+ kullanın ve toleransları önce deneme baskısında kontrol edin. Baskı/mandal dayanımı burada fiziksel olarak doğrulanmamıştır.",
+        "cdInsertGuide": "CD kutusu, sağlanan modelin 142 × 125 × 10 mm nominal ölçülerini kullanır. Disk göbeği yerine tak-çıkar modüler tutucu için ortak bir yuva bulunur; gövde, kapak ve seçilen tutucu ayrı STL dosyaları olarak basılır."
       },
       "savedEmpty": "Henüz kayıtlı kutu tasarımı yok. Buradan erişmek için bir tasarım kaydedin veya PDF üretin.",
       "designSavedOk": "Tasarım Baskı Stüdyosu kataloğuna kaydedildi.",

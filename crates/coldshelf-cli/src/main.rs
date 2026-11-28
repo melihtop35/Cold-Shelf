@@ -154,7 +154,7 @@ enum Commands {
         #[arg(short, long)]
         output: PathBuf,
     },
-    /// Export a watertight 1:1 millimeter Z-up binary STL for 3D printing.
+    /// Export a 1:1 millimeter Z-up binary STL for 3D printing.
     ExportStl {
         /// Case template (bluray, dvd, cd_jewel).
         #[arg(long, value_enum, default_value_t = StlTemplateArg::Bluray)]
@@ -162,7 +162,7 @@ enum Commands {
         /// Internal modular media holder type.
         #[arg(long, value_enum, default_value_t = HolderArg::OpticalDisc)]
         holder: HolderArg,
-        /// Export mode: snap-in media adapter or full printable case + tray.
+        /// Export mode: snap-in media adapter or full case with a modular holder.
         #[arg(long, value_enum, default_value_t = StlModeArg::Adapter)]
         mode: StlModeArg,
         /// USB connector dock kind when `--holder modular_usb` is selected.

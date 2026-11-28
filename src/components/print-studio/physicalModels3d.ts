@@ -1317,13 +1317,48 @@ export function buildPrintableCaseModel(
   artwork: boolean,
   initialState?: PhysicalModelState,
 ): PhysicalModelHandle {
-  const spec = design.template === "cd_jewel" ? PHYSICAL_SPECS.cdJewel
-    : design.template === "dvd_case" ? PHYSICAL_SPECS.dvd : PHYSICAL_SPECS.bluray;
-  const w = spec.outerWidthMm;
-  const h = spec.outerHeightMm;
+  if (!artwork) {
+    const root = new THREE.Group();
+    const material = new THREE.MeshStandardMaterial({ color: "#c2c6cb", roughness: 0.8 });
+    let nextX = 0;
+    for (const part of printable.printParts) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.Float32BufferAttribute(part.verticesMm.flat(), 3));
+      geometry.setIndex(part.triangles.flat());
+      geometry.computeVertexNormals();
+      geometry.computeBoundingBox();
+      const bounds = geometry.boundingBox!;
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.name = `printable-${part.name}`;
+      mesh.position.set(nextX - bounds.min.x, -bounds.min.y, 0);
+      root.add(mesh);
+      nextX += bounds.max.x - bounds.min.x + 5;
+    }
+    const bounds = new THREE.Box3().setFromObject(root);
+    const center = bounds.getCenter(new THREE.Vector3());
+    root.position.copy(center).negate();
+    const view = new THREE.Group();
+    view.scale.setScalar(MM_SCALE);
+    view.rotation.x = -Math.PI / 2;
+    view.add(root);
+    return {
+      group: view,
+      updateAnimation: () => false,
+      updateTextures: () => {},
+      dispose: () => disposeGroup(view),
+    };
+  }
+  const w = printable.outerWidthMm;
+  const h = printable.outerHeightMm;
   const depth = printable.outerDepthMm;
-  const tray = printable.parts.find((part) => part.name === "tray");
-  const mediaFloor = tray ? tray.assemblyTransform[14] + 1 : 1.8;
+  const holder = printable.parts.find((part) => part.name === "holder");
+  const lidPart = printable.parts.find((part) => part.name === "lid");
+  if (!holder || !lidPart) {
+    throw new Error("Printable case is missing its lid or modular media holder");
+  }
+  const mediaFloor = holder.assemblyTransform[14];
+  const mediaX = holder.assemblyTransform[12];
+  const mediaY = holder.assemblyTransform[13];
   const mh = PHYSICAL_SPECS.mediaHolder;
   const usb = {
     ...design.usbCradle,
@@ -1372,7 +1407,16 @@ export function buildPrintableCaseModel(
   if (artwork) {
     frontMat = createPaperMaterial(textures.front, design.finishStyle);
     const front = new THREE.Mesh(new THREE.PlaneGeometry(w - 3.6, h - 3.6), frontMat);
-    front.position.set(w / 2 - printable.hingeOriginMm[0], h / 2, depth + 0.05 - printable.hingeOriginMm[2]);
+    front.position.set(w / 2, h / 2, 0.05);
+    front.rotation.x = Math.PI;
+    front.updateMatrix();
+    const frontTransform = new THREE.Matrix4().fromArray(lidPart.assemblyTransform);
+    frontTransform.premultiply(new THREE.Matrix4().makeTranslation(
+      -printable.hingeOriginMm[0], -printable.hingeOriginMm[1], -printable.hingeOriginMm[2],
+    ));
+    frontTransform.multiply(front.matrix);
+    front.matrix.copy(frontTransform);
+    front.matrixAutoUpdate = false;
     hinge.add(front);
     backMat = createPaperMaterial(textures.back, design.finishStyle);
     const back = new THREE.Mesh(new THREE.PlaneGeometry(w - 3.6, h - 3.6), backMat);
@@ -1383,22 +1427,22 @@ export function buildPrintableCaseModel(
       const disc = buildOpticalDiscMesh(textures.disc);
       discMat = disc.topMaterial;
       disc.group.scale.setScalar(1 / MM_SCALE);
-      disc.group.position.set(w / 2, h / 2, mediaFloor + 1.2);
+      disc.group.position.set(mediaX, mediaY, mediaFloor + 4.4);
       media.push(disc.group);
     } else {
       const offsets = design.mediaHolder === "micro_sd" && design.microSdBackupSlot ? [-9.5, 9.5] : [0];
       for (const dx of offsets) {
         const prop = design.mediaHolder === "micro_sd" ? buildMicroSdProp()
           : design.mediaHolder === "full_sd" ? buildFullSdProp() : buildUsbFlashProp({ ...design, usbCradle: usb });
+        prop.name = `printable-${design.mediaHolder}-media`;
         const thickness = design.mediaHolder === "micro_sd" ? 1
           : design.mediaHolder === "full_sd" ? 2.1 : usb.bodyThicknessMm;
         prop.scale.setScalar(1 / MM_SCALE);
-        prop.position.set(w / 2 + dx, h / 2, mediaFloor + thickness / 2 + (design.mediaHolder === "modular_usb" ? usbLift : 0));
+        prop.position.set(mediaX + dx, mediaY, mediaFloor + 3.8 + thickness / 2);
         if (design.mediaHolder === "modular_usb") {
-          const connectorLength = usb.connector === "usb_c"
-            ? PHYSICAL_SPECS.mediaHolder.usbCSocketDMm : PHYSICAL_SPECS.mediaHolder.usbASocketDMm;
+          prop.position.x += (usb.bodyWidthMm + 0.6) / 2 + 5.3;
+          prop.position.z = mediaFloor + thickness / 2 + usbLift;
           prop.rotation.z = Math.PI;
-          prop.position.y -= connectorLength / 2;
         }
         media.push(prop);
       }
@@ -1416,9 +1460,10 @@ export function buildPrintableCaseModel(
       currentAngle = next;
       hinge.rotation.y = next;
       for (const prop of media) {
-        const thickness = design.mediaHolder === "optical_disc" ? mediaFloor + 1.2
-          : design.mediaHolder === "micro_sd" ? mediaFloor + 0.5
-          : design.mediaHolder === "full_sd" ? mediaFloor + 1.05 : mediaFloor + usb.bodyThicknessMm / 2 + usbLift;
+        const thickness = design.mediaHolder === "optical_disc" ? mediaFloor + 4.4
+          : design.mediaHolder === "modular_usb" ? mediaFloor + usb.bodyThicknessMm / 2 + usbLift
+          : mediaFloor + 3.8 + (design.mediaHolder === "micro_sd" ? 0.5
+            : 1.05);
         prop.position.z = thickness + (state.openAngleDeg > 15 && state.discPopped ? 12 : 0);
       }
       return moved;

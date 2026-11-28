@@ -1,20 +1,15 @@
-//! Watertight 1:1 millimeter binary STL exporter for ColdShelf physical cases & modular media trays.
+//! 1:1 millimeter binary STL exporter for ColdShelf physical cases and media adapters.
 //!
 //! Coordinates follow standard 3D-printing Z-up convention with `1.0 unit = 1.0 mm` and
-//! `min_z == 0.0 mm` (flat bed alignment). Adapter meshes use Z-sliced heightfields;
-//! full cases use separate CSG body and lid solids. Supports may be needed.
+//! `min_z == 0.0 mm` (flat bed alignment). Both export modes use the same generated
+//! modular media holder; full cases also include the supplied case meshes.
 
-use super::model::{
-    BoxArtDesign, MediaHolderKind, StlExportMode, StlExportResult, UsbConnectorKind,
-};
-use super::physical_specs::{media_holder_spec, physical_case_spec, PhysicalCaseSpec};
+use super::case_geometry::PrintableCasePart;
+use super::model::{BoxArtDesign, StlExportMode, StlExportResult};
 use crate::error::{ColdShelfError, Result};
-use std::f32::consts::PI;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
-
-const EPS: f32 = 1e-4;
 
 #[derive(Debug, Clone, Copy)]
 struct Triangle {
@@ -58,12 +53,6 @@ impl MeshBuilder {
         });
     }
 
-    /// Emits a quad `(p00 -> p10 -> p11 -> p01)` split cleanly into 2 outward triangles.
-    fn push_quad(&mut self, p00: [f32; 3], p10: [f32; 3], p11: [f32; 3], p01: [f32; 3]) {
-        self.push_tri(p00, p10, p11);
-        self.push_tri(p00, p11, p01);
-    }
-
     fn bounds(&self) -> (f32, f32, f32, f32) {
         if self.triangles.is_empty() {
             return (0.0, 0.0, 0.0, 0.0);
@@ -94,719 +83,24 @@ impl MeshBuilder {
     }
 }
 
-fn dedup_sorted(values: &mut Vec<f32>) {
-    values.retain(|v| v.is_finite());
-    values.sort_by(|a, b| a.total_cmp(b));
-    let mut out: Vec<f32> = Vec::with_capacity(values.len());
-    for v in values.iter().copied() {
-        if out.last().is_none_or(|prev| (v - *prev).abs() > EPS) {
-            out.push(v);
-        }
-    }
-    *values = out;
-}
-
-fn collect_z_levels_from_slice(heights: &[f32]) -> Vec<f32> {
-    let mut zs = vec![0.0_f32];
-    for &h in heights {
-        if h > EPS {
-            zs.push(h);
-        }
-    }
-    dedup_sorted(&mut zs);
-    zs
-}
-
-fn emit_vertical_wall_z_sliced(
-    mesh: &mut MeshBuilder,
-    p_start: [f32; 2],
-    p_end: [f32; 2],
-    z_lo: f32,
-    z_hi: f32,
-    z_levels: &[f32],
-) {
-    if z_hi <= z_lo + EPS {
-        return;
-    }
-    let mut segs: Vec<f32> = Vec::with_capacity(z_levels.len() + 2);
-    segs.push(z_lo);
-    for &z in z_levels {
-        if z > z_lo + EPS && z < z_hi - EPS {
-            segs.push(z);
-        }
-    }
-    segs.push(z_hi);
-
-    for win in segs.windows(2) {
-        let za = win[0];
-        let zb = win[1];
-        mesh.push_quad(
-            [p_start[0], p_start[1], za],
-            [p_end[0], p_end[1], za],
-            [p_end[0], p_end[1], zb],
-            [p_start[0], p_start[1], zb],
-        );
-    }
-}
-
-/// Rectilinear heightfield solid with `Z = 0.0` flat print bed and guaranteed 2-manifold topology.
-struct HeightGridSolid {
-    xs: Vec<f32>,
-    ys: Vec<f32>,
-    cells: Vec<f32>, // nx * ny, row-major [iy * nx + ix], strictly > 0.0
-}
-
-impl HeightGridSolid {
-    fn from_rects(
-        x0: f32,
-        x1: f32,
-        y0: f32,
-        y1: f32,
-        base_z: f32,
-        regions: &[([f32; 4], f32)],
-    ) -> Self {
-        let mut xs = vec![x0, x1];
-        let mut ys = vec![y0, y1];
-        for (r, _) in regions {
-            let rx0 = r[0].clamp(x0, x1);
-            let rx1 = r[1].clamp(x0, x1);
-            let ry0 = r[2].clamp(y0, y1);
-            let ry1 = r[3].clamp(y0, y1);
-            if rx1 > rx0 + EPS && ry1 > ry0 + EPS {
-                xs.push(rx0);
-                xs.push(rx1);
-                ys.push(ry0);
-                ys.push(ry1);
-            }
-        }
-        dedup_sorted(&mut xs);
-        dedup_sorted(&mut ys);
-
-        let nx = xs.len().saturating_sub(1);
-        let ny = ys.len().saturating_sub(1);
-        let mut cells = vec![base_z.max(0.4); nx * ny];
-
-        for iy in 0..ny {
-            let cy = 0.5 * (ys[iy] + ys[iy + 1]);
-            for ix in 0..nx {
-                let cx = 0.5 * (xs[ix] + xs[ix + 1]);
-                let mut h = base_z.max(0.4);
-                for (r, rh) in regions {
-                    if cx >= r[0] && cx <= r[1] && cy >= r[2] && cy <= r[3] {
-                        h = (*rh).max(0.4);
-                    }
-                }
-                cells[iy * nx + ix] = h;
-            }
-        }
-
-        Self { xs, ys, cells }
-    }
-
-    fn emit(&self, mesh: &mut MeshBuilder) {
-        let nx = self.xs.len().saturating_sub(1);
-        let ny = self.ys.len().saturating_sub(1);
-        if nx == 0 || ny == 0 {
-            return;
-        }
-        let z_levels = collect_z_levels_from_slice(&self.cells);
-
-        // Bottom & Top faces per cell
-        for iy in 0..ny {
-            let y0 = self.ys[iy];
-            let y1 = self.ys[iy + 1];
-            for ix in 0..nx {
-                let x0 = self.xs[ix];
-                let x1 = self.xs[ix + 1];
-                let h = self.cells[iy * nx + ix];
-                // Bottom (-Z normal)
-                mesh.push_quad([x0, y0, 0.0], [x0, y1, 0.0], [x1, y1, 0.0], [x1, y0, 0.0]);
-                // Top (+Z normal)
-                mesh.push_quad([x0, y0, h], [x1, y0, h], [x1, y1, h], [x0, y1, h]);
-            }
-        }
-
-        // X-constant vertical walls
-        for ix in 0..=nx {
-            let x = self.xs[ix];
-            for iy in 0..ny {
-                let y0 = self.ys[iy];
-                let y1 = self.ys[iy + 1];
-                let z_left = if ix == 0 {
-                    0.0
-                } else {
-                    self.cells[iy * nx + (ix - 1)]
-                };
-                let z_right = if ix == nx {
-                    0.0
-                } else {
-                    self.cells[iy * nx + ix]
-                };
-                if z_left > z_right + EPS {
-                    // Normal +X: traverse +Y
-                    emit_vertical_wall_z_sliced(mesh, [x, y0], [x, y1], z_right, z_left, &z_levels);
-                } else if z_right > z_left + EPS {
-                    // Normal -X: traverse -Y
-                    emit_vertical_wall_z_sliced(mesh, [x, y1], [x, y0], z_left, z_right, &z_levels);
-                }
-            }
-        }
-
-        // Y-constant vertical walls
-        for iy in 0..=ny {
-            let y = self.ys[iy];
-            for ix in 0..nx {
-                let x0 = self.xs[ix];
-                let x1 = self.xs[ix + 1];
-                let z_bot = if iy == 0 {
-                    0.0
-                } else {
-                    self.cells[(iy - 1) * nx + ix]
-                };
-                let z_top = if iy == ny {
-                    0.0
-                } else {
-                    self.cells[iy * nx + ix]
-                };
-                if z_bot > z_top + EPS {
-                    // Normal +Y: traverse -X
-                    emit_vertical_wall_z_sliced(mesh, [x1, y], [x0, y], z_top, z_bot, &z_levels);
-                } else if z_top > z_bot + EPS {
-                    // Normal -Y: traverse +X
-                    emit_vertical_wall_z_sliced(mesh, [x0, y], [x1, y], z_bot, z_top, &z_levels);
-                }
-            }
-        }
-    }
-}
-
-enum OuterBoundary {
-    Rect { x0: f32, x1: f32, y0: f32, y1: f32 },
-    Circle { radius: f32 },
-}
-
-/// Radial polar-grid solid for optical disc cavities & spring-flex rosette hubs.
-struct PolarTraySolid {
-    cx: f32,
-    cy: f32,
-    r_inner: f32,
-    outer: OuterBoundary,
-    thetas: Vec<f32>,      // sorted strictly increasing in [0, 2*PI)
-    fixed_radii: Vec<f32>, // interior radii strictly between r_inner and outer boundary
-    sector_heights: Vec<f32>, // (fixed_radii.len() + 1) * thetas.len()
-}
-
-impl PolarTraySolid {
-    fn outer_radius_at(&self, theta: f32) -> f32 {
-        match self.outer {
-            OuterBoundary::Circle { radius } => radius,
-            OuterBoundary::Rect { x0, x1, y0, y1 } => {
-                let cos = theta.cos();
-                let sin = theta.sin();
-                let tx = if cos > 1e-6 {
-                    (x1 - self.cx) / cos
-                } else if cos < -1e-6 {
-                    (x0 - self.cx) / cos
-                } else {
-                    f32::INFINITY
-                };
-                let ty = if sin > 1e-6 {
-                    (y1 - self.cy) / sin
-                } else if sin < -1e-6 {
-                    (y0 - self.cy) / sin
-                } else {
-                    f32::INFINITY
-                };
-                tx.min(ty)
-            }
-        }
-    }
-
-    fn build_thetas(cx: f32, cy: f32, outer: &OuterBoundary, sectors: usize) -> Vec<f32> {
-        let mut raw = Vec::with_capacity(sectors + 8);
-        for i in 0..sectors {
-            raw.push((i as f32 / sectors as f32) * 2.0 * PI);
-        }
-        if let OuterBoundary::Rect { x0, x1, y0, y1 } = *outer {
-            for (px, py) in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)] {
-                let mut a = (py - cy).atan2(px - cx);
-                if a < 0.0 {
-                    a += 2.0 * PI;
-                }
-                if a >= 2.0 * PI - 1e-5 {
-                    a = 0.0;
-                }
-                raw.push(a);
-            }
-        }
-        raw.sort_by(|a, b| a.total_cmp(b));
-        let mut out: Vec<f32> = Vec::with_capacity(raw.len());
-        for a in raw {
-            if out.last().is_none_or(|prev| (a - *prev).abs() > 1e-3)
-                && (2.0 * PI - a).abs() > 1e-3
-            {
-                out.push(a);
-            }
-        }
-        out
-    }
-
-    fn vertex_xy(&self, ring_idx: usize, theta: f32) -> [f32; 2] {
-        let r = if ring_idx == 0 {
-            self.r_inner
-        } else if ring_idx <= self.fixed_radii.len() {
-            self.fixed_radii[ring_idx - 1]
-        } else {
-            self.outer_radius_at(theta)
-        };
-        [self.cx + r * theta.cos(), self.cy + r * theta.sin()]
-    }
-
-    fn emit(&self, mesh: &mut MeshBuilder) {
-        let n_rings = self.fixed_radii.len() + 1;
-        let n_sec = self.thetas.len();
-        if n_rings == 0 || n_sec < 3 {
-            return;
-        }
-        let z_levels = collect_z_levels_from_slice(&self.sector_heights);
-
-        for s in 0..n_sec {
-            let t0 = self.thetas[s];
-            let t1 = self.thetas[(s + 1) % n_sec];
-            for r in 0..n_rings {
-                let h = self.sector_heights[r * n_sec + s];
-                let p_in0 = self.vertex_xy(r, t0);
-                let p_in1 = self.vertex_xy(r, t1);
-                let p_out0 = self.vertex_xy(r + 1, t0);
-                let p_out1 = self.vertex_xy(r + 1, t1);
-
-                // Bottom (-Z)
-                mesh.push_quad(
-                    [p_in0[0], p_in0[1], 0.0],
-                    [p_in1[0], p_in1[1], 0.0],
-                    [p_out1[0], p_out1[1], 0.0],
-                    [p_out0[0], p_out0[1], 0.0],
-                );
-                // Top (+Z)
-                mesh.push_quad(
-                    [p_in0[0], p_in0[1], h],
-                    [p_out0[0], p_out0[1], h],
-                    [p_out1[0], p_out1[1], h],
-                    [p_in1[0], p_in1[1], h],
-                );
-            }
-        }
-
-        // Circumferential walls (constant ring index)
-        for r in 0..=n_rings {
-            for s in 0..n_sec {
-                let t0 = self.thetas[s];
-                let t1 = self.thetas[(s + 1) % n_sec];
-                let p0 = self.vertex_xy(r, t0);
-                let p1 = self.vertex_xy(r, t1);
-                let z_in = if r == 0 {
-                    0.0
-                } else {
-                    self.sector_heights[(r - 1) * n_sec + s]
-                };
-                let z_out = if r == n_rings {
-                    0.0
-                } else {
-                    self.sector_heights[r * n_sec + s]
-                };
-                if z_in > z_out + EPS {
-                    // Faces radially outward: p0 -> p1
-                    emit_vertical_wall_z_sliced(mesh, p0, p1, z_out, z_in, &z_levels);
-                } else if z_out > z_in + EPS {
-                    // Faces radially inward: p1 -> p0
-                    emit_vertical_wall_z_sliced(mesh, p1, p0, z_in, z_out, &z_levels);
-                }
-            }
-        }
-
-        // Radial walls (constant sector boundary theta_s)
-        for s in 0..n_sec {
-            let s_prev = (s + n_sec - 1) % n_sec;
-            let theta = self.thetas[s];
-            for r in 0..n_rings {
-                let p_in = self.vertex_xy(r, theta);
-                let p_out = self.vertex_xy(r + 1, theta);
-                let z_prev = self.sector_heights[r * n_sec + s_prev];
-                let z_next = self.sector_heights[r * n_sec + s];
-                if z_prev > z_next + EPS {
-                    // Faces +theta: p_out -> p_in
-                    emit_vertical_wall_z_sliced(mesh, p_out, p_in, z_next, z_prev, &z_levels);
-                } else if z_next > z_prev + EPS {
-                    // Faces -theta: p_in -> p_out
-                    emit_vertical_wall_z_sliced(mesh, p_in, p_out, z_prev, z_next, &z_levels);
-                }
-            }
-        }
-    }
-}
-
-fn build_optical_disc_polar_tray(
-    cx: f32,
-    cy: f32,
-    outer: OuterBoundary,
-    floor_z: f32,
-    deck_z: f32,
-    top_wall_z: f32,
-    include_well: bool,
-) -> PolarTraySolid {
-    let mh = media_holder_spec();
-    let r_inner = mh.hub_inner_bore_mm * 0.5; // 3.0 mm
-    let r_hub = mh.hub_rosette_diameter_mm * 0.5; // 7.35 mm
-    let r_groove = r_hub + 2.15; // 9.5 mm
-    let max_half_extent = match outer {
-        OuterBoundary::Circle { radius } => radius,
-        OuterBoundary::Rect { x0, x1, y0, y1 } => {
-            (x1 - cx).min(cx - x0).min(y1 - cy).min(cy - y0)
-        }
-    };
-    let r_well = (mh.disc_cavity_diameter_mm * 0.5).min(max_half_extent - 1.7);
-    let has_notch_ring = include_well && max_half_extent >= r_well + 5.0;
-    let r_notch = r_well + 3.0;
-
-    let thetas = PolarTraySolid::build_thetas(cx, cy, &outer, 72);
-    let n_sec = thetas.len();
-    let fixed_radii = if has_notch_ring {
-        vec![r_hub, r_groove, r_well, r_notch]
-    } else if include_well {
-        vec![r_hub, r_groove, r_well]
-    } else {
-        vec![r_hub, r_groove]
-    };
-    let n_rings = fixed_radii.len() + 1;
-    let mut sector_heights = vec![deck_z; n_rings * n_sec];
-
-    let hub_z = (floor_z + mh.hub_height_mm).max(top_wall_z);
-
-    for (s, &th) in thetas.iter().enumerate() {
-        let th_next = thetas[(s + 1) % n_sec];
-        let mut mid = 0.5 * (th + th_next);
-        if th_next < th {
-            mid = th + 0.5 * ((th_next + 2.0 * PI) - th);
-            if mid >= 2.0 * PI {
-                mid -= 2.0 * PI;
-            }
-        }
-
-        // 6 radial spring-flex slits in the 14.7 mm rosette (every 60 deg)
-        let mod60 = (mid * 180.0 / PI) % 60.0;
-        let is_slit = !(8.0..=52.0).contains(&mod60);
-
-        // Ring 0 (r_inner..r_hub): rosette petals or flex slits
-        sector_heights[s] = if is_slit { floor_z } else { hub_z };
-        // Ring 1 (r_hub..r_groove): clearance trench around rosette
-        sector_heights[n_sec + s] = floor_z;
-
-        if include_well {
-            let deg = mid * 180.0 / PI;
-            let is_thumb_notch =
-                !((22.0..=158.0).contains(&deg) || (202.0..=338.0).contains(&deg));
-            // Ring 2 (r_groove..r_well): recessed disc well
-            sector_heights[2 * n_sec + s] = floor_z;
-            if has_notch_ring {
-                // Ring 3 (r_well..r_notch): left & right finger-lift thumb notches
-                sector_heights[3 * n_sec + s] = if is_thumb_notch {
-                    floor_z
-                } else {
-                    top_wall_z
-                };
-                // Ring 4 (r_notch..outer): outer tray rim / case perimeter wall
-                sector_heights[4 * n_sec + s] = top_wall_z;
-            } else {
-                // Compact height (e.g. 125 mm CD jewel): dip thumb-scoop sectors slightly while keeping wall
-                sector_heights[3 * n_sec + s] = if is_thumb_notch {
-                    (top_wall_z - 1.2).max(floor_z)
-                } else {
-                    top_wall_z
-                };
-            }
-        } else {
-            // Mode A hub adapter flange
-            sector_heights[2 * n_sec + s] = floor_z;
-        }
-    }
-
-    PolarTraySolid {
-        cx,
-        cy,
-        r_inner,
-        outer,
-        thetas,
-        fixed_radii,
-        sector_heights,
-    }
-}
-
-fn push_media_holder_regions(
-    design: &BoxArtDesign,
-    cx: f32,
-    cy: f32,
-    floor_z: f32,
-    deck_z: f32,
-    regions: &mut Vec<([f32; 4], f32)>,
-) {
-    let mh = media_holder_spec();
-    match design.media_holder {
-        MediaHolderKind::MicroSd => {
-            let slot_w = mh.micro_sd_pocket_w_mm;
-            let slot_h = mh.micro_sd_pocket_h_mm;
-            let pocket_z = (deck_z - mh.micro_sd_pocket_d_mm).max(floor_z);
-            let notch_z = floor_z;
-
-            let offsets: Vec<f32> = if design.micro_sd_backup_slot {
-                vec![-9.5, 9.5]
-            } else {
-                vec![0.0]
-            };
-            for dx in offsets {
-                let sx = cx + dx;
-                regions.push((
-                    [
-                        sx - slot_w * 0.5,
-                        sx + slot_w * 0.5,
-                        cy - slot_h * 0.5,
-                        cy + slot_h * 0.5,
-                    ],
-                    pocket_z,
-                ));
-                // Finger-lift thumb scoop at bottom of slot
-                regions.push((
-                    [
-                        sx - mh.micro_sd_notch_w_mm * 0.5,
-                        sx + mh.micro_sd_notch_w_mm * 0.5,
-                        cy - slot_h * 0.5 - mh.micro_sd_notch_h_mm,
-                        cy - slot_h * 0.5 + 1.5,
-                    ],
-                    notch_z,
-                ));
-            }
-        }
-        MediaHolderKind::FullSd => {
-            let slot_w = mh.full_sd_pocket_w_mm;
-            let slot_h = mh.full_sd_pocket_h_mm;
-            let pocket_z = (deck_z - mh.full_sd_pocket_d_mm).max(floor_z);
-            // Main SD card pocket (24.6 x 32.6 mm)
-            regions.push((
-                [
-                    cx - slot_w * 0.5,
-                    cx + slot_w * 0.5,
-                    cy - slot_h * 0.5,
-                    cy + slot_h * 0.5,
-                ],
-                pocket_z,
-            ));
-            // Stepped top-right orientation chamfer guide (3.5 x 3.5 mm raised key)
-            regions.push((
-                [
-                    cx + slot_w * 0.5 - mh.full_sd_chamfer_mm,
-                    cx + slot_w * 0.5,
-                    cy + slot_h * 0.5 - mh.full_sd_chamfer_mm,
-                    cy + slot_h * 0.5,
-                ],
-                deck_z,
-            ));
-            // Finger-pull cutout at bottom
-            regions.push((
-                [
-                    cx - mh.full_sd_notch_w_mm * 0.5,
-                    cx + mh.full_sd_notch_w_mm * 0.5,
-                    cy - slot_h * 0.5 - mh.full_sd_notch_h_mm,
-                    cy - slot_h * 0.5 + 2.0,
-                ],
-                floor_z,
-            ));
-        }
-        MediaHolderKind::ModularUsb => {
-            let usb = design.usb_cradle.clamped();
-            let (sock_w, sock_t, sock_d) = match usb.connector {
-                UsbConnectorKind::UsbA => (
-                    mh.usb_a_socket_w_mm,
-                    mh.usb_a_socket_t_mm,
-                    mh.usb_a_socket_d_mm,
-                ),
-                UsbConnectorKind::UsbC => (
-                    mh.usb_c_socket_w_mm,
-                    mh.usb_c_socket_t_mm,
-                    mh.usb_c_socket_d_mm,
-                ),
-            };
-            let body_w = usb.body_width_mm + mh.usb_clearance_mm;
-            let body_l = usb.body_length_mm + mh.usb_clearance_mm;
-            let total_h = sock_d + body_l;
-            let body_y0 = cy - total_h * 0.5;
-            let body_y1 = body_y0 + body_l;
-            let dock_y1 = body_y1 + sock_d;
-
-            let body_pocket_z = (deck_z - (usb.body_thickness_mm * 0.65).max(2.6)).max(floor_z);
-            let sock_pocket_z = (deck_z - (sock_t * 0.85).max(2.6)).max(floor_z);
-
-            // Body cradle pocket
-            regions.push((
-                [cx - body_w * 0.5, cx + body_w * 0.5, body_y0, body_y1],
-                body_pocket_z,
-            ));
-            // Compliant spring-grip side ribs pinching the drive body gently
-            let rib_h = (body_l * 0.22).clamp(6.0, 12.0);
-            let rib_y0 = body_y0 + (body_l - rib_h) * 0.5;
-            let rib_y1 = rib_y0 + rib_h;
-            let rib_w = mh.usb_rib_protrusion_mm;
-            let rib_z = (body_pocket_z + 1.8).min(deck_z);
-            regions.push((
-                [cx - body_w * 0.5, cx - body_w * 0.5 + rib_w, rib_y0, rib_y1],
-                rib_z,
-            ));
-            regions.push((
-                [cx + body_w * 0.5 - rib_w, cx + body_w * 0.5, rib_y0, rib_y1],
-                rib_z,
-            ));
-
-            // Connector dock socket at top
-            regions.push((
-                [cx - sock_w * 0.5, cx + sock_w * 0.5, body_y1 - 0.5, dock_y1],
-                sock_pocket_z,
-            ));
-
-            // Bottom finger-lift cutout
-            regions.push((
-                [cx - 6.0, cx + 6.0, body_y0 - 7.5, body_y0 + 1.5],
-                floor_z,
-            ));
-        }
-        MediaHolderKind::OpticalDisc => {}
-    }
-}
-
-fn build_snap_in_adapter(design: &BoxArtDesign) -> MeshBuilder {
+fn part_to_mesh(part: &PrintableCasePart) -> Result<MeshBuilder> {
     let mut mesh = MeshBuilder::default();
-    let mh = media_holder_spec();
-    let floor_z = mh.adapter_floor_mm; // 1.8 mm
-
-    match design.media_holder {
-        MediaHolderKind::OpticalDisc => {
-            let solid = build_optical_disc_polar_tray(
-                0.0,
-                0.0,
-                OuterBoundary::Circle { radius: 22.0 },
-                floor_z,
-                floor_z,
-                floor_z,
-                false,
-            );
-            solid.emit(&mut mesh);
-        }
-        MediaHolderKind::MicroSd => {
-            let w = 52.0;
-            let h = 62.0;
-            let deck_z = floor_z + 2.8;
-            let mut regions = Vec::new();
-            // Snap-fit 15 mm hub alignment collar recess on lower half
-            regions.push(([-7.5, 7.5, -24.0, -9.0], floor_z));
-            push_media_holder_regions(design, 0.0, 9.0, floor_z, deck_z, &mut regions);
-            let grid = HeightGridSolid::from_rects(-w * 0.5, w * 0.5, -h * 0.5, h * 0.5, deck_z, &regions);
-            grid.emit(&mut mesh);
-        }
-        MediaHolderKind::FullSd => {
-            let w = 58.0;
-            let h = 68.0;
-            let deck_z = floor_z + 3.6;
-            let mut regions = Vec::new();
-            regions.push(([-7.5, 7.5, -28.0, -16.0], floor_z));
-            push_media_holder_regions(design, 0.0, 8.0, floor_z, deck_z, &mut regions);
-            let grid = HeightGridSolid::from_rects(-w * 0.5, w * 0.5, -h * 0.5, h * 0.5, deck_z, &regions);
-            grid.emit(&mut mesh);
-        }
-        MediaHolderKind::ModularUsb => {
-            let usb = design.usb_cradle.clamped();
-            let sock_d = match usb.connector {
-                UsbConnectorKind::UsbA => mh.usb_a_socket_d_mm,
-                UsbConnectorKind::UsbC => mh.usb_c_socket_d_mm,
-            };
-            let w = (usb.body_width_mm + 14.0).clamp(42.0, 96.0);
-            let h = (usb.body_length_mm + sock_d + 22.0).clamp(64.0, 114.0);
-            let deck_z = (floor_z + (usb.body_thickness_mm * 0.65).max(3.0)).min(14.0);
-            let mut regions = Vec::new();
-            push_media_holder_regions(design, 0.0, 2.0, floor_z, deck_z, &mut regions);
-            let grid = HeightGridSolid::from_rects(-w * 0.5, w * 0.5, -h * 0.5, h * 0.5, deck_z, &regions);
-            grid.emit(&mut mesh);
-        }
-    }
-
-    mesh
-}
-
-fn build_full_printable_case(design: &BoxArtDesign, spec: PhysicalCaseSpec) -> MeshBuilder {
-    let mut mesh = MeshBuilder::default();
-    let mh = media_holder_spec();
-    let w = spec.outer_width_mm;
-    let h = spec.outer_height_mm;
-    let wall = spec.wall_thickness_mm.max(mh.min_wall_mm);
-    let floor_z = wall;
-
-    // 1. Back Tray Half (X in [0, w], Y in [0, h], Z in [0, back_depth_mm])
-    let tray_cx = w * 0.5;
-    let tray_cy = h * 0.5;
-    if design.media_holder == MediaHolderKind::OpticalDisc {
-        let solid = build_optical_disc_polar_tray(
-            tray_cx,
-            tray_cy,
-            OuterBoundary::Rect {
-                x0: 0.0,
-                x1: w,
-                y0: 0.0,
-                y1: h,
-            },
-            floor_z,
-            spec.back_depth_mm - 1.4,
-            spec.back_depth_mm,
-            true,
+    for triangle in &part.triangles {
+        let before = mesh.triangles.len();
+        mesh.push_tri(
+            part.vertices_mm[triangle[0] as usize],
+            part.vertices_mm[triangle[1] as usize],
+            part.vertices_mm[triangle[2] as usize],
         );
-        solid.emit(&mut mesh);
-    } else {
-        let deck_z = match design.media_holder {
-            MediaHolderKind::ModularUsb => {
-                let usb = design.usb_cradle.clamped();
-                (floor_z + usb.body_thickness_mm * 0.65).clamp(spec.back_depth_mm - 1.0, 12.5)
-            }
-            _ => (spec.back_depth_mm - 1.0).max(floor_z + 2.8),
-        };
-        let outer_wall_z = deck_z.max(spec.back_depth_mm);
-
-        let mut regions = Vec::new();
-        // Interior tray plateau
-        regions.push(([wall, w - wall, wall, h - wall], deck_z));
-        // Media holder pockets inside interior plateau
-        push_media_holder_regions(design, tray_cx, tray_cy, floor_z, deck_z, &mut regions);
-        // Right-edge thumb opening indent
-        regions.push((
-            [w - wall, w, h * 0.5 - 12.0, h * 0.5 + 12.0],
-            floor_z,
-        ));
-        let back_grid = HeightGridSolid::from_rects(0.0, w, 0.0, h, outer_wall_z, &regions);
-        back_grid.emit(&mut mesh);
+        if mesh.triangles.len() == before {
+            return Err(ColdShelfError::InvalidPath(format!(
+                "Invalid triangle in printable {} mesh: {:?}",
+                part.name,
+                triangle.map(|index| part.vertices_mm[index as usize])
+            )));
+        }
     }
-
-    // 2. Front Lid Half laid flat next to Back Tray (X in [w + gap, 2*w + gap])
-    let lid_x0 = w + spec.flat_hinge_gap_mm;
-    let lid_x1 = lid_x0 + w;
-    let lid_wall_z = spec.front_depth_mm;
-    let mut lid_regions = Vec::new();
-    // Recessed interior face (leaves >= wall_thickness_mm perimeter rim)
-    lid_regions.push(([lid_x0 + wall, lid_x1 - wall, wall, h - wall], floor_z));
-    // Two interior manual retention clips
-    for clip_y in [h * 0.25, h * 0.75] {
-        lid_regions.push((
-            [lid_x1 - wall - 14.0, lid_x1 - wall, clip_y - 3.0, clip_y + 3.0],
-            lid_wall_z * 0.85,
-        ));
-    }
-    let lid_grid = HeightGridSolid::from_rects(lid_x0, lid_x1, 0.0, h, lid_wall_z, &lid_regions);
-    lid_grid.emit(&mut mesh);
-
-    mesh
+    Ok(mesh)
 }
 
 fn write_binary_stl(path: &Path, header_label: &str, mesh: &MeshBuilder) -> Result<u64> {
@@ -852,59 +146,44 @@ pub fn export_case_stl(
 ) -> Result<StlExportResult> {
     if mode == StlExportMode::FullPrintableCase {
         let case = super::case_geometry::build_printable_case(design)?;
-        let archive = super::case_3mf::serialize_3mf(&case.parts)?;
+        if !output_stl_path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("stl"))
+        {
+            return Err(ColdShelfError::InvalidPath(
+                "Full printable case output path must use the .stl extension".to_owned(),
+            ));
+        }
         let stem = output_stl_path
             .file_stem()
             .and_then(|s| s.to_str())
             .ok_or_else(|| {
                 ColdShelfError::InvalidPath("STL output path must have a valid filename".to_owned())
             })?;
-        let lid_path = output_stl_path.with_file_name(format!("{stem}_lid.stl"));
-        let archive_path = output_stl_path.with_extension("3mf");
-        if archive_path == output_stl_path
-            || archive_path == lid_path
-            || output_stl_path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("3mf"))
-        {
-            return Err(ColdShelfError::InvalidPath(
-                "STL and 3MF output paths must be different".to_owned(),
-            ));
-        }
-        let paths: Vec<_> = case.parts.iter().map(|part| match part.name.as_str() {
-            "body" => output_stl_path.to_path_buf(),
-            "lid" => lid_path.clone(),
-            name => output_stl_path.with_file_name(format!("{stem}_{name}.stl")),
-        }).collect();
+        let paths: Vec<_> = case
+            .print_parts
+            .iter()
+            .map(|part| match part.name.as_str() {
+                "body" => output_stl_path.to_path_buf(),
+                name => output_stl_path.with_file_name(format!("{stem}_{name}.stl")),
+            })
+            .collect();
         let mut first_mesh = None;
         let mut bytes_written = 0;
-        for (part, path) in case.parts.iter().zip(&paths) {
-            let mut mesh = MeshBuilder::default();
-            for triangle in &part.triangles {
-                mesh.push_tri(
-                    part.vertices_mm[triangle[0] as usize],
-                    part.vertices_mm[triangle[1] as usize],
-                    part.vertices_mm[triangle[2] as usize],
-                );
-            }
-            if mesh.triangles.len() != part.triangles.len() {
-                return Err(ColdShelfError::InvalidPath(format!(
-                    "Invalid triangle in printable {} mesh",
-                    part.name
-                )));
-            }
+        for (part, path) in case.print_parts.iter().zip(&paths) {
+            let mesh = part_to_mesh(part)?;
             let part_bytes = write_binary_stl(path, &format!("ColdShelf {}", part.name), &mesh)?;
             if first_mesh.is_none() {
                 bytes_written = part_bytes;
                 first_mesh = Some(mesh);
             }
         }
-        fs::write(&archive_path, &archive)?;
         let mesh = first_mesh
             .ok_or_else(|| ColdShelfError::InvalidPath("No printable case parts".to_owned()))?;
         let (bbox_width_mm, bbox_depth_mm, bbox_height_mm, min_z_mm) = mesh.bounds();
         return Ok(StlExportResult {
             output_stl_path: output_stl_path.to_path_buf(),
             output_stl_paths: paths,
-            output_3mf_path: Some(archive_path),
             outer_depth_mm: Some(case.outer_depth_mm),
             template: design.template,
             mode,
@@ -917,18 +196,7 @@ pub fn export_case_stl(
             min_z_mm,
         });
     }
-    let mesh = match mode {
-        StlExportMode::SnapInAdapter => build_snap_in_adapter(design),
-        StlExportMode::FullPrintableCase => {
-            let spec = physical_case_spec(design.template).ok_or_else(|| {
-                ColdShelfError::InvalidPath(format!(
-                    "Full printable case STL requires a physical case template (Bluray, DVD, or CD Jewel), got {:?}",
-                    design.template
-                ))
-            })?;
-            build_full_printable_case(design, spec)
-        }
-    };
+    let mesh = part_to_mesh(&super::case_geometry::build_printable_holder(design)?)?;
 
     if mesh.triangles.is_empty() {
         return Err(ColdShelfError::InvalidPath(
@@ -946,7 +214,6 @@ pub fn export_case_stl(
     Ok(StlExportResult {
         output_stl_path: output_stl_path.to_path_buf(),
         output_stl_paths: vec![output_stl_path.to_path_buf()],
-        output_3mf_path: None,
         outer_depth_mm: None,
         template: design.template,
         mode,
@@ -961,18 +228,18 @@ pub fn export_case_stl(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::model::StoreKind;
     use crate::print_studio::model::{
-        BoxArtTemplate, FrontCoverStyle, ImageSlotTransform, PaletteMode, SpineAlignment,
-        UsbCradleSpec,
+        BoxArtTemplate, FrontCoverStyle, ImageSlotTransform, MediaHolderKind, PaletteMode,
+        SpineAlignment, UsbConnectorKind, UsbCradleSpec,
     };
     use crate::print_studio::palette::preset_palette;
     use std::collections::HashMap;
     use tempfile::tempdir;
 
-    fn sample_design(template: BoxArtTemplate, holder: MediaHolderKind) -> BoxArtDesign {
+    pub(in crate::print_studio) fn sample_design(template: BoxArtTemplate, holder: MediaHolderKind) -> BoxArtDesign {
         BoxArtDesign {
             schema_version: 2,
             design_id: None,
@@ -1059,7 +326,7 @@ mod tests {
         )
     }
 
-    fn assert_binary_stl_valid_and_watertight(path: &Path) {
+    pub(in crate::print_studio) fn assert_binary_stl_valid_and_watertight(path: &Path) {
         let bytes = fs::read(path).unwrap();
         assert!(bytes.len() >= 84);
         let tri_count = u32::from_le_bytes(bytes[80..84].try_into().unwrap()) as usize;
@@ -1115,14 +382,63 @@ mod tests {
         }
     }
 
-    #[test]
-    fn binary_stl_is_watertight_and_exact_millimeter_scale_across_all_modes_and_holders() {
-        let dir = tempdir().unwrap();
+    fn binary_stl_bounds(path: &Path) -> (usize, [f32; 3], [f32; 3]) {
+        let bytes = fs::read(path).unwrap();
+        assert!(bytes.len() >= 84);
+        let count = u32::from_le_bytes(bytes[80..84].try_into().unwrap()) as usize;
+        assert!(count > 0);
+        assert_eq!(bytes.len(), 84 + 50 * count);
+        let mut min = [f32::INFINITY; 3];
+        let mut max = [f32::NEG_INFINITY; 3];
+        for triangle in 0..count {
+            let start = 84 + triangle * 50 + 12;
+            for vertex in 0..3 {
+                for axis in 0..3 {
+                    let offset = start + vertex * 12 + axis * 4;
+                    let value = f32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
+                    assert!(value.is_finite());
+                    min[axis] = min[axis].min(value);
+                    max[axis] = max[axis].max(value);
+                }
+            }
+        }
+        (count, min, max)
+    }
 
+    fn horizontal_face_covers(bytes: &[u8], x: f32, y: f32, z: Option<f32>) -> bool {
+        let count = u32::from_le_bytes(bytes[80..84].try_into().unwrap()) as usize;
+        (0..count).any(|triangle| {
+            let start = 84 + triangle * 50 + 12;
+            let vertices: [[f32; 3]; 3] = std::array::from_fn(|vertex| {
+                std::array::from_fn(|axis| {
+                    let offset = start + vertex * 12 + axis * 4;
+                    f32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
+                })
+            });
+            if vertices.iter().any(|v| (v[2] - vertices[0][2]).abs() > 0.0001)
+                || z.is_some_and(|z| (vertices[0][2] - z).abs() > 0.0001)
+            {
+                return false;
+            }
+            let cross = |a: [f32; 3], b: [f32; 3]| {
+                (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])
+            };
+            let c = [cross(vertices[0], vertices[1]), cross(vertices[1], vertices[2]), cross(vertices[2], vertices[0])];
+            c.iter().all(|v| *v >= -1e-5) || c.iter().all(|v| *v <= 1e-5)
+        })
+    }
+
+    fn bottom_face_covers(bytes: &[u8], x: f32, y: f32) -> bool {
+        horizontal_face_covers(bytes, x, y, Some(0.0))
+    }
+
+    #[test]
+    fn full_case_exports_three_source_based_stl_parts_for_each_holder() {
+        let dir = tempdir().unwrap();
         let cases = [
-            (BoxArtTemplate::BlurayCase, 135.0_f32, 171.0_f32, 7.0_f32),
-            (BoxArtTemplate::DvdCase, 135.0_f32, 190.0_f32, 7.0_f32),
-            (BoxArtTemplate::CdJewel, 142.0_f32, 125.0_f32, 6.4_f32),
+            (BoxArtTemplate::CdJewel, 142.0_f32, 125.0_f32, 10.0_f32),
+            (BoxArtTemplate::DvdCase, 135.0_f32, 190.0_f32, 14.0_f32),
+            (BoxArtTemplate::BlurayCase, 135.0_f32, 170.0_f32, 12.0_f32),
         ];
         let holders = [
             MediaHolderKind::OpticalDisc,
@@ -1130,246 +446,92 @@ mod tests {
             MediaHolderKind::FullSd,
             MediaHolderKind::ModularUsb,
         ];
-
-        for (tpl, exp_w, exp_h, exp_d) in cases {
+        for (template, expected_width, expected_height, expected_depth) in cases {
             for holder in holders {
-                // Mode A: Snap-In Adapter
-                let mut d_a = sample_design(tpl, holder);
-                if holder == MediaHolderKind::ModularUsb {
-                    d_a.usb_cradle = UsbCradleSpec {
-                        connector: UsbConnectorKind::UsbC,
-                        body_width_mm: 24.0,
-                        body_thickness_mm: 10.0,
-                        body_length_mm: 60.0,
-                    };
-                }
-                let out_a = dir.path().join(format!("{tpl:?}_{holder:?}_adapter.stl"));
-                let res_a = export_case_stl(&d_a, StlExportMode::SnapInAdapter, &out_a).unwrap();
-                assert!((res_a.min_z_mm).abs() < 0.001);
-                assert_binary_stl_valid_and_watertight(&out_a);
-                if holder == MediaHolderKind::ModularUsb {
-                    assert!(res_a.bbox_width_mm >= 24.0 + 14.0 - 0.1);
-                    assert!(res_a.bbox_depth_mm >= 60.0 + 7.5 + 14.0);
-                }
-
-                if holder == MediaHolderKind::MicroSd && tpl == BoxArtTemplate::BlurayCase {
-                    let mut d_dual = d_a.clone();
-                    d_dual.micro_sd_backup_slot = true;
-                    let out_dual = dir.path().join("BlurayCase_MicroSd_dual_adapter.stl");
-                    export_case_stl(&d_dual, StlExportMode::SnapInAdapter, &out_dual).unwrap();
-                    assert_binary_stl_valid_and_watertight(&out_dual);
-                }
-
-                // Mode B: Full Printable Case
-                let out_b = dir.path().join(format!("{tpl:?}_{holder:?}_full.stl"));
-                let res_b =
-                    export_case_stl(&d_a, StlExportMode::FullPrintableCase, &out_b).unwrap();
-                assert!((res_b.min_z_mm).abs() < 0.001);
-                assert!(res_b.bbox_width_mm >= exp_w && res_b.bbox_width_mm < 220.0);
-                assert!((res_b.bbox_depth_mm - exp_h).abs() < 0.05);
-                assert!(res_b.bbox_height_mm >= exp_d - 0.05);
-                for path in &res_b.output_stl_paths {
-                    assert_binary_stl_valid_and_watertight(path);
-                }
-                assert!(res_b.output_3mf_path.as_ref().unwrap().exists());
-            }
-        }
-    }
-
-    #[test]
-    fn printable_case_parts_are_connected_and_fit_print_volume() {
-        use crate::print_studio::case_geometry::build_printable_case;
-        for template in [
-            BoxArtTemplate::BlurayCase,
-            BoxArtTemplate::DvdCase,
-            BoxArtTemplate::CdJewel,
-        ] {
-            for holder in [
-                MediaHolderKind::OpticalDisc,
-                MediaHolderKind::MicroSd,
-                MediaHolderKind::FullSd,
-                MediaHolderKind::ModularUsb,
-            ] {
                 let mut design = sample_design(template, holder);
-                design.micro_sd_backup_slot = true;
-                design.usb_cradle.body_thickness_mm = 15.0;
-                let model = build_printable_case(&design).unwrap();
-                assert_eq!(model.parts.len(), if template == BoxArtTemplate::CdJewel { 3 } else { 2 });
-                let to_solid = |part: &crate::print_studio::case_geometry::PrintableCasePart| {
-                    let vertices: Vec<f32> = part.vertices_mm.iter().flatten().copied().collect();
-                    let triangles: Vec<u32> = part.triangles.iter().flatten().copied().collect();
-                    manifold_csg::Manifold::from_mesh_f32(&vertices, 3, &triangles).unwrap()
+                design.micro_sd_backup_slot = holder == MediaHolderKind::MicroSd;
+                design.usb_cradle = UsbCradleSpec {
+                    connector: UsbConnectorKind::UsbC,
+                    body_width_mm: 24.0,
+                    body_thickness_mm: 4.0,
+                    body_length_mm: 60.0,
                 };
-                let base = to_solid(&model.parts[0]);
-                let spec = physical_case_spec(template).unwrap();
-                let lid = to_solid(&model.parts[1]).rotate(0.0, 180.0, 0.0).translate(
-                    spec.outer_width_mm as f64,
-                    0.0,
-                    model.outer_depth_mm as f64,
+                let result = export_case_stl(
+                    &design,
+                    StlExportMode::FullPrintableCase,
+                    &dir.path().join(format!("{template:?}_{holder:?}.stl")),
+                )
+                .unwrap();
+                assert_eq!(result.output_stl_paths.len(), 3);
+                assert!(result.output_stl_paths[0].ends_with(format!("{template:?}_{holder:?}.stl")));
+                assert!(result.output_stl_paths[1].ends_with(format!("{template:?}_{holder:?}_lid.stl")));
+                assert!(result.output_stl_paths[2].ends_with(format!("{template:?}_{holder:?}_holder.stl")));
+                assert_eq!(result.outer_depth_mm, Some(expected_depth));
+                assert!((result.bbox_width_mm - expected_width).abs() < 0.01);
+                assert!((result.bbox_depth_mm - expected_height).abs() < 0.01);
+                assert!(result.triangle_count < 2_000, "fixed center hub must be removed from the supplied body");
+                for path in &result.output_stl_paths {
+                    let (_, min, _) = binary_stl_bounds(path);
+                    assert!(min[2].abs() < 0.001, "{} must rest on the print bed", path.display());
+                }
+                assert_binary_stl_valid_and_watertight(&result.output_stl_paths[2]);
+                let holder_bytes = fs::read(&result.output_stl_paths[2]).unwrap();
+                let adapter_path = dir.path().join(format!("{template:?}_{holder:?}_adapter.stl"));
+                export_case_stl(&design, StlExportMode::SnapInAdapter, &adapter_path).unwrap();
+                let adapter_bytes = fs::read(adapter_path).unwrap();
+                assert_eq!(
+                    &adapter_bytes[80..],
+                    &holder_bytes[80..],
+                    "{template:?} {holder:?}"
                 );
-                let tray = if template == BoxArtTemplate::CdJewel {
-                    let part = &model.parts[2];
-                    let t = part.assembly_transform;
-                    let tray = to_solid(part).translate(t[12] as f64, t[13] as f64, t[14] as f64);
-                    assert!(base.intersection(&tray).volume() < 0.01);
-                    assert!(lid.intersection(&tray).volume() < 0.01);
-                    Some(tray)
-                } else { None };
-                let collision = base.intersection(&lid).volume();
-                assert!(
-                    collision < 0.01,
-                    "{template:?} {holder:?} closed collision: {collision} mm3"
-                );
-                let latch_regions: Vec<_> = [0.3, 0.7]
-                    .into_iter()
-                    .map(|fraction| {
-                        manifold_csg::Manifold::cube(2.5, 5.0, 5.5, false).translate(
-                            spec.outer_width_mm as f64 - 2.5,
-                            spec.outer_height_mm as f64 * fraction - 2.5,
-                            model.outer_depth_mm as f64 - spec.front_depth_mm as f64 - 4.5,
-                        )
-                    })
-                    .collect();
-                let latches = manifold_csg::Manifold::batch_union(&latch_regions);
-                for step in 1..=120 {
-                    let angle = f64::from(step);
-                    let origin = model.hinge_origin_mm;
-                    let moving_lid = lid
-                        .translate(-(origin[0] as f64), 0.0, -(origin[2] as f64))
-                        .rotate(0.0, -angle, 0.0)
-                        .translate(origin[0] as f64, 0.0, origin[2] as f64);
-                    let overlap = base.intersection(&moving_lid);
-                    let collision = overlap.difference(&latches).volume();
-                    assert!(
-                        collision < 0.05,
-                        "{template:?} {holder:?} collision outside latch at {angle} degrees: {collision} mm3, {:?}",
-                        overlap.bounding_box()
-                    );
-                    assert!(
-                        overlap.volume() < 1.0,
-                        "{template:?} {holder:?} excessive latch interference at {angle} degrees"
-                    );
-                    if let Some(tray) = &tray {
-                        assert!(tray.intersection(&moving_lid).volume() < 0.05,
-                            "{template:?} {holder:?} tray/lid collision at {angle} degrees");
+                for x in [-3.3, 0.0, 3.3] {
+                    for y in [-7.5, 0.0, 7.5] {
+                        assert!(!bottom_face_covers(&holder_bytes, x, y), "{template:?} {holder:?}: blocked channel at ({x}, {y})");
                     }
                 }
-                if holder == MediaHolderKind::ModularUsb {
-                    assert!(model.outer_depth_mm > 15.0);
-                }
-
-                for part in model.parts {
-                    assert!(!part.vertices_mm.is_empty());
-                    assert!(!part.triangles.is_empty());
-                }
+                let (_, lid_min, lid_max) = binary_stl_bounds(&result.output_stl_paths[1]);
+                assert!((lid_max[0] - lid_min[0] - expected_width).abs() < 0.01);
+                assert!((lid_max[1] - lid_min[1] - expected_height).abs() < 0.01);
+                assert!(!result.output_stl_path.with_extension("3mf").exists());
             }
         }
     }
 
     #[test]
-    fn cd_lid_retains_a_thin_standard_booklet() {
-        let design = sample_design(BoxArtTemplate::CdJewel, MediaHolderKind::OpticalDisc);
-        let model = crate::print_studio::case_geometry::build_printable_case(&design).unwrap();
-        let lid = &model.parts[1];
-        let vertices: Vec<f32> = lid.vertices_mm.iter().flatten().copied().collect();
-        let triangles: Vec<u32> = lid.triangles.iter().flatten().copied().collect();
-        let case_width = physical_case_spec(design.template).unwrap().outer_width_mm as f64;
-        let lid = manifold_csg::Manifold::from_mesh_f32(&vertices, 3, &triangles)
-            .unwrap()
-            .rotate(0.0, 180.0, 0.0)
-            .translate(case_width, 0.0, model.outer_depth_mm as f64);
-        let booklet = manifold_csg::Manifold::cube(120.0, 120.0, 0.8, false).translate(
-            (case_width - 120.0) / 2.0,
-            (125.0 - 120.0) / 2.0,
-            model.outer_depth_mm as f64 - 1.8 - 0.8,
-        );
-        assert!(lid.intersection(&booklet).volume() < 0.01);
-        assert!(lid.intersection(&booklet.translate(0.0, 0.0, -0.3)).volume() > 0.5);
-    }
-
-    #[test]
-    fn cd_rear_tray_card_and_folded_spines_fit_under_tray() {
-        let design = sample_design(BoxArtTemplate::CdJewel, MediaHolderKind::OpticalDisc);
-        let model = crate::print_studio::case_geometry::build_printable_case(&design).unwrap();
-        let solid = |index: usize| {
-            let p = &model.parts[index];
-            let vertices: Vec<f32> = p.vertices_mm.iter().flatten().copied().collect();
-            let triangles: Vec<u32> = p.triangles.iter().flatten().copied().collect();
-            manifold_csg::Manifold::from_mesh_f32(&vertices, 3, &triangles).unwrap()
-        };
-        let body = solid(0);
-        let lid = solid(1).rotate(0.0, 180.0, 0.0).translate(142.0, 0.0, model.outer_depth_mm as f64);
-        let t = model.parts[2].assembly_transform;
-        let tray = solid(2).translate(t[12] as f64, t[13] as f64, t[14] as f64);
-        assert!(body.intersection(&tray.translate(0.0, 0.0, 0.2)).volume() > 0.1);
-        let layout = crate::print_studio::physical_specs::cd_jewel_layout_spec();
-        let spine = physical_case_spec(design.template).unwrap().spine_width_mm as f64;
-        let width = layout.tray_width_mm as f64 - 2.0 * spine;
-        let length = layout.tray_height_mm as f64;
-        let x = (142.0 - width) / 2.0;
-        let y = (125.0 - length) / 2.0;
-        let sheet = manifold_csg::Manifold::cube(width, length, 0.2, false).translate(x, y, 1.8);
-        let left = manifold_csg::Manifold::cube(0.2, length, spine, false).translate(x - 0.2, y, 1.8);
-        let right = manifold_csg::Manifold::cube(0.2, length, spine, false).translate(x + width, y, 1.8);
-        for paper in [sheet, left, right] {
-            assert!(body.intersection(&paper).volume() < 0.01);
-            assert!(lid.intersection(&paper).volume() < 0.01);
-            assert!(tray.intersection(&paper).volume() < 0.01);
-        }
-    }
-
-    #[test]
-    fn case_3mf_preserves_parts_and_stl_triangles() {
-        let design = sample_design(BoxArtTemplate::DvdCase, MediaHolderKind::OpticalDisc);
+    fn usb_holder_stl_uses_the_requested_dimensions() {
         let dir = tempdir().unwrap();
-        let result = export_case_stl(
+        let mut design = sample_design(BoxArtTemplate::DvdCase, MediaHolderKind::ModularUsb);
+        design.usb_cradle = UsbCradleSpec {
+            connector: UsbConnectorKind::UsbA,
+            body_width_mm: 18.0,
+            body_thickness_mm: 7.0,
+            body_length_mm: 40.0,
+        };
+        let first = export_case_stl(
             &design,
             StlExportMode::FullPrintableCase,
-            &dir.path().join("case.stl"),
+            &dir.path().join("usb-small.stl"),
         )
         .unwrap();
-        let archive = std::fs::read(result.output_3mf_path.unwrap()).unwrap();
-        let model = lib3mf::Model::from_reader(std::io::Cursor::new(archive)).unwrap();
-        assert_eq!(model.unit, "millimeter");
-        assert_eq!(model.resources.objects.len(), 2);
-        assert_eq!(model.build.items.len(), 2);
-        for (index, object) in model.resources.objects.iter().enumerate() {
-            assert_eq!(object.name.as_deref(), Some(["body", "lid"][index]));
-            assert_eq!(model.build.items[index].objectid, object.id);
-            let mesh = object.mesh.as_ref().unwrap();
-            let stl = std::fs::read(&result.output_stl_paths[index]).unwrap();
-            assert_eq!(
-                mesh.triangles.len(),
-                u32::from_le_bytes(stl[80..84].try_into().unwrap()) as usize
-            );
-            for (i, triangle) in mesh.triangles.iter().enumerate() {
-                for (j, vertex) in [triangle.v1, triangle.v2, triangle.v3].iter().enumerate() {
-                    let point = &mesh.vertices[*vertex];
-                    for (axis, coordinate) in [point.x, point.y, point.z].iter().enumerate() {
-                        let offset = 84 + 50 * i + 12 + 12 * j + 4 * axis;
-                        let stl_value =
-                            f32::from_le_bytes(stl[offset..offset + 4].try_into().unwrap());
-                        assert!((stl_value as f64 - coordinate).abs() < 0.0001);
-                    }
-                }
-            }
-        }
+        design.usb_cradle.body_width_mm = 30.0;
+        design.usb_cradle.body_thickness_mm = 8.5;
+        design.usb_cradle.body_length_mm = 70.0;
+        let second = export_case_stl(
+            &design,
+            StlExportMode::FullPrintableCase,
+            &dir.path().join("usb-large.stl"),
+        )
+        .unwrap();
+        let small = fs::read(&first.output_stl_paths[2]).unwrap();
+        let large = fs::read(&second.output_stl_paths[2]).unwrap();
+        assert_ne!(small, large);
+        let (_, small_min, small_max) = binary_stl_bounds(&first.output_stl_paths[2]);
+        let (_, large_min, large_max) = binary_stl_bounds(&second.output_stl_paths[2]);
+        assert!(large_max[1] - large_min[1] > small_max[1] - small_min[1]);
     }
 
     #[test]
-    fn cd_3mf_includes_the_separate_tray() {
-        let design = sample_design(BoxArtTemplate::CdJewel, MediaHolderKind::OpticalDisc);
-        let dir = tempdir().unwrap();
-        let result = export_case_stl(&design, StlExportMode::FullPrintableCase, &dir.path().join("case.stl")).unwrap();
-        assert_eq!(result.output_stl_paths.len(), 3);
-        assert!(result.output_stl_paths[2].ends_with("case_tray.stl"));
-        let model = lib3mf::Model::from_reader(std::io::Cursor::new(fs::read(result.output_3mf_path.unwrap()).unwrap())).unwrap();
-        assert_eq!(model.build.items.len(), 3);
-        assert_eq!(model.resources.objects.iter().map(|o| o.name.as_deref().unwrap()).collect::<Vec<_>>(), ["body", "lid", "tray"]);
-    }
-
-    #[test]
-    fn case_export_rejects_stl_path_that_aliases_3mf() {
+    fn full_case_export_requires_an_stl_output_path() {
         let design = sample_design(BoxArtTemplate::DvdCase, MediaHolderKind::OpticalDisc);
         let dir = tempdir().unwrap();
         let path = dir.path().join("case.3MF");
@@ -1378,107 +540,120 @@ mod tests {
     }
 
     #[test]
-    fn case_media_volumes_fit_at_supported_usb_extremes() {
-        use crate::print_studio::case_geometry::build_printable_case;
-        use manifold_csg::Manifold;
-        for template in [
-            BoxArtTemplate::BlurayCase,
-            BoxArtTemplate::DvdCase,
-            BoxArtTemplate::CdJewel,
+    fn usb_holder_rejects_dimensions_that_exceed_the_supplied_case_depth() {
+        let mut design = sample_design(BoxArtTemplate::CdJewel, MediaHolderKind::ModularUsb);
+        design.usb_cradle.body_thickness_mm = 8.0;
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("too-thick-usb.stl");
+        let error = export_case_stl(&design, StlExportMode::FullPrintableCase, &path).unwrap_err();
+        assert!(error.to_string().contains("exceeds this supplied case's usable depth"));
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn bluray_accepts_eight_mm_usb_on_case_floor() {
+        let mut design = sample_design(BoxArtTemplate::BlurayCase, MediaHolderKind::ModularUsb);
+        design.usb_cradle.body_width_mm = 18.0;
+        design.usb_cradle.body_thickness_mm = 8.0;
+        design.usb_cradle.body_length_mm = 45.0;
+        let dir = tempdir().unwrap();
+        let result = export_case_stl(
+            &design,
+            StlExportMode::FullPrintableCase,
+            &dir.path().join("bluray-usb.stl"),
+        ).unwrap();
+        assert_eq!(result.output_stl_paths.len(), 3);
+        let (_, min, max) = binary_stl_bounds(&result.output_stl_paths[2]);
+        assert_binary_stl_valid_and_watertight(&result.output_stl_paths[2]);
+        assert_eq!(min[2], 0.0);
+        assert!((max[2] - 8.4).abs() < 0.001);
+    }
+
+    #[test]
+    fn full_case_usb_thickness_limits_include_four_tenths_lid_clearance() {
+        let dir = tempdir().unwrap();
+        for (template, limit) in [
+            (BoxArtTemplate::CdJewel, 6.8),
+            (BoxArtTemplate::BlurayCase, 8.8),
+            (BoxArtTemplate::DvdCase, 10.8),
         ] {
-            let spec = physical_case_spec(template).unwrap();
-            let (cx, cy) = (
-                spec.outer_width_mm as f64 / 2.0,
-                spec.outer_height_mm as f64 / 2.0,
-            );
-            for holder in [
-                MediaHolderKind::OpticalDisc,
-                MediaHolderKind::MicroSd,
-                MediaHolderKind::FullSd,
-                MediaHolderKind::ModularUsb,
-            ] {
-                for usb_thickness in [4.0, 15.0] {
-                    for connector in [UsbConnectorKind::UsbA, UsbConnectorKind::UsbC] {
-                        let mut design = sample_design(template, holder);
-                        design.micro_sd_backup_slot = true;
-                        design.usb_cradle = UsbCradleSpec {
-                            connector,
-                            body_width_mm: 30.0,
-                            body_length_mm: 75.0,
-                            body_thickness_mm: usb_thickness,
-                        };
-                        let case = build_printable_case(&design).unwrap();
-                        let solid = |index: usize| {
-                            let p = &case.parts[index];
-                            Manifold::from_mesh_f32(
-                                &p.vertices_mm.iter().flatten().copied().collect::<Vec<_>>(),
-                                3,
-                                &p.triangles.iter().flatten().copied().collect::<Vec<_>>(),
-                            )
-                            .unwrap()
-                        };
-                        let body = solid(0);
-                        let lid = solid(1).rotate(0.0, 180.0, 0.0).translate(
-                            spec.outer_width_mm as f64,
-                            0.0,
-                            case.outer_depth_mm as f64,
-                        );
-                        let tray = if template == BoxArtTemplate::CdJewel {
-                            let t = case.parts[2].assembly_transform;
-                            Some(solid(2).translate(t[12] as f64, t[13] as f64, t[14] as f64))
-                        } else { None };
-                        let floor = if tray.is_some() { 3.4 } else { 1.8 };
-                        let media: Vec<Manifold> = match holder {
-                            MediaHolderKind::OpticalDisc => {
-                                vec![Manifold::cylinder(1.2, 60.0, 60.0, 96, false)
-                                    .difference(
-                                        &Manifold::cylinder(1.4, 7.5, 7.5, 96, false)
-                                            .translate(0.0, 0.0, -0.1),
-                                    )
-                                    .translate(cx, cy, floor + 0.6)]
-                            }
-                            MediaHolderKind::MicroSd => [-9.5, 9.5]
-                                .iter()
-                                .map(|dx| {
-                                    Manifold::cube(11.0, 15.0, 1.0, false).translate(
-                                        cx + dx - 5.5,
-                                        cy - 7.5,
-                                        floor,
-                                    )
-                                })
-                                .collect(),
-                            MediaHolderKind::FullSd => vec![Manifold::cube(24.0, 32.0, 2.1, false)
-                                .translate(cx - 12.0, cy - 16.0, floor)],
-                            MediaHolderKind::ModularUsb => {
-                                let (cw, ct, cl) = match connector {
-                                    UsbConnectorKind::UsbA => (12.0, 4.5, 12.0),
-                                    UsbConnectorKind::UsbC => (8.4, 2.6, 7.5),
-                                };
-                                let thickness = usb_thickness as f64;
-                                let lift = ((ct - thickness) / 2.0_f64).max(0.0);
-                                vec![
-                                    Manifold::cube(30.0, 75.0, thickness, false).translate(
-                                        cx - 15.0,
-                                        cy - 37.5,
-                                        floor + lift,
-                                    ),
-                                    Manifold::cube(cw, cl, ct, false).translate(
-                                        cx - cw / 2.0,
-                                        cy - 37.5 - cl,
-                                        floor + lift + (thickness - ct) / 2.0,
-                                    ),
-                                ]
-                            }
-                        };
-                        for item in media {
-                            let body_overlap = body.intersection(&item).volume();
-                            let lid_overlap = lid.intersection(&item).volume();
-                            let tray_overlap = tray.as_ref().map_or(0.0, |tray| tray.intersection(&item).volume());
-                            assert!(body_overlap < 0.01 && lid_overlap < 0.01 && tray_overlap < 0.01, "{template:?} {holder:?} {connector:?} {usb_thickness}: body={body_overlap}, lid={lid_overlap}, tray={tray_overlap}");
+            for connector in [UsbConnectorKind::UsbA, UsbConnectorKind::UsbC] {
+                let mut design = sample_design(template, MediaHolderKind::ModularUsb);
+                design.usb_cradle = UsbCradleSpec {
+                    connector, body_width_mm: 30.0, body_length_mm: 75.0,
+                    body_thickness_mm: limit,
+                };
+                for mode in [StlExportMode::FullPrintableCase, StlExportMode::SnapInAdapter] {
+                    let path = dir
+                        .path()
+                        .join(format!("{template:?}_{connector:?}_{mode:?}.stl"));
+                    design.usb_cradle.body_thickness_mm = limit;
+                    let result = export_case_stl(&design, mode, &path).unwrap();
+                    let holder_path = result.output_stl_paths.last().unwrap();
+                    assert_binary_stl_valid_and_watertight(holder_path);
+                    let (_, _, max) = binary_stl_bounds(holder_path);
+                    assert!((max[2] - (limit + 0.4)).abs() < 0.001);
+                    let bytes = fs::read(holder_path).unwrap();
+                    let slot_center_x = 5.3 + (design.usb_cradle.body_width_mm + 0.6) * 0.5;
+                    assert!(horizontal_face_covers(&bytes, 4.5, 0.0, None));
+                    for x in [6.8, slot_center_x, 5.3 + design.usb_cradle.body_width_mm - 0.9] {
+                        for y in [-15.0, 0.0, 15.0] {
+                            assert!(
+                                !horizontal_face_covers(&bytes, x, y, None),
+                                "{template:?} {connector:?} {mode:?}: USB slot has a floor at ({x}, {y})"
+                            );
                         }
                     }
+                    design.usb_cradle.body_thickness_mm = limit + 0.1;
+                    let rejected = dir.path().join(format!(
+                        "rejected_{template:?}_{connector:?}_{mode:?}.stl"
+                    ));
+                    let error = export_case_stl(&design, mode, &rejected).unwrap_err();
+                    assert!(error.to_string().contains("exceeds this supplied case's usable depth"));
+                    assert!(!rejected.exists());
                 }
             }
         }
     }
+
+    #[test]
+    fn snap_in_adapter_remains_a_watertight_stl() {
+        let dir = tempdir().unwrap();
+        for holder in [
+            MediaHolderKind::OpticalDisc,
+            MediaHolderKind::FullSd,
+            MediaHolderKind::MicroSd,
+            MediaHolderKind::ModularUsb,
+        ] {
+            for backup in [false, true] {
+                if backup && holder != MediaHolderKind::MicroSd {
+                    continue;
+                }
+                let mut design = sample_design(BoxArtTemplate::BlurayCase, holder);
+                design.micro_sd_backup_slot = backup;
+                let path = dir.path().join(format!("{holder:?}_{backup}.stl"));
+                let result = export_case_stl(&design, StlExportMode::SnapInAdapter, &path).unwrap();
+                assert!(result.min_z_mm.abs() < 0.001);
+                assert_binary_stl_valid_and_watertight(&path);
+                let bytes = fs::read(&path).unwrap();
+                for x in [-3.3, 0.0, 3.3] {
+                    for y in [-7.5, 0.0, 7.5] {
+                        assert!(
+                            !bottom_face_covers(&bytes, x, y),
+                            "{holder:?}: blocked channel at ({x}, {y})"
+                        );
+                    }
+                }
+                if holder == MediaHolderKind::ModularUsb {
+                    let slot_center_x =
+                        5.3 + (design.usb_cradle.clamped().body_width_mm + 0.6) * 0.5;
+                    assert!(
+                        !horizontal_face_covers(&bytes, slot_center_x, 0.0, None),
+                        "USB slot has a floor"
+                    );
+                }
+            }
+        }
+    }
+
 }

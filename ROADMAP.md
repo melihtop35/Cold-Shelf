@@ -231,7 +231,7 @@
   - [x] Support `optical_disc` (`14.7 mm` spring-flex rosette), `micro_sd` (`11.5 × 15.4 × 1.5 mm` + optional backup slot), `full_sd` (`24.6 × 32.6 × 2.6 mm` + corner chamfer), and `modular_usb` (`USB-A`/`USB-C` dock + live `12..30 × 4..15 × 18..75 mm` parametric cradle) across SQLite `print_designs`, 2D/PDF papercraft, 3D viewer, and STL export.
 - [x] **2.14.D Fixed 3D Snapshot & Lighting Presets + Watertight 1:1 Binary STL Export (`stl.rs`, `lightingPresets.ts`, `BoxArt3DViewer.tsx`):**
   - [x] Wire `Studio` (`6500K`), `Warm Shelf` (`3000K`), and `Cold Vault` (`8500K`) presets across ambient, hemisphere, key, fill, rim, counter-rim, environment, exposure, and stage backdrop; fix high-res opaque PNG snapshot capture saving to `Documents/ColdShelf/PrintStudio/Snapshots/` via `save_studio_snapshot_png_cmd` with **Open Image** / **Show in Folder**.
-  - [x] Implement Z-sliced 2-manifold binary STL exporter (`export_case_stl` / `export_case_stl_cmd`) supporting **Snap-In Media Adapter** and **Full Printable Case + Tray** saved to `Documents/ColdShelf/PrintStudio/Models3D/` with bounding-box & triangle telemetry.
+  - [x] Implement Z-sliced binary STL exporter (`export_case_stl` / `export_case_stl_cmd`) for the **Snap-In Media Adapter** and three-part supplied case STL sets with modular media holders.
 - [x] **2.14.E Verification Gates (NO-COMMIT Working Tree):**
   - [x] Pass watertightness/exact-mm STL tests, tri-fold clearance math tests, `ipc_contract` TypeScript sync, `cargo test --workspace -j 1`, `cargo clippy --workspace --all-targets -- -D warnings`, `npm run typecheck`, `npm test`, and `npm run build`.
 

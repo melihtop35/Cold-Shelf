@@ -220,7 +220,7 @@ Each store adapter implements:
 | **2.12** | `get_grouped_library_cmd` | *(none)* | `GroupedGameEntry[]` | Groups `UnifiedGameEntry` items via multi-tier Duplicate Hider & configured store priority order. |
 | **2.12** | `unmerge_duplicate_copy_cmd` / `reset_dedup_exclusions_cmd` / `list_dedup_exclusions_cmd` | `{ gameKey }` / *(none)* | `string[]` / `number` / `string[]` | Persists or clears user "Split Duplicate" overrides in SQLite `dedup_exclusions`. |
 | **2.14** | `save_studio_snapshot_png_cmd` | `{ fileName, pngBase64, outputDir? }` | `StudioSnapshotResult` | Saves high-resolution 3D viewer PNG snapshots directly to `Documents/ColdShelf/PrintStudio/Snapshots/`. |
-| **2.14** | `export_case_stl_cmd` | `StlExportRequest` | `StlExportResult` | Exports watertight 1:1 millimeter Z-up binary STL (`snap_in_adapter` or `full_printable_case`) to `Documents/ColdShelf/PrintStudio/Models3D/`. |
+| **2.14** | `export_case_stl_cmd` | `StlExportRequest` | `StlExportResult` | Exports 1:1 millimeter Z-up STL; full case mode uses supplied body/lid assets plus a selected modular holder. |
 | **2.15** | `build_box_art_scene_cmd` | `{ design, includePrintMarks, options? }` | `BoxArtScene` | Runs the Single-Source Vector Scene IR builder in-memory (zero disk writes) for 2D SVG and 3D texture rasterization. |
 | **2.15** | `get_physical_specs_cmd` | *(none)* | `PhysicalSpecsCatalog` | Exposes the authoritative millimeter geometry catalog (`physical_specs.rs`). |
 | **2.15** | `open_external_url_cmd` | `{ url }` | `void` | Validates HTTPS scheme/host and opens official external attribution links (e.g. `https://meganss.com.tr`) in the OS browser. |

@@ -2,7 +2,6 @@
 
 pub mod model;
 pub mod case_geometry;
-mod case_3mf;
 pub mod palette;
 pub mod pdf;
 pub mod physical_specs;

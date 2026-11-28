@@ -635,6 +635,8 @@
         "top": "Top",
         "center": "Centered"
       },
+      "usbThicknessLimit": "USB thickness for this case is limited to {{max}} mm. Adjust the saved value.",
+      "usbThicknessApplyLimit": "Apply maximum",
       "fields": {
         "title": "Title",
         "subtitle": "Subtitle / Edition",
@@ -740,7 +742,7 @@
         },
         "previewHint": {
           "art": "Cover artwork is printed separately on paper; STL files contain no colors or images.",
-          "print": "Showing the actual STL parts. Print parts on separate plates when necessary."
+          "print": "Showing the print layout: the body, lid and selected modular holder are separate STL parts."
         },
         "angles": {
           "hero": "Hero Angle",
@@ -773,17 +775,17 @@
         "orbitHint": "Drag to orbit · Scroll to zoom · Right-drag to pan"
       },
       "stl": {
-        "sectionTitle": "1:1 mm 3D Print (STL / 3MF)",
+        "sectionTitle": "1:1 mm 3D Print (STL)",
         "modes": {
           "snap_in_adapter": "Snap-In Media Adapter",
-          "full_printable_case": "Full Printable Case + Tray"
+          "full_printable_case": "Full Printable Case + Modular Holder"
         },
         "exportButton": "Export 1:1 STL",
         "telemetry": "Bounding Box: {{w}} × {{d}} × {{h}} mm · Triangles: {{tris}}",
         "exportedTo": "Exported 1:1 STL: {{path}}",
-        "partsSaved": "STL parts and 3MF saved: {{paths}}. Move 3MF objects to separate plates in the slicer if needed. Case depth: {{depth}} mm.",
-        "printGuide": "Place parts separately on a 220 × 220 mm bed. Snap the lid clips onto the body axles and press the latch tongues into their slots. PETG is recommended; PLA snaps can be more brittle. Test with a sample print first; supports may be needed. The standard paper spine must be adapted separately for thicker cases.",
-        "cdInsertGuide": "The CD lid accepts a 120 × 120 mm booklet up to 0.8 mm thick. Print the 150 × 118 mm rear card on paper up to 0.2 mm thick, fold its spines, place it in the body and snap the tray over it. The card is not visible through opaque plastic."
+        "partsSaved": "Three STL parts saved: {{paths}}. Slice the body, lid and selected modular holder separately. Closed case depth: {{depth}} mm.",
+        "printGuide": "The body, lid and selected media holder are three separate STL files; place each flat on the build plate and slice them separately. Press the holder into the common snap-fit rail inside the body. The supplied assembly guide recommends support only at the hinge-pin tips. Use PETG or PLA+ and check fit with a test print first. Printing and latch durability have not been physically validated here.",
+        "cdInsertGuide": "The CD case uses the supplied model's nominal 142 × 125 × 10 mm dimensions. The fixed disc hub is replaced with a common receiver for interchangeable media holders; the body, lid and selected holder are printed as separate STL files."
       },
       "savedEmpty": "No saved print designs yet. Export or save a box art design to see it here.",
       "designSavedOk": "Design saved to Print Studio catalog.",

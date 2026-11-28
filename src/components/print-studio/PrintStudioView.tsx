@@ -542,9 +542,9 @@ export function PrintStudioView({
       });
       setLastStlExport(result);
       setStatusMessage(
-        result.output3mfPath
+        result.outputStlPaths.length > 1
           ? t("views.print.stl.partsSaved", {
-              paths: [...result.outputStlPaths, result.output3mfPath].join(", "),
+              paths: result.outputStlPaths.join(", "),
               depth: result.outerDepthMm?.toFixed(1),
             })
           : t("views.print.stl.exportedTo", { path: result.outputStlPath }),

@@ -205,11 +205,11 @@ export type BoxArtExportResult = { designId: string, outputPdfPath: string, temp
 
 export type StlExportRequest = { design: BoxArtDesign, mode: StlExportMode, outputStlPath: string | null, outputDir: string | null, };
 
-export type StlExportResult = { outputStlPath: string, outputStlPaths: Array<string>, output3mfPath: string | null, outerDepthMm: number | null, template: BoxArtTemplate, mode: StlExportMode, mediaHolder: MediaHolderKind, triangleCount: number, bytesWritten: number, bboxWidthMm: number, bboxDepthMm: number, bboxHeightMm: number, minZMm: number, };
+export type StlExportResult = { outputStlPath: string, outputStlPaths: Array<string>, outerDepthMm: number | null, template: BoxArtTemplate, mode: StlExportMode, mediaHolder: MediaHolderKind, triangleCount: number, bytesWritten: number, bboxWidthMm: number, bboxDepthMm: number, bboxHeightMm: number, minZMm: number, };
 
 export type PrintableCasePart = { name: string, verticesMm: Array<[number, number, number]>, triangles: Array<[number, number, number]>, assemblyTransform: [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number], };
 
-export type PrintableCase = { parts: Array<PrintableCasePart>, outerDepthMm: number, hingeOriginMm: [number, number, number], };
+export type PrintableCase = { parts: Array<PrintableCasePart>, printParts: Array<PrintableCasePart>, outerWidthMm: number, outerHeightMm: number, outerDepthMm: number, hingeOriginMm: [number, number, number], };
 
 export type StudioSnapshotResult = { outputPngPath: string, bytesWritten: number, };
 

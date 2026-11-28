@@ -222,12 +222,14 @@ pub fn handle_export_stl(args: ExportStlArgs) -> coldshelf_core::Result<()> {
             res.bytes_written,
             res.output_stl_path.display()
         );
-        if let Some(path) = &res.output_3mf_path {
+        if res.output_stl_paths.len() > 1 {
             for part in res.output_stl_paths.iter().skip(1) {
                 println!("STL part: {}", part.display());
             }
-            println!("3MF: {}", path.display());
-            println!("Place objects on separate plates if needed; test fit before use.");
+            if let Some(depth) = res.outer_depth_mm {
+                println!("Closed case depth: {depth:.1} mm");
+            }
+            println!("Assemble the modular holder into the case receiver; test fit before use.");
         }
     }
     Ok(())

@@ -49,6 +49,11 @@ export function TemplatePaletteControls({
     design.template === "dvd_case" ||
     design.template === "cd_jewel" ||
     design.template === "papercraft_insert";
+  const usbThicknessLimit =
+    design.template === "cd_jewel" ? 6.8
+      : design.template === "bluray_case" ? 8.8
+        : design.template === "dvd_case" ? 10.8
+          : mh.usbThicknessMaxMm;
 
   return (
     <>
@@ -180,7 +185,7 @@ export function TemplatePaletteControls({
                     "bodyThicknessMm",
                     "usbBodyThickness",
                     mh.usbThicknessMinMm,
-                    mh.usbThicknessMaxMm,
+                    usbThicknessLimit,
                   ],
                   [
                     "bodyLengthMm",
@@ -205,8 +210,8 @@ export function TemplatePaletteControls({
                     aria-label={t(`views.print.fields.${labelKey}`)}
                     min={minVal}
                     max={maxVal}
-                    step={0.5}
-                    value={design.usbCradle[prop]}
+                    step={prop === "bodyThicknessMm" ? 0.1 : 0.5}
+                    value={Math.min(design.usbCradle[prop], maxVal)}
                     onChange={(e) =>
                       onChangeDesign(
                         {
@@ -222,6 +227,20 @@ export function TemplatePaletteControls({
                   />
                 </label>
               ))}
+              {design.usbCradle.bodyThicknessMm > usbThicknessLimit && (
+                <div role="alert" className="text-[11px] text-amber-300">
+                  <p>{t("views.print.usbThicknessLimit", { max: usbThicknessLimit })}</p>
+                  <button
+                    type="button"
+                    className="mt-1 underline"
+                    onClick={() => onChangeDesign({
+                      usbCradle: { ...design.usbCradle, bodyThicknessMm: usbThicknessLimit },
+                    })}
+                  >
+                    {t("views.print.usbThicknessApplyLimit")}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

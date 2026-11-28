@@ -706,7 +706,7 @@ export function BoxArt3DViewer({
         {isCaseTemplate && <p className="text-xs text-zinc-400">{t(`views.print.viewer3d.previewHint.${previewMode}`)}</p>}
         {previewError && <p role="alert" className="text-xs text-rose-400">{previewError}</p>}
         <div className="flex flex-wrap items-center gap-1.5">
-          {isCaseTemplate && (
+          {isCaseTemplate && previewMode === "art" && (
             <>
               <button
                 type="button"

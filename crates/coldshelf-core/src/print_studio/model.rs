@@ -217,8 +217,6 @@ pub struct StlExportResult {
     #[serde(default)]
     pub output_stl_paths: Vec<PathBuf>,
     #[serde(default)]
-    pub output_3mf_path: Option<PathBuf>,
-    #[serde(default)]
     pub outer_depth_mm: Option<f32>,
     pub template: BoxArtTemplate,
     pub mode: StlExportMode,
