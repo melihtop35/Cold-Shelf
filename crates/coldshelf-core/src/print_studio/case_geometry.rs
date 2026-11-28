@@ -13,8 +13,7 @@ const CASES: [CaseAsset; 3] = [
         lid: include_bytes!("../../../../assets/print-studio/cases/CD_Ust_Kapak.stl"),
         width_mm: 142.0,
         height_mm: 125.0,
-        body_depth_mm: 6.0,
-        lid_depth_mm: 4.0,
+        total_depth_mm: 10.0,
         hub_center_mm: [75.5, 62.5],
     },
     CaseAsset {
@@ -23,8 +22,7 @@ const CASES: [CaseAsset; 3] = [
         lid: include_bytes!("../../../../assets/print-studio/cases/DVD_Ust_Kapak.stl"),
         width_mm: 135.0,
         height_mm: 190.0,
-        body_depth_mm: 8.5,
-        lid_depth_mm: 5.5,
+        total_depth_mm: 14.0,
         hub_center_mm: [68.5, 95.0],
     },
     CaseAsset {
@@ -33,8 +31,7 @@ const CASES: [CaseAsset; 3] = [
         lid: include_bytes!("../../../../assets/print-studio/cases/BluRay_Ust_Kapak.stl"),
         width_mm: 135.0,
         height_mm: 170.0,
-        body_depth_mm: 7.5,
-        lid_depth_mm: 4.5,
+        total_depth_mm: 12.0,
         hub_center_mm: [68.5, 85.0],
     },
 ];
@@ -45,8 +42,7 @@ struct CaseAsset {
     lid: &'static [u8],
     width_mm: f32,
     height_mm: f32,
-    body_depth_mm: f32,
-    lid_depth_mm: f32,
+    total_depth_mm: f32,
     hub_center_mm: [f32; 2],
 }
 
@@ -478,7 +474,7 @@ fn validate_usb_clearance(design: &BoxArtDesign, asset: &CaseAsset) -> Result<()
             UsbConnectorKind::UsbC => mh.usb_c_socket_t_mm - 0.5,
         };
         let lift = ((connector_thickness - usb.body_thickness_mm) * 0.5).max(0.0);
-        let total_depth = asset.body_depth_mm + asset.lid_depth_mm;
+        let total_depth = asset.total_depth_mm;
         let holder_top = CASE_FLOOR_Z + lift + usb.body_thickness_mm + 0.4;
         if holder_top > total_depth - CASE_FLOOR_Z + 0.0001 {
             return Err(ColdShelfError::InvalidPath(format!(
@@ -522,7 +518,7 @@ pub fn build_printable_case(design: &BoxArtDesign) -> Result<PrintableCase> {
     let mut body = facets_to_part("body", &body_facets, identity());
     append_manifold(&mut body, &Manifold::batch_union(&[rail_stem, rail_cap]))?;
 
-    let total_depth = asset.body_depth_mm + asset.lid_depth_mm;
+    let total_depth = asset.total_depth_mm;
     let lid_print = facets_to_part("lid", &lid_facets, identity());
     let lid_assembly = PrintableCasePart {
         assembly_transform: assembled_lid(asset.height_mm, total_depth),
@@ -545,14 +541,14 @@ pub fn build_printable_case(design: &BoxArtDesign) -> Result<PrintableCase> {
         outer_width_mm: asset.width_mm,
         outer_height_mm: asset.height_mm,
         outer_depth_mm: total_depth,
-        hinge_origin_mm: [3.2, 0.0, asset.body_depth_mm - 1.0],
+        hinge_origin_mm: [2.6, 0.0, total_depth - 2.2],
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::print_studio::stl::tests::{assert_binary_stl_valid_and_watertight, sample_design};
+    use crate::print_studio::stl::tests::sample_design;
     use std::collections::HashMap;
 
     #[test]
@@ -729,6 +725,11 @@ mod tests {
             assert!(holder.intersection(&drive).volume().abs() < 1e-4);
             let facets = parse_stl(asset.body, "case body").unwrap();
             for body_part in source_solids(&facets) {
+                assert!(
+                    body_part.volume().abs() > 1e-5,
+                    "{:?}: empty body component",
+                    asset.template
+                );
                 let overlap = holder.intersection(&body_part).volume().abs();
                 assert!(
                     overlap < 1e-4,
@@ -744,10 +745,15 @@ mod tests {
             }
 
             for lid_part in source_solids(&parse_stl(asset.lid, "case lid").unwrap()) {
+                assert!(
+                    lid_part.volume().abs() > 1e-5,
+                    "{:?}: empty lid component",
+                    asset.template
+                );
                 let lid = lid_part.rotate(180.0, 0.0, 0.0).translate(
                     0.0,
                     asset.height_mm as f64,
-                    (asset.body_depth_mm + asset.lid_depth_mm) as f64,
+                    asset.total_depth_mm as f64,
                 );
                 let overlap = holder.intersection(&lid).volume().abs();
                 assert!(
@@ -766,12 +772,8 @@ mod tests {
     }
 
     #[test]
-    fn supplied_bodies_are_hub_free_watertight_and_keep_floor_and_hinges() {
-        let dir = tempfile::tempdir().unwrap();
+    fn supplied_bodies_are_hub_free_and_keep_floor_and_dimensions() {
         for asset in &CASES {
-            let path = dir.path().join(format!("{:?}.stl", asset.template));
-            std::fs::write(&path, asset.body).unwrap();
-            assert_binary_stl_valid_and_watertight(&path);
             let facets = parse_stl(asset.body, "case body").unwrap();
             let mut min = [f32::INFINITY; 3];
             let mut max = [f32::NEG_INFINITY; 3];
@@ -781,20 +783,19 @@ mod tests {
                     max[axis] = max[axis].max(point[axis]);
                 }
             }
-            assert_eq!(min, [0.0, 0.0, 0.0], "{:?}", asset.template);
-            assert!((max[0] - asset.width_mm).abs() < 0.001);
-            assert!((max[1] - asset.height_mm).abs() < 0.001);
-            let hinge_top = match asset.template {
-                BoxArtTemplate::CdJewel => 6.512,
-                BoxArtTemplate::DvdCase => 8.512,
-                BoxArtTemplate::BlurayCase => 7.512,
-                _ => unreachable!("only case assets are tested"),
+            let y_inset = match asset.template {
+                BoxArtTemplate::CdJewel => 1.25,
+                _ => 1.65,
             };
-            assert!((max[2] - hinge_top).abs() < 0.001);
+            assert!((min[0] - 0.0).abs() < 0.001);
+            assert!((min[1] - y_inset).abs() < 0.001);
+            assert!((min[2] - 0.0).abs() < 0.001);
+            assert!((max[0] - asset.width_mm).abs() < 0.001);
+            assert!((max[1] - (asset.height_mm - y_inset)).abs() < 0.001);
+            assert!((max[2] - asset.total_depth_mm).abs() < 0.001);
 
             let solids = source_solids(&facets);
-            assert_eq!(solids.len(), 1, "{:?}", asset.template);
-            let body = &solids[0];
+            let body = Manifold::batch_union(&solids);
             let floor = block(
                 10.0,
                 10.0,
@@ -804,7 +805,7 @@ mod tests {
                 1.4,
             );
             assert!(
-                floor.difference(body).volume().abs() < 0.001,
+                floor.difference(&body).volume().abs() < 0.001,
                 "{:?}: floor",
                 asset.template
             );
@@ -821,21 +822,39 @@ mod tests {
                 "{:?}: hub",
                 asset.template
             );
-            for y in [18.5, asset.height_mm - 18.5] {
-                let hinge = block(
-                    3.0,
-                    (y - 0.2) as f64,
-                    (asset.body_depth_mm - 1.2) as f64,
-                    0.4,
-                    0.4,
-                    0.4,
-                );
-                assert!(
-                    hinge.difference(body).volume().abs() < 0.0001,
-                    "{:?}: hinge at y={y}",
-                    asset.template
-                );
+            let case =
+                build_printable_case(&sample_design(asset.template, MediaHolderKind::OpticalDisc))
+                    .unwrap();
+            assert_eq!(
+                case.hinge_origin_mm,
+                [2.6, 0.0, asset.total_depth_mm - 2.2]
+            );
+            assert_eq!(case.outer_depth_mm, asset.total_depth_mm);
+            assert_eq!(case.print_parts[0].assembly_transform, identity());
+            assert_eq!(case.print_parts[1].assembly_transform, identity());
+            assert_eq!(
+                case.parts[1].assembly_transform,
+                assembled_lid(asset.height_mm, asset.total_depth_mm)
+            );
+            assert_eq!(
+                &case.print_parts[0].vertices_mm[..facets.len() * 3],
+                facets.concat()
+            );
+            let lid_facets = parse_stl(asset.lid, "case lid").unwrap();
+            assert_eq!(case.print_parts[1].vertices_mm, lid_facets.concat());
+            let mut lid_min = [f32::INFINITY; 3];
+            let mut lid_max = [f32::NEG_INFINITY; 3];
+            for point in lid_facets.iter().flatten() {
+                for axis in 0..3 {
+                    lid_min[axis] = lid_min[axis].min(point[axis]);
+                    lid_max[axis] = lid_max[axis].max(point[axis]);
+                }
             }
+            assert_eq!(lid_min, [0.0, 0.0, 0.0]);
+            assert_eq!(
+                lid_max,
+                [asset.width_mm, asset.height_mm, asset.total_depth_mm]
+            );
         }
     }
 

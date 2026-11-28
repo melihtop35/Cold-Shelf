@@ -132,7 +132,7 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
       outerWidthMm: 135,
       outerHeightMm: 190,
       outerDepthMm: 14,
-      hingeOriginMm: [3.2, 0, 7.5],
+      hingeOriginMm: [2.6, 0, 11.8],
     };
     const print = buildPrintableCaseModel(design, printable, textures, false);
     const art = buildPrintableCaseModel(design, printable, textures, true);
@@ -140,7 +140,7 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
     expect(print.group.getObjectByName("printable-lid")).toBeTruthy();
     expect(print.group.getObjectByName("printable-holder")).toBeTruthy();
     const lid = art.group.getObjectByName("printable-lid")!;
-    expect(lid.parent!.position.toArray()).toEqual([3.2, 0, 7.5]);
+    expect(lid.parent!.position.toArray()).toEqual([2.6, 0, 11.8]);
     expect(print.group.getObjectByName("optical-disc")).toBeUndefined();
     expect(art.group.getObjectByName("optical-disc")).toBeTruthy();
     art.updateAnimation(1, { openAngleDeg: 90, discPopped: false, isFlipped: false, foldProgress: 0, appliedStickers: false });
@@ -172,7 +172,7 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
       outerWidthMm: 142,
       outerHeightMm: 125,
       outerDepthMm: 10,
-      hingeOriginMm: [3.2, 0, 5],
+      hingeOriginMm: [2.6, 0, 7.8],
     };
     const handle = buildPrintableCaseModel(design, printable, textures, true);
     const print = buildPrintableCaseModel(design, printable, textures, false);
@@ -208,7 +208,7 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
       outerWidthMm: 135,
       outerHeightMm: 170,
       outerDepthMm: 12,
-      hingeOriginMm: [3.2, 0, 6.5],
+      hingeOriginMm: [2.6, 0, 9.8],
     };
     design.mediaHolder = "optical_disc";
     const discView = buildPrintableCaseModel(design, printable, textures, true);
@@ -224,6 +224,55 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
     expect(usb.position.z - 8 / 2).toBeCloseTo(1.4);
     discView.dispose();
     usbView.dispose();
+    Object.values(textures).forEach((texture) => texture.dispose());
+  });
+
+  it.each([
+    ["cd_jewel", 142, 125, 10, 1.25],
+    ["bluray_case", 135, 170, 12, 1.65],
+    ["dvd_case", 135, 190, 14, 1.65],
+  ] as const)("fits artwork to the %s lid and body and opens to 180 degrees", (template, w, h, depth, inset) => {
+    const makeTex = () => new THREE.CanvasTexture(document.createElement("canvas"));
+    const textures = {
+      front: makeTex(), back: makeTex(), spine: makeTex(),
+      disc: makeTex(), tray: makeTex(), stickerSheet: makeTex(),
+    };
+    const design = buildAutoDesign(SAMPLE_GAME, "#005", template);
+    const part: Omit<PrintableCase["parts"][number], "name"> = {
+      verticesMm: [[0, inset, 0], [w, inset, 0], [0, h - inset, 0]],
+      triangles: [[0, 1, 2]],
+      assemblyTransform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+    };
+    const printable: PrintableCase = {
+      parts: [
+        { ...part, name: "body" },
+        { ...part, name: "lid", assemblyTransform: [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0, h, depth, 1] },
+        { ...part, name: "holder" },
+      ],
+      printParts: [],
+      outerWidthMm: w,
+      outerHeightMm: h,
+      outerDepthMm: depth,
+      hingeOriginMm: [2.6, 0, depth - 2.2],
+    };
+    const state = { openAngleDeg: 180, discPopped: false, isFlipped: false, foldProgress: 0, appliedStickers: false };
+    const handle = buildPrintableCaseModel(design, printable, textures, true);
+    const front = handle.group.getObjectByName("printable-front-art") as THREE.Mesh<THREE.PlaneGeometry>;
+    const back = handle.group.getObjectByName("printable-back-art") as THREE.Mesh<THREE.PlaneGeometry>;
+    expect(front.geometry.parameters.width).toBeCloseTo(w - 8);
+    expect(front.geometry.parameters.height).toBeCloseTo(h - 3.6);
+    expect(front.matrix.elements[12] + printable.hingeOriginMm[0]).toBeCloseTo(w / 2 + 2.2);
+    expect(front.matrix.elements[12] + printable.hingeOriginMm[0] - front.geometry.parameters.width / 2).toBeCloseTo(6.2);
+    expect(back.geometry.parameters.height).toBeCloseTo(h - 2 * inset);
+    expect(back.position.y).toBeCloseTo(h / 2);
+    handle.updateAnimation(2, state);
+    expect(front.parent!.rotation.y).toBeCloseTo(-Math.PI, 5);
+    handle.updateAnimation(2, { ...state, openAngleDeg: 240 });
+    expect(front.parent!.rotation.y).toBeCloseTo(-Math.PI, 5);
+    const initiallyOpen = buildPrintableCaseModel(design, printable, textures, true, { ...state, openAngleDeg: 240 });
+    expect(initiallyOpen.group.getObjectByName("printable-lid")!.parent!.rotation.y).toBeCloseTo(-Math.PI);
+    initiallyOpen.dispose();
+    handle.dispose();
     Object.values(textures).forEach((texture) => texture.dispose());
   });
 
@@ -381,7 +430,10 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
     expect(await screen.findByRole("button", { name: /Close Case/i })).toBeTruthy();
 
     const angleSlider = screen.getByLabelText(/Open Angle/i) as HTMLInputElement;
+    expect(angleSlider.max).toBe("180");
     expect(angleSlider.value).toBe("110");
+    fireEvent.change(angleSlider, { target: { value: "180" } });
+    expect(angleSlider.value).toBe("180");
     fireEvent.change(angleSlider, { target: { value: "45" } });
     expect(angleSlider.value).toBe("45");
     fireEvent.click(screen.getByRole("button", { name: "Print geometry" }));

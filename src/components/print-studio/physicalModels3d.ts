@@ -12,7 +12,7 @@ export interface PhysicalModelTextures {
 }
 
 export interface PhysicalModelState {
-  openAngleDeg: number; // 0..120
+  openAngleDeg: number; // 0..180 for printable cases
   discPopped: boolean;
   isFlipped: boolean;
   foldProgress: number; // 0..1
@@ -1380,11 +1380,16 @@ export function buildPrintableCaseModel(
   hinge.position.fromArray(printable.hingeOriginMm);
   root.add(hinge);
 
+  let bodyBounds: THREE.Box3 | null = null;
   for (const part of printable.parts) {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(part.verticesMm.flat(), 3));
     geometry.setIndex(part.triangles.flat());
     geometry.computeVertexNormals();
+    if (part.name === "body") {
+      geometry.computeBoundingBox();
+      bodyBounds = geometry.boundingBox;
+    }
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = `printable-${part.name}`;
     const transform = new THREE.Matrix4().fromArray(part.assemblyTransform);
@@ -1405,9 +1410,13 @@ export function buildPrintableCaseModel(
   let discMat: THREE.MeshPhysicalMaterial | undefined;
   const media: THREE.Object3D[] = [];
   if (artwork) {
+    if (!bodyBounds || bodyBounds.isEmpty()) {
+      throw new Error("Printable case is missing its body geometry");
+    }
     frontMat = createPaperMaterial(textures.front, design.finishStyle);
-    const front = new THREE.Mesh(new THREE.PlaneGeometry(w - 3.6, h - 3.6), frontMat);
-    front.position.set(w / 2, h / 2, 0.05);
+    const front = new THREE.Mesh(new THREE.PlaneGeometry(w - 8.0, h - 3.6), frontMat);
+    front.name = "printable-front-art";
+    front.position.set(w / 2 + 2.2, h / 2, 0.05);
     front.rotation.x = Math.PI;
     front.updateMatrix();
     const frontTransform = new THREE.Matrix4().fromArray(lidPart.assemblyTransform);
@@ -1419,8 +1428,9 @@ export function buildPrintableCaseModel(
     front.matrixAutoUpdate = false;
     hinge.add(front);
     backMat = createPaperMaterial(textures.back, design.finishStyle);
-    const back = new THREE.Mesh(new THREE.PlaneGeometry(w - 3.6, h - 3.6), backMat);
-    back.position.set(w / 2, h / 2, -0.05);
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(w - 3.6, bodyBounds.max.y - bodyBounds.min.y), backMat);
+    back.name = "printable-back-art";
+    back.position.set(w / 2, (bodyBounds.min.y + bodyBounds.max.y) / 2, -0.05);
     back.rotation.y = Math.PI;
     root.add(back);
     if (design.mediaHolder === "optical_disc") {
@@ -1450,12 +1460,12 @@ export function buildPrintableCaseModel(
     root.add(...media);
   }
 
-  let currentAngle = -(initialState?.openAngleDeg ?? 0) * Math.PI / 180;
+  let currentAngle = -Math.max(0, Math.min(180, initialState?.openAngleDeg ?? 0)) * Math.PI / 180;
   hinge.rotation.y = currentAngle;
   return {
     group: root,
     updateAnimation(dt, state) {
-      const target = -Math.max(0, Math.min(120, state.openAngleDeg)) * Math.PI / 180;
+      const target = -Math.max(0, Math.min(180, state.openAngleDeg)) * Math.PI / 180;
       const [next, moved] = stepDamp(currentAngle, target, dt, 8);
       currentAngle = next;
       hinge.rotation.y = next;

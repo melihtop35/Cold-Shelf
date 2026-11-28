@@ -156,7 +156,7 @@ fn is_auth_callback(url: &Url, store: StoreKind, nonce: Option<&str>) -> bool {
 }
 
 fn has_valid_nonce(url: &Url, nonce: Option<&str>) -> bool {
-    nonce.map_or(true, |expected| {
+    nonce.is_none_or(|expected| {
         url.query_pairs().filter(|(key, _)| key == "nonce")
             .map(|(_, value)| value == expected).collect::<Vec<_>>() == [true]
     })

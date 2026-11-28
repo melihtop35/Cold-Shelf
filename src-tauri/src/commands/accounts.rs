@@ -184,7 +184,7 @@ async fn sync_one_account(
     }
 
     state.upsert_linked_account(refreshed.clone())?;
-    let _ = trigger_background_metadata_enrichment(&app, &state, false);
+    let _ = trigger_background_metadata_enrichment(app, state, false);
     Ok(refreshed)
 }
 

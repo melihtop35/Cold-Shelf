@@ -728,7 +728,7 @@ export function BoxArt3DViewer({
                   type="range"
                   aria-label={t("views.print.viewer3d.openAngleLabel")}
                   min={0}
-                  max={120}
+                  max={180}
                   value={openAngleDeg}
                   onChange={(e) => setOpenAngleDeg(Number(e.target.value))}
                   className="w-16 accent-amber-500"

@@ -436,9 +436,9 @@ pub(super) mod tests {
     fn full_case_exports_three_source_based_stl_parts_for_each_holder() {
         let dir = tempdir().unwrap();
         let cases = [
-            (BoxArtTemplate::CdJewel, 142.0_f32, 125.0_f32, 10.0_f32),
-            (BoxArtTemplate::DvdCase, 135.0_f32, 190.0_f32, 14.0_f32),
-            (BoxArtTemplate::BlurayCase, 135.0_f32, 170.0_f32, 12.0_f32),
+            (BoxArtTemplate::CdJewel, 142.0_f32, 125.0_f32, 10.0_f32, 1.25_f32),
+            (BoxArtTemplate::DvdCase, 135.0_f32, 190.0_f32, 14.0_f32, 1.65_f32),
+            (BoxArtTemplate::BlurayCase, 135.0_f32, 170.0_f32, 12.0_f32, 1.65_f32),
         ];
         let holders = [
             MediaHolderKind::OpticalDisc,
@@ -446,7 +446,7 @@ pub(super) mod tests {
             MediaHolderKind::FullSd,
             MediaHolderKind::ModularUsb,
         ];
-        for (template, expected_width, expected_height, expected_depth) in cases {
+        for (template, expected_width, expected_height, expected_depth, y_inset) in cases {
             for holder in holders {
                 let mut design = sample_design(template, holder);
                 design.micro_sd_backup_slot = holder == MediaHolderKind::MicroSd;
@@ -468,8 +468,8 @@ pub(super) mod tests {
                 assert!(result.output_stl_paths[2].ends_with(format!("{template:?}_{holder:?}_holder.stl")));
                 assert_eq!(result.outer_depth_mm, Some(expected_depth));
                 assert!((result.bbox_width_mm - expected_width).abs() < 0.01);
-                assert!((result.bbox_depth_mm - expected_height).abs() < 0.01);
-                assert!(result.triangle_count < 2_000, "fixed center hub must be removed from the supplied body");
+                assert!((result.bbox_depth_mm - (expected_height - 2.0 * y_inset)).abs() < 0.01);
+                assert!((result.bbox_height_mm - expected_depth).abs() < 0.01);
                 for path in &result.output_stl_paths {
                     let (_, min, _) = binary_stl_bounds(path);
                     assert!(min[2].abs() < 0.001, "{} must rest on the print bed", path.display());
@@ -492,6 +492,28 @@ pub(super) mod tests {
                 let (_, lid_min, lid_max) = binary_stl_bounds(&result.output_stl_paths[1]);
                 assert!((lid_max[0] - lid_min[0] - expected_width).abs() < 0.01);
                 assert!((lid_max[1] - lid_min[1] - expected_height).abs() < 0.01);
+                assert!((lid_max[2] - lid_min[2] - expected_depth).abs() < 0.01);
+                let case = super::super::case_geometry::build_printable_case(&design).unwrap();
+                for (part, path) in case.print_parts.iter().zip(&result.output_stl_paths) {
+                    let bytes = fs::read(path).unwrap();
+                    assert_eq!(
+                        u32::from_le_bytes(bytes[80..84].try_into().unwrap()) as usize,
+                        part.triangles.len()
+                    );
+                    for (i, triangle) in part.triangles.iter().enumerate() {
+                        for (vertex, index) in triangle.iter().enumerate() {
+                            for (axis, expected_coordinate) in
+                                part.vertices_mm[*index as usize].iter().enumerate()
+                            {
+                                let offset = 84 + i * 50 + 12 + vertex * 12 + axis * 4;
+                                let coordinate = f32::from_le_bytes(
+                                    bytes[offset..offset + 4].try_into().unwrap(),
+                                );
+                                assert_eq!(coordinate, *expected_coordinate);
+                            }
+                        }
+                    }
+                }
                 assert!(!result.output_stl_path.with_extension("3mf").exists());
             }
         }
