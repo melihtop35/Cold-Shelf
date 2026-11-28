@@ -328,7 +328,7 @@ pub fn generate_search_queries(raw_title: &str) -> Vec<String> {
         let mut changed = false;
         let mut converted = Vec::with_capacity(words.len());
         for (idx, w) in words.iter().enumerate() {
-            let stripped = w.trim_end_matches(|c: char| matches!(c, ':' | ',' | '.' | '!'));
+            let stripped = w.trim_end_matches([':', ',', '.', '!']);
             let trailing = &w[stripped.len()..];
             let prev = idx.checked_sub(1).and_then(|p| words.get(p).copied());
             if let Some(num) = roman_token_to_arabic(stripped, idx, words.len(), prev) {

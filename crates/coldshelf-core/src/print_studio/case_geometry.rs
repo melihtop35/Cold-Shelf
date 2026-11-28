@@ -185,11 +185,13 @@ fn append_manifold(part: &mut PrintableCasePart, solid: &Manifold) -> Result<()>
     let offset = part.vertices_mm.len() as u32;
     part.vertices_mm.extend(
         vertices
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|point| [point[0], point[1], point[2]]),
     );
     part.triangles
-        .extend(indices.chunks_exact(3).map(|triangle| {
+        .extend(indices.as_chunks::<3>().0.iter().map(|triangle| {
             [
                 triangle[0] + offset,
                 triangle[1] + offset,
@@ -215,11 +217,15 @@ fn convert_module(solid: &Manifold) -> Result<PrintableCasePart> {
         ));
     }
     let vertices_mm: Vec<[f32; 3]> = vertices
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .map(|point| [point[0], point[1], point[2]])
         .collect();
     let triangles: Vec<[u32; 3]> = indices
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .filter_map(|triangle| {
             let [a, b, c] =
                 [triangle[0], triangle[1], triangle[2]].map(|index| vertices_mm[index as usize]);

@@ -410,16 +410,14 @@ pub fn parse_pcgamingwiki_wikitext_infobox(
                     release_year = extract_year_from_date(&val);
                 }
             }
-            "genres" | "genre" => {
-                if genres.is_empty() {
-                    genres = val
-                        .split([',', ';'])
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                        .take(4)
-                        .map(ToOwned::to_owned)
-                        .collect();
-                }
+            "genres" | "genre" if genres.is_empty() => {
+                genres = val
+                    .split([',', ';'])
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .take(4)
+                    .map(ToOwned::to_owned)
+                    .collect();
             }
             _ => {}
         }

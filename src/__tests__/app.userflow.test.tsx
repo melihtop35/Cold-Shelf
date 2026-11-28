@@ -912,9 +912,9 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
     // Protected WindowsApps Xbox title cannot be archived directly
     expect(screen.queryByRole("button", { name: /Archive to Cold Storage: Protected Xbox Title/i })).toBeNull();
     await user.click(screen.getByRole("button", { name: /Protected Xbox Title/i }));
-    expect(
-      await screen.findByRole("button", { name: /Protected WindowsApps \/ OS-Encrypted Package/i }),
-    ).toBeDisabled();
+    const dialog = await screen.findByRole("dialog", { name: "Protected Xbox Title" });
+    expect(within(dialog).getByRole("note")).toHaveTextContent(/Protected WindowsApps \/ OS-Encrypted Package/i);
+    expect(within(dialog).queryByRole("button", { name: /Archive to Cold Storage/i })).not.toBeInTheDocument();
 
     // Readable GDK Xbox title CAN be archived
     expect(

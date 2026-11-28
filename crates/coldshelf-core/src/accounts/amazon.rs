@@ -299,7 +299,7 @@ pub fn parse_entitlements_page_json(body: &str) -> Result<AmazonEntitlementsPage
 
     let mut games = Vec::new();
     for item in arr {
-        let product = item.get("product").unwrap_or(&item);
+        let product = item.get("product").unwrap_or(item);
         if let Some(product_line) = product.get("productLine").and_then(|v| v.as_str()) {
             let pl = product_line.trim().to_ascii_lowercase();
             if matches!(pl.as_str(), "addon" | "dlc" | "consumable" | "in_game_content" | "ingame") {

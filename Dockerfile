@@ -12,6 +12,7 @@ RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
 RUN apt-get update && apt-get install -y --no-install-recommends \
     pkg-config \
     build-essential \
+    cmake \
     curl \
     wget \
     file \
@@ -21,6 +22,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libayatana-appindicator3-dev \
     librsvg2-dev \
     libxdo-dev \
+    libsecret-1-dev \
+    patchelf \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 

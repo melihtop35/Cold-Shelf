@@ -423,23 +423,15 @@ fn prepare_enrichment_targets(
 
 fn spawn_enrichment_workers(
     app: AppHandle,
-    state_running: Arc<AtomicBool>,
-    state_generation: Arc<AtomicU64>,
-    my_generation: u64,
+    guard: AtomicFlagResetGuard,
     catalog_path: std::path::PathBuf,
     cache_dir: std::path::PathBuf,
     targets: Vec<(MetadataResolveInput, Option<GameRichMetadata>)>,
     force: bool,
 ) {
     let total = targets.len();
-    let guard = AtomicFlagResetGuard {
-        running: state_running,
-        generation: Arc::clone(&state_generation),
-        my_generation,
-    };
 
     thread::spawn(move || {
-        let _guard = guard;
         let queue = Mutex::new(VecDeque::from(targets));
         let completed = AtomicUsize::new(0);
         let worker_count = total.clamp(1, 3);
@@ -449,7 +441,7 @@ fn spawn_enrichment_workers(
                 scope.spawn(|| {
                     let catalog = ColdShelfCatalog::open(&catalog_path).ok();
                     loop {
-                        if state_generation.load(Ordering::SeqCst) != my_generation {
+                        if guard.generation.load(Ordering::SeqCst) != guard.my_generation {
                             break;
                         }
                         let next_item = {
@@ -461,7 +453,7 @@ fn spawn_enrichment_workers(
                         let Some((input, existing)) = next_item else {
                             break;
                         };
-                        if state_generation.load(Ordering::SeqCst) != my_generation {
+                        if guard.generation.load(Ordering::SeqCst) != guard.my_generation {
                             break;
                         }
 
@@ -499,7 +491,7 @@ fn spawn_enrichment_workers(
                             }),
                         };
 
-                        if state_generation.load(Ordering::SeqCst) != my_generation {
+                        if guard.generation.load(Ordering::SeqCst) != guard.my_generation {
                             break;
                         }
                         let done = completed.fetch_add(1, Ordering::SeqCst) + 1;
@@ -572,12 +564,9 @@ pub fn trigger_background_metadata_enrichment(
         return Ok(0);
     }
 
-    std::mem::forget(guard);
     spawn_enrichment_workers(
         app.clone(),
-        Arc::clone(&state.metadata_enrichment_running),
-        Arc::clone(&state.metadata_enrichment_generation),
-        my_gen,
+        guard,
         catalog_path,
         cache_dir,
         targets,
@@ -624,12 +613,9 @@ pub async fn start_metadata_enrichment_cmd(
         return Ok(0);
     }
 
-    std::mem::forget(guard);
     spawn_enrichment_workers(
         app,
-        Arc::clone(&state.metadata_enrichment_running),
-        Arc::clone(&state.metadata_enrichment_generation),
-        my_gen,
+        guard,
         catalog_path,
         cache_dir,
         targets,

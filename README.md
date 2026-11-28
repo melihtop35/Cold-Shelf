@@ -105,8 +105,8 @@ coldshelf export-stl --template bluray --holder modular_usb --mode full_case --u
 ## Developer Build Instructions
 
 ### Prerequisites
-- **Node.js** 20+ and `npm`
-- **Rust** stable toolchain via [`rustup`](https://rustup.rs/)
+- **Node.js** 22.22.2+, 24.15.0+, or 26+ and `npm` (matching the supported major versions of the test dependencies)
+- **Rust** stable toolchain (1.89 or newer) via [`rustup`](https://rustup.rs/)
 - **CMake and a C++ compiler** for the native case-geometry library (on Windows, run from a Visual Studio developer shell with CMake on `PATH`).
 - **Windows:** Visual Studio 2022 Build Tools (*"Desktop development with C++"*) and Microsoft Edge WebView2
 - **Linux / Steam Deck:** `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `patchelf`, `libssl-dev`, `pkg-config`, `libsecret-1-dev`
@@ -136,6 +136,8 @@ npm run tauri build
 ```
 
 ### Docker Verification (Linux Container)
+
+The development image includes CMake, libsecret, and patchelf for the Rust workspace and Tauri builds. It uses Debian, so it does not replace testing the Ubuntu GitHub Actions runners.
 
 ```bash
 docker compose build
