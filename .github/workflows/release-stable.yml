@@ -2,9 +2,18 @@ name: Signed stable release
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable version tag (required when dispatching from a branch)
+        required: false
+        type: string
 
 permissions:
   contents: read
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+  RELEASE_TAG_INPUT: ${{ inputs.tag }}
 
 jobs:
   build:
@@ -22,13 +31,16 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
       - name: Validate stable tag
         shell: bash
         run: |
           set -euo pipefail
           VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
           [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          [[ "$GITHUB_REF" == "refs/tags/v$VERSION" ]] || { echo "Select tag v$VERSION when dispatching"; exit 1; }
+          [[ "$RELEASE_TAG" == "v$VERSION" ]] || { echo "Select tag v$VERSION when dispatching"; exit 1; }
+          [[ -n "$RELEASE_TAG_INPUT" || "$GITHUB_REF" == "refs/tags/$RELEASE_TAG" ]] || { echo "Provide the stable tag when dispatching from a branch"; exit 1; }
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -90,14 +102,14 @@ jobs:
           npm run tauri -- build --bundles "${{ matrix.bundles }}" --config '{"bundle":{"createUpdaterArtifacts":true}}'
           mkdir -p release-artifacts
           if [[ "${{ matrix.platform }}" == windows ]]; then
-            mapfile -t assets < <(find target/release/bundle src-tauri/target/release/bundle -type f -name '*.exe' 2>/dev/null || true)
+            mapfile -t assets < <(find target/release/bundle src-tauri/target/release/bundle -mindepth 2 -maxdepth 2 -type f -name '*.exe' 2>/dev/null || true)
             [[ ${#assets[@]} == 1 ]] || { echo "Expected exactly one Windows installer"; exit 1; }
             test -s "${assets[0]}.sig" || { echo "Missing updater signature"; exit 1; }
             cp "${assets[0]}" "${assets[0]}.sig" release-artifacts/
           else
             for kind in AppImage deb; do
               mapfile -t assets < <(for root in target/release/bundle src-tauri/target/release/bundle; do
-                [[ -d "$root" ]] && find "$root" -type f -name "*.$kind"
+                [[ -d "$root" ]] && find "$root" -mindepth 2 -maxdepth 2 -type f -name "*.$kind"
               done)
               [[ ${#assets[@]} == 1 ]] || { echo "Expected exactly one Linux .$kind package"; exit 1; }
               if [[ "$kind" == AppImage ]]; then
@@ -124,6 +136,8 @@ jobs:
       APT_GPG_PASSPHRASE: ${{ secrets.APT_GPG_PASSPHRASE }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
       - uses: actions/download-artifact@v4
         with:
           pattern: signed-*
@@ -203,6 +217,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="${GITHUB_REF_NAME}"
+          TAG="$RELEASE_TAG"
           gh release create "$TAG" dist-release/* --verify-tag --draft --title "ColdShelf $TAG" --generate-notes
           gh release edit "$TAG" --draft=false --latest

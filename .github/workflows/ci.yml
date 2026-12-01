@@ -176,11 +176,11 @@ jobs:
           set -euo pipefail
           mkdir -p release-artifacts
           if [ "${{ matrix.platform }}" = "windows" ]; then
-            find target/release/bundle src-tauri/target/release/bundle -type f -name "*.exe" -exec cp -v {} release-artifacts/ \; 2>/dev/null || true
+            find target/release/bundle src-tauri/target/release/bundle -mindepth 2 -maxdepth 2 -type f -name "*.exe" -exec cp -v {} release-artifacts/ \; 2>/dev/null || true
             ls -la release-artifacts
             compgen -G "release-artifacts/*.exe" > /dev/null || { echo "Missing Windows .exe installer!"; exit 1; }
           else
-            find target/release/bundle src-tauri/target/release/bundle -type f \( -name "*.deb" -o -name "*.AppImage" \) -exec cp -v {} release-artifacts/ \; 2>/dev/null || true
+            find target/release/bundle src-tauri/target/release/bundle -mindepth 2 -maxdepth 2 -type f \( -name "*.deb" -o -name "*.AppImage" \) -exec cp -v {} release-artifacts/ \; 2>/dev/null || true
             ls -la release-artifacts
             compgen -G "release-artifacts/*.deb" > /dev/null || { echo "Missing Linux .deb package!"; exit 1; }
             compgen -G "release-artifacts/*.AppImage" > /dev/null || { echo "Missing Linux .AppImage package!"; exit 1; }

@@ -206,7 +206,7 @@ npm run version:minor  # 0.2.0 -> 0.3.0: new functionality
 npm run version:major  # 0.2.0 -> 1.0.0: major release
 ```
 
-These commands do not create commits or tags. They refuse to proceed when existing versions disagree; resolve any mismatch first. Review and commit the changes, create and push a matching stable tag such as `v1.2.3`, then manually run **Signed stable release** using that tag as the workflow ref. After Windows and Linux tests and signed builds pass, the workflow creates the installers, signatures, and `latest.json` on a draft release and publishes it as latest. Beta builds are prereleases and do not become latest. Existing beta releases that were previously marked stable must be corrected separately in GitHub; until a signed stable release exists, update checks may report an error.
+These commands do not create commits or tags. They refuse to proceed when existing versions disagree; resolve any mismatch first. Review and commit the changes, create and push a matching stable tag such as `v1.2.3`, then manually run **Signed stable release** using that tag as the workflow ref. To use a newer workflow for an existing tag without moving it, dispatch the workflow from the branch and provide the tag in its `tag` input; the build still checks out that tag. After Windows and Linux tests and signed builds pass, the workflow creates the installers, signatures, and `latest.json` on a draft release and publishes it as latest. Beta builds are prereleases and do not become latest. Existing beta releases that were previously marked stable must be corrected separately in GitHub; until a signed stable release exists, update checks may report an error.
 
 ---
 
