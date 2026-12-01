@@ -7,14 +7,101 @@ pub mod watcher;
 use state::AppState;
 use tauri::Manager;
 
+#[cfg(target_os = "linux")]
+use std::{path::Path, process::Command};
+
+#[cfg(target_os = "linux")]
+fn is_deb_installation() -> bool {
+    Path::new("/etc/apt/sources.list.d/coldshelf.sources").is_file()
+        || Command::new("dpkg")
+            .args(["-s", "coldshelf"])
+            .output()
+            .is_ok_and(|output| output.status.success())
+}
+
 #[tauri::command]
 fn update_installation_kind() -> &'static str {
     if cfg!(target_os = "windows") {
         "windows"
-    } else if cfg!(target_os = "linux") && std::env::var_os("APPIMAGE").is_some() {
-        "appimage"
     } else {
+        #[cfg(target_os = "linux")]
+        {
+            if std::env::var_os("APPIMAGE").is_some() {
+                return "appimage";
+            }
+            if is_deb_installation() {
+                return "deb";
+            }
+        }
         "unsupported"
+    }
+}
+
+#[tauri::command]
+fn install_deb_apt_update() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        if !is_deb_installation() {
+            return Err("APT updates are only supported for Debian package installations".to_owned());
+        }
+        let output = Command::new("pkexec")
+            .args([
+                "sh",
+                "-c",
+                "apt-get update && apt-get install --only-upgrade -y coldshelf",
+            ])
+            .output()
+            .map_err(|error| format!("Could not start the privileged APT update: {error}"))?;
+        if output.status.success() {
+            Ok(())
+        } else {
+            let detail = String::from_utf8_lossy(&output.stderr);
+            let detail = detail.trim();
+            if detail.is_empty() {
+                Err(format!("The privileged APT update failed with {}", output.status))
+            } else {
+                Err(format!("The privileged APT update failed: {detail}"))
+            }
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Err("APT updates are only supported on Linux".to_owned())
+    }
+}
+
+#[tauri::command]
+async fn latest_deb_update_version() -> Result<String, String> {
+    #[cfg(target_os = "linux")]
+    {
+        if !is_deb_installation() {
+            return Err("Stable APT update checks are only supported for Debian package installations".to_owned());
+        }
+
+        let response = reqwest::get(
+            "https://github.com/melihtop35/Cold-Shelf/releases/latest/download/latest.json",
+        )
+        .await
+        .map_err(|error| format!("Could not check the stable update manifest: {error}"))?;
+        if !response.status().is_success() {
+            return Err(format!(
+                "Stable update check failed with HTTP {}",
+                response.status()
+            ));
+        }
+        let manifest: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|error| format!("Could not read the stable update manifest: {error}"))?;
+        manifest
+            .get("version")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+            .ok_or_else(|| "The stable update manifest has no version".to_owned())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Err("Stable APT update checks are only supported on Linux".to_owned())
     }
 }
 
@@ -22,6 +109,7 @@ fn update_installation_kind() -> &'static str {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::load())
         .setup(|app| {
@@ -49,6 +137,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             update_installation_kind,
+            install_deb_apt_update,
+            latest_deb_update_version,
             diagnostics::log_frontend_error_cmd,
             commands::get_app_info,
             commands::get_settings,

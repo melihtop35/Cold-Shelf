@@ -145,6 +145,21 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
+      - name: Prepare APT public key for Debian bundle
+        if: matrix.platform == 'linux'
+        shell: bash
+        env:
+          APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$APT_GPG_PRIVATE_KEY" || { echo "APT_GPG_PRIVATE_KEY is not configured"; exit 1; }
+          export GNUPGHOME="$RUNNER_TEMP/apt-build-gnupg"
+          mkdir -m 700 -p "$GNUPGHOME"
+          printf '%s' "$APT_GPG_PRIVATE_KEY" | gpg --batch --import
+          mkdir -p src-tauri/apt
+          gpg --batch --export > src-tauri/apt/coldshelf.gpg
+          test -s src-tauri/apt/coldshelf.gpg || { echo "Could not export the APT public key"; exit 1; }
+
       - name: Build Tauri beta bundles
         run: npm run tauri -- build --bundles ${{ matrix.bundles }}
         env:

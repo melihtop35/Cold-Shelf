@@ -1,7 +1,7 @@
 {
   "name": "coldshelf",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": {
     "name": "meganss",
     "url": "https://meganss.com.tr"
@@ -12,12 +12,16 @@
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
-    "test": "vitest run",
+    "test": "node --test scripts/bump-version.check.mjs && vitest run",
+    "version:patch": "node scripts/bump-version.mjs patch",
+    "version:minor": "node scripts/bump-version.mjs minor",
+    "version:major": "node scripts/bump-version.mjs major",
     "preview": "vite preview",
     "tauri": "tauri"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-process": "^2.4.0",
     "@tauri-apps/plugin-updater": "^2.14.1",
     "i18next": "^26.3.4",
     "lucide-react": "^0.475.0",

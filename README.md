@@ -175,7 +175,15 @@ The desktop app checks GitHub's latest stable release at startup. On x86-64 Wind
 
 For a signed release, keep the private signing key outside Git and configure the GitHub Actions repository secret `TAURI_SIGNING_PRIVATE_KEY` with its contents. Configure `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if the key is password-protected. Never commit or share the private key. The public key in `src-tauri/tauri.conf.json` must match the signing key.
 
-Increase the version in the workspace `Cargo.toml`, `package.json`, and `src-tauri/tauri.conf.json` above the installed version, and regenerate `Cargo.lock` and `package-lock.json`. Create and push a matching stable tag such as `v1.2.3`, then manually run **Signed stable release** using that tag as the workflow ref. After Windows and Linux tests and signed builds pass, the workflow creates the installers, signatures, and `latest.json` on a draft release and publishes it as latest. Beta builds are prereleases and do not become latest. Existing beta releases that were previously marked stable must be corrected separately in GitHub; until a signed stable release exists, update checks may report an error.
+Choose one command to update the shared app, npm, Tauri, and Rust workspace versions and lockfiles:
+
+```bash
+npm run version:patch  # 0.2.0 -> 0.2.1: fixes
+npm run version:minor  # 0.2.0 -> 0.3.0: new functionality
+npm run version:major  # 0.2.0 -> 1.0.0: major release
+```
+
+These commands do not create commits or tags. They refuse to proceed when existing versions disagree; resolve any mismatch first. Review and commit the changes, create and push a matching stable tag such as `v1.2.3`, then manually run **Signed stable release** using that tag as the workflow ref. After Windows and Linux tests and signed builds pass, the workflow creates the installers, signatures, and `latest.json` on a draft release and publishes it as latest. Beta builds are prereleases and do not become latest. Existing beta releases that were previously marked stable must be corrected separately in GitHub; until a signed stable release exists, update checks may report an error.
 
 ---
 

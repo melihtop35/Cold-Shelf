@@ -1,3 +1,4 @@
+import { version } from "../../package.json";
 import {
   PHYSICAL_SPECS,
   type AppInfo,
@@ -265,8 +266,8 @@ export const mockIpc = {
   getAppInfo(): AppInfo {
     return {
       name: "ColdShelf",
-      version: "0.1.0",
-      coreVersion: "0.1.0",
+      version,
+      coreVersion: version,
       specVersion: "1.0",
       platform: navigator.userAgent.toLowerCase().includes("linux")
         ? "linux"
@@ -420,7 +421,7 @@ export const mockIpc = {
       spec_version: "1.0",
       archive_id: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
       created_at: new Date().toISOString(),
-      created_by: "coldshelf-core/0.1.0",
+      created_by: `coldshelf-core/${version}`,
       game: {
         title: "Sample Title A (Preview)",
         store: "steam",
