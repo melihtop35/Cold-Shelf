@@ -1,6 +1,10 @@
 import { ArrowDown, ArrowUp, ExternalLink, RotateCcw } from "lucide-react";
+import { invoke } from "@tauri-apps/api/core";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { setAppLanguage, type SupportedLanguage } from "../../i18n";
+import { isTauriRuntime } from "../../types/ipc";
+import { UPDATE_CHECK_REQUEST_EVENT, type InstallationKind } from "../../utils/updates";
 import {
   DEFAULT_STORE_PRIORITY_ORDER,
   openExternalUrl,
@@ -42,6 +46,25 @@ export function GeneralSettings({
   onResetSplitOverrides,
 }: GeneralSettingsProps) {
   const { t } = useTranslation();
+  const [installationKind, setInstallationKind] = useState<InstallationKind | null>(null);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let disposed = false;
+    void invoke<InstallationKind>("update_installation_kind")
+      .then((kind) => {
+        if (kind !== "windows" && kind !== "appimage" && kind !== "deb" && kind !== "unsupported") {
+          throw new Error("Unknown installation type");
+        }
+        if (!disposed) setInstallationKind(kind);
+      })
+      .catch((error: unknown) => {
+        if (!disposed) console.warn("Could not determine update installation type", error);
+      });
+    return () => {
+      disposed = true;
+    };
+  }, []);
 
   const orderedStores: StoreKind[] = [
     ...storePriorityOrder,
@@ -235,7 +258,18 @@ export function GeneralSettings({
           )}
         </div>
         <div className="pt-1">
-          <p className="mb-3 text-xs text-zinc-400">{t("updates.unsupported")}</p>
+          {installationKind === "unsupported" && (
+            <p className="mb-3 text-xs text-zinc-400">{t("updates.unsupported")}</p>
+          )}
+          {(installationKind === "windows" || installationKind === "appimage" || installationKind === "deb") && (
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new Event(UPDATE_CHECK_REQUEST_EVENT))}
+              className="mb-3 rounded-sm border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/20"
+            >
+              {t("updates.check")}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void openExternalUrl("https://meganss.com.tr")}

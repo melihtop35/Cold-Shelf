@@ -14,9 +14,12 @@
     "finishWork": "Kurulumdan önce devam eden işlemleri tamamlayın. Uygulama kapanabilir.",
     "install": "Güncellemeyi indir ve kur",
     "installing": "İndiriliyor ve kuruluyor…",
-    "restart": "Güncelleme kuruldu. Kullanmak için ColdShelf'i yeniden başlatın.",
+    "restart": "Güncelleme kuruldu. ColdShelf yeniden başlatılıyor.",
     "error": "Güncelleme başarısız: {{error}}",
-    "unsupported": "Otomatik güncelleme Windows yükleyicileri ve Linux AppImage için kullanılabilir. Debian paketlerini paket yöneticinizle veya yeni paketi yükleyerek güncelleyin."
+    "unsupported": "Bu kurulum türü için otomatik güncelleme kullanılamıyor. ColdShelf'i ilk kullandığınız paket yöneticisi veya yükleyiciyle güncelleyin.",
+    "check": "Güncellemeleri kontrol et",
+    "checking": "Güncellemeler kontrol ediliyor…",
+    "upToDate": "ColdShelf güncel."
   },
   "nav": {
     "ariaLabel": "Ana gezinme menüsü",

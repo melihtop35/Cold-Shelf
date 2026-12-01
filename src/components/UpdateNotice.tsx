@@ -3,8 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { isTauriRuntime } from "../types/ipc";
-
-type InstallationKind = "windows" | "appimage" | "deb" | "unsupported";
+import { UPDATE_CHECK_REQUEST_EVENT, type InstallationKind } from "../utils/updates";
 
 function stableVersionParts(version: string): [number, number, number] | null {
   const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\+[0-9A-Za-z.-]+)?$/.exec(version);
@@ -34,12 +33,28 @@ export function UpdateNotice() {
   const [error, setError] = useState<string | null>(null);
   const [installing, setInstalling] = useState(false);
   const [installed, setInstalled] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [upToDate, setUpToDate] = useState(false);
   const updateRef = useRef<Update | null>(null);
+  const checkingRef = useRef(false);
+  const installingRef = useRef(false);
+  const manualCheckRequestedRef = useRef(false);
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let disposed = false;
-    async function checkForUpdate() {
+    async function checkForUpdate(manual = false) {
+      if (installingRef.current) return;
+      if (checkingRef.current) {
+        if (manual) manualCheckRequestedRef.current = true;
+        return;
+      }
+      checkingRef.current = true;
+      if (manual) {
+        setChecking(true);
+        setError(null);
+        setUpToDate(false);
+      }
       try {
         const kind = await invoke<InstallationKind>("update_installation_kind");
         if (kind !== "windows" && kind !== "appimage" && kind !== "deb" && kind !== "unsupported") {
@@ -47,7 +62,16 @@ export function UpdateNotice() {
         }
         if (disposed) return;
         setInstallationKind(kind);
-        if (kind === "unsupported") return;
+        if (kind === "unsupported") {
+          if (manual) setUpToDate(true);
+          return;
+        }
+
+        const previous = updateRef.current;
+        updateRef.current = null;
+        setUpdate(null);
+        setAvailableVersion(null);
+        if (previous) await previous.close();
 
         if (kind === "deb") {
           const latestVersion = await invoke<string>("latest_deb_update_version");
@@ -58,27 +82,49 @@ export function UpdateNotice() {
           const currentVersion = await getVersion();
           if (isNewerVersion(latestVersion, currentVersion) && !disposed) {
             setAvailableVersion(latestVersion);
+          } else if (manual && !disposed) {
+            setUpToDate(true);
           }
           return;
         }
 
         const { check } = await import("@tauri-apps/plugin-updater");
         const available = await check({ timeout: 15000 });
-        if (!available) return;
+        if (!available) {
+          if (manual && !disposed) setUpToDate(true);
+          return;
+        }
         if (disposed || !stableVersionParts(available.version)) {
           await available.close();
+          if (manual && !disposed) setUpToDate(true);
           return;
         }
         updateRef.current = available;
         setAvailableVersion(available.version);
         setUpdate(available);
       } catch (err) {
-        if (!disposed) setError(err instanceof Error ? err.message : String(err));
+        if (!disposed) {
+          if (manual) {
+            setError(err instanceof Error ? err.message : String(err));
+          } else {
+            console.warn("Background update check failed", err);
+          }
+        }
+      } finally {
+        checkingRef.current = false;
+        if (manual && !disposed) setChecking(false);
+        if (manualCheckRequestedRef.current && !disposed && !installingRef.current) {
+          manualCheckRequestedRef.current = false;
+          void checkForUpdate(true);
+        }
       }
     }
+    const handleManualCheck = () => void checkForUpdate(true);
+    window.addEventListener(UPDATE_CHECK_REQUEST_EVENT, handleManualCheck);
     void checkForUpdate();
     return () => {
       disposed = true;
+      window.removeEventListener(UPDATE_CHECK_REQUEST_EVENT, handleManualCheck);
       const current = updateRef.current;
       updateRef.current = null;
       if (current) void current.close().catch((err: unknown) => console.error("Update cleanup failed", err));
@@ -87,6 +133,7 @@ export function UpdateNotice() {
 
   async function installUpdate() {
     if (!availableVersion || !installationKind || installing) return;
+    installingRef.current = true;
     setInstalling(true);
     setError(null);
     try {
@@ -102,13 +149,16 @@ export function UpdateNotice() {
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
+      installingRef.current = false;
       setInstalling(false);
     }
   }
 
-  if (!availableVersion && !error) return null;
+  if (!availableVersion && !error && !checking && !upToDate) return null;
   return (
     <section role={error ? "alert" : "status"} className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+      {checking && <p>{t("updates.checking")}</p>}
+      {upToDate && !availableVersion && <p>{t("updates.upToDate")}</p>}
       {availableVersion && !installed && (
         <>
           <p>{t("updates.available", { version: availableVersion })}</p>

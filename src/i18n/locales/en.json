@@ -14,9 +14,12 @@
     "finishWork": "Finish active operations before installing. The application may close.",
     "install": "Download and install update",
     "installing": "Downloading and installing…",
-    "restart": "Update installed. Restart ColdShelf to use it.",
+    "restart": "Update installed. ColdShelf is restarting.",
     "error": "Update failed: {{error}}",
-    "unsupported": "Automatic updates are available for Windows installers and Linux AppImage. Update Debian packages through your package manager or by installing a new package."
+    "unsupported": "Automatic updates are not available for this installation type. Update ColdShelf using the package manager or installer you originally used.",
+    "check": "Check for updates",
+    "checking": "Checking for updates…",
+    "upToDate": "ColdShelf is up to date."
   },
   "nav": {
     "ariaLabel": "Primary navigation",
