@@ -192,6 +192,8 @@ gpg --armor --export-secret-keys "$APT_KEY_ID" > .keys/apt-private.asc
 
 Enter the key's passphrase when GPG asks. In GitHub repository **Settings → Secrets and variables → Actions**, create `APT_GPG_PRIVATE_KEY` with the full contents of that ASCII-armored file, including the `BEGIN PGP PRIVATE KEY BLOCK` and `END PGP PRIVATE KEY BLOCK` lines. On Windows, `clip.exe < .keys/apt-private.asc` copies it without printing it in the terminal. Add the key's passphrase as `APT_GPG_PASSPHRASE`. Do not share the private key or passphrase, and keep a secure backup.
 
+Both Linux beta and stable builds need the private key **and** its passphrase: the preparation step imports the key without an interactive prompt and tests that it can sign before bundling. Its errors distinguish an invalid private-key export from an import or signing failure; they never print the secret.
+
 The workflows export the public key from that secret into the Debian package. The stable workflow also uses it to sign the APT repository and publishes it to `gh-pages`; configure GitHub Pages to serve the root of that branch. Keep using the same APT signing key for later releases: changing it without a trusted key-rotation procedure prevents existing installations from verifying the new repository.
 
 Choose one command to update the shared app, npm, Tauri, and Rust workspace versions and lockfiles:

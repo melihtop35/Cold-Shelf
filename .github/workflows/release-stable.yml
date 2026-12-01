@@ -73,6 +73,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+          APT_GPG_PASSPHRASE: ${{ secrets.APT_GPG_PASSPHRASE }}
           APPIMAGE_EXTRACT_AND_RUN: "1"
           NO_STRIP: "true"
         run: |
@@ -181,10 +182,10 @@ jobs:
             -o APT::FTPArchive::Release::Components="main" \
             -o APT::FTPArchive::Release::Description="ColdShelf stable APT repository" \
             release dists/stable > dists/stable/Release
-          gpg --batch --yes --pinentry-mode loopback --passphrase "$APT_GPG_PASSPHRASE" \
-            --local-user "$KEY_ID" --clearsign --output dists/stable/InRelease dists/stable/Release
-          gpg --batch --yes --pinentry-mode loopback --passphrase "$APT_GPG_PASSPHRASE" \
-            --local-user "$KEY_ID" --output dists/stable/Release.gpg --detach-sign dists/stable/Release
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
+            --local-user "$KEY_ID" --clearsign --output dists/stable/InRelease dists/stable/Release 3<<<"$APT_GPG_PASSPHRASE"
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
+            --local-user "$KEY_ID" --output dists/stable/Release.gpg --detach-sign dists/stable/Release 3<<<"$APT_GPG_PASSPHRASE"
       - name: Publish APT repository to GitHub Pages
         uses: peaceiris/actions-gh-pages@v4
         with:

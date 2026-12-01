@@ -153,6 +153,7 @@ jobs:
         shell: bash
         env:
           APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+          APT_GPG_PASSPHRASE: ${{ secrets.APT_GPG_PASSPHRASE }}
         run: |
           set -euo pipefail
           export GNUPGHOME="$RUNNER_TEMP/apt-build-gnupg"
