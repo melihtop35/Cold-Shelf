@@ -196,6 +196,8 @@ Both Linux beta and stable builds need the private key **and** its passphrase: t
 
 The workflows export the public key from that secret into the Debian package. The stable workflow also uses it to sign the APT repository and publishes it to `gh-pages`; configure GitHub Pages to serve the root of that branch. Keep using the same APT signing key for later releases: changing it without a trusted key-rotation procedure prevents existing installations from verifying the new repository.
 
+Linux CI prepares Tauri's GStreamer asset plugin with a verified download before packaging. When upgrading the Tauri CLI, keep the checksum in `scripts/prepare-tauri-gstreamer.sh` in sync with the CLI's pinned plugin.
+
 Choose one command to update the shared app, npm, Tauri, and Rust workspace versions and lockfiles:
 
 ```bash

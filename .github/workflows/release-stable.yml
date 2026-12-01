@@ -67,6 +67,9 @@ jobs:
       - run: npm run build
       - run: cargo test --workspace -j 1
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Prepare verified Tauri GStreamer plugin
+        if: matrix.platform == 'linux'
+        run: bash scripts/prepare-tauri-gstreamer.sh
       - name: Build signed installers
         shell: bash
         env:

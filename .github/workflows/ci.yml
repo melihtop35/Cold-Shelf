@@ -160,6 +160,10 @@ jobs:
           mkdir -m 700 -p "$GNUPGHOME"
           bash scripts/prepare-apt-key.sh src-tauri/apt/coldshelf.gpg
 
+      - name: Prepare verified Tauri GStreamer plugin
+        if: matrix.platform == 'linux'
+        run: bash scripts/prepare-tauri-gstreamer.sh
+
       - name: Build Tauri beta bundles
         run: npm run tauri -- build --bundles ${{ matrix.bundles }}
         env:
@@ -192,7 +196,7 @@ jobs:
   publish-beta-release:
     name: Publish Beta Release
     needs: [build-beta]
-    if: (github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')) || github.event_name == 'workflow_dispatch'
+    if: github.ref != 'refs/heads/fix/tauri-gstreamer-ci-test' && ((github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')) || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     permissions:
       contents: write
