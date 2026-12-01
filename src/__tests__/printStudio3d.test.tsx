@@ -277,9 +277,9 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
   });
 
   it.each([
-    ["cd_jewel", "6.8"],
-    ["bluray_case", "8.8"],
-    ["dvd_case", "10.8"],
+    ["cd_jewel", "6.1"],
+    ["bluray_case", "8.1"],
+    ["dvd_case", "10.1"],
   ] as const)("limits the %s USB thickness without silently changing saved values", (template, limit) => {
     const design = buildAutoDesign(SAMPLE_GAME, "#005", template);
     design.mediaHolder = "modular_usb";

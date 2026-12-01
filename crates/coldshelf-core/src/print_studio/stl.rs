@@ -588,16 +588,16 @@ pub(super) mod tests {
         let (_, min, max) = binary_stl_bounds(&result.output_stl_paths[2]);
         assert_binary_stl_valid_and_watertight(&result.output_stl_paths[2]);
         assert_eq!(min[2], 0.0);
-        assert!((max[2] - 8.4).abs() < 0.001);
+        assert!((max[2] - 9.1).abs() < 0.001);
     }
 
     #[test]
-    fn full_case_usb_thickness_limits_include_four_tenths_lid_clearance() {
+    fn full_case_usb_thickness_limits_include_sliding_rails() {
         let dir = tempdir().unwrap();
         for (template, limit) in [
-            (BoxArtTemplate::CdJewel, 6.8),
-            (BoxArtTemplate::BlurayCase, 8.8),
-            (BoxArtTemplate::DvdCase, 10.8),
+            (BoxArtTemplate::CdJewel, 6.1),
+            (BoxArtTemplate::BlurayCase, 8.1),
+            (BoxArtTemplate::DvdCase, 10.1),
         ] {
             for connector in [UsbConnectorKind::UsbA, UsbConnectorKind::UsbC] {
                 let mut design = sample_design(template, MediaHolderKind::ModularUsb);
@@ -614,11 +614,11 @@ pub(super) mod tests {
                     let holder_path = result.output_stl_paths.last().unwrap();
                     assert_binary_stl_valid_and_watertight(holder_path);
                     let (_, _, max) = binary_stl_bounds(holder_path);
-                    assert!((max[2] - (limit + 0.4)).abs() < 0.001);
+                    assert!((max[2] - (limit + 1.1)).abs() < 0.001);
                     let bytes = fs::read(holder_path).unwrap();
-                    let slot_center_x = 5.3 + (design.usb_cradle.body_width_mm + 0.6) * 0.5;
+                    let slot_center_x = 7.6 + (design.usb_cradle.body_width_mm + 0.4) * 0.5;
                     assert!(horizontal_face_covers(&bytes, 4.5, 0.0, None));
-                    for x in [6.8, slot_center_x, 5.3 + design.usb_cradle.body_width_mm - 0.9] {
+                    for x in [9.2, slot_center_x, 7.6 + design.usb_cradle.body_width_mm - 1.2] {
                         for y in [-15.0, 0.0, 15.0] {
                             assert!(
                                 !horizontal_face_covers(&bytes, x, y, None),
@@ -668,7 +668,7 @@ pub(super) mod tests {
                 }
                 if holder == MediaHolderKind::ModularUsb {
                     let slot_center_x =
-                        5.3 + (design.usb_cradle.clamped().body_width_mm + 0.6) * 0.5;
+                        7.6 + (design.usb_cradle.clamped().body_width_mm + 0.4) * 0.5;
                     assert!(
                         !horizontal_face_covers(&bytes, slot_center_x, 0.0, None),
                         "USB slot has a floor"
