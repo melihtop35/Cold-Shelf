@@ -79,13 +79,9 @@ jobs:
           set -euo pipefail
           test -n "$TAURI_SIGNING_PRIVATE_KEY" || { echo "TAURI_SIGNING_PRIVATE_KEY is not configured"; exit 1; }
           if [[ "${{ matrix.platform }}" == linux ]]; then
-            test -n "$APT_GPG_PRIVATE_KEY" || { echo "APT_GPG_PRIVATE_KEY is not configured"; exit 1; }
             export GNUPGHOME="$RUNNER_TEMP/apt-build-gnupg"
             mkdir -m 700 -p "$GNUPGHOME"
-            printf '%s' "$APT_GPG_PRIVATE_KEY" | gpg --batch --import
-            mkdir -p src-tauri/apt
-            gpg --batch --export > src-tauri/apt/coldshelf.gpg
-            test -s src-tauri/apt/coldshelf.gpg || { echo "Could not export the APT public key"; exit 1; }
+            bash scripts/prepare-apt-key.sh src-tauri/apt/coldshelf.gpg
           fi
           npm run tauri -- build --bundles "${{ matrix.bundles }}" --config '{"bundle":{"createUpdaterArtifacts":true}}'
           mkdir -p release-artifacts
@@ -160,25 +156,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$APT_GPG_PRIVATE_KEY" || { echo "APT_GPG_PRIVATE_KEY is not configured"; exit 1; }
           test -n "$APT_GPG_PASSPHRASE" || { echo "APT_GPG_PASSPHRASE is not configured"; exit 1; }
           sudo apt-get update
           sudo apt-get install -y apt-utils dpkg-dev
 
           export GNUPGHOME="$RUNNER_TEMP/apt-publish-gnupg"
           mkdir -m 700 -p "$GNUPGHOME"
-          printf '%s' "$APT_GPG_PRIVATE_KEY" | gpg --batch --import
-          KEY_ID=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "sec" { print $5; exit }')
-          test -n "$KEY_ID" || { echo "No APT signing key was imported"; exit 1; }
+          KEY_ID=$(bash scripts/prepare-apt-key.sh apt-repo/coldshelf.gpg)
 
           mkdir -p apt-repo/pool/main apt-repo/dists/stable/main/binary-amd64
           touch apt-repo/.nojekyll
           mapfile -t debs < <(find dist-release -maxdepth 1 -type f -name '*.deb' -print)
           [[ ${#debs[@]} == 1 ]] || { echo "Expected exactly one .deb release asset"; exit 1; }
           cp "${debs[0]}" apt-repo/pool/main/
-          gpg --batch --export "$KEY_ID" > apt-repo/coldshelf.gpg
-          test -s apt-repo/coldshelf.gpg || { echo "Could not export the APT public key"; exit 1; }
-
           cd apt-repo
           dpkg-scanpackages --arch amd64 pool/main /dev/null > dists/stable/main/binary-amd64/Packages
           gzip -n -9 -c dists/stable/main/binary-amd64/Packages > dists/stable/main/binary-amd64/Packages.gz

@@ -171,9 +171,28 @@ docker compose run --rm dev sh -c "npm run typecheck && npm test && npm run buil
 
 ## Signed Updates and Releases
 
-The desktop app checks GitHub's latest stable release at startup. On x86-64 Windows NSIS and Linux AppImage installations, it offers an update and downloads and installs it only after confirmation; the updater verifies its signature. Finish active operations before updating. AppImage users must restart the app afterward. Debian packages are not automatically updated: install a newer package or use a configured package manager.
+The desktop app checks GitHub's latest stable release at startup. On x86-64 Windows NSIS and Linux AppImage installations, it offers an update and downloads and installs it only after confirmation; the updater verifies its signature. Debian installations can update through the signed APT repository after authorization with `pkexec`. Finish active operations before updating; the app restarts after installation.
 
 For a signed release, keep the private signing key outside Git and configure the GitHub Actions repository secret `TAURI_SIGNING_PRIVATE_KEY` with its contents. Configure `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if the key is password-protected. Never commit or share the private key. The public key in `src-tauri/tauri.conf.json` must match the signing key.
+
+Linux beta and stable builds also require a **separate OpenPGP signing key** for APT. A Tauri `.key` is not an OpenPGP key and cannot be used for `APT_GPG_PRIVATE_KEY`. In Git Bash, create a password-protected GPG signing key and display its fingerprint:
+
+```bash
+gpg --full-generate-key
+gpg --list-secret-keys --keyid-format long
+```
+
+Choose a signing-capable key and save its passphrase securely. Set `APT_KEY_ID` to its full fingerprint, then export its private key into the Git-ignored `.keys` directory:
+
+```bash
+APT_KEY_ID='YOUR_FULL_FINGERPRINT'
+mkdir -p .keys
+gpg --armor --export-secret-keys "$APT_KEY_ID" > .keys/apt-private.asc
+```
+
+Enter the key's passphrase when GPG asks. In GitHub repository **Settings → Secrets and variables → Actions**, create `APT_GPG_PRIVATE_KEY` with the full contents of that ASCII-armored file, including the `BEGIN PGP PRIVATE KEY BLOCK` and `END PGP PRIVATE KEY BLOCK` lines. On Windows, `clip.exe < .keys/apt-private.asc` copies it without printing it in the terminal. Add the key's passphrase as `APT_GPG_PASSPHRASE`. Do not share the private key or passphrase, and keep a secure backup.
+
+The workflows export the public key from that secret into the Debian package. The stable workflow also uses it to sign the APT repository and publishes it to `gh-pages`; configure GitHub Pages to serve the root of that branch. Keep using the same APT signing key for later releases: changing it without a trusted key-rotation procedure prevents existing installations from verifying the new repository.
 
 Choose one command to update the shared app, npm, Tauri, and Rust workspace versions and lockfiles:
 

@@ -24,6 +24,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Test APT key preparation
+        run: bash scripts/test-prepare-apt-key.sh
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -152,13 +155,9 @@ jobs:
           APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          test -n "$APT_GPG_PRIVATE_KEY" || { echo "APT_GPG_PRIVATE_KEY is not configured"; exit 1; }
           export GNUPGHOME="$RUNNER_TEMP/apt-build-gnupg"
           mkdir -m 700 -p "$GNUPGHOME"
-          printf '%s' "$APT_GPG_PRIVATE_KEY" | gpg --batch --import
-          mkdir -p src-tauri/apt
-          gpg --batch --export > src-tauri/apt/coldshelf.gpg
-          test -s src-tauri/apt/coldshelf.gpg || { echo "Could not export the APT public key"; exit 1; }
+          bash scripts/prepare-apt-key.sh src-tauri/apt/coldshelf.gpg
 
       - name: Build Tauri beta bundles
         run: npm run tauri -- build --bundles ${{ matrix.bundles }}
