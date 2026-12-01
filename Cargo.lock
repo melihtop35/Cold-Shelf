@@ -557,7 +557,7 @@ dependencies = [
 
 [[package]]
 name = "coldshelf-app"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "chrono",
  "coldshelf-core",
@@ -576,7 +576,7 @@ dependencies = [
 
 [[package]]
 name = "coldshelf-cli"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "clap",
  "coldshelf-core",
@@ -586,7 +586,7 @@ dependencies = [
 
 [[package]]
 name = "coldshelf-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "blake3",
  "cap-fs-ext",

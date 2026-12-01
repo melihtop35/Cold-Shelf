@@ -116,6 +116,8 @@ jobs:
                 test -s "${assets[0]}.sig" || { echo "Missing AppImage updater signature"; exit 1; }
                 cp "${assets[0]}" "${assets[0]}.sig" release-artifacts/
               else
+                package_name=$(sed -n 's/^const DEBIAN_PACKAGE_NAME: \&str = "\(.*\)";$/\1/p' src-tauri/src/lib.rs)
+                [[ -n "$package_name" && "$(dpkg-deb --field "${assets[0]}" Package)" == "$package_name" ]] || { echo "Debian package name does not match the updater"; exit 1; }
                 cp "${assets[0]}" release-artifacts/
               fi
             done

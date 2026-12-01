@@ -11,10 +11,13 @@ use tauri::Manager;
 use std::{path::Path, process::Command};
 
 #[cfg(target_os = "linux")]
+const DEBIAN_PACKAGE_NAME: &str = "cold-shelf";
+
+#[cfg(target_os = "linux")]
 fn is_deb_installation() -> bool {
     Path::new("/etc/apt/sources.list.d/coldshelf.sources").is_file()
         || Command::new("dpkg")
-            .args(["-s", "coldshelf"])
+            .args(["-s", DEBIAN_PACKAGE_NAME])
             .output()
             .is_ok_and(|output| output.status.success())
 }
@@ -44,12 +47,10 @@ fn install_deb_apt_update() -> Result<(), String> {
         if !is_deb_installation() {
             return Err("APT updates are only supported for Debian package installations".to_owned());
         }
+        let update_command =
+            format!("apt-get update && apt-get install --only-upgrade -y {DEBIAN_PACKAGE_NAME}");
         let output = Command::new("pkexec")
-            .args([
-                "sh",
-                "-c",
-                "apt-get update && apt-get install --only-upgrade -y coldshelf",
-            ])
+            .args(["sh", "-c", &update_command])
             .output()
             .map_err(|error| format!("Could not start the privileged APT update: {error}"))?;
         if output.status.success() {

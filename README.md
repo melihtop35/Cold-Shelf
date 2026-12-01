@@ -173,6 +173,8 @@ docker compose run --rm dev sh -c "npm run typecheck && npm test && npm run buil
 
 The desktop app checks GitHub's latest stable release at startup. On x86-64 Windows NSIS and Linux AppImage installations, it offers an update and downloads and installs it only after confirmation; the updater verifies its signature. Debian installations can update through the signed APT repository after authorization with `pkexec`. Finish active operations before updating; the app restarts after installation.
 
+Debian users upgrading from stable version 0.2.0 must run `sudo apt-get update && sudo apt-get install --only-upgrade cold-shelf` once: that version's in-app update command uses the wrong package name.
+
 For a signed release, keep the private signing key outside Git and configure the GitHub Actions repository secret `TAURI_SIGNING_PRIVATE_KEY` with its contents. Configure `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if the key is password-protected. Never commit or share the private key. The public key in `src-tauri/tauri.conf.json` must match the signing key.
 
 Linux beta and stable builds also require a **separate OpenPGP signing key** for APT. A Tauri `.key` is not an OpenPGP key and cannot be used for `APT_GPG_PRIVATE_KEY`. In Git Bash, create a password-protected GPG signing key and display its fingerprint:
