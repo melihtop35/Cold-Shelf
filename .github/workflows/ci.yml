@@ -196,7 +196,7 @@ jobs:
   publish-beta-release:
     name: Publish Beta Release
     needs: [build-beta]
-    if: github.ref != 'refs/heads/fix/tauri-gstreamer-ci-test' && ((github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')) || github.event_name == 'workflow_dispatch')
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')) || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: write
