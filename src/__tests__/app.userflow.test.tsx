@@ -465,6 +465,8 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
     );
 
     const drawer = await screen.findByRole("dialog", { name: /Archive Wizard/i });
+    expect(within(drawer).getByText(/compression level is selected automatically/i)).toBeInTheDocument();
+    expect(within(drawer).queryByText(/Zstd Compression Level/i)).not.toBeInTheDocument();
     await waitFor(() => {
       expect(mockInvoke).toHaveBeenCalledWith("recommend_best_fit_cmd", {
         gamePath: "C:\\Steam\\steamapps\\common\\Portal 2",

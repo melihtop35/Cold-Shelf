@@ -1416,7 +1416,7 @@ export function buildPrintableCaseModel(
     frontMat = createPaperMaterial(textures.front, design.finishStyle);
     const front = new THREE.Mesh(new THREE.PlaneGeometry(w - 8.0, h - 3.6), frontMat);
     front.name = "printable-front-art";
-    front.position.set(w / 2 + 2.2, h / 2, 0.05);
+    front.position.set(w / 2 + 2.2, h / 2, -0.05);
     front.rotation.x = Math.PI;
     front.updateMatrix();
     const frontTransform = new THREE.Matrix4().fromArray(lidPart.assemblyTransform);

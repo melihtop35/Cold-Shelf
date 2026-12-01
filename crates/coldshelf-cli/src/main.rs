@@ -38,9 +38,6 @@ enum Commands {
     Recommend {
         /// Path to the installed game folder.
         path: PathBuf,
-        /// Target Zstd compression level (1-19).
-        #[arg(long, default_value_t = 6)]
-        level: i32,
         /// Output machine-readable JSON.
         #[arg(long)]
         json: bool,
@@ -73,9 +70,6 @@ enum Commands {
     Advise {
         /// Path to the installed game folder.
         path: PathBuf,
-        /// Target Zstd compression level (1-19).
-        #[arg(long, default_value_t = 6)]
-        level: i32,
         /// Output machine-readable JSON.
         #[arg(long)]
         json: bool,
@@ -105,9 +99,6 @@ enum Commands {
         /// Custom volume payload limit in MiB when using `--preset custom`.
         #[arg(long)]
         custom_mb: Option<u64>,
-        /// Zstd compression level (1-19).
-        #[arg(long, default_value_t = 6)]
-        level: i32,
         /// Emit split burn-ready DiskN.iso files instead of loose files.
         #[arg(long)]
         iso: bool,
@@ -199,9 +190,6 @@ enum Commands {
         /// Updated build/version tag.
         #[arg(long, default_value = "1.0")]
         version_tag: String,
-        /// Zstd compression level (1-19).
-        #[arg(long, default_value_t = 6)]
-        level: i32,
         /// Optional parity percentage to generate/refresh after syncing.
         #[arg(long)]
         parity: Option<u8>,
@@ -231,9 +219,6 @@ enum Commands {
         /// Optional anchor game title or `<store>:<app_id>` key for Companion Mode.
         #[arg(long)]
         anchor: Option<String>,
-        /// Zstd compression level (1-19).
-        #[arg(long, default_value_t = 6)]
-        level: i32,
         /// Output machine-readable JSON.
         #[arg(long)]
         json: bool,
@@ -249,9 +234,6 @@ enum Commands {
         /// One or more installed game source folders.
         #[arg(short, long = "source", required = true)]
         sources: Vec<PathBuf>,
-        /// Zstd compression level (1-19).
-        #[arg(long, default_value_t = 6)]
-        level: i32,
         /// Optional Reed-Solomon GF(2^8) bit-rot parity percentage.
         #[arg(long)]
         parity: Option<u8>,
@@ -283,7 +265,7 @@ fn run() -> coldshelf_core::Result<()> {
     match cli.command {
         Commands::Info => handle_info(),
         Commands::Storage { json } => handle_storage(json)?,
-        Commands::Recommend { path, level, json } => handle_recommend(path, level, json)?,
+        Commands::Recommend { path, json } => handle_recommend(path, 6, json)?,
         Commands::Scan {
             json,
             steam_path,
@@ -301,7 +283,7 @@ fn run() -> coldshelf_core::Result<()> {
             ea_path,
             ubisoft_path,
         })?,
-        Commands::Advise { path, level, json } => handle_advise(path, level, json)?,
+        Commands::Advise { path, json } => handle_advise(path, 6, json)?,
         Commands::Pack {
             source,
             output,
@@ -311,7 +293,6 @@ fn run() -> coldshelf_core::Result<()> {
             version_tag,
             preset,
             custom_mb,
-            level,
             iso,
             parity,
             extra_files,
@@ -324,7 +305,7 @@ fn run() -> coldshelf_core::Result<()> {
             version_tag,
             preset,
             custom_mb,
-            level,
+            level: 6,
             iso,
             parity,
             extra_files,
@@ -381,7 +362,6 @@ fn run() -> coldshelf_core::Result<()> {
             title,
             store,
             version_tag,
-            level,
             parity,
             dry_run,
             enforce_removable,
@@ -391,7 +371,7 @@ fn run() -> coldshelf_core::Result<()> {
             title,
             store,
             version_tag,
-            level,
+            level: 6,
             parity,
             dry_run,
             enforce_removable,
@@ -404,17 +384,15 @@ fn run() -> coldshelf_core::Result<()> {
         Commands::PlanVault {
             drive,
             anchor,
-            level,
             json,
-        } => handle_plan_vault(drive, anchor, level, json)?,
+        } => handle_plan_vault(drive, anchor, 6, json)?,
         Commands::PackVault {
             output,
             label,
             sources,
-            level,
             parity,
             enforce_removable,
-        } => handle_pack_vault(output, label, sources, level, parity, enforce_removable)?,
+        } => handle_pack_vault(output, label, sources, 6, parity, enforce_removable)?,
         Commands::Verify { path } => handle_verify(path)?,
         Commands::Restore {
             source,

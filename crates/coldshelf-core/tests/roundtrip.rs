@@ -78,6 +78,52 @@ fn pack_restore_fixture(root: &Path) -> PathBuf {
 }
 
 #[test]
+fn adaptive_level_is_recorded_and_incompressible_data_roundtrips() {
+    let tmp = tempdir().unwrap();
+    let source = tmp.path().join("source");
+    fs::create_dir_all(&source).unwrap();
+    let data = make_pseudo_random_bytes(512 * 1024, 17);
+    fs::write(source.join("asset.zip"), &data).unwrap();
+    let game = ManualAdapter::from_spec(&ManualGameSpec {
+        title: "Adaptive".to_owned(),
+        install_path: source.clone(),
+        executable_rel_path: None,
+        version_tag: None,
+    }).unwrap();
+    let packed = pack_archive(
+        &game,
+        &ArchiveJobOptions {
+            source_dir: source,
+            output_dir: tmp.path().join("archive"),
+            media_preset: MediaPreset::SingleDrive,
+            custom_volume_bytes: None,
+            max_chunk_bytes: None,
+            compression_level: 19,
+            emit_iso: false,
+            parity_redundancy_pct: None,
+            extra_files: Vec::new(),
+        },
+        None,
+        None,
+    ).unwrap();
+    assert_eq!(packed.manifest.archive.compression_level, 1);
+    assert_eq!(inspect_volume(&packed.output_paths[0]).unwrap().archive.compression_level, 1);
+    let destination = tmp.path().join("restored");
+    restore_archive(
+        &RestoreJobOptions {
+            volume_one_path: packed.output_paths[0].clone(),
+            destination_dir: destination.clone(),
+            verify_extracted_files: true,
+            register_with_store: false,
+        },
+        &SiblingOnlyVolumeProvider,
+        None,
+        None,
+    ).unwrap();
+    assert_eq!(fs::read(destination.join("asset.zip")).unwrap(), data);
+}
+
+#[test]
 fn corrupt_restore_does_not_replace_existing_files() {
     let tmp = tempdir().unwrap();
     let archive = pack_restore_fixture(tmp.path());

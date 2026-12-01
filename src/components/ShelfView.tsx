@@ -85,6 +85,7 @@ const ShelfSpine = memo(function ShelfSpine({
 
   const artPath =
     game.metadata?.coverPath ?? game.metadata?.heroPath ?? game.metadata?.iconPath ?? null;
+  const artUrl = useCachedImageDataUrl(artPath);
   const [palette, setPalette] = useState<AmbientPalette | null>(() =>
     getCachedAmbientPalette(artPath),
   );
@@ -126,7 +127,10 @@ const ShelfSpine = memo(function ShelfSpine({
     <button
       type="button"
       aria-label={game.title}
-      style={spineStyle}
+      style={{
+        ...spineStyle,
+        animationDelay: `${Math.min(idx, 10) * 35}ms`,
+      }}
       data-selected={isSelected ? "true" : undefined}
       onMouseEnter={ensureSpinePalette}
       onClick={() => onSelect(idx, true)}
@@ -134,26 +138,39 @@ const ShelfSpine = memo(function ShelfSpine({
         ensureSpinePalette();
         onSelect(idx, false);
       }}
-      className="shelf-spine-card group relative flex h-64 w-14 shrink-0 flex-col justify-between overflow-hidden rounded-t-sm rounded-b-xs border bg-[#151820] text-left"
+      className="shelf-spine-card group relative flex h-[17rem] w-[4.25rem] shrink-0 flex-col overflow-hidden rounded-[3px] border text-left"
     >
-      <div className={`w-full px-1 py-1.5 text-center ${stripe}`}>
-        <p className="font-mono text-[8px] font-black tracking-widest">
+      <div className={`shelf-spine-stamp relative z-10 w-full px-1 py-1.5 text-center ${stripe}`}>
+        <p className="font-mono text-[7px] font-black tracking-[0.16em]">
           {t("views.shelf.spineVaultTag")}
         </p>
         <p className="font-mono text-[8px] font-bold">{catNum}</p>
       </div>
 
-      <div className="flex flex-1 items-center justify-center overflow-hidden bg-[#111318] px-1">
-        <span className="[writing-mode:vertical-rl] rotate-180 truncate text-xs font-bold tracking-wide text-zinc-100">
+      <div className="shelf-spine-art relative h-14 shrink-0 overflow-hidden">
+        {artUrl && (
+          <img
+            src={artUrl}
+            alt=""
+            aria-hidden="true"
+            decoding="async"
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+        )}
+        <div className="shelf-spine-art-shade absolute inset-0" />
+      </div>
+
+      <div className="shelf-spine-title relative flex min-h-0 flex-1 items-center justify-center overflow-hidden px-1.5">
+        <span className="[writing-mode:vertical-rl] rotate-180 truncate text-[11px] font-bold tracking-wide text-zinc-100">
           {game.title}
         </span>
       </div>
 
-      <div className="border-t border-white/10 bg-[#090A0D] px-1 py-1.5 text-center font-mono">
-        <p className="truncate text-[9px] font-bold uppercase text-amber-400">
+      <div className="shelf-spine-label relative z-10 border-t px-1 py-1.5 text-center font-mono">
+        <p className="truncate text-[8px] font-bold uppercase text-amber-300">
           {t(`stores.${game.store}`)}
         </p>
-        <p className="truncate text-[8px] text-zinc-400">
+        <p className="mt-0.5 truncate text-[7px] tracking-wide text-zinc-400">
           {rec.vaultLabel ? `V:${mediaTag}` : mediaTag}
         </p>
       </div>
@@ -376,8 +393,8 @@ export function ShelfView({
       </div>
 
       {/* Physical Shelf Spines Rack */}
-      <div className="rounded-md border border-white/[0.08] bg-[#0C0E12] p-6">
-        <div className="flex items-end gap-2.5 overflow-x-auto px-2 pb-4 pt-3">
+      <div className="shelf-rack rounded-md p-3 sm:p-5">
+        <div className="shelf-rack-interior flex items-end gap-2 overflow-x-auto px-3 pb-5 pt-5 sm:gap-2.5 sm:px-5 sm:pb-6 sm:pt-6">
           {shelfGames.map((game, idx) => {
             const rec = game.shelfArchives[0];
             return (
@@ -393,14 +410,14 @@ export function ShelfView({
           })}
         </div>
 
-        <div className="shelf-ledge h-3 rounded-sm border border-white/10 bg-[#181B22]" />
+        <div className="shelf-ledge h-4 rounded-b-sm" />
       </div>
 
       {/* 3D CSS Case Inspector */}
       {inspectorOpen && selectedGame && activeArchive && (
         <section
           aria-label={selectedGame.title}
-          className="grid gap-6 rounded-md border border-[rgb(var(--ambient-primary)/0.4)] bg-[#111318] p-6 lg:grid-cols-[260px_1fr]"
+          className="shelf-inspector grid gap-6 rounded-md border border-[rgb(var(--ambient-primary)/0.4)] bg-[#111318] p-6 lg:grid-cols-[260px_1fr]"
         >
           <div className="flex flex-col items-center gap-3">
             <div className="case-perspective h-80 w-60">

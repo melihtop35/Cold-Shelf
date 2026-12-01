@@ -18,8 +18,6 @@ interface StorePathsSettingsProps {
   setTempDir: (val: string) => void;
   printOutputDir: string;
   setPrintOutputDir: (val: string) => void;
-  compressionLevel: number;
-  setCompressionLevel: (val: number) => void;
   ambientLighting: boolean;
   setAmbientLighting: (val: boolean) => void;
   soundEffects: boolean;
@@ -45,8 +43,6 @@ export function StorePathsSettings({
   setTempDir,
   printOutputDir,
   setPrintOutputDir,
-  compressionLevel,
-  setCompressionLevel,
   ambientLighting,
   setAmbientLighting,
   soundEffects,
@@ -144,18 +140,6 @@ export function StorePathsSettings({
         <span className="block text-[11px] text-zinc-500">
           {t("views.settings.printOutputDirHint")}
         </span>
-      </label>
-
-      <label className="block space-y-1 text-xs text-zinc-300">
-        <span>{t("views.settings.compressionLabel", { level: compressionLevel })}</span>
-        <input
-          type="range"
-          min={1}
-          max={19}
-          value={compressionLevel}
-          onChange={(e) => setCompressionLevel(Number(e.target.value))}
-          className="w-full accent-amber-500"
-        />
       </label>
 
       <div className="space-y-3 rounded-sm border border-white/10 bg-[#090A0D] p-3">

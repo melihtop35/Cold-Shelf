@@ -73,6 +73,9 @@ export function ArchiveProgressPanel({
               hash: singleResult.streamBlake3,
             })}
           </p>
+          <p>{t("views.archive.selectedCompressionLevel", {
+            level: singleResult.manifest.archive.compression_level,
+          })}</p>
         </div>
       )}
 

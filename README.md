@@ -12,7 +12,7 @@
 
 | Capability | Raw Folder Copy to HDD | **ColdShelf Cold Storage** |
 | :--- | :--- | :--- |
-| **Storage Efficiency** | Uncompressed raw bytes (`1.0x`) | Streaming `tar` + **Zstd (`zstdmt`)** compression (`1`&ndash;`19`) with pre-flight size &amp; entropy estimation |
+| **Storage Efficiency** | Uncompressed raw bytes (`1.0x`) | Streaming `tar` + **Zstd (`zstdmt`)** with automatic compression-level selection and pre-flight size estimation |
 | **Integrity &amp; Bit-Rot Protection** | Silent corruption goes undetected until a file fails | Whole-stream, per-chunk, and per-file **BLAKE3** checksums + parallel **Reed-Solomon `GF(2^8)`** parity shards (`747+ MiB/s`, `&lt;200 MiB RAM`) for self-healing recovery |
 | **Store Re-Registration** | Manual library hunting &amp; broken launcher detection | Preserves `.coldshelf/store_snapshot/` and regenerates native manifests (`appmanifest_<appid>.acf`, `steam://validate`, GOG/Epic/Amazon/EA/Ubisoft/Xbox/Manual) |
 | **Multi-Game Media Packing** | Manual trial-and-error folder math | **Multi-Game Vault ("Raf Kasas&#305;", `coldshelf-vault.toml`)** &amp; zero-hardcoding **Smart Bundle Planner** (0/1 Knapsack Space Maximizer, Series/Studio affinity, Max Game Count) |
@@ -122,6 +122,12 @@ coldshelf export-stl --template bluray --holder modular_usb --mode full_case --u
 ```
 
 Restore stages the archive in a temporary directory beside the destination, so that filesystem needs enough free space for the extracted files. Files are installed individually after stream verification; an interruption or installation error can leave a partially restored destination.
+
+### Automatic compression
+
+Each non-empty archive, including each vault game and Sync-Back, samples up to 12 files at multiple offsets, considers their size, file type and entropy, and measures Zstd levels 1, 3, 6 and 9. Clearly incompressible samples stop after level 1. It also writes and synchronizes a temporary 4 MiB file on the destination filesystem, then removes it. The selected level favors a smaller archive when its estimated time is within 10% of the fastest candidate. The selected level is recorded in the archive manifest; there is no manual level control. Existing CLI `--level` options have been removed.
+
+The measurements are estimates: samples can miss content, the CPU benchmark is single-threaded, parallel speedup is approximated, and OS/device caches and a short write can make the disk measurement differ from sustained speed. Source read speed, contention and subsequent ISO/parity work are not included. The choice is not guaranteed optimal. Empty archives skip the disk test. ISO mode measures the filesystem holding its staging files and ISO output, not the eventual optical disc. Media and vault capacity recommendations remain estimates, not guarantees of available space.
 
 ---
 

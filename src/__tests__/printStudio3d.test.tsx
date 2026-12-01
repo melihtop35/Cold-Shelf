@@ -246,7 +246,13 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
     const printable: PrintableCase = {
       parts: [
         { ...part, name: "body" },
-        { ...part, name: "lid", assemblyTransform: [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0, h, depth, 1] },
+        {
+          ...part,
+          name: "lid",
+          verticesMm: [[0, 0, 0], [w, 0, 0], [w, h, 0], [0, h, 0]],
+          triangles: [[0, 2, 1], [0, 3, 2]],
+          assemblyTransform: [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0, h, depth, 1],
+        },
         { ...part, name: "holder" },
       ],
       printParts: [],
@@ -265,8 +271,21 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
     expect(front.matrix.elements[12] + printable.hingeOriginMm[0] - front.geometry.parameters.width / 2).toBeCloseTo(6.2);
     expect(back.geometry.parameters.height).toBeCloseTo(h - 2 * inset);
     expect(back.position.y).toBeCloseTo(h / 2);
+    const lid = handle.group.getObjectByName("printable-lid")!;
+    const expectFrontVisible = () => {
+      handle.group.updateMatrixWorld(true);
+      const center = front.getWorldPosition(new THREE.Vector3());
+      const normal = new THREE.Vector3(0, 0, 1).transformDirection(front.matrixWorld);
+      const ray = new THREE.Raycaster(center.clone().addScaledVector(normal, 0.1), normal.clone().negate());
+      expect(ray.intersectObjects([front, lid])[0]?.object).toBe(front);
+    };
+    expect((front.material as THREE.MeshPhysicalMaterial).map).toBe(textures.front);
+    expectFrontVisible();
+    handle.updateAnimation(2, { ...state, openAngleDeg: 90 });
+    expectFrontVisible();
     handle.updateAnimation(2, state);
     expect(front.parent!.rotation.y).toBeCloseTo(-Math.PI, 5);
+    expectFrontVisible();
     handle.updateAnimation(2, { ...state, openAngleDeg: 240 });
     expect(front.parent!.rotation.y).toBeCloseTo(-Math.PI, 5);
     const initiallyOpen = buildPrintableCaseModel(design, printable, textures, true, { ...state, openAngleDeg: 240 });

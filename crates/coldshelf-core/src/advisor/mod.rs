@@ -74,7 +74,7 @@ pub struct BestFitRecommendation {
     pub candidates: Vec<DeviceCandidateEvaluation>,
 }
 
-fn extension_weight(path: &Path) -> f64 {
+pub(crate) fn extension_weight(path: &Path) -> f64 {
     let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
         return 0.78;
     };

@@ -1,5 +1,7 @@
 //! Streaming `tar` + `zstd` archiver, `blake3` manifest writer, and FAT32/ISO-safe chunk splitter.
 
+mod adaptive;
+
 use crate::error::{ColdShelfError, Result};
 use crate::iso;
 use crate::manifest::ArchiveManifest;
@@ -26,6 +28,7 @@ pub struct ArchiveJobOptions {
     pub media_preset: MediaPreset,
     pub custom_volume_bytes: Option<u64>,
     pub max_chunk_bytes: Option<u64>,
+    /// Retained for compatibility; the actual level is selected automatically.
     pub compression_level: i32,
     pub emit_iso: bool,
     #[serde(default)]
@@ -398,6 +401,16 @@ pub fn pack_archive(
 
     let archive_id = Uuid::new_v4().to_string();
     let slug = iso::sanitize_slug(&game.title);
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get() as u32)
+        .unwrap_or(4)
+        .clamp(1, 8);
+    if let Some(cb) = progress {
+        cb.on_progress("analyzing_compression", 0, 0, &game.title);
+    }
+    fs::create_dir_all(&options.output_dir)?;
+    let level = adaptive::select_level(&files, &options.output_dir, workers, cancel)?;
+    check_cancel()?;
 
     // Stage into `<output_dir>/<slug>` for multi-volume/single-drive, or temporary staging for ISO mode
     let staging_root = if options.emit_iso {
@@ -425,13 +438,8 @@ pub fn pack_archive(
 
     let chunk_writer =
         ChunkedVolumeWriter::new(staging_root.clone(), volume_budget, max_chunk).map_err(cleanup_on_err)?;
-    let level = options.compression_level.clamp(1, 19);
     let mut zstd_encoder = zstd::Encoder::new(chunk_writer, level).map_err(|e| cleanup_on_err(e.into()))?;
-    let workers = std::thread::available_parallelism()
-        .map(|n| n.get() as u32)
-        .unwrap_or(4)
-        .clamp(1, 8);
-    let _ = zstd_encoder.multithread(workers);
+    zstd_encoder.multithread(workers).map_err(|e| cleanup_on_err(e.into()))?;
     let mut tar_builder = tar::Builder::new(zstd_encoder);
 
     let mut file_checksums: BTreeMap<String, String> = BTreeMap::new();

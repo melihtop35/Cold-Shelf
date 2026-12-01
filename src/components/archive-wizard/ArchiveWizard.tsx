@@ -36,7 +36,6 @@ export function ArchiveWizard({
   games,
   devices,
   selectedGame,
-  defaultCompressionLevel,
   onSelectGame,
   onBackToLibrary,
   onArchivedSuccess,
@@ -48,7 +47,7 @@ export function ArchiveWizard({
   const [emitIso, setEmitIso] = useState(false);
   const [preset, setPreset] = useState<MediaPreset>("single_drive");
   const [customMb, setCustomMb] = useState(4400);
-  const [compressionLevel, setCompressionLevel] = useState(defaultCompressionLevel);
+  const compressionLevel = 6;
   const [enableParity, setEnableParity] = useState(false);
   const [parityPct, setParityPct] = useState(15);
   const [extraFiles, setExtraFiles] = useState<string[]>([]);
@@ -404,8 +403,6 @@ export function ArchiveWizard({
           setCustomMb={setCustomMb}
           outputDir={outputDir}
           setOutputDir={setOutputDir}
-          compressionLevel={compressionLevel}
-          setCompressionLevel={setCompressionLevel}
           enableParity={enableParity}
           setEnableParity={setEnableParity}
           parityPct={parityPct}
@@ -426,6 +423,9 @@ export function ArchiveWizard({
         />
       )}
 
+      {wizardMode === "vault" && (
+        <p className="text-xs text-zinc-300">{t("views.archive.automaticCompression")}</p>
+      )}
       <ArchiveProgressPanel
         activeJobId={activeJobId}
         progress={progress}

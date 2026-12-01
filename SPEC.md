@@ -17,7 +17,7 @@
 
 ColdShelf archives are engineered around **long-term Digital Legacy recoverability**:
 
-1. **Zero Proprietary Containers:** Every archive uses standard POSIX `tar` (USTAR/PAX), standard `zstd` framing (levels `1..=19`, multithreaded workers clamped `1..=8`), standard `BLAKE3` hex digests, and human-readable UTF-8 `TOML`. Even decades from now without ColdShelf installed, users can verify integrity with `b3sum` and extract games with `zstd -d` + `tar -xf`.
+1. **Zero Proprietary Containers:** Every archive uses standard POSIX `tar` (USTAR/PAX), standard `zstd` framing (automatic level selection; multithreaded workers clamped `1..=8`), standard `BLAKE3` hex digests, and human-readable UTF-8 `TOML`. Even decades from now without ColdShelf installed, users can verify integrity with `b3sum` and extract games with `zstd -d` + `tar -xf`.
 2. **Media-Agnostic & Multi-Volume:** The identical layout spans USB flash drives, MicroSD cards, external HDDs/SSDs, Multi-Game Vaults, and split optical ISO images (`Disk1.iso`, `Disk2.iso`, ...).
 3. **FAT32 & ISO 9660 4 GiB Safety:** Individual payload chunks default to a **2 GiB (`2_147_483_648` bytes, `MAX_CHUNK_BYTES`)** ceiling so every volume fits safely on FAT32 drives and ISO 9660 Level 1/2 filesystems.
 4. **Immutable Base & Optional Writable Sync-Back:** Freshly packed archives default to `read_only = true`. Single-volume writable drives (`USB/HDD/SD`, non-ISO) can later be updated in place via Sync-Back (`read_only = false`).
@@ -106,7 +106,7 @@ A writable external medium may hold multiple independent game archives side-by-s
 | `archive.compressed_size_bytes` | `u64` | Yes | Compressed payload size in bytes across all volumes. |
 | `archive.file_count` | `u64` | Yes | Count of regular files inside the tar stream. |
 | `archive.compression_algo` | `string` | Yes | `"zstd"`. |
-| `archive.compression_level` | `i32` | Yes | Clamped `1..=19` (default `6`). |
+| `archive.compression_level` | `i32` | Yes | Actual Zstd level used. New archives automatically select from `1`, `3`, `6`, and `9`; older archives may contain levels `1..=19`. |
 | `archive.checksum_algo` | `string` | Yes | `"blake3"`. |
 | `archive.stream_blake3` | `string` | Yes | 64-char lowercase hex BLAKE3 digest of the full concatenated `.tar.zst` stream. |
 | `archive.read_only` | `bool` | Yes | `true` on initial archive; set to `false` when updated via writable Sync-Back. |

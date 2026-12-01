@@ -9,7 +9,7 @@ use coldshelf_core::accounts::{
     amazon, ea, epic, gog, link_amazon_oauth_with_progress, link_amazon_with_fallback,
     link_ea_session_with_progress, link_epic_account_with_progress, link_gog_account_with_progress,
     link_playstation_session, link_ubisoft_session_with_progress,
-    link_xbox_oauth_code_with_progress, link_xbox_session, playstation, ubisoft, xbox,
+    link_xbox_oauth_code_with_options, link_xbox_session, playstation, ubisoft, xbox,
 };
 use coldshelf_core::{AccountSyncProgress, ColdShelfCatalog, LinkedAccountInfo, StoreKind};
 use std::collections::HashMap;
@@ -25,7 +25,10 @@ fn amazon_pkce_slot() -> &'static Mutex<Option<amazon::AmazonPkceChallenge>> {
 
 fn check_playstation_account(existing: Option<&str>, current: &str) -> Result<(), String> {
     if !existing.is_some_and(|label| label.eq_ignore_ascii_case(current)) {
-        return Err("Disconnect the existing PlayStation account before linking a different account.".to_owned());
+        return Err(
+            "Disconnect the existing PlayStation account before linking a different account."
+                .to_owned(),
+        );
     }
     Ok(())
 }
@@ -246,10 +249,7 @@ pub(crate) fn store_launch_config(store: StoreKind) -> (String, Option<&'static 
             (url, Some(amazon_init_script()))
         }
         StoreKind::Ea => (ea::login_url().to_owned(), Some(ea_init_script())),
-        StoreKind::Ubisoft => (
-            ubisoft::login_url().to_owned(),
-            Some(ubisoft_init_script()),
-        ),
+        StoreKind::Ubisoft => (ubisoft::login_url().to_owned(), Some(ubisoft_init_script())),
         StoreKind::Xbox => (xbox::login_url(), Some(xbox_init_script())),
         StoreKind::Playstation => (
             playstation::login_url().to_owned(),
@@ -269,7 +269,9 @@ pub(crate) fn finalize_auth_in_background(
         let operations = super::store_operations(store);
         let _operation_lock = operations.map(|ops| ops.blocking_lock());
         if let Some(ops) = operations {
-            if params.get("generation").and_then(|value| value.parse::<u64>().ok())
+            if params
+                .get("generation")
+                .and_then(|value| value.parse::<u64>().ok())
                 != Some(ops.generation())
             {
                 return;
@@ -277,14 +279,22 @@ pub(crate) fn finalize_auth_in_background(
         }
         let _gog_lock = if store == StoreKind::Gog {
             let Ok(guard) = super::GOG_OPERATION_LOCK.lock() else {
-                emit_auth_result(&app, AccountAuthEventPayload {
-                    store, status: "error".to_owned(), account: None,
-                    message: Some("GOG operation lock failed".to_owned()),
-                });
+                emit_auth_result(
+                    &app,
+                    AccountAuthEventPayload {
+                        store,
+                        status: "error".to_owned(),
+                        account: None,
+                        message: Some("GOG operation lock failed".to_owned()),
+                    },
+                );
                 return;
             };
-            if params.get("generation").and_then(|value| value.parse::<u64>().ok())
-                != Some(super::gog_generation()) {
+            if params
+                .get("generation")
+                .and_then(|value| value.parse::<u64>().ok())
+                != Some(super::gog_generation())
+            {
                 return;
             }
             Some(guard)
@@ -312,10 +322,9 @@ pub(crate) fn finalize_auth_in_background(
         let result: Result<(LinkedAccountInfo, bool), String> = (|| match store {
             StoreKind::Steam => finalize_steam_auth(&state.catalog_path, &params, &progress_cb),
             StoreKind::Gog => {
-                let session: gog::GogWebSession = serde_json::from_str(
-                    params.get("session").ok_or("GOG session missing")?,
-                )
-                .map_err(|_| "GOG session is invalid".to_owned())?;
+                let session: gog::GogWebSession =
+                    serde_json::from_str(params.get("session").ok_or("GOG session missing")?)
+                        .map_err(|_| "GOG session is invalid".to_owned())?;
                 let mut catalog =
                     ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
                 link_gog_account_with_progress(&mut catalog, &session, Some(&progress_cb))
@@ -420,14 +429,20 @@ pub(crate) fn finalize_auth_in_background(
             StoreKind::Xbox => {
                 let mut catalog =
                     ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
+                let include_game_pass = state
+                    .settings
+                    .lock()
+                    .map(|settings| settings.include_xbox_game_pass)
+                    .map_err(|e| e.to_string())?;
                 if let Some(code) = params
                     .get("code")
                     .map(String::as_str)
                     .filter(|s| !s.is_empty())
                 {
-                    let (info, _) = link_xbox_oauth_code_with_progress(
+                    let (info, _) = link_xbox_oauth_code_with_options(
                         &mut catalog,
                         code,
+                        include_game_pass,
                         Some(&progress_cb),
                     )
                     .map_err(|e| e.to_string())?;
@@ -453,14 +468,21 @@ pub(crate) fn finalize_auth_in_background(
                 }
             }
             StoreKind::Playstation => {
-                let online_id = params.get("online_id").map(String::as_str)
-                    .map(str::trim).filter(|id| !id.is_empty())
+                let online_id = params
+                    .get("online_id")
+                    .map(String::as_str)
+                    .map(str::trim)
+                    .filter(|id| !id.is_empty())
                     .ok_or("Could not read the PlayStation account; please sign in again")?;
-                let token = params.get("token").map(String::as_str)
+                let token = params
+                    .get("token")
+                    .map(String::as_str)
                     .filter(|token| !token.trim().is_empty())
                     .ok_or("Could not read the PlayStation session; please sign in again")?;
                 let settings = state.settings.lock().map_err(|e| e.to_string())?;
-                if let Some(existing) = settings.linked_accounts.iter()
+                if let Some(existing) = settings
+                    .linked_accounts
+                    .iter()
                     .find(|account| account.store == StoreKind::Playstation)
                 {
                     check_playstation_account(existing.account_label.as_deref(), online_id)?;
@@ -477,7 +499,9 @@ pub(crate) fn finalize_auth_in_background(
         })();
 
         if operations.is_some_and(|ops| {
-            params.get("generation").and_then(|value| value.parse::<u64>().ok())
+            params
+                .get("generation")
+                .and_then(|value| value.parse::<u64>().ok())
                 != Some(ops.generation())
         }) {
             return;
@@ -524,7 +548,14 @@ pub(crate) fn finalize_auth_in_background(
                 );
             }
             Err(err) => {
-                append_log("WARN", "auth_webview", &format!("{}: authentication or synchronization failed", store.as_str()));
+                append_log(
+                    "WARN",
+                    "auth_webview",
+                    &format!(
+                        "{}: authentication or synchronization failed",
+                        store.as_str()
+                    ),
+                );
                 emit_sync_progress(
                     &app,
                     AccountSyncProgress {

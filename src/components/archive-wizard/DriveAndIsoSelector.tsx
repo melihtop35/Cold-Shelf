@@ -32,8 +32,6 @@ interface DriveAndIsoSelectorProps {
   setCustomMb: (value: number) => void;
   outputDir: string;
   setOutputDir: (value: string) => void;
-  compressionLevel: number;
-  setCompressionLevel: (value: number) => void;
   enableParity: boolean;
   setEnableParity: (value: boolean) => void;
   parityPct: number;
@@ -64,8 +62,6 @@ export function DriveAndIsoSelector({
   setCustomMb,
   outputDir,
   setOutputDir,
-  compressionLevel,
-  setCompressionLevel,
   enableParity,
   setEnableParity,
   parityPct,
@@ -197,15 +193,6 @@ export function DriveAndIsoSelector({
           {bestFit.advisor.isMostlyIncompressible && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
               <span>{t("views.archive.incompressibleHint")}</span>
-              {compressionLevel > 1 && (
-                <button
-                  type="button"
-                  onClick={() => setCompressionLevel(1)}
-                  className="shrink-0 rounded-sm border border-amber-400/60 bg-amber-500 px-2.5 py-1 font-mono text-[11px] font-bold text-zinc-950 hover:bg-amber-400"
-                >
-                  {t("views.archive.switchZstdFastButton")}
-                </button>
-              )}
             </div>
           )}
 
@@ -411,17 +398,7 @@ export function DriveAndIsoSelector({
               />
             </label>
 
-            <label className="space-y-1 text-xs text-zinc-300">
-              <span>{t("views.archive.compressionLabel", { level: compressionLevel })}</span>
-              <input
-                type="range"
-                min={1}
-                max={19}
-                value={compressionLevel}
-                onChange={(e) => setCompressionLevel(Number(e.target.value))}
-                className="mt-2 w-full accent-amber-500"
-              />
-            </label>
+            <p className="text-xs text-zinc-300">{t("views.archive.automaticCompression")}</p>
           </div>
 
           <div className="space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-3">

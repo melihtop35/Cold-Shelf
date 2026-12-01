@@ -82,7 +82,7 @@ pub async fn get_unified_library(
         let volumes = coldshelf_core::list_classified_storage_volumes();
         let _ = coldshelf_core::reconcile_shelf_with_mounted_volumes(&catalog, &volumes);
         catalog
-            .build_unified_library(&installed)
+            .build_unified_library_with_game_pass(&installed, settings.include_xbox_game_pass)
             .map_err(|e| e.to_string())
     })
     .await
@@ -112,7 +112,7 @@ pub async fn get_grouped_library_cmd(
         let volumes = coldshelf_core::list_classified_storage_volumes();
         let _ = coldshelf_core::reconcile_shelf_with_mounted_volumes(&catalog, &volumes);
         let unified = catalog
-            .build_unified_library(&installed)
+            .build_unified_library_with_game_pass(&installed, settings.include_xbox_game_pass)
             .map_err(|e| e.to_string())?;
         let exclusions: std::collections::HashSet<String> = catalog
             .list_dedup_exclusions()
@@ -147,9 +147,7 @@ pub async fn reset_dedup_exclusions_cmd(state: State<'_, AppState>) -> Result<us
     let catalog_path = state.catalog_path.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
-        catalog
-            .clear_dedup_exclusions()
-            .map_err(|e| e.to_string())
+        catalog.clear_dedup_exclusions().map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -172,11 +170,10 @@ pub async fn add_manual_game(
     spec: ManualGameSpec,
 ) -> Result<GameEntry, String> {
     let spec_clone = spec.clone();
-    let entry =
-        tauri::async_runtime::spawn_blocking(move || ManualAdapter::from_spec(&spec_clone))
-            .await
-            .map_err(|e| e.to_string())?
-            .map_err(|e| e.to_string())?;
+    let entry = tauri::async_runtime::spawn_blocking(move || ManualAdapter::from_spec(&spec_clone))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
 
     let mut updated = state
         .settings
@@ -375,7 +372,7 @@ fn prepare_enrichment_targets(
     let installed = scan_all_games(cfg);
     let catalog = ColdShelfCatalog::open(catalog_path).map_err(|e| e.to_string())?;
     let unified = catalog
-        .build_unified_library(&installed)
+        .build_unified_library_with_game_pass(&installed, cfg.include_xbox_game_pass)
         .map_err(|e| e.to_string())?;
 
     let mut targets = Vec::new();
@@ -457,39 +454,40 @@ fn spawn_enrichment_workers(
                             break;
                         }
 
-                        let meta = match resolve_game_metadata(&input, &cache_dir, existing.as_ref()) {
-                            Ok(m) => {
-                                if let Some(cat) = catalog.as_ref() {
-                                    let replace = force && !m.user_locked;
-                                    let _ = cat.upsert_game_metadata_with_replace(&m, replace);
+                        let meta =
+                            match resolve_game_metadata(&input, &cache_dir, existing.as_ref()) {
+                                Ok(m) => {
+                                    if let Some(cat) = catalog.as_ref() {
+                                        let replace = force && !m.user_locked;
+                                        let _ = cat.upsert_game_metadata_with_replace(&m, replace);
+                                    }
+                                    m
                                 }
-                                m
-                            }
-                            Err(_) => existing.unwrap_or_else(|| GameRichMetadata {
-                                game_key: metadata_game_key(input.store, &input.store_app_id),
-                                title: input.title.clone(),
-                                description: None,
-                                developer: None,
-                                publisher: None,
-                                franchise: None,
-                                canonical_id: None,
-                                release_year: None,
-                                genres: Vec::new(),
-                                cover_path: None,
-                                cover_aspect: None,
-                                cover_width: None,
-                                cover_height: None,
-                                hero_path: None,
-                                logo_path: None,
-                                icon_path: None,
-                                gallery_assets: Vec::new(),
-                                source: "error".to_owned(),
-                                match_confidence: None,
-                                user_locked: false,
-                                schema_version: CURRENT_METADATA_SCHEMA_VERSION,
-                                updated_at: Utc::now(),
-                            }),
-                        };
+                                Err(_) => existing.unwrap_or_else(|| GameRichMetadata {
+                                    game_key: metadata_game_key(input.store, &input.store_app_id),
+                                    title: input.title.clone(),
+                                    description: None,
+                                    developer: None,
+                                    publisher: None,
+                                    franchise: None,
+                                    canonical_id: None,
+                                    release_year: None,
+                                    genres: Vec::new(),
+                                    cover_path: None,
+                                    cover_aspect: None,
+                                    cover_width: None,
+                                    cover_height: None,
+                                    hero_path: None,
+                                    logo_path: None,
+                                    icon_path: None,
+                                    gallery_assets: Vec::new(),
+                                    source: "error".to_owned(),
+                                    match_confidence: None,
+                                    user_locked: false,
+                                    schema_version: CURRENT_METADATA_SCHEMA_VERSION,
+                                    updated_at: Utc::now(),
+                                }),
+                            };
 
                         if guard.generation.load(Ordering::SeqCst) != guard.my_generation {
                             break;
@@ -564,14 +562,7 @@ pub fn trigger_background_metadata_enrichment(
         return Ok(0);
     }
 
-    spawn_enrichment_workers(
-        app.clone(),
-        guard,
-        catalog_path,
-        cache_dir,
-        targets,
-        force,
-    );
+    spawn_enrichment_workers(app.clone(), guard, catalog_path, cache_dir, targets, force);
     Ok(total)
 }
 
@@ -613,13 +604,6 @@ pub async fn start_metadata_enrichment_cmd(
         return Ok(0);
     }
 
-    spawn_enrichment_workers(
-        app,
-        guard,
-        catalog_path,
-        cache_dir,
-        targets,
-        force,
-    );
+    spawn_enrichment_workers(app, guard, catalog_path, cache_dir, targets, force);
     Ok(total)
 }

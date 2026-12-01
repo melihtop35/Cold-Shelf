@@ -101,6 +101,7 @@ crates/coldshelf-core/src/
 ├── advisor/
 │   └── mod.rs        # Smart Media Advisor + Best-Fit connected removable recommender
 ├── archive/
+│   ├── adaptive.rs   # Bounded source sampling, destination write benchmark, Zstd level selection
 │   └── mod.rs        # Streaming tar -> zstdmt -> blake3 -> chunked volume writer (BufReader + throttled progress)
 ├── iso/
 │   └── mod.rs        # Pure-Rust ISO 9660 (+ Joliet) DiskN.iso builder & reader
@@ -193,7 +194,7 @@ Each store adapter implements:
 | **1** | `cancel_job` | `{ jobId: string }` | `void` | Signals cooperative cancellation to active job. |
 | **1** | `list_storage_devices` | *(none)* | `StorageDevice[]` | Lists mounted drives/volumes and detected ColdShelf archives. |
 | **1** | `inspect_coldshelf_media` | `{ path: string }` | `ArchiveManifestDto` | Parses `coldshelf.toml` at a given root path. |
-| **1** | `get_settings` / `save_settings` | `AppSettings` | `AppSettings` | Persists language, store overrides, temp dir, compression level. |
+| **1** | `get_settings` / `save_settings` | `AppSettings` | `AppSettings` | Persists language, store overrides and temp dir; the legacy compression field is retained for compatibility. |
 | **2.1** | `get_unified_library` | *(none)* | `UnifiedGameEntry[]` | Merges installed games, SQLite shelf archives, and linked cloud-owned titles. |
 | **2.1** | `recommend_best_fit_cmd` | `{ gamePath, compressionLevel }` | `BestFitRecommendation` | Returns Advisor estimate + dynamically classified Best-Fit connected removable drive. |
 | **2.2** | `get_linked_accounts` / `get_oauth_urls` | *(none)* | `LinkedAccountInfo[]` / `OAuthConfigUrls` | Lists linked store status (no secrets) and OAuth authorization URLs. |

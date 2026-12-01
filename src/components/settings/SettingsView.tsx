@@ -66,7 +66,6 @@ export function SettingsView({
   const [ubisoftText, setUbisoftText] = useState(settings.ubisoftPaths.join("\n"));
   const [tempDir, setTempDir] = useState(settings.tempDir);
   const [printOutputDir, setPrintOutputDir] = useState(settings.printOutputDir ?? "");
-  const [compressionLevel, setCompressionLevel] = useState(settings.defaultCompressionLevel);
   const [ambientLighting, setAmbientLighting] = useState(settings.dynamicAmbientLighting ?? true);
   const [soundEffects, setSoundEffects] = useState(settings.uiSoundEffects ?? true);
   const [libraryHeroRotationMode, setHeroRotationMode] = useState(
@@ -96,7 +95,6 @@ export function SettingsView({
     } else {
       void defaultPrintOutputDir().then(setPrintOutputDir);
     }
-    setCompressionLevel(settings.defaultCompressionLevel);
     setAmbientLighting(settings.dynamicAmbientLighting ?? true);
     setSoundEffects(settings.uiSoundEffects ?? true);
   }, [settings]);
@@ -164,7 +162,6 @@ export function SettingsView({
       ubisoftPaths: splitLines(ubisoftText),
       tempDir: tempDir.trim() || settings.tempDir,
       printOutputDir: printOutputDir.trim() || null,
-      defaultCompressionLevel: compressionLevel,
       dynamicAmbientLighting: ambientLighting,
       uiSoundEffects: soundEffects,
     });
@@ -277,6 +274,7 @@ export function SettingsView({
             currentLang={currentLang}
             hideDuplicates={settings.hideDuplicates ?? true}
             fuzzyDuplicateMatching={settings.fuzzyDuplicateMatching ?? true}
+            includeXboxGamePass={settings.includeXboxGamePass ?? false}
             storePriorityOrder={settings.storePriorityOrder ?? DEFAULT_STORE_PRIORITY_ORDER}
             libraryHeroRotationMode={libraryHeroRotationMode}
             splitOverrideCount={splitOverrideCount}
@@ -286,6 +284,10 @@ export function SettingsView({
             }}
             onToggleFuzzyMatching={(value) => {
               void persistDedupUpdate({ fuzzyDuplicateMatching: value });
+            }}
+            onToggleXboxGamePass={(value) => {
+              void persistDedupUpdate({ includeXboxGamePass: value });
+              onLibraryChanged();
             }}
             onLibraryHeroRotationModeChange={handleLibraryHeroRotationModeChange}
             onMoveStorePriority={handleMoveStorePriority}
@@ -308,8 +310,6 @@ export function SettingsView({
             setTempDir={setTempDir}
             printOutputDir={printOutputDir}
             setPrintOutputDir={setPrintOutputDir}
-            compressionLevel={compressionLevel}
-            setCompressionLevel={setCompressionLevel}
             ambientLighting={ambientLighting}
             setAmbientLighting={setAmbientLighting}
             soundEffects={soundEffects}

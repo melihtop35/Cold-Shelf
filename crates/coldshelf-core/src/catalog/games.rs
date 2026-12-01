@@ -159,10 +159,17 @@ impl ColdShelfCatalog {
     }
 
     /// Replaces cached owned titles for a specific store account.
-    pub fn replace_owned_games(&mut self, store: StoreKind, games: &[OwnedCloudGame]) -> Result<()> {
+    pub fn replace_owned_games(
+        &mut self,
+        store: StoreKind,
+        games: &[OwnedCloudGame],
+    ) -> Result<()> {
         let tx = self.conn.transaction()?;
         let store_key = store_to_str(store);
-        tx.execute("DELETE FROM owned_games WHERE store = ?1", params![store_key])?;
+        tx.execute(
+            "DELETE FROM owned_games WHERE store = ?1",
+            params![store_key],
+        )?;
         let now = Utc::now().to_rfc3339();
         {
             let mut stmt = tx.prepare(
@@ -231,9 +238,22 @@ impl ColdShelfCatalog {
         Ok(())
     }
 
+    pub fn clear_game_pass_catalog(&mut self) -> Result<()> {
+        self.conn.execute("DELETE FROM game_pass_catalog", [])?;
+        Ok(())
+    }
+
     /// Merges locally installed games, physical shelf archives, and linked cloud ownership
     /// into a single unified 3-state library list.
     pub fn build_unified_library(&self, installed: &[GameEntry]) -> Result<Vec<UnifiedGameEntry>> {
+        self.build_unified_library_with_game_pass(installed, true)
+    }
+
+    pub fn build_unified_library_with_game_pass(
+        &self,
+        installed: &[GameEntry],
+        include_game_pass: bool,
+    ) -> Result<Vec<UnifiedGameEntry>> {
         let archives = self.list_shelf_archives()?;
         let owned = self.list_owned_games()?;
         let metadata_map = self.list_all_game_metadata()?;
@@ -277,7 +297,10 @@ impl ColdShelfCatalog {
         }
 
         for arch in archives {
-            let key = (store_to_str(arch.store).to_owned(), arch.store_app_id.clone());
+            let key = (
+                store_to_str(arch.store).to_owned(),
+                arch.store_app_id.clone(),
+            );
             let entry = map.entry(key).or_insert_with(|| UnifiedGameEntry {
                 title: arch.title.clone(),
                 store: arch.store,
@@ -308,7 +331,10 @@ impl ColdShelfCatalog {
         }
 
         for cloud in owned {
-            let key = (store_to_str(cloud.store).to_owned(), cloud.store_app_id.clone());
+            let key = (
+                store_to_str(cloud.store).to_owned(),
+                cloud.store_app_id.clone(),
+            );
             let store_val = cloud.store;
             map.entry(key).or_insert_with(|| UnifiedGameEntry {
                 title: cloud.title,
@@ -337,35 +363,39 @@ impl ColdShelfCatalog {
             });
         }
 
-        let mut stmt = self.conn.prepare("SELECT store_app_id, title FROM game_pass_catalog")?;
-        let catalog_games = stmt.query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?;
-        for game in catalog_games {
-            let (id, title) = game?;
-            let key = (store_to_str(StoreKind::Xbox).to_owned(), id.clone());
-            let entry = map.entry(key).or_insert_with(|| UnifiedGameEntry {
-                title,
-                store: StoreKind::Xbox,
-                store_app_id: id,
-                build_version: "cloud".to_owned(),
-                install_path: None,
-                install_dir_name: None,
-                executable_rel_path: None,
-                size_bytes: 0,
-                platform: Platform::Windows,
-                status: GameLibraryStatus {
-                    installed: false,
-                    archived_on_shelf: false,
-                    owned_cloud_only: false,
-                },
-                game_pass_catalog: Some(true),
-                shelf_archives: Vec::new(),
-                installed_game: None,
-                metadata: None,
-                archival_blocked_reason: None,
-            });
-            entry.game_pass_catalog = Some(true);
+        if include_game_pass {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT store_app_id, title FROM game_pass_catalog")?;
+            let catalog_games = stmt.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            for game in catalog_games {
+                let (id, title) = game?;
+                let key = (store_to_str(StoreKind::Xbox).to_owned(), id.clone());
+                let entry = map.entry(key).or_insert_with(|| UnifiedGameEntry {
+                    title,
+                    store: StoreKind::Xbox,
+                    store_app_id: id,
+                    build_version: "cloud".to_owned(),
+                    install_path: None,
+                    install_dir_name: None,
+                    executable_rel_path: None,
+                    size_bytes: 0,
+                    platform: Platform::Windows,
+                    status: GameLibraryStatus {
+                        installed: false,
+                        archived_on_shelf: false,
+                        owned_cloud_only: false,
+                    },
+                    game_pass_catalog: Some(true),
+                    shelf_archives: Vec::new(),
+                    installed_game: None,
+                    metadata: None,
+                    archival_blocked_reason: None,
+                });
+                entry.game_pass_catalog = Some(true);
+            }
         }
 
         let mut list: Vec<UnifiedGameEntry> = map

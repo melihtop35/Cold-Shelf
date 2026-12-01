@@ -320,7 +320,9 @@ pub fn link_steam_session_with_progress(
         last_synced_at: Some(Utc::now()),
         owned_count: games.len(),
         auth_mode: Some("webview_session".to_owned()),
-        status_note: if complete { None } else {
+        status_note: if complete {
+            None
+        } else {
             Some("Steam fallback may be incomplete; cached titles were retained.".to_owned())
         },
     };
@@ -342,12 +344,28 @@ pub fn link_gog_account_with_progress(
     session: &gog::GogWebSession,
     progress: Option<SyncProgressFn<'_>>,
 ) -> Result<(LinkedAccountInfo, Vec<OwnedCloudGame>)> {
-    emit_progress(progress, StoreKind::Gog, "authenticating", 0, None, None, None);
+    emit_progress(
+        progress,
+        StoreKind::Gog,
+        "authenticating",
+        0,
+        None,
+        None,
+        None,
+    );
     remove_legacy_gog_token()?;
     let display_name = gog::session_username(session)?.ok_or_else(|| {
         ColdShelfError::AccountError("GOG session expired; sign in again".to_owned())
     })?;
-    emit_progress(progress, StoreKind::Gog, "fetching_pages", 0, None, Some(1), None);
+    emit_progress(
+        progress,
+        StoreKind::Gog,
+        "fetching_pages",
+        0,
+        None,
+        Some(1),
+        None,
+    );
     let games = gog::fetch_owned_games_with_progress(session, progress)?;
     let serialized = serde_json::to_string(session)?;
     keyring_store::store_large_secret(secret_key_gog_session(), &serialized)?;
@@ -371,7 +389,15 @@ pub fn link_gog_account_with_progress(
         auth_mode: Some("webview_session".to_owned()),
         status_note: None,
     };
-    emit_progress(progress, StoreKind::Gog, "done", games.len(), Some(games.len()), None, None);
+    emit_progress(
+        progress,
+        StoreKind::Gog,
+        "done",
+        games.len(),
+        Some(games.len()),
+        None,
+        None,
+    );
     Ok((info, games))
 }
 
@@ -389,10 +415,25 @@ pub fn link_epic_account_with_progress(
     auth_code: &str,
     progress: Option<SyncProgressFn<'_>>,
 ) -> Result<(LinkedAccountInfo, Vec<OwnedCloudGame>)> {
-    emit_progress(progress, StoreKind::Epic, "authenticating", 0, None, None, None);
+    emit_progress(
+        progress,
+        StoreKind::Epic,
+        "authenticating",
+        0,
+        None,
+        None,
+        None,
+    );
     let token = epic::exchange_code(auth_code)?;
-    let refresh = token.refresh_token.as_deref().filter(|value| !value.is_empty())
-        .ok_or_else(|| ColdShelfError::AccountError("Epic did not return a refresh token; sign in again".to_owned()))?;
+    let refresh = token
+        .refresh_token
+        .as_deref()
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            ColdShelfError::AccountError(
+                "Epic did not return a refresh token; sign in again".to_owned(),
+            )
+        })?;
     let games = epic::fetch_owned_games_with_progress(&token.access_token, progress)?;
     keyring_store::store_secret(secret_key_epic_refresh(), refresh)?;
     catalog.replace_owned_games(StoreKind::Epic, &games)?;
@@ -418,7 +459,15 @@ pub fn link_epic_account_with_progress(
         auth_mode: Some("oauth2".to_owned()),
         status_note: None,
     };
-    emit_progress(progress, StoreKind::Epic, "done", games.len(), Some(games.len()), None, None);
+    emit_progress(
+        progress,
+        StoreKind::Epic,
+        "done",
+        games.len(),
+        Some(games.len()),
+        None,
+        None,
+    );
     Ok((info, games))
 }
 
@@ -430,7 +479,15 @@ pub fn link_amazon_oauth_with_progress(
     custom_paths: &[PathBuf],
     progress: Option<SyncProgressFn<'_>>,
 ) -> Result<(LinkedAccountInfo, Vec<OwnedCloudGame>)> {
-    emit_progress(progress, StoreKind::Amazon, "authenticating", 0, None, None, None);
+    emit_progress(
+        progress,
+        StoreKind::Amazon,
+        "authenticating",
+        0,
+        None,
+        None,
+        None,
+    );
     let tokens = amazon::register_device(auth_code, pkce)?;
     if let Some(ref refresh) = tokens.refresh_token {
         keyring_store::store_secret(secret_key_amazon_refresh(), refresh)?;
@@ -533,7 +590,15 @@ pub fn link_ea_session_with_progress(
     custom_paths: &[PathBuf],
     progress: Option<SyncProgressFn<'_>>,
 ) -> Result<(LinkedAccountInfo, Vec<OwnedCloudGame>)> {
-    emit_progress(progress, StoreKind::Ea, "authenticating", 0, None, None, None);
+    emit_progress(
+        progress,
+        StoreKind::Ea,
+        "authenticating",
+        0,
+        None,
+        None,
+        None,
+    );
     let parsed = ea::parse_ea_session_payload(account_label, access_token, games_json)?;
     let mut fetched_label = parsed.account_label;
     let mut cloud_games = parsed.cloud_games;
@@ -551,14 +616,17 @@ pub fn link_ea_session_with_progress(
                 }
                 Err(err) => {
                     eprintln!("[EA sync] API fetch failed: {err}");
-                    status_note = Some(format!("EA API sync fallback ({err}); synced local EA catalog."));
+                    status_note = Some(format!(
+                        "EA API sync fallback ({err}); synced local EA catalog."
+                    ));
                 }
             }
         }
         if !complete {
             cloud_games.extend(cached_cloud_for_store(catalog, StoreKind::Ea)?);
             if status_note.is_none() {
-                status_note = Some("EA session unavailable; using cached and local catalog.".to_owned());
+                status_note =
+                    Some("EA session unavailable; using cached and local catalog.".to_owned());
             }
         }
     }
@@ -617,7 +685,15 @@ pub fn link_ubisoft_session_with_progress(
     custom_paths: &[PathBuf],
     progress: Option<SyncProgressFn<'_>>,
 ) -> Result<(LinkedAccountInfo, Vec<OwnedCloudGame>)> {
-    emit_progress(progress, StoreKind::Ubisoft, "authenticating", 0, None, None, None);
+    emit_progress(
+        progress,
+        StoreKind::Ubisoft,
+        "authenticating",
+        0,
+        None,
+        None,
+        None,
+    );
     let parsed = ubisoft::parse_ubisoft_session_payload(account_label, session_token, games_json)?;
     let mut cloud_games = parsed.cloud_games;
     let mut complete = false;
@@ -650,7 +726,8 @@ pub fn link_ubisoft_session_with_progress(
         merged,
     )?;
     if !complete {
-        info.status_note = Some("Ubisoft session data may be incomplete; cached titles were retained.".to_owned());
+        info.status_note =
+            Some("Ubisoft session data may be incomplete; cached titles were retained.".to_owned());
     }
     emit_progress(
         progress,
@@ -717,12 +794,17 @@ fn fetch_and_merge_xbox_library(
     let titlehub_ok = titlehub.is_ok();
     let local = crate::stores::xbox::XboxAdapter
         .scan_games(&[])
-        .map(|games| games.into_iter().map(|e| OwnedCloudGame {
-            store: StoreKind::Xbox,
-            store_app_id: e.store_app_id,
-            title: e.title,
-            platform: e.platform,
-        }).collect());
+        .map(|games| {
+            games
+                .into_iter()
+                .map(|e| OwnedCloudGame {
+                    store: StoreKind::Xbox,
+                    store_app_id: e.store_app_id,
+                    title: e.title,
+                    platform: e.platform,
+                })
+                .collect()
+        });
     let (merged, status_note) = merge_xbox_sync_results(titlehub, local, fallback_cached);
 
     Ok(XboxCloudFetchOutcome {
@@ -735,8 +817,12 @@ fn fetch_and_merge_xbox_library(
 
 fn refresh_public_game_pass_catalog(
     catalog: &mut ColdShelfCatalog,
+    include_game_pass: bool,
     progress: Option<SyncProgressFn<'_>>,
 ) -> Option<String> {
+    if !include_game_pass {
+        return None;
+    }
     match xbox::fetch_pc_gamepass_catalog_games(progress) {
         Ok(games) => match catalog.replace_game_pass_catalog(&games) {
             Ok(()) => None,
@@ -747,7 +833,9 @@ fn refresh_public_game_pass_catalog(
         },
         Err(error) => {
             eprintln!("[Xbox sync] Game Pass catalog failed: {error}");
-            Some(format!("Game Pass catalog refresh failed; cached catalog retained: {error}"))
+            Some(format!(
+                "Game Pass catalog refresh failed; cached catalog retained: {error}"
+            ))
         }
     }
 }
@@ -769,20 +857,30 @@ pub fn link_xbox_oauth_code(
     link_xbox_oauth_code_with_progress(catalog, auth_code, None)
 }
 
-/// Links an Xbox account via MSA OAuth2 + TitleHub. The legacy Game Pass option is ignored.
+/// Links an Xbox account via MSA OAuth2 + TitleHub.
 pub fn link_xbox_oauth_code_with_options(
     catalog: &mut ColdShelfCatalog,
     auth_code: &str,
-    _include_game_pass: bool,
+    include_game_pass: bool,
     progress: Option<SyncProgressFn<'_>>,
 ) -> Result<(LinkedAccountInfo, Vec<OwnedCloudGame>)> {
-    emit_progress(progress, StoreKind::Xbox, "authenticating", 0, None, None, None);
+    emit_progress(
+        progress,
+        StoreKind::Xbox,
+        "authenticating",
+        0,
+        None,
+        None,
+        None,
+    );
     let msa = xbox::exchange_msa_code(auth_code)?;
     let cached = cached_cloud_for_store(catalog, StoreKind::Xbox)?;
     let outcome = fetch_and_merge_xbox_library(&msa.access_token, Vec::new(), progress)?;
     if !outcome.titlehub_ok && !cached.is_empty() {
         return Err(ColdShelfError::AccountError(
-            outcome.status_note.unwrap_or_else(|| "Xbox title history failed".to_owned()),
+            outcome
+                .status_note
+                .unwrap_or_else(|| "Xbox title history failed".to_owned()),
         ));
     }
     if let Some(ref refresh) = msa.refresh_token {
@@ -801,7 +899,7 @@ pub fn link_xbox_oauth_code_with_options(
     catalog.replace_owned_games(StoreKind::Xbox, &outcome.merged)?;
     let status_note = combine_xbox_warnings(
         outcome.status_note,
-        refresh_public_game_pass_catalog(catalog, progress),
+        refresh_public_game_pass_catalog(catalog, include_game_pass, progress),
     );
 
     let info = LinkedAccountInfo {
@@ -882,11 +980,15 @@ pub fn link_playstation_session(
         "PlayStation Account",
         cloud_games,
     )?;
-    info.status_note = Some("PlayStation results may be incomplete; cached titles were retained.".to_owned());
+    info.status_note =
+        Some("PlayStation results may be incomplete; cached titles were retained.".to_owned());
     Ok((info, games))
 }
 
-fn cached_cloud_for_store(catalog: &ColdShelfCatalog, store: StoreKind) -> Result<Vec<OwnedCloudGame>> {
+fn cached_cloud_for_store(
+    catalog: &ColdShelfCatalog,
+    store: StoreKind,
+) -> Result<Vec<OwnedCloudGame>> {
     Ok(catalog
         .list_owned_games()?
         .into_iter()
@@ -928,23 +1030,34 @@ pub fn refresh_account_with_progress(
                 {
                     Ok(g) => (g, true),
                     Err(api_err) => {
-                        if let Some(cookie) = keyring_store::load_secret(secret_key_steam_cookie())? {
-                            (steam::fetch_owned_games_from_community_page(id, &cookie)
-                                .map_err(|_| api_err)?, false)
+                        if let Some(cookie) = keyring_store::load_secret(secret_key_steam_cookie())?
+                        {
+                            (
+                                steam::fetch_owned_games_from_community_page(id, &cookie)
+                                    .map_err(|_| api_err)?,
+                                false,
+                            )
                         } else {
                             return Err(api_err);
                         }
                     }
                 }
             } else if let Some(cookie) = keyring_store::load_secret(secret_key_steam_cookie())? {
-                (steam::fetch_owned_games_from_community_page(id, &cookie)?, false)
+                (
+                    steam::fetch_owned_games_from_community_page(id, &cookie)?,
+                    false,
+                )
             } else {
-                let api_key = keyring_store::load_secret(&secret_key_steam_api(id))?.ok_or_else(|| {
-                    ColdShelfError::AccountError(
-                        "Steam session token or API key missing from OS keyring".to_owned(),
-                    )
-                })?;
-                (steam::fetch_owned_games_with_progress(id, &api_key, progress)?, true)
+                let api_key =
+                    keyring_store::load_secret(&secret_key_steam_api(id))?.ok_or_else(|| {
+                        ColdShelfError::AccountError(
+                            "Steam session token or API key missing from OS keyring".to_owned(),
+                        )
+                    })?;
+                (
+                    steam::fetch_owned_games_with_progress(id, &api_key, progress)?,
+                    true,
+                )
             };
 
             if !complete {
@@ -956,21 +1069,34 @@ pub fn refresh_account_with_progress(
             Ok(LinkedAccountInfo {
                 last_synced_at: Some(Utc::now()),
                 owned_count: games.len(),
-                status_note: if complete { None } else {
-                    Some("Steam fallback may be incomplete; cached titles were retained.".to_owned())
+                status_note: if complete {
+                    None
+                } else {
+                    Some(
+                        "Steam fallback may be incomplete; cached titles were retained.".to_owned(),
+                    )
                 },
                 ..info.clone()
             })
         }
         StoreKind::Gog => {
             remove_legacy_gog_token()?;
-            let stored = keyring_store::load_large_secret(secret_key_gog_session())?.ok_or_else(|| {
-                ColdShelfError::AccountError("GOG session missing; sign in again".to_owned())
-            })?;
+            let stored =
+                keyring_store::load_large_secret(secret_key_gog_session())?.ok_or_else(|| {
+                    ColdShelfError::AccountError("GOG session missing; sign in again".to_owned())
+                })?;
             let session: gog::GogWebSession = serde_json::from_str(&stored).map_err(|_| {
                 ColdShelfError::AccountError("GOG session is invalid; sign in again".to_owned())
             })?;
-            emit_progress(progress, StoreKind::Gog, "fetching_pages", 0, None, Some(1), None);
+            emit_progress(
+                progress,
+                StoreKind::Gog,
+                "fetching_pages",
+                0,
+                None,
+                Some(1),
+                None,
+            );
             let games = gog::fetch_owned_games_with_progress(&session, progress)?;
             catalog.replace_owned_games(StoreKind::Gog, &games)?;
             Ok(LinkedAccountInfo {
@@ -1012,14 +1138,18 @@ pub fn refresh_account_with_progress(
         StoreKind::Amazon => {
             let existing_cloud = cached_cloud_for_store(catalog, StoreKind::Amazon)?;
             let cloud_result = (|| {
-                let refresh = keyring_store::load_secret(secret_key_amazon_refresh())?
-                    .ok_or_else(|| ColdShelfError::AccountError(
-                        "Amazon refresh token missing from OS keyring".to_owned(),
-                    ))?;
-                let serial = keyring_store::load_secret(secret_key_amazon_serial())?
-                    .ok_or_else(|| ColdShelfError::AccountError(
-                        "Amazon device serial missing from OS keyring".to_owned(),
-                    ))?;
+                let refresh =
+                    keyring_store::load_secret(secret_key_amazon_refresh())?.ok_or_else(|| {
+                        ColdShelfError::AccountError(
+                            "Amazon refresh token missing from OS keyring".to_owned(),
+                        )
+                    })?;
+                let serial =
+                    keyring_store::load_secret(secret_key_amazon_serial())?.ok_or_else(|| {
+                        ColdShelfError::AccountError(
+                            "Amazon device serial missing from OS keyring".to_owned(),
+                        )
+                    })?;
                 let token = amazon::refresh_access_token(&refresh)?;
                 amazon::fetch_entitlements_with_progress(&token, &serial, progress)
             })();
@@ -1053,12 +1183,17 @@ pub fn refresh_account_with_progress(
                         if let Some(n) = name {
                             next_label = Some(n);
                         } else {
-                            status_note = Some("EA session is missing; sign in again to sync the library.".to_owned());
+                            status_note = Some(
+                                "EA session is missing; sign in again to sync the library."
+                                    .to_owned(),
+                            );
                         }
                     }
                     Err(err) => {
                         eprintln!("[EA refresh] API fetch failed: {err}");
-                        status_note = Some(format!("EA API sync fallback ({err}); synced local EA catalog."));
+                        status_note = Some(format!(
+                            "EA API sync fallback ({err}); synced local EA catalog."
+                        ));
                     }
                 }
             }
@@ -1098,7 +1233,9 @@ pub fn refresh_account_with_progress(
                     }
                 }
             } else {
-                status_note = Some("Ubisoft session is missing; sign in again to sync the library.".to_owned());
+                status_note = Some(
+                    "Ubisoft session is missing; sign in again to sync the library.".to_owned(),
+                );
             }
             let merged = ubisoft::reconcile_with_local(cloud, &scan_config.ubisoft_paths)?;
             catalog.replace_owned_games(StoreKind::Ubisoft, &merged)?;
@@ -1111,7 +1248,9 @@ pub fn refresh_account_with_progress(
         }
         StoreKind::Xbox => {
             let cached = cached_cloud_for_store(catalog, StoreKind::Xbox)?;
-            let refresh_res = if let Ok(Some(refresh)) = keyring_store::load_secret(secret_key_xbox_refresh()) {
+            let refresh_res = if let Ok(Some(refresh)) =
+                keyring_store::load_secret(secret_key_xbox_refresh())
+            {
                 match xbox::refresh_msa_token(&refresh) {
                     Ok(msa) => {
                         if let Some(ref new_ref) = msa.refresh_token {
@@ -1168,7 +1307,11 @@ pub fn refresh_account_with_progress(
             catalog.replace_owned_games(StoreKind::Xbox, &refresh_res.merged)?;
             let status_note = combine_xbox_warnings(
                 refresh_res.status_note,
-                refresh_public_game_pass_catalog(catalog, progress),
+                refresh_public_game_pass_catalog(
+                    catalog,
+                    scan_config.include_xbox_game_pass,
+                    progress,
+                ),
             );
             Ok(LinkedAccountInfo {
                 account_label: refresh_res.label.or_else(|| info.account_label.clone()),
@@ -1180,8 +1323,12 @@ pub fn refresh_account_with_progress(
         }
         StoreKind::Playstation => {
             let mut existing_cloud = cached_cloud_for_store(catalog, StoreKind::Playstation)?;
-            let npsso = keyring_store::load_secret(secret_key_playstation_session())?
-                .ok_or_else(|| ColdShelfError::AccountError("PlayStation session missing; sign in again".to_owned()))?;
+            let npsso =
+                keyring_store::load_secret(secret_key_playstation_session())?.ok_or_else(|| {
+                    ColdShelfError::AccountError(
+                        "PlayStation session missing; sign in again".to_owned(),
+                    )
+                })?;
             existing_cloud.extend(playstation::fetch_titles_with_npsso(&npsso)?);
             existing_cloud.sort_by(|a, b| a.store_app_id.cmp(&b.store_app_id));
             existing_cloud.dedup_by(|a, b| a.store_app_id == b.store_app_id);
@@ -1189,7 +1336,10 @@ pub fn refresh_account_with_progress(
             Ok(LinkedAccountInfo {
                 last_synced_at: Some(Utc::now()),
                 owned_count: existing_cloud.len(),
-                status_note: Some("PlayStation results may be incomplete; cached titles were retained.".to_owned()),
+                status_note: Some(
+                    "PlayStation results may be incomplete; cached titles were retained."
+                        .to_owned(),
+                ),
                 ..info.clone()
             })
         }
@@ -1227,7 +1377,9 @@ pub fn unlink_account(
 ) -> Result<()> {
     match store {
         StoreKind::Steam => {
-            let stored_id = keyring_store::load_secret(secret_key_steam_id64()).ok().flatten();
+            let stored_id = keyring_store::load_secret(secret_key_steam_id64())
+                .ok()
+                .flatten();
             keyring_store::delete_secrets(&[
                 secret_key_steam_webapi_token(),
                 secret_key_steam_id64(),
@@ -1251,10 +1403,9 @@ pub fn unlink_account(
             keyring_store::delete_large_secret(secret_key_ubisoft_session())?;
             keyring_store::delete_secret(secret_key_ubisoft_meta())?;
         }
-        StoreKind::Xbox => keyring_store::delete_secrets(&[
-            secret_key_xbox_session(),
-            secret_key_xbox_refresh(),
-        ])?,
+        StoreKind::Xbox => {
+            keyring_store::delete_secrets(&[secret_key_xbox_session(), secret_key_xbox_refresh()])?
+        }
         StoreKind::Playstation => keyring_store::delete_secret(secret_key_playstation_session())?,
         StoreKind::Manual => {}
     }
@@ -1271,13 +1422,25 @@ mod tests {
     fn incomplete_playstation_link_preserves_cached_titles() {
         let dir = tempdir().unwrap();
         let mut catalog = ColdShelfCatalog::open(&dir.path().join("catalog.sqlite")).unwrap();
-        catalog.replace_owned_games(StoreKind::Playstation, &[OwnedCloudGame {
-            store: StoreKind::Playstation,
-            store_app_id: "cached".to_owned(),
-            title: "Cached".to_owned(),
-            platform: Platform::Linux,
-        }]).unwrap();
-        assert!(link_playstation_session(&mut catalog, Some("player"), None, None, Some(r#"[{"titleId":"fake"}]"#)).is_err());
+        catalog
+            .replace_owned_games(
+                StoreKind::Playstation,
+                &[OwnedCloudGame {
+                    store: StoreKind::Playstation,
+                    store_app_id: "cached".to_owned(),
+                    title: "Cached".to_owned(),
+                    platform: Platform::Linux,
+                }],
+            )
+            .unwrap();
+        assert!(link_playstation_session(
+            &mut catalog,
+            Some("player"),
+            None,
+            None,
+            Some(r#"[{"titleId":"fake"}]"#)
+        )
+        .is_err());
         assert_eq!(catalog.list_owned_games().unwrap().len(), 1);
     }
 
@@ -1314,12 +1477,15 @@ mod tests {
         let dir = tempdir().unwrap();
         let mut catalog = ColdShelfCatalog::open(&dir.path().join("catalog.sqlite")).unwrap();
         catalog
-            .replace_owned_games(StoreKind::Amazon, &[OwnedCloudGame {
-                store: StoreKind::Amazon,
-                store_app_id: "amzn-cached".to_owned(),
-                title: "Cached Game".to_owned(),
-                platform: Platform::Windows,
-            }])
+            .replace_owned_games(
+                StoreKind::Amazon,
+                &[OwnedCloudGame {
+                    store: StoreKind::Amazon,
+                    store_app_id: "amzn-cached".to_owned(),
+                    title: "Cached Game".to_owned(),
+                    platform: Platform::Windows,
+                }],
+            )
             .unwrap();
 
         let (info, merged) = link_amazon_with_fallback(

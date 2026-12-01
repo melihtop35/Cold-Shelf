@@ -19,12 +19,14 @@ interface GeneralSettingsProps {
   currentLang: SupportedLanguage;
   hideDuplicates: boolean;
   fuzzyDuplicateMatching: boolean;
+  includeXboxGamePass?: boolean;
   storePriorityOrder: StoreKind[];
   libraryHeroRotationMode: LibraryHeroRotationMode;
   splitOverrideCount: number;
   resetNotice: string | null;
   onToggleHideDuplicates: (value: boolean) => void;
   onToggleFuzzyMatching: (value: boolean) => void;
+  onToggleXboxGamePass?: (value: boolean) => void;
   onLibraryHeroRotationModeChange: (mode: LibraryHeroRotationMode) => void;
   onMoveStorePriority: (store: StoreKind, direction: -1 | 1) => void;
   onResetSplitOverrides: () => void;
@@ -35,12 +37,14 @@ export function GeneralSettings({
   currentLang,
   hideDuplicates,
   fuzzyDuplicateMatching,
+  includeXboxGamePass = false,
   storePriorityOrder,
   libraryHeroRotationMode,
   splitOverrideCount,
   resetNotice,
   onToggleHideDuplicates,
   onToggleFuzzyMatching,
+  onToggleXboxGamePass = () => {},
   onLibraryHeroRotationModeChange,
   onMoveStorePriority,
   onResetSplitOverrides,
@@ -225,6 +229,25 @@ export function GeneralSettings({
             ))}
           </ul>
         </div>
+
+        <label className="flex items-start justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#090A0D] p-3">
+          <div>
+            <span className="block text-sm font-medium text-white">
+              {t("views.settings.includeXboxGamePassLabel")}
+            </span>
+            <span className="text-xs text-zinc-400">
+              {t("views.settings.includeXboxGamePassHint")}
+            </span>
+          </div>
+          <input
+            type="checkbox"
+            role="switch"
+            aria-label={t("views.settings.includeXboxGamePassLabel")}
+            checked={includeXboxGamePass}
+            onChange={(e) => onToggleXboxGamePass(e.target.checked)}
+            className="mt-1 h-4 w-4 accent-amber-500"
+          />
+        </label>
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <div className="text-xs text-zinc-400">
