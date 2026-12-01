@@ -129,8 +129,12 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
     permissions:
       contents: write
+      pages: write
+      id-token: write
     env:
       APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
       APT_GPG_PASSPHRASE: ${{ secrets.APT_GPG_PASSPHRASE }}
@@ -203,7 +207,7 @@ jobs:
             --local-user "$KEY_ID" --clearsign --output dists/stable/InRelease dists/stable/Release 3<<<"$APT_GPG_PASSPHRASE"
           gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
             --local-user "$KEY_ID" --output dists/stable/Release.gpg --detach-sign dists/stable/Release 3<<<"$APT_GPG_PASSPHRASE"
-      - name: Publish APT repository to GitHub Pages
+      - name: Publish APT repository to gh-pages branch
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ github.token }}
@@ -211,6 +215,12 @@ jobs:
           publish_branch: gh-pages
           force_orphan: true
           commit_message: "Publish signed ColdShelf APT repository"
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./apt-repo
+      - name: Deploy APT repository to GitHub Pages
+        uses: actions/deploy-pages@v4
       - name: Publish completed release
         shell: bash
         env:
