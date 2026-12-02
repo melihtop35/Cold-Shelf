@@ -1,6 +1,7 @@
 use chrono::Utc;
 use coldshelf_app_lib::auth_webview::AccountAuthEventPayload;
 use coldshelf_app_lib::commands::archive::ArchiveJobRequest;
+use coldshelf_app_lib::commands::launcher::StoreHandoff;
 use coldshelf_app_lib::commands::library::{ClearMetadataCacheResult, MetadataUpdatedPayload};
 use coldshelf_app_lib::commands::media::{ArtworkSlot, CachedMediaAssetDto};
 use coldshelf_app_lib::commands::restore::{ExtraPreviewDto, RestoreJobRequest};
@@ -161,6 +162,7 @@ fn render_ipc_ts_file() -> String {
         JobFinishedPayload::<ts_rs::Dummy>::decl(),
         JobErrorPayload::decl(),
         MediaRemovedPayload::decl(),
+        StoreHandoff::decl(),
     ];
 
     let mut out = String::from(

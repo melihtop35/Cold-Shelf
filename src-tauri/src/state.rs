@@ -1,10 +1,12 @@
-use coldshelf_core::{LinkedAccountInfo, ManualGameSpec, StoreKind};
+use crate::watcher::WatcherControl;
+use coldshelf_core::{GameEntry, LinkedAccountInfo, ManualGameSpec, StoreKind};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 fn default_true() -> bool {
     true
@@ -71,6 +73,14 @@ impl Default for AppSettings {
     }
 }
 
+/// Short-lived cache of installed game scan results so startup/enrichment avoids
+/// redundant multi-store disk traversals.
+#[derive(Debug, Clone)]
+pub struct CachedInstalledScan {
+    pub scanned_at: Instant,
+    pub entries: Vec<GameEntry>,
+}
+
 /// Thread-safe application state shared across Tauri commands and background tasks.
 pub struct AppState {
     pub settings: Mutex<AppSettings>,
@@ -80,6 +90,8 @@ pub struct AppState {
     pub cancel_tokens: Mutex<HashMap<String, Arc<AtomicBool>>>,
     pub metadata_enrichment_running: Arc<AtomicBool>,
     pub metadata_enrichment_generation: Arc<AtomicU64>,
+    pub installed_scan_cache: Mutex<Option<CachedInstalledScan>>,
+    pub watcher_control: Arc<WatcherControl>,
 }
 
 impl AppState {
@@ -116,6 +128,33 @@ impl AppState {
             cancel_tokens: Mutex::new(HashMap::new()),
             metadata_enrichment_running: Arc::new(AtomicBool::new(false)),
             metadata_enrichment_generation: Arc::new(AtomicU64::new(0)),
+            installed_scan_cache: Mutex::new(None),
+            watcher_control: Arc::new(WatcherControl::default()),
+        }
+    }
+
+    pub fn cached_installed_games(&self, max_age: Duration) -> Option<Vec<GameEntry>> {
+        let guard = self.installed_scan_cache.lock().ok()?;
+        let cached = guard.as_ref()?;
+        if cached.scanned_at.elapsed() <= max_age {
+            Some(cached.entries.clone())
+        } else {
+            None
+        }
+    }
+
+    pub fn store_installed_games(&self, entries: Vec<GameEntry>) {
+        if let Ok(mut guard) = self.installed_scan_cache.lock() {
+            *guard = Some(CachedInstalledScan {
+                scanned_at: Instant::now(),
+                entries,
+            });
+        }
+    }
+
+    pub fn invalidate_scan_cache(&self) {
+        if let Ok(mut guard) = self.installed_scan_cache.lock() {
+            *guard = None;
         }
     }
 
@@ -133,6 +172,8 @@ impl AppState {
         updated.linked_accounts = guard.linked_accounts.clone();
         self.write_settings(&updated)?;
         *guard = updated.clone();
+        drop(guard);
+        self.invalidate_scan_cache();
         Ok(updated)
     }
 
@@ -174,6 +215,8 @@ mod tests {
             cancel_tokens: Mutex::new(HashMap::new()),
             metadata_enrichment_running: Arc::new(AtomicBool::new(false)),
             metadata_enrichment_generation: Arc::new(AtomicU64::new(0)),
+            installed_scan_cache: Mutex::new(None),
+            watcher_control: Arc::new(WatcherControl::default()),
         };
         let account = LinkedAccountInfo {
             store: StoreKind::Epic,

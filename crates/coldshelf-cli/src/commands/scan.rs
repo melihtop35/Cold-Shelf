@@ -1,7 +1,8 @@
 use super::format_bytes;
 use coldshelf_core::{
-    advise_media, list_classified_storage_volumes, recommend_best_fit_device, scan_all_games,
-    ScanConfig, StorageEligibility, CORE_VERSION, SPEC_VERSION,
+    advise_media, discover_drm_free_games_excluding, list_classified_storage_volumes,
+    recommend_best_fit_device, scan_all_games, DiscoveredGame, GameEntry, ScanConfig,
+    StorageEligibility, CORE_VERSION, SPEC_VERSION,
 };
 use std::path::PathBuf;
 
@@ -83,34 +84,105 @@ pub struct ScanArgs {
     pub amazon_path: Vec<PathBuf>,
     pub ea_path: Vec<PathBuf>,
     pub ubisoft_path: Vec<PathBuf>,
+    pub no_deep_scan: bool,
+    pub drm_free_only: bool,
+    pub explain: bool,
+}
+
+fn print_game_entry(g: &GameEntry) {
+    println!(
+        "[{:?}] {} (ID: {}, Build: {}, Size: {}) -> {}",
+        g.store,
+        g.title,
+        g.store_app_id,
+        g.build_version,
+        format_bytes(g.size_bytes),
+        g.install_path.display()
+    );
+}
+
+fn print_discovered_explained(d: &DiscoveredGame) {
+    print_game_entry(&d.entry);
+    println!(
+        "    Exe: {} | Score: {} ({:?}) | Engine: {} | Source: {} | Signals: [{}]",
+        d.entry.executable_rel_path.as_deref().unwrap_or("-"),
+        d.score,
+        d.confidence,
+        d.detected_engine.as_deref().unwrap_or("Generic/Custom"),
+        d.source,
+        d.signals.join(", ")
+    );
 }
 
 pub fn handle_scan(args: ScanArgs) -> coldshelf_core::Result<()> {
-    let games = scan_all_games(&ScanConfig {
-        steam_paths: args.steam_path,
-        gog_paths: args.gog_path,
-        epic_paths: args.epic_path,
-        amazon_paths: args.amazon_path,
-        ea_paths: args.ea_path,
-        ubisoft_paths: args.ubisoft_path,
+    let store_only_cfg = ScanConfig {
+        steam_paths: args.steam_path.clone(),
+        gog_paths: args.gog_path.clone(),
+        epic_paths: args.epic_path.clone(),
+        amazon_paths: args.amazon_path.clone(),
+        ea_paths: args.ea_path.clone(),
+        ubisoft_paths: args.ubisoft_path.clone(),
         manual_games: Vec::new(),
         include_xbox_game_pass: false,
-    });
+        discover_drm_free: false,
+    };
+
+    if args.drm_free_only {
+        let known_games = scan_all_games(&store_only_cfg);
+        let discovered = discover_drm_free_games_excluding(&known_games);
+        if args.json {
+            if args.explain {
+                println!("{}", serde_json::to_string_pretty(&discovered)?);
+            } else {
+                let entries: Vec<GameEntry> = discovered.into_iter().map(|d| d.entry).collect();
+                println!("{}", serde_json::to_string_pretty(&entries)?);
+            }
+        } else if discovered.is_empty() {
+            println!("No standalone DRM-free games detected.");
+        } else {
+            for d in &discovered {
+                if args.explain {
+                    print_discovered_explained(d);
+                } else {
+                    print_game_entry(&d.entry);
+                }
+            }
+        }
+        return Ok(());
+    }
+
+    if args.explain && !args.no_deep_scan {
+        let store_games = scan_all_games(&store_only_cfg);
+        let discovered = discover_drm_free_games_excluding(&store_games);
+        if args.json {
+            let payload = serde_json::json!({
+                "storeGames": store_games,
+                "discoveredDrmFreeGames": discovered,
+            });
+            println!("{}", serde_json::to_string_pretty(&payload)?);
+        } else if store_games.is_empty() && discovered.is_empty() {
+            println!("No installed games detected.");
+        } else {
+            for g in &store_games {
+                print_game_entry(g);
+            }
+            for d in &discovered {
+                print_discovered_explained(d);
+            }
+        }
+        return Ok(());
+    }
+
+    let mut full_cfg = store_only_cfg;
+    full_cfg.discover_drm_free = !args.no_deep_scan;
+    let games = scan_all_games(&full_cfg);
     if args.json {
         println!("{}", serde_json::to_string_pretty(&games)?);
     } else if games.is_empty() {
         println!("No installed games detected.");
     } else {
-        for g in games {
-            println!(
-                "[{:?}] {} (ID: {}, Build: {}, Size: {}) -> {}",
-                g.store,
-                g.title,
-                g.store_app_id,
-                g.build_version,
-                format_bytes(g.size_bytes),
-                g.install_path.display()
-            );
+        for g in &games {
+            print_game_entry(g);
         }
     }
     Ok(())

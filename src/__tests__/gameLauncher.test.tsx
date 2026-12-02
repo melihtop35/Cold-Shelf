@@ -69,16 +69,19 @@ describe("Windows store handoff", () => {
   it("requests Steam installation and then opens the selected store copy", async () => {
     const user = userEvent.setup();
     show([entry("steam", false, "620"), entry("epic", true, "epic-id")]);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.querySelector('[data-store-theme="steam"]')).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "Install with Steam" }));
     expect(invoke).toHaveBeenCalledWith("open_game_in_store_cmd", {
-      store: "steam", appId: "620", installed: false, installPath: null,
+      store: "steam", appId: "620", installed: false, installPath: null, executableRelPath: null,
     });
     expect(await screen.findByRole("status")).toHaveTextContent("does not confirm");
     await user.click(screen.getByRole("tab", { name: /Epic Games/i }));
+    expect(dialog.querySelector('[data-store-theme="epic"]')).not.toBeNull();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Play with Epic Games" }));
     expect(invoke).toHaveBeenLastCalledWith("open_game_in_store_cmd", {
-      store: "epic", appId: "epic-id", installed: true, installPath: null,
+      store: "epic", appId: "epic-id", installed: true, installPath: null, executableRelPath: null,
     });
   });
 
@@ -88,7 +91,7 @@ describe("Windows store handoff", () => {
     show([entry("steam", true, "620")]);
     await user.click(screen.getByRole("button", { name: "Play with Steam" }));
     expect(invoke).toHaveBeenCalledWith("open_game_in_store_cmd", {
-      store: "steam", appId: "620", installed: true, installPath: null,
+      store: "steam", appId: "620", installed: true, installPath: null, executableRelPath: null,
     });
     expect(await screen.findByRole("alert")).toHaveTextContent("Client not found");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
@@ -100,7 +103,7 @@ describe("Windows store handoff", () => {
     show([entry("epic", false, "epic-id")]);
     await user.click(screen.getByRole("button", { name: "Install with Epic Games" }));
     expect(invoke).toHaveBeenCalledWith("open_game_in_store_cmd", {
-      store: "epic", appId: "epic-id", installed: false, installPath: null,
+      store: "epic", appId: "epic-id", installed: false, installPath: null, executableRelPath: null,
     });
     expect(await screen.findByRole("status")).toHaveTextContent("Select the game in Epic Games Launcher");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -113,7 +116,7 @@ describe("Windows store handoff", () => {
     show([xbox]);
     await user.click(screen.getByRole("button", { name: "Play with Xbox" }));
     expect(invoke).toHaveBeenCalledWith("open_game_in_store_cmd", {
-      store: "xbox", appId: "9ABC1234DEF5", installed: true, installPath: xbox.installPath,
+      store: "xbox", appId: "9ABC1234DEF5", installed: true, installPath: xbox.installPath, executableRelPath: null,
     });
 
   });
@@ -125,7 +128,7 @@ describe("Windows store handoff", () => {
     const rendered = show([game]);
     await user.click(screen.getByRole("button", { name: "Play with EA app" }));
     expect(invoke).toHaveBeenCalledWith("open_game_in_store_cmd", {
-      store: "ea", appId: "123", installed: true, installPath: game.installPath,
+      store: "ea", appId: "123", installed: true, installPath: game.installPath, executableRelPath: null,
     });
     rendered.unmount();
     invoke.mockResolvedValueOnce("eaClient");
@@ -137,6 +140,7 @@ describe("Windows store handoff", () => {
       appId: "offer",
       installed: false,
       installPath: null,
+      executableRelPath: null,
     });
     expect(await screen.findByRole("status")).toHaveTextContent("EA app was opened");
   });
@@ -148,7 +152,7 @@ describe("Windows store handoff", () => {
     invoke.mockResolvedValueOnce("ubisoftClient");
     await user.click(screen.getByRole("button", { name: "Play with Ubisoft Connect" }));
     expect(invoke).toHaveBeenCalledWith("open_game_in_store_cmd", {
-      store: "ubisoft", appId: "local-id", installed: true, installPath: null,
+      store: "ubisoft", appId: "local-id", installed: true, installPath: null, executableRelPath: null,
     });
     expect(await screen.findByRole("status")).toHaveTextContent(
       "Select the game there and choose Play or Install; ColdShelf did not launch or install it",
@@ -160,7 +164,7 @@ describe("Windows store handoff", () => {
     invoke.mockResolvedValueOnce("ubisoftLaunch");
     await user.click(screen.getByRole("button", { name: "Play with Ubisoft Connect" }));
     expect(invoke).toHaveBeenLastCalledWith("open_game_in_store_cmd", {
-      store: "ubisoft", appId: "609", installed: true, installPath: null,
+      store: "ubisoft", appId: "609", installed: true, installPath: null, executableRelPath: null,
     });
     expect(await screen.findByRole("status")).toHaveTextContent(
       "A Ubisoft Connect launch request was sent",
@@ -172,7 +176,7 @@ describe("Windows store handoff", () => {
     invoke.mockResolvedValueOnce("ubisoftInstall");
     await user.click(screen.getByRole("button", { name: "Install with Ubisoft Connect" }));
     expect(invoke).toHaveBeenLastCalledWith("open_game_in_store_cmd", {
-      store: "ubisoft", appId: "609", installed: false, installPath: null,
+      store: "ubisoft", appId: "609", installed: false, installPath: null, executableRelPath: null,
     });
     expect(await screen.findByRole("status")).toHaveTextContent(
       "An Ubisoft Connect install URI was sent",
@@ -191,22 +195,22 @@ describe("Windows store handoff", () => {
   it("requests Amazon game launch and shows install options without claiming a download", async () => {
     const user = userEvent.setup();
     const installed = entry("amazon", true, "installed-id");
-    installed.title = "10 Second Ninja X";
+    installed.title = "Sample Installed Entry";
     const rendered = show([installed]);
     await user.click(screen.getByRole("button", { name: "Play with Amazon Games" }));
     expect(invoke).toHaveBeenCalledWith("open_game_in_store_cmd", {
-      store: "amazon", appId: "installed-id", installed: true, installPath: null,
+      store: "amazon", appId: "installed-id", installed: true, installPath: null, executableRelPath: null,
     });
     expect(await screen.findByRole("status")).toHaveTextContent("does not confirm");
     rendered.unmount();
 
     const uninstalled = entry("amazon", false, "owned-id");
-    uninstalled.title = "Caravan SandWitch";
+    uninstalled.title = "Sample Uninstalled Entry";
     invoke.mockResolvedValueOnce("amazonInstall");
     show([uninstalled]);
     await user.click(screen.getByRole("button", { name: "Open Amazon Games Install Options" }));
     expect(invoke).toHaveBeenLastCalledWith("open_game_in_store_cmd", {
-      store: "amazon", appId: "owned-id", installed: false, installPath: null,
+      store: "amazon", appId: "owned-id", installed: false, installPath: null, executableRelPath: null,
     });
     expect(await screen.findByRole("status")).toHaveTextContent("does not confirm that a download started");
   });
@@ -214,8 +218,8 @@ describe("Windows store handoff", () => {
   it("launches installed GOG games and opens an uninstalled game's Galaxy page", async () => {
     const user = userEvent.setup();
     const installed = entry("gog", true, "1163487128");
-    installed.title = "The Coma: Recut";
-    installed.installPath = "C:\\Games\\The Coma Recut";
+    installed.title = "Sample GOG Installed Entry";
+    installed.installPath = "C:\\Games\\SampleGog";
     invoke.mockResolvedValueOnce("gogGame");
     const rendered = show([installed]);
     await user.click(screen.getByRole("button", { name: "Play GOG Game" }));
@@ -224,14 +228,15 @@ describe("Windows store handoff", () => {
       appId: "1163487128",
       installed: true,
       installPath: installed.installPath,
+      executableRelPath: null,
     });
     expect(await screen.findByRole("status")).toHaveTextContent(
-      "accepted the launch request for the installed GOG game",
+      "launch request for the installed GOG game",
     );
     rendered.unmount();
 
     const uninstalled = entry("gog", false, "1854689188");
-    uninstalled.title = "The Coma 2: Vicious Sisters";
+    uninstalled.title = "Sample GOG Uninstalled Entry";
     invoke.mockResolvedValueOnce("gogInstall");
     const uninstalledModal = show([uninstalled]);
     await user.click(screen.getByRole("button", { name: "Install with GOG Galaxy" }));
@@ -240,6 +245,7 @@ describe("Windows store handoff", () => {
       appId: "1854689188",
       installed: false,
       installPath: null,
+      executableRelPath: null,
     });
     expect(await screen.findByRole("status")).toHaveTextContent(
       "GOG Galaxy received the install request",
@@ -263,11 +269,47 @@ describe("Windows store handoff", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Select Install in the Xbox app");
   });
 
-  it("does not offer client actions on Linux or for catalog-only and manual entries", () => {
-    const rendered = show([entry("steam", true, "620")], "linux");
-    expect(within(screen.getByRole("dialog")).queryByRole("button", { name: /Steam/i })).not.toBeInTheDocument();
-    rendered.unmount();
-    show([entry("playstation", false, "id")]);
-    expect(screen.queryByRole("button", { name: /Open Store Client/i })).not.toBeInTheDocument();
+  it("supports Linux handoff, manual local launch, PlayStation web fallback, and store-themed buttons", async () => {
+    const user = userEvent.setup();
+
+    const steamModal = show([entry("steam", true, "620")], "linux");
+    const steamBtn = within(screen.getByRole("dialog")).getByRole("button", { name: "Play with Steam" });
+    expect(steamBtn.className).toContain("#1b2838");
+    await user.click(steamBtn);
+    expect(invoke).toHaveBeenLastCalledWith("open_game_in_store_cmd", {
+      store: "steam", appId: "620", installed: true, installPath: null, executableRelPath: null,
+    });
+    steamModal.unmount();
+
+    const manual = entry("manual", true, "manual-sample");
+    manual.installPath = "/opt/games/sample";
+    manual.executableRelPath = "bin/start.sh";
+    invoke.mockResolvedValueOnce("manualLaunch");
+    const manualModal = show([manual], "linux");
+    const manualBtn = screen.getByRole("button", { name: "Play Local Game" });
+    expect(manualBtn.className).toContain("#f59e0b");
+    await user.click(manualBtn);
+    expect(invoke).toHaveBeenLastCalledWith("open_game_in_store_cmd", {
+      store: "manual",
+      appId: "manual-sample",
+      installed: true,
+      installPath: "/opt/games/sample",
+      executableRelPath: "bin/start.sh",
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("Local game executable launch requested");
+    manualModal.unmount();
+
+    invoke.mockResolvedValueOnce("storeWebFallback");
+    const psModal = show([entry("playstation", false, "psn-id")], "linux");
+    expect(within(screen.getByRole("dialog")).getByText(/^BETA$/)).toBeInTheDocument();
+    const psBtn = screen.getByRole("button", { name: "Open PlayStation Store" });
+    expect(psBtn.className).toContain("#003791");
+    await user.click(psBtn);
+    expect(await screen.findByRole("status")).toHaveTextContent("official store web page");
+    psModal.unmount();
+
+    const uninstalledManual = show([entry("manual", false, "manual-uninstalled")], "windows");
+    expect(screen.queryByRole("button", { name: "Play Local Game" })).not.toBeInTheDocument();
+    uninstalledManual.unmount();
   });
 });

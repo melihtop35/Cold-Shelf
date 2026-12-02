@@ -965,7 +965,7 @@ pub fn link_xbox_session(
     Ok(result)
 }
 
-/// Links a PlayStation Store account from an authenticated Webview session (catalog-only; archiving disabled).
+/// Links a PlayStation Store account from an authenticated Webview session (experimental Beta; console catalog-only).
 /// The legacy `games_json` argument is ignored; titles must come from the authenticated provider request.
 pub fn link_playstation_session(
     catalog: &mut ColdShelfCatalog,
@@ -979,21 +979,49 @@ pub fn link_playstation_session(
     let token = parsed.access_token.as_deref().ok_or_else(|| {
         ColdShelfError::AccountError("PlayStation session missing; sign in again".to_owned())
     })?;
-    let mut cloud_games = playstation::fetch_titles_with_npsso(token)?;
-    cloud_games.extend(cached_cloud_for_store(catalog, StoreKind::Playstation)?);
-    cloud_games.sort_by(|a, b| a.store_app_id.cmp(&b.store_app_id));
-    cloud_games.dedup_by(|a, b| a.store_app_id == b.store_app_id);
+    let snapshot = playstation::fetch_library_with_npsso(token)?;
+    let cached = cached_cloud_for_store(catalog, StoreKind::Playstation)?;
+    let cloud_games = playstation::merge_playstation_titles(snapshot.games, cached);
+    let label = parsed.account_label.or(snapshot.online_id);
     let (mut info, games) = persist_webview_session(
         catalog,
         StoreKind::Playstation,
         secret_key_playstation_session(),
         parsed.access_token.as_deref(),
-        parsed.account_label,
+        label,
         "PlayStation Account",
         cloud_games,
     )?;
-    info.status_note =
-        Some("PlayStation results may be incomplete; cached titles were retained.".to_owned());
+    info.status_note = Some(
+        "PlayStation (Beta): console catalog only; results may be incomplete and cached titles were retained."
+            .to_owned(),
+    );
+    Ok((info, games))
+}
+
+/// Links a PlayStation Store account using a user-supplied NPSSO token or `ssocookie` JSON payload (experimental Beta).
+pub fn link_playstation_npsso(
+    catalog: &mut ColdShelfCatalog,
+    raw_npsso: &str,
+) -> Result<(LinkedAccountInfo, Vec<OwnedCloudGame>)> {
+    let token = playstation::extract_npsso_token(raw_npsso)?;
+    let snapshot = playstation::fetch_library_with_npsso(&token)?;
+    let cached = cached_cloud_for_store(catalog, StoreKind::Playstation)?;
+    let cloud_games = playstation::merge_playstation_titles(snapshot.games, cached);
+    let (mut info, games) = persist_webview_session(
+        catalog,
+        StoreKind::Playstation,
+        secret_key_playstation_session(),
+        Some(&token),
+        snapshot.online_id,
+        "PlayStation Account",
+        cloud_games,
+    )?;
+    info.auth_mode = Some("npsso_beta".to_owned());
+    info.status_note = Some(
+        "PlayStation (Beta): console catalog only; results may be incomplete and cached titles were retained."
+            .to_owned(),
+    );
     Ok((info, games))
 }
 
@@ -1337,22 +1365,22 @@ pub fn refresh_account_with_progress(
             })
         }
         StoreKind::Playstation => {
-            let mut existing_cloud = cached_cloud_for_store(catalog, StoreKind::Playstation)?;
+            let existing_cloud = cached_cloud_for_store(catalog, StoreKind::Playstation)?;
             let npsso =
                 keyring_store::load_secret(secret_key_playstation_session())?.ok_or_else(|| {
                     ColdShelfError::AccountError(
                         "PlayStation session missing; sign in again".to_owned(),
                     )
                 })?;
-            existing_cloud.extend(playstation::fetch_titles_with_npsso(&npsso)?);
-            existing_cloud.sort_by(|a, b| a.store_app_id.cmp(&b.store_app_id));
-            existing_cloud.dedup_by(|a, b| a.store_app_id == b.store_app_id);
-            catalog.replace_owned_games(StoreKind::Playstation, &existing_cloud)?;
+            let snapshot = playstation::fetch_library_with_npsso(&npsso)?;
+            let merged = playstation::merge_playstation_titles(snapshot.games, existing_cloud);
+            catalog.replace_owned_games(StoreKind::Playstation, &merged)?;
             Ok(LinkedAccountInfo {
                 last_synced_at: Some(Utc::now()),
-                owned_count: existing_cloud.len(),
+                owned_count: merged.len(),
+                account_label: snapshot.online_id.or_else(|| info.account_label.clone()),
                 status_note: Some(
-                    "PlayStation results may be incomplete; cached titles were retained."
+                    "PlayStation (Beta): console catalog only; results may be incomplete and cached titles were retained."
                         .to_owned(),
                 ),
                 ..info.clone()

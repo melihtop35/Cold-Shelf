@@ -110,12 +110,42 @@ pub async fn link_epic_account(
 }
 
 #[tauri::command]
+pub async fn link_playstation_npsso_cmd(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    npsso: String,
+) -> Result<LinkedAccountInfo, String> {
+    let operations = auth_webview::store_operations(StoreKind::Playstation)
+        .ok_or("PlayStation operation lock unavailable")?;
+    let generation = operations.generation();
+    let _operation_lock = operations.lock().await;
+    if operations.generation() != generation {
+        return Err("The account operation was cancelled by sign-out.".to_owned());
+    }
+    let catalog_path = state.catalog_path.clone();
+    let (info, _) = tauri::async_runtime::spawn_blocking(move || {
+        let mut catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        accounts::link_playstation_npsso(&mut catalog, &npsso).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    if operations.generation() != generation {
+        return Err("The account operation was cancelled by sign-out.".to_owned());
+    }
+    state.upsert_linked_account(info.clone())?;
+    state.invalidate_scan_cache();
+    let _ = trigger_background_metadata_enrichment(&app, &state, false);
+    Ok(info)
+}
+
+#[tauri::command]
 pub async fn sync_single_account_cmd(
     app: AppHandle,
     state: State<'_, AppState>,
     store: StoreKind,
 ) -> Result<LinkedAccountInfo, String> {
-    sync_one_account(&app, &state, store, false).await
+    sync_one_account(&app, &state, store, false, true).await
 }
 
 async fn sync_one_account(
@@ -123,6 +153,7 @@ async fn sync_one_account(
     state: &AppState,
     store: StoreKind,
     tolerate_failure: bool,
+    trigger_enrichment: bool,
 ) -> Result<LinkedAccountInfo, String> {
     let operations = auth_webview::store_operations(store);
     let generation = operations.map(|ops| ops.generation());
@@ -184,7 +215,10 @@ async fn sync_one_account(
     }
 
     state.upsert_linked_account(refreshed.clone())?;
-    let _ = trigger_background_metadata_enrichment(app, state, false);
+    state.invalidate_scan_cache();
+    if trigger_enrichment {
+        let _ = trigger_background_metadata_enrichment(app, state, false);
+    }
     Ok(refreshed)
 }
 
@@ -198,13 +232,28 @@ pub async fn sync_all_accounts(
         .lock()
         .map(|s| s.linked_accounts.clone())
         .map_err(|e| e.to_string())?;
-    for store in sync_accounts_with(&linked, |store| sync_one_account(&app, &state, store, true)).await {
+    let first_store = std::sync::atomic::AtomicBool::new(true);
+    let skipped = sync_accounts_with(&linked, |store| {
+        let app_ref = &app;
+        let state_ref = &state;
+        let stagger = !first_store.swap(false, std::sync::atomic::Ordering::Relaxed);
+        async move {
+            if stagger {
+                tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            }
+            sync_one_account(app_ref, state_ref, store, true, false).await
+        }
+    })
+    .await;
+    for store in skipped {
         crate::diagnostics::append_log(
             "WARN",
             "account_sync",
             &format!("store={} synchronization skipped", store.as_str()),
         );
     }
+    state.invalidate_scan_cache();
+    let _ = trigger_background_metadata_enrichment(&app, &state, false);
     let accounts = state.settings.lock().map(|s| s.linked_accounts.clone()).map_err(|e| e.to_string())?;
     Ok(accounts)
 }

@@ -1,8 +1,19 @@
 import { useEffect, useState } from "react";
 import { readLocalImageDataUrl } from "../types/ipc";
 
-const MAX_CONCURRENT_READS = 6;
+const MAX_CONCURRENT_READS = 3;
+const MAX_CACHE_ENTRIES = 240;
 const dataUrlCache = new Map<string, string>();
+
+function touchCacheEntry(path: string, url: string): void {
+  dataUrlCache.delete(path);
+  dataUrlCache.set(path, url);
+  while (dataUrlCache.size > MAX_CACHE_ENTRIES) {
+    const oldestKey = dataUrlCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    dataUrlCache.delete(oldestKey);
+  }
+}
 const inflightRequests = new Map<string, Promise<string | null>>();
 const cacheListeners = new Set<() => void>();
 let cacheEpoch = 0;
@@ -54,7 +65,7 @@ function scheduleImageRead(path: string, getSelf: () => Promise<string | null> |
       readLocalImageDataUrl(path)
         .then((url) => {
           if (url !== null && cacheEpoch === scheduledEpoch) {
-            dataUrlCache.set(path, url);
+            touchCacheEntry(path, url);
           }
           finish(url);
         })
@@ -74,7 +85,11 @@ function scheduleImageRead(path: string, getSelf: () => Promise<string | null> |
 export function resolveCachedImageDataUrl(path: string | null | undefined): Promise<string | null> {
   if (!path) return Promise.resolve(null);
   if (dataUrlCache.has(path)) {
-    return Promise.resolve(dataUrlCache.get(path) ?? null);
+    const hit = dataUrlCache.get(path) ?? null;
+    if (hit !== null) {
+      touchCacheEntry(path, hit);
+    }
+    return Promise.resolve(hit);
   }
   const existing = inflightRequests.get(path);
   if (existing) return existing;

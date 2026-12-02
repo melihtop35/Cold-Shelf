@@ -26,6 +26,9 @@ import {
   type StatusFilter,
 } from "./types";
 
+const INITIAL_VISIBLE_CARDS = 60;
+const VISIBLE_CARDS_STEP = 48;
+
 export function LibraryView({
   groupedGames,
   platform,
@@ -184,11 +187,73 @@ export function LibraryView({
 
   useEffect(() => {
     if (filtered.length < 2) return;
-    const intervalId = window.setInterval(() => {
-      setHeroKey((currentKey) => chooseNextHeroKey(currentKey, heroRotationMode));
-    }, 10_000);
-    return () => window.clearInterval(intervalId);
+    let intervalId: number | null = null;
+
+    const startRotation = () => {
+      if (intervalId !== null) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      intervalId = window.setInterval(() => {
+        setHeroKey((currentKey) => chooseNextHeroKey(currentKey, heroRotationMode));
+      }, 10_000);
+    };
+
+    const stopRotation = () => {
+      if (intervalId !== null) {
+        window.clearInterval(intervalId);
+        intervalId = null;
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (typeof document === "undefined") return;
+      if (document.visibilityState === "hidden") {
+        stopRotation();
+      } else {
+        startRotation();
+      }
+    };
+
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    }
+    startRotation();
+
+    return () => {
+      stopRotation();
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      }
+    };
   }, [chooseNextHeroKey, filtered.length, heroRotationMode]);
+
+  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_CARDS);
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setVisibleCount(INITIAL_VISIBLE_CARDS);
+  }, [statusFilter, storeFilter, search, sortBy]);
+
+  const visibleItems = useMemo(
+    () => filtered.slice(0, visibleCount),
+    [filtered, visibleCount],
+  );
+  const remainingCount = Math.max(0, filtered.length - visibleItems.length);
+
+  useEffect(() => {
+    if (remainingCount <= 0) return;
+    const node = loadMoreSentinelRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleCount((prev) => prev + VISIBLE_CARDS_STEP);
+        }
+      },
+      { rootMargin: "240px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [remainingCount, visibleItems.length]);
 
   useEffect(() => {
     if (!focusedItem) return;
@@ -433,26 +498,39 @@ export function LibraryView({
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-          {filtered.map((item) => {
-            const k = gameKey(item.displayCopy);
-            return (
-              <GamePosterCard
-                key={`${item.group.groupId}:${k}`}
-                cardKey={k}
-                group={item.group}
-                game={item.displayCopy}
-                focused={focusedGameKey === k}
-                dynamicAmbientLighting={dynamicAmbientLighting}
-                onHoverKey={handleHoverKey}
-                onSelectKey={handleSelectKey}
-                onOpenDetail={setDetailState}
-                onArchiveGame={onArchiveGame}
-                onRestoreArchivePath={onRestoreArchivePath}
-              />
-            );
-          })}
-        </div>
+        <>
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+            {visibleItems.map((item) => {
+              const k = gameKey(item.displayCopy);
+              return (
+                <GamePosterCard
+                  key={`${item.group.groupId}:${k}`}
+                  cardKey={k}
+                  group={item.group}
+                  game={item.displayCopy}
+                  focused={focusedGameKey === k}
+                  dynamicAmbientLighting={dynamicAmbientLighting}
+                  onHoverKey={handleHoverKey}
+                  onSelectKey={handleSelectKey}
+                  onOpenDetail={setDetailState}
+                  onArchiveGame={onArchiveGame}
+                  onRestoreArchivePath={onRestoreArchivePath}
+                />
+              );
+            })}
+          </div>
+          {remainingCount > 0 && (
+            <div ref={loadMoreSentinelRef} className="mt-4 flex justify-center">
+              <button
+                type="button"
+                onClick={() => setVisibleCount((prev) => prev + VISIBLE_CARDS_STEP)}
+                className="rounded-sm border border-white/15 bg-[#181B22] px-4 py-2 font-mono text-xs font-semibold text-zinc-200 hover:border-amber-400 hover:text-white"
+              >
+                {t("views.library.loadMoreGames", { remaining: remainingCount })}
+              </button>
+            </div>
+          )}
+        </>
       )}
 
       {detailState && (

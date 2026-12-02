@@ -6,7 +6,9 @@ enum Target {
     Client(StoreKind),
 }
 
-#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename_all = "camelCase"))]
 #[serde(rename_all = "camelCase")]
 pub enum StoreHandoff {
     Requested,
@@ -20,6 +22,8 @@ pub enum StoreHandoff {
     UbisoftClient,
     UbisoftLaunch,
     UbisoftInstall,
+    ManualLaunch,
+    StoreWebFallback,
 }
 
 #[cfg(any(target_os = "windows", test))]
@@ -105,12 +109,85 @@ fn gog_install_arguments(id: &str) -> Result<[String; 2], String> {
     Ok([format!("/gameId={id}"), "/command=installGame".into()])
 }
 
+fn is_allowed_executable_file(path: &std::path::Path, require_windows_exe: bool) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if require_windows_exe {
+            return path
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"));
+        }
+        path.extension().is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("exe")
+                || extension.eq_ignore_ascii_case("bat")
+                || extension.eq_ignore_ascii_case("cmd")
+        })
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = require_windows_exe;
+        let is_executable = path
+            .metadata()
+            .map(|meta| meta.permissions().mode() & 0o111 != 0)
+            .unwrap_or(false);
+        is_executable
+            || path
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("sh"))
+    }
+    #[cfg(not(any(target_os = "windows", unix)))]
+    {
+        let _ = require_windows_exe;
+        true
+    }
+}
+
+fn resolve_contained_executable(
+    install_path: &std::path::Path,
+    relative: &str,
+    require_windows_exe: bool,
+    context_label: &str,
+) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
+    use std::path::Component;
+
+    if !install_path.is_absolute() || !install_path.is_dir() {
+        return Err(format!(
+            "{context_label} installation directory is unavailable; refresh the library"
+        ));
+    }
+    let install_dir = install_path
+        .canonicalize()
+        .map_err(|error| format!("Cannot resolve {context_label} installation directory: {error}"))?;
+    let relative_path = std::path::Path::new(relative);
+    if relative_path.as_os_str().is_empty()
+        || !relative_path
+            .components()
+            .all(|component| matches!(component, Component::Normal(_)))
+    {
+        return Err(format!("Invalid {context_label} launch executable path"));
+    }
+    let executable = install_dir
+        .join(relative_path)
+        .canonicalize()
+        .map_err(|error| format!("Cannot resolve {context_label} launch executable: {error}"))?;
+    if !executable.starts_with(&install_dir)
+        || !is_allowed_executable_file(&executable, require_windows_exe)
+    {
+        return Err(format!(
+            "{context_label} launch executable is invalid or outside the installation directory"
+        ));
+    }
+    Ok((executable, install_dir))
+}
+
 fn gog_installed_executable(
     app_id: &str,
     install_path: &std::path::Path,
 ) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
-    use std::path::Component;
-
     if !valid_gog_game_id(app_id) || !install_path.is_absolute() || !install_path.is_dir() {
         return Err("GOG game installation is unavailable; refresh the library".into());
     }
@@ -150,27 +227,33 @@ fn gog_installed_executable(
         .get("path")
         .and_then(serde_json::Value::as_str)
         .ok_or("GOG game manifest does not specify a launch executable")?;
-    let relative_path = std::path::Path::new(relative);
-    if relative_path.as_os_str().is_empty()
-        || !relative_path
-            .components()
-            .all(|component| matches!(component, Component::Normal(_)))
-    {
-        return Err("Invalid GOG launch executable path".into());
+    #[cfg(not(target_os = "windows"))]
+    if let Ok(found) = resolve_contained_executable(&install_dir, relative, false, "GOG") {
+        return Ok(found);
     }
-    let executable = install_dir
-        .join(relative_path)
-        .canonicalize()
-        .map_err(|error| format!("Cannot resolve GOG launch executable: {error}"))?;
-    if !executable.starts_with(&install_dir)
-        || !executable.is_file()
-        || !executable
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
-    {
-        return Err("GOG launch executable is invalid or outside the installation directory".into());
+    #[cfg(not(target_os = "windows"))]
+    if install_dir.join("start.sh").is_file() {
+        return resolve_contained_executable(&install_dir, "start.sh", false, "GOG");
     }
-    Ok((executable, install_dir))
+    resolve_contained_executable(&install_dir, relative, true, "GOG")
+}
+
+fn manual_installed_executable(
+    install_path: &std::path::Path,
+    executable_rel_path: Option<&str>,
+) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
+    if !install_path.is_absolute() || !install_path.is_dir() {
+        return Err("Manual game installation directory is unavailable; refresh the library".into());
+    }
+    let candidate = executable_rel_path
+        .map(str::trim)
+        .filter(|rel| !rel.is_empty())
+        .map(str::to_owned)
+        .or_else(|| coldshelf_core::stores::find_candidate_executable(install_path))
+        .ok_or_else(|| {
+            "No launchable executable was found in the manual game folder".to_owned()
+        })?;
+    resolve_contained_executable(install_path, &candidate, false, "Manual")
 }
 
 fn epic_install_uri(target: &coldshelf_core::accounts::epic::EpicLaunchTarget) -> Result<String, String> {
@@ -362,6 +445,77 @@ fn target_for_game(store: StoreKind, app_id: &str, installed: bool) -> Result<Ta
     }
 }
 
+pub(crate) fn open_target_safely(target: &std::ffi::OsStr) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        windows::open(target)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(target)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("macOS could not open the target: {error}"))
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(target)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("Linux could not open the target via xdg-open: {error}"))
+    }
+}
+
+fn launch_local_game(
+    executable: &std::path::Path,
+    install_dir: &std::path::Path,
+) -> Result<(), String> {
+    std::process::Command::new(executable)
+        .current_dir(install_dir)
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| format!("Could not launch local game executable: {error}"))
+}
+
+fn store_web_fallback_url(store: StoreKind, app_id: &str) -> Option<String> {
+    match store {
+        StoreKind::Steam => {
+            if !app_id.is_empty() && app_id.bytes().all(|b| b.is_ascii_digit()) {
+                Some(format!("https://store.steampowered.com/app/{app_id}"))
+            } else {
+                Some("https://store.steampowered.com/".to_owned())
+            }
+        }
+        StoreKind::Gog => Some("https://www.gog.com/en/games".to_owned()),
+        StoreKind::Epic => Some("https://store.epicgames.com/".to_owned()),
+        StoreKind::Ea => Some("https://www.ea.com/games".to_owned()),
+        StoreKind::Ubisoft => Some("https://store.ubisoft.com/".to_owned()),
+        StoreKind::Amazon => Some("https://gaming.amazon.com/home".to_owned()),
+        StoreKind::Xbox => {
+            if app_id.len() == 12 && app_id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+                Some(format!("https://www.xbox.com/games/store/-/{app_id}"))
+            } else {
+                Some("https://www.xbox.com/games".to_owned())
+            }
+        }
+        StoreKind::Playstation => Some("https://store.playstation.com/".to_owned()),
+        StoreKind::Manual => None,
+    }
+}
+
+fn open_web_fallback(store: StoreKind, app_id: &str) -> Result<StoreHandoff, String> {
+    let url = store_web_fallback_url(store, app_id).ok_or_else(|| {
+        format!(
+            "{} does not have an online store page.",
+            store.display_name()
+        )
+    })?;
+    open_target_safely(std::ffi::OsStr::new(&url))?;
+    Ok(StoreHandoff::StoreWebFallback)
+}
+
 #[tauri::command]
 pub async fn open_game_in_store_cmd(
     state: tauri::State<'_, crate::state::AppState>,
@@ -369,21 +523,94 @@ pub async fn open_game_in_store_cmd(
     app_id: String,
     installed: bool,
     install_path: Option<String>,
+    executable_rel_path: Option<String>,
 ) -> Result<StoreHandoff, String> {
-    #[cfg(target_os = "windows")]
-    {
-        let epic_paths = state.settings.lock().map_err(|e| e.to_string())?.epic_paths.clone();
-        let catalog_path = state.catalog_path.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            open_game_in_store(store, &app_id, installed, install_path.as_deref(), &epic_paths, &catalog_path)
-        })
-        .await
-        .map_err(|error| error.to_string())?
+    let epic_paths = state
+        .settings
+        .lock()
+        .map_err(|e| e.to_string())?
+        .epic_paths
+        .clone();
+    let catalog_path = state.catalog_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "windows")]
+        {
+            open_game_in_store(
+                store,
+                &app_id,
+                installed,
+                install_path.as_deref(),
+                executable_rel_path.as_deref(),
+                &epic_paths,
+                &catalog_path,
+            )
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = (&epic_paths, &catalog_path);
+            open_game_in_store_unix(
+                store,
+                &app_id,
+                installed,
+                install_path.as_deref(),
+                executable_rel_path.as_deref(),
+            )
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[cfg(not(target_os = "windows"))]
+fn is_linux_steam_installed() -> bool {
+    use coldshelf_core::stores::{steam::SteamAdapter, StoreAdapter};
+    if !SteamAdapter.detect_libraries().is_empty() {
+        return true;
     }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = (state, store, app_id, installed, install_path);
-        Err("Opening games in store clients is currently supported only on Windows".to_owned())
+    if let Some(path_var) = std::env::var_os("PATH") {
+        if std::env::split_paths(&path_var).any(|dir| dir.join("steam").is_file()) {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(not(target_os = "windows"))]
+fn open_game_in_store_unix(
+    store: StoreKind,
+    app_id: &str,
+    installed: bool,
+    install_path: Option<&str>,
+    executable_rel_path: Option<&str>,
+) -> Result<StoreHandoff, String> {
+    match store {
+        StoreKind::Manual => {
+            if !installed {
+                return Err("Manual game is not installed locally.".to_owned());
+            }
+            let path = install_path.ok_or("Manual game installation path is unavailable; refresh the library")?;
+            let (executable, install_dir) =
+                manual_installed_executable(std::path::Path::new(path), executable_rel_path)?;
+            launch_local_game(&executable, &install_dir)?;
+            Ok(StoreHandoff::ManualLaunch)
+        }
+        StoreKind::Gog if installed => {
+            let path = install_path.ok_or("GOG installation path is unavailable; refresh the library")?;
+            let (executable, install_dir) = gog_installed_executable(app_id, std::path::Path::new(path))?;
+            launch_local_game(&executable, &install_dir)?;
+            Ok(StoreHandoff::GogGame)
+        }
+        StoreKind::Steam => {
+            if is_linux_steam_installed() {
+                if let Ok(Target::Uri(uri)) = target_for_game(StoreKind::Steam, app_id, installed) {
+                    if open_target_safely(std::ffi::OsStr::new(&uri)).is_ok() {
+                        return Ok(StoreHandoff::Requested);
+                    }
+                }
+            }
+            open_web_fallback(store, app_id)
+        }
+        _ => open_web_fallback(store, app_id),
     }
 }
 
@@ -393,10 +620,29 @@ fn open_game_in_store(
     app_id: &str,
     installed: bool,
     install_path: Option<&str>,
+    executable_rel_path: Option<&str>,
     epic_paths: &[std::path::PathBuf],
     catalog_path: &std::path::Path,
 ) -> Result<StoreHandoff, String> {
+    if store == StoreKind::Manual {
+        if !installed {
+            return Err("Manual game is not installed locally.".to_owned());
+        }
+        let path = install_path
+            .ok_or("Manual game installation path is unavailable; refresh the library")?;
+        let (executable, install_dir) =
+            manual_installed_executable(std::path::Path::new(path), executable_rel_path)?;
+        launch_local_game(&executable, &install_dir)?;
+        return Ok(StoreHandoff::ManualLaunch);
+    }
+    if store == StoreKind::Playstation {
+        return open_web_fallback(store, app_id);
+    }
+
     let (target, outcome): (std::path::PathBuf, StoreHandoff) = if store == StoreKind::Epic {
+        if windows::find_client(StoreKind::Epic).is_err() {
+            return open_web_fallback(store, app_id);
+        }
         if installed {
             use coldshelf_core::stores::{epic::EpicAdapter, StoreAdapter};
             let games = EpicAdapter.scan_games(epic_paths).map_err(|e| e.to_string())?;
@@ -430,6 +676,9 @@ fn open_game_in_store(
             }
         }
     } else if store == StoreKind::Amazon {
+        if windows::find_client(StoreKind::Amazon).is_err() {
+            return open_web_fallback(store, app_id);
+        }
         let target = target_for_game(store, app_id, installed)?;
         windows::ensure_amazon_ready()?;
         let Target::Uri(uri) = target else {
@@ -437,27 +686,34 @@ fn open_game_in_store(
         };
         (uri.into(), if installed { StoreHandoff::Requested } else { StoreHandoff::AmazonInstall })
     } else if store == StoreKind::Ea && installed {
+        if windows::find_client(StoreKind::Ea).is_err() {
+            return open_web_fallback(store, app_id);
+        }
         let path = install_path.ok_or("EA installation path is unavailable; refresh the library")?;
         (ea_installed_target(app_id, std::path::Path::new(path))?.into(), StoreHandoff::Requested)
     } else if store == StoreKind::Ea {
-        let target = target_for_game(store, app_id, installed)?;
-        let Target::Client(client) = target else {
-            return Err("EA App target is unavailable".into());
+        let Ok(client) = windows::find_client(StoreKind::Ea) else {
+            return open_web_fallback(store, app_id);
         };
-        (windows::find_client(client)?, StoreHandoff::EaClient)
+        (client, StoreHandoff::EaClient)
     } else if store == StoreKind::Gog && installed {
         let path = install_path.ok_or("GOG installation path is unavailable; refresh the library")?;
         let (executable, install_dir) = gog_installed_executable(app_id, std::path::Path::new(path))?;
-        windows::launch_gog_game(&executable, &install_dir)?;
+        launch_local_game(&executable, &install_dir)?;
         return Ok(StoreHandoff::GogGame);
     } else if store == StoreKind::Gog {
-        let client = windows::find_client(StoreKind::Gog)?;
+        let Ok(client) = windows::find_client(StoreKind::Gog) else {
+            return open_web_fallback(store, app_id);
+        };
         windows::launch_gog_install(&client, app_id)?;
         std::thread::sleep(std::time::Duration::from_millis(2500));
         windows::open(std::ffi::OsStr::new(&gog_game_view_uri(app_id)?))
             .map_err(|error| format!("GOG install was requested, but its game page could not be opened: {error}"))?;
         return Ok(StoreHandoff::GogInstall);
     } else if store == StoreKind::Ubisoft {
+        let Ok(client_exe) = windows::find_client(StoreKind::Ubisoft) else {
+            return open_web_fallback(store, app_id);
+        };
         match target_for_game(store, app_id, installed)? {
             Target::Uri(uri) => (
                 uri.into(),
@@ -467,17 +723,29 @@ fn open_game_in_store(
                     StoreHandoff::UbisoftInstall
                 },
             ),
-            Target::Client(client) => (windows::find_client(client)?, StoreHandoff::UbisoftClient),
+            Target::Client(_) => (client_exe, StoreHandoff::UbisoftClient),
         }
     } else {
         let target = match target_for_game(store, app_id, installed)? {
             Target::Uri(uri) => uri.into(),
-            Target::Client(client) => windows::find_client(client)?,
+            Target::Client(client) => match windows::find_client(client) {
+                Ok(exe) => exe,
+                Err(_) => return open_web_fallback(store, app_id),
+            },
         };
         (target, StoreHandoff::Requested)
     };
-    windows::open(target.as_os_str())?;
-    Ok(outcome)
+    match windows::open(target.as_os_str()) {
+        Ok(()) => Ok(outcome),
+        Err(error) => {
+            if matches!(store, StoreKind::Steam | StoreKind::Xbox) {
+                if let Ok(fallback) = open_web_fallback(store, app_id) {
+                    return Ok(fallback);
+                }
+            }
+            Err(error)
+        }
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -714,13 +982,13 @@ mod windows {
             open(client.as_os_str())?;
         }
 
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(25);
         let mut ready_samples = 0;
         loop {
             let (services, ui) = amazon_process_counts(&mut system, session)?;
-            if services > 0 && ui == 4 {
+            if services > 0 && ui >= 1 {
                 ready_samples += 1;
-                if ready_samples == 2 {
+                if ready_samples >= 2 {
                     return Ok(());
                 }
             } else {
@@ -729,16 +997,8 @@ mod windows {
             if std::time::Instant::now() >= deadline {
                 return Err("Amazon Games did not become ready. Open it, complete sign-in, and try again.".into());
             }
-            std::thread::sleep(std::time::Duration::from_secs(1));
+            std::thread::sleep(std::time::Duration::from_millis(500));
         }
-    }
-
-    pub(super) fn launch_gog_game(executable: &Path, install_dir: &Path) -> Result<(), String> {
-        std::process::Command::new(executable)
-            .current_dir(install_dir)
-            .spawn()
-            .map(|_| ())
-            .map_err(|error| format!("Windows could not launch the GOG game: {error}"))
     }
 
     pub(super) fn launch_gog_install(client: &Path, app_id: &str) -> Result<(), String> {
@@ -948,6 +1208,7 @@ mod tests {
             &app_id,
             installed,
             None,
+            None,
             &[],
             std::path::Path::new(""),
         )
@@ -1037,6 +1298,86 @@ mod tests {
         }
     }
 
+    #[test]
+    fn store_web_fallback_urls_cover_digital_storefronts_safely() {
+        assert_eq!(
+            store_web_fallback_url(StoreKind::Steam, "620").as_deref(),
+            Some("https://store.steampowered.com/app/620")
+        );
+        assert_eq!(
+            store_web_fallback_url(StoreKind::Steam, "bad?x=1").as_deref(),
+            Some("https://store.steampowered.com/")
+        );
+        assert_eq!(
+            store_web_fallback_url(StoreKind::Xbox, "9ABC1234DEF5").as_deref(),
+            Some("https://www.xbox.com/games/store/-/9ABC1234DEF5")
+        );
+        assert_eq!(
+            store_web_fallback_url(StoreKind::Xbox, "title-id").as_deref(),
+            Some("https://www.xbox.com/games")
+        );
+        for store in [
+            StoreKind::Gog,
+            StoreKind::Epic,
+            StoreKind::Ea,
+            StoreKind::Ubisoft,
+            StoreKind::Amazon,
+            StoreKind::Playstation,
+        ] {
+            let url = store_web_fallback_url(store, "any-id").unwrap();
+            assert!(url.starts_with("https://"), "expected https url for {store:?}, got {url}");
+        }
+        assert_eq!(store_web_fallback_url(StoreKind::Manual, "manual-id"), None);
+    }
+
+    #[test]
+    fn manual_installed_executable_validates_containment_and_autodetects() {
+        let root = std::env::temp_dir().join(format!("coldshelf-manual-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        #[cfg(target_os = "windows")]
+        let rel = "bin/MyGame.exe";
+        #[cfg(not(target_os = "windows"))]
+        let rel = "bin/start.sh";
+        let exe = root.join(rel);
+        std::fs::write(&exe, b"#!/bin/sh\necho ok\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perms = std::fs::metadata(&exe).unwrap().permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(&exe, perms).unwrap();
+        }
+
+        let (resolved, dir) = manual_installed_executable(&root, Some(rel)).unwrap();
+        assert_eq!(resolved, exe.canonicalize().unwrap());
+        assert_eq!(dir, root.canonicalize().unwrap());
+
+        assert!(manual_installed_executable(&root, Some("../outside.exe")).is_err());
+        assert!(manual_installed_executable(&root, Some("missing.exe")).is_err());
+
+        #[cfg(target_os = "windows")]
+        {
+            let root_exe = root.join("PlayGame.exe");
+            std::fs::write(&root_exe, b"MZ").unwrap();
+            let (auto_exe, _) = manual_installed_executable(&root, None).unwrap();
+            assert_eq!(auto_exe, root_exe.canonicalize().unwrap());
+        }
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn store_handoff_serializes_new_variants_camel_case() {
+        assert_eq!(
+            serde_json::to_string(&StoreHandoff::ManualLaunch).unwrap(),
+            r#""manualLaunch""#
+        );
+        assert_eq!(
+            serde_json::to_string(&StoreHandoff::StoreWebFallback).unwrap(),
+            r#""storeWebFallback""#
+        );
+    }
+
     #[cfg(target_os = "windows")]
     #[test]
     #[ignore = "opens a real Amazon Games launch or installation dialog"]
@@ -1052,6 +1393,7 @@ mod tests {
             StoreKind::Amazon,
             &app_id,
             installed,
+            None,
             None,
             &[],
             std::path::Path::new(""),

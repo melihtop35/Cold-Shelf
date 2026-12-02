@@ -11,7 +11,7 @@ use std::sync::Mutex;
 const EPIC_AUTH_HEADER: &str =
     "MzRhMDJjZjhmNDQxNGUyOWIxNTkyMTg3NmRhMzZmOWE6ZGFhZmJjY2M3Mzc3NDUwMzlkZmZlNTNkOTRmYzc2Y2Y=";
 const CATALOG_BATCH_SIZE: usize = 40;
-const CATALOG_WORKERS: usize = 8;
+const MAX_CATALOG_WORKERS: usize = 4;
 
 #[derive(Debug, Deserialize)]
 pub struct EpicTokenResponse {
@@ -559,7 +559,11 @@ fn fetch_catalog_bulk_map(
 
     let total_batches = tasks.len();
     let queue = Mutex::new(tasks.into_iter());
-    let worker_count = total_batches.clamp(1, CATALOG_WORKERS);
+    let max_workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(2)
+        .clamp(1, MAX_CATALOG_WORKERS);
+    let worker_count = total_batches.clamp(1, max_workers);
     let (tx, rx) = std::sync::mpsc::channel();
     let mut results = HashMap::new();
 

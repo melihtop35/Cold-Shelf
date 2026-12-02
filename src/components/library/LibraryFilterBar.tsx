@@ -1,5 +1,5 @@
 import { Archive, FolderPlus, RefreshCw, Search, Sparkles } from "lucide-react";
-import type { RefObject } from "react";
+import { memo, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import type { StoreKind } from "../../types/ipc";
 import type { StatusFilter } from "./types";
@@ -37,7 +37,7 @@ interface LibraryFilterBarProps {
   onRefresh: () => void;
 }
 
-export function LibraryFilterBar({
+export const LibraryFilterBar = memo(function LibraryFilterBar({
   statusFilter,
   onChangeStatusFilter,
   storeFilter,
@@ -162,4 +162,4 @@ export function LibraryFilterBar({
       </div>
     </div>
   );
-}
+});

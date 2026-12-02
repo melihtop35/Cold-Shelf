@@ -16,7 +16,7 @@ const XBOX_REDIRECT_URI: &str = "https://login.live.com/oauth20_desktop.srf";
 pub const PC_GAMEPASS_SIGLS_ID: &str = "fdd9e2a7-0fee-49f6-ad69-4354098401ff";
 const EA_PLAY_SIGLS_ID: &str = "1d33fbb9-b895-4732-a8ca-a55c8b99fa2c";
 const DISPLAYCATALOG_BATCH_SIZE: usize = 20;
-const DISPLAYCATALOG_WORKERS: usize = 6;
+const MAX_DISPLAYCATALOG_WORKERS: usize = 4;
 
 const PC_GAMEPASS_PRODUCT_IDS: &[&str] = &[
     "CFQ7TTC0KGQ8", // PC Game Pass
@@ -707,7 +707,11 @@ pub fn resolve_displaycatalog_products(
     let total_chunks = chunks.len();
     let queue = Mutex::new(chunks.into_iter().enumerate());
     let resolved: Mutex<BTreeMap<String, OwnedCloudGame>> = Mutex::new(BTreeMap::new());
-    let worker_count = total_chunks.clamp(1, DISPLAYCATALOG_WORKERS);
+    let max_workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(2)
+        .clamp(1, MAX_DISPLAYCATALOG_WORKERS);
+    let worker_count = total_chunks.clamp(1, max_workers);
     let (tx, rx) = std::sync::mpsc::channel::<Result<Vec<OwnedCloudGame>>>();
 
     let fetch_result: Result<()> = std::thread::scope(|s| {

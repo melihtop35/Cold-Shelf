@@ -66,8 +66,13 @@ export function useGamepad(onAction?: (action: GamepadAction) => void): GamepadS
 
     let rafId = 0;
     let lastTriggerAt = 0;
+    let stopped = false;
 
     const poll = (ts: number) => {
+      if (stopped || (typeof document !== "undefined" && document.visibilityState === "hidden")) {
+        rafId = 0;
+        return;
+      }
       if (actionRef.current && ts - lastTriggerAt > 200) {
         const pads = navigator.getGamepads();
         const pad = pads.find((p): p is Gamepad => p !== null && p.connected);
@@ -107,9 +112,34 @@ export function useGamepad(onAction?: (action: GamepadAction) => void): GamepadS
       rafId = window.requestAnimationFrame(poll);
     };
 
-    rafId = window.requestAnimationFrame(poll);
+    const startPolling = () => {
+      if (stopped || rafId) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      rafId = window.requestAnimationFrame(poll);
+    };
+
+    const onVisibilityChange = () => {
+      if (typeof document === "undefined") return;
+      if (document.visibilityState === "hidden") {
+        if (rafId && typeof window.cancelAnimationFrame === "function") {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else {
+        startPolling();
+      }
+    };
+
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    }
+    startPolling();
 
     return () => {
+      stopped = true;
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      }
       if (rafId && typeof window.cancelAnimationFrame === "function") {
         window.cancelAnimationFrame(rafId);
       }

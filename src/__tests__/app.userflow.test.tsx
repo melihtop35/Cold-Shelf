@@ -166,6 +166,16 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
           return [String(args.gameKey ?? "")];
         case "reset_dedup_exclusions_cmd":
           return 0;
+        case "link_playstation_npsso_cmd":
+          return {
+            store: "playstation",
+            linked: true,
+            accountLabel: "PSN-Beta-User",
+            lastSyncedAt: "2026-12-02T16:00:00Z",
+            ownedCount: 3,
+            authMode: "npsso_beta",
+            statusNote: "PlayStation (Beta): console catalog only; results may be incomplete and cached titles were retained.",
+          };
         case "start_metadata_enrichment_cmd":
           return 2;
         case "get_game_metadata_cmd":
@@ -422,9 +432,15 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
   });
 
   it("coalesces StrictMode library loads and shows progress before the first result", async () => {
+    const user = userEvent.setup();
     const baseImpl = mockInvoke.getMockImplementation()!;
     let resolveGroups: ((groups: ReturnType<typeof wrapSingletonGroups>) => void) | undefined;
     mockInvoke.mockImplementation((cmd: string, args: Record<string, unknown> = {}) => {
+      if (cmd === "get_cached_grouped_library_cmd") {
+        return new Promise(() => {
+          // Simulate slow SQLite prefetch; full startup refresh must still start immediately.
+        });
+      }
       if (cmd === "get_grouped_library_cmd") {
         return new Promise((resolve) => {
           resolveGroups = resolve;
@@ -443,6 +459,8 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
       await screen.findByText("Scanning and grouping games. Large libraries may take a little while."),
     ).toBeInTheDocument();
     expect(screen.queryByText("No Matching Games Found")).not.toBeInTheDocument();
+    const refreshBtn = screen.getByRole("button", { name: /Refresh/i });
+    expect(refreshBtn).toHaveAttribute("aria-busy", "true");
     await waitFor(() => expect(resolveGroups).toBeTypeOf("function"));
     expect(
       mockInvoke.mock.calls.filter(([cmd]) => cmd === "get_grouped_library_cmd"),
@@ -454,6 +472,14 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
     expect(
       await screen.findByRole("button", { name: /Archive to Cold Storage: Portal 2/i }),
     ).toBeInTheDocument();
+
+    mockInvoke.mockImplementation(baseImpl);
+    await user.click(screen.getByRole("button", { name: /Refresh/i }));
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("get_grouped_library_cmd", {
+        forceRefresh: true,
+      });
+    });
   });
 
   it("Flow 1: Slide-Over Archive Drawer passes gamePath to recommend_best_fit_cmd, supports Change Game, Back to Library, and Extras", async () => {
@@ -783,6 +809,18 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
     });
 
     expect(screen.getByText(/Advanced \/ Manual Token Fallback/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/^BETA$/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/Experimental \(untested without a live PSN account\)/i)).toBeInTheDocument();
+
+    const psnInput = screen.getByPlaceholderText(/NPSSO Token/i);
+    await user.type(psnInput, "sample-npsso-beta");
+    await user.click(screen.getByRole("button", { name: /Link & Sync PlayStation \(Beta\)/i }));
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("link_playstation_npsso_cmd", {
+        npsso: "sample-npsso-beta",
+      });
+    });
+    expect(await screen.findByText(/PSN NPSSO \(Beta\)/i)).toBeInTheDocument();
   });
 
   it("shows Game Pass catalog entries as unverified, not owned games", async () => {

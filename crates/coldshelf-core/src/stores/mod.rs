@@ -5,6 +5,7 @@
 //! `WindowsApps`), and Manual DRM-free folders, plus cloud/console catalog-only PlayStation Store.
 
 pub mod amazon;
+pub mod discovery;
 pub mod ea;
 pub mod epic;
 pub mod gog;
@@ -65,8 +66,12 @@ pub trait StoreAdapter: Send + Sync {
     ) -> Result<RestorePostAction>;
 }
 
+fn default_true() -> bool {
+    true
+}
+
 /// Custom store paths and user-defined manual folders passed to `scan_all_games`.
-#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScanConfig {
     #[serde(default)]
@@ -85,6 +90,24 @@ pub struct ScanConfig {
     pub manual_games: Vec<ManualGameSpec>,
     #[serde(default)]
     pub include_xbox_game_pass: bool,
+    #[serde(default = "default_true")]
+    pub discover_drm_free: bool,
+}
+
+impl Default for ScanConfig {
+    fn default() -> Self {
+        Self {
+            steam_paths: Vec::new(),
+            gog_paths: Vec::new(),
+            epic_paths: Vec::new(),
+            amazon_paths: Vec::new(),
+            ea_paths: Vec::new(),
+            ubisoft_paths: Vec::new(),
+            manual_games: Vec::new(),
+            include_xbox_game_pass: false,
+            discover_drm_free: true,
+        }
+    }
 }
 
 /// Scans all supported storefronts and returns sorted game entries.
@@ -117,6 +140,18 @@ pub fn scan_all_games(config: &ScanConfig) -> Vec<GameEntry> {
     for manual_spec in &config.manual_games {
         if let Ok(entry) = ManualAdapter::from_spec(manual_spec) {
             all.push(entry);
+        }
+    }
+    if config.discover_drm_free {
+        let mut seen_paths: std::collections::BTreeSet<String> = all
+            .iter()
+            .map(|g| discovery::normalize_path_key(&g.install_path))
+            .collect();
+        for discovered in discovery::discover_drm_free_games_excluding(&all) {
+            let key = discovery::normalize_path_key(&discovered.entry.install_path);
+            if seen_paths.insert(key) {
+                all.push(discovered.entry);
+            }
         }
     }
     all.sort_by_key(|a| a.title.to_lowercase());

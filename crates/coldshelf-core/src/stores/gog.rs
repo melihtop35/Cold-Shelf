@@ -41,7 +41,7 @@ impl GogAdapter {
         let mut roots = Vec::new();
         #[cfg(target_os = "windows")]
         {
-            use crate::stores::join_drive_root;
+            use crate::stores::{join_drive_root, mounted_fixed_drive_roots};
             use winreg::enums::HKEY_LOCAL_MACHINE;
             use winreg::RegKey;
             let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
@@ -57,6 +57,9 @@ impl GogAdapter {
                         }
                     }
                 }
+            }
+            for drive in mounted_fixed_drive_roots() {
+                roots.push(drive.join("GOG Games"));
             }
             if let Some(sys_drive) = std::env::var_os("SystemDrive") {
                 roots.push(join_drive_root(&sys_drive, "GOG Games"));

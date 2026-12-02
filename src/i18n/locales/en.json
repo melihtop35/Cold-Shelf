@@ -138,9 +138,9 @@
     "eaClientNotice": "EA app was opened. Select the game in your EA library; ColdShelf did not launch or install it.",
     "amazonInstallNotice": "Amazon Games installation options were requested. Confirm any installation in Amazon Games; ColdShelf does not confirm that a download started.",
     "ubisoftClientNotice": "Ubisoft Connect was opened. Select the game there and choose Play or Install; ColdShelf did not launch or install it.",
-    "ubisoftLaunchNotice": "A Ubisoft Connect launch request was sent. Child of Light opened in the manual test; ColdShelf cannot verify game matching or startup for other titles.",
+    "ubisoftLaunchNotice": "A Ubisoft Connect launch request was sent for the selected game; ColdShelf cannot verify startup or launcher state.",
     "ubisoftInstallNotice": "An Ubisoft Connect install URI was sent. Verify that the correct game is selected and confirm installation in the client; ColdShelf cannot verify the game match or download status.",
-    "gogGameNotice": "Windows accepted the launch request for the installed GOG game; startup is not verified.",
+    "gogGameNotice": "The launch request for the installed GOG game was handed off to the system; startup is not verified.",
     "gogInstallNotice": "GOG Galaxy received the install request and should start the download. Complete any sign-in or confirmation prompts in Galaxy; ColdShelf does not track completion.",
     "playEa": "Play with EA app",
     "openEa": "Open in EA app",
@@ -151,11 +151,15 @@
     "installUbisoft": "Install with Ubisoft Connect",
     "playGog": "Play GOG Game",
     "installGog": "Install with GOG Galaxy",
+    "playManual": "Play Local Game",
+    "openPlaystation": "Open PlayStation Store",
     "openStoreClient": "Open Store Client",
     "openXbox": "Open Xbox App",
     "playXbox": "Play with Xbox",
     "openingStore": "Opening...",
-    "storeHandoffNotice": "Request sent to Windows. Complete any sign-in, installation or launch in the store client; this does not confirm the game started.",
+    "storeHandoffNotice": "Request sent to your operating system. Complete any sign-in, installation or launch in the store client; this does not confirm the game started.",
+    "manualLaunchNotice": "Local game executable launch requested inside its verified install folder; ColdShelf does not track game runtime.",
+    "storeWebFallbackNotice": "Store client is not available on this system; opened the official store web page in your default browser.",
     "availableCopies": "Available Copies ({{count}} Stores)",
     "splitDuplicateButton": "Split Duplicate (Show Separately)",
     "splittingLabel": "Splitting..."
@@ -228,6 +232,7 @@
       "modeGrid": "Grid View",
       "modeShelf": "3D Physical Shelf",
       "syncMetadataButton": "Sync Art & Info",
+      "loadMoreGames": "Show More Games ({{remaining}} remaining)",
       "noHeroDescription": "Ready for local archival & physical preservation on optical discs or removable ColdShelf vaults.",
       "posterCount": "{{count}} titles",
       "storeBadgeTooltipSep": " • ",
@@ -946,6 +951,11 @@
         "authCodeLabel": "Authorization Code",
         "linkGogButton": "Link & Sync GOG",
         "linkEpicButton": "Link & Sync Epic",
+        "betaBadge": "BETA",
+        "playstationBetaHint": "Experimental (untested without a live PSN account): console libraries are catalog-only and cannot be installed or archived on PC. If Sony sign-in blocks the popup window, paste an NPSSO token under Advanced below.",
+        "openPsnSsoPage": "Open Sony NPSSO Cookie Page",
+        "psnNpssoLabel": "NPSSO Token (or ssocookie JSON)",
+        "linkPlaystationButton": "Link & Sync PlayStation (Beta)",
         "catalogOnlyBadge": "Catalog Only · Archiving Disabled",
         "steamGridTitle": "SteamGridDB Cover Art Key (Optional Override)",
         "steamGridHint": "Keyless Steam & GOG artwork resolution runs automatically by default. Optionally add a SteamGridDB API key in OS Keyring as a power-user override.",
@@ -963,7 +973,8 @@
           "api_key": "API Key",
           "oauth2": "OAuth 2.0",
           "oauth2_device": "OAuth Device",
-          "oauth2_xsts": "Xbox XSTS"
+          "oauth2_xsts": "Xbox XSTS",
+          "npsso_beta": "PSN NPSSO (Beta)"
         }
       }
     }

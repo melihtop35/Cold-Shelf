@@ -1,5 +1,10 @@
 import { Folder } from "lucide-react";
 import type { StoreKind } from "../types/ipc";
+export {
+  STORE_THEME,
+  getStoreButtonTheme,
+  type StoreButtonTheme,
+} from "../utils/storeTheme";
 
 interface StoreIconProps {
   store: StoreKind;

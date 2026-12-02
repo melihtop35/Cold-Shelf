@@ -24,11 +24,50 @@ import {
   openPathInOs,
   openGameInStore,
   type StoreHandoff,
+  type StoreKind,
   type UnifiedGameEntry,
 } from "../types/ipc";
 import { useCachedImageDataUrl } from "../utils/artworkCache";
 import { localizeBuildVersion, localizeMediaLabel } from "../utils/i18nFormat";
-import { StoreIcon } from "./StoreIcon";
+import { getStoreButtonTheme, StoreIcon } from "./StoreIcon";
+
+const STORE_NOTICE_KEYS: Record<Exclude<StoreHandoff, "requested">, string> = {
+  epicLibrary: "gameDetail.epicLibraryNotice",
+  xboxApp: "gameDetail.xboxAppNotice",
+  xboxProduct: "gameDetail.xboxProductNotice",
+  gogGame: "gameDetail.gogGameNotice",
+  gogInstall: "gameDetail.gogInstallNotice",
+  eaClient: "gameDetail.eaClientNotice",
+  amazonInstall: "gameDetail.amazonInstallNotice",
+  ubisoftClient: "gameDetail.ubisoftClientNotice",
+  ubisoftLaunch: "gameDetail.ubisoftLaunchNotice",
+  ubisoftInstall: "gameDetail.ubisoftInstallNotice",
+  manualLaunch: "gameDetail.manualLaunchNotice",
+  storeWebFallback: "gameDetail.storeWebFallbackNotice",
+};
+
+function getStoreActionLabelKey(store: StoreKind, installed: boolean): string {
+  switch (store) {
+    case "steam":
+      return installed ? "gameDetail.playSteam" : "gameDetail.installSteam";
+    case "epic":
+      return installed ? "gameDetail.playEpic" : "gameDetail.installEpic";
+    case "xbox":
+      return installed ? "gameDetail.playXbox" : "gameDetail.openXbox";
+    case "ea":
+      return installed ? "gameDetail.playEa" : "gameDetail.openEa";
+    case "amazon":
+      return installed ? "gameDetail.playAmazon" : "gameDetail.openAmazonInstall";
+    case "ubisoft":
+      return installed ? "gameDetail.playUbisoft" : "gameDetail.installUbisoft";
+    case "gog":
+      return installed ? "gameDetail.playGog" : "gameDetail.installGog";
+    case "playstation":
+      return "gameDetail.openPlaystation";
+    case "manual":
+      return "gameDetail.playManual";
+  }
+}
 
 interface GameDetailModalProps {
   group: GroupedGameEntry;
@@ -141,7 +180,13 @@ export function GameDetailModal({
     setStoreResult(null);
     setOpeningStore(true);
     try {
-      const result = await openGameInStore(game.store, game.storeAppId, game.status.installed, game.installPath);
+      const result = await openGameInStore(
+        game.store,
+        game.storeAppId,
+        game.status.installed,
+        game.installPath,
+        game.executableRelPath ?? null,
+      );
       setStoreResult({ key, notice: result === "requested" ? undefined : result });
     } catch (error) {
       setStoreResult({ key, error: error instanceof Error ? error.message : String(error) });
@@ -161,6 +206,11 @@ export function GameDetailModal({
     }
   }
 
+  const storeTheme = getStoreButtonTheme(game.store);
+  const canOpenStoreOrLaunch =
+    (platform === "windows" || platform === "linux") &&
+    (game.store !== "manual" || game.status.installed);
+
   return (
     <div
       role="dialog"
@@ -173,7 +223,15 @@ export function GameDetailModal({
       }}
       className="fixed inset-0 z-50 flex items-center justify-center overscroll-contain bg-black/80 p-4 backdrop-blur-sm"
     >
-      <div className="relative flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-md border border-white/15 bg-[#0D0F14] shadow-2xl">
+      <div
+        data-store-theme={game.store}
+        className={`relative flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-md border bg-[#0D0F14] transition-colors duration-200 ${storeTheme.modalBorderClass}`}
+      >
+        <div
+          aria-hidden="true"
+          className={`h-[3px] w-full shrink-0 ${storeTheme.topBarClass}`}
+        />
+
         {/* Hero Banner Header */}
         <div className="relative min-h-[190px] overflow-hidden border-b border-white/[0.08] bg-[#111318]">
           {heroUrl && !heroFailed ? (
@@ -185,22 +243,45 @@ export function GameDetailModal({
               onError={() => setHeroFailed(true)}
               className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-40"
             />
-          ) : (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-[radial-gradient(600px_circle_at_80%_20%,rgb(var(--ambient-glow)/0.18),transparent_65%)]"
-            />
-          )}
+          ) : null}
+          <div
+            aria-hidden="true"
+            style={{ backgroundImage: storeTheme.heroGlowBackground }}
+            className="pointer-events-none absolute inset-0"
+          />
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,#0D0F14_0%,rgba(13,15,20,0.82)_55%,rgba(13,15,20,0.45)_100%),linear-gradient(0deg,#0D0F14_0%,transparent_55%)]"
           />
 
+          {/* Subtle store-themed decorative emblem watermark */}
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute -right-4 -top-4 select-none opacity-[0.075] transition-colors duration-200 ${storeTheme.watermarkColorClass}`}
+          >
+            <StoreIcon store={game.store} size={136} className="-rotate-6" />
+          </div>
+          {game.store === "playstation" && (
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 120 28"
+              className="pointer-events-none absolute bottom-3 right-5 h-5 w-24 select-none text-[#7dd3fc] opacity-[0.14]"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
+              <polygon points="14,5 23,22 5,22" />
+              <circle cx="46" cy="14" r="8.5" />
+              <path d="M70,6 L86,22 M86,6 L70,22" />
+              <rect x="98" y="6" width="16" height="16" rx="1.5" />
+            </svg>
+          )}
+
           <button
             type="button"
             onClick={onClose}
             aria-label={t("drawer.close")}
-            className="absolute right-4 top-4 z-20 inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#090A0D]/90 px-3 py-1.5 font-mono text-xs font-semibold text-zinc-200 hover:border-amber-400 hover:text-white"
+            className={`absolute right-4 top-4 z-20 inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#090A0D]/90 px-3 py-1.5 font-mono text-xs font-semibold text-zinc-200 transition-colors hover:text-white ${storeTheme.closeButtonHoverClass}`}
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
             {t("drawer.close")}
@@ -208,7 +289,7 @@ export function GameDetailModal({
 
           <div className="relative z-10 flex flex-col gap-5 p-6 sm:flex-row sm:items-end">
             {/* Vertical Poster Frame with anti-crop landscape fallback */}
-            <div className="relative aspect-[2/3] w-28 shrink-0 overflow-hidden rounded-sm border border-white/15 bg-[#181B22] shadow-xl sm:w-36">
+            <div className={`relative aspect-[2/3] w-28 shrink-0 overflow-hidden rounded-sm border bg-[#181B22] shadow-xl transition-colors duration-200 sm:w-36 ${storeTheme.posterBorderClass}`}>
               {coverUrl && !coverFailed ? (
                 isLandscapeCover ? (
                   <>
@@ -241,7 +322,7 @@ export function GameDetailModal({
                 )
               ) : (
                 <div className="flex h-full w-full flex-col justify-between bg-gradient-to-b from-[#181B22] to-[#090A0D] p-2.5">
-                  <span className="font-mono text-[9px] uppercase tracking-wider text-amber-400">
+                  <span className={`font-mono text-[9px] uppercase tracking-wider ${storeTheme.accentTextClass}`}>
                     {t(`stores.${game.store}`)}
                   </span>
                   <span className="line-clamp-4 text-xs font-bold text-white">{game.title}</span>
@@ -256,10 +337,15 @@ export function GameDetailModal({
 
             <div className="min-w-0 flex-1 space-y-2.5">
               <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-wider">
-                <span className="inline-flex items-center gap-1.5 rounded-sm border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-bold text-amber-300">
+                <span className={`inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 font-bold ${storeTheme.badgeClass}`}>
                   <StoreIcon store={game.store} size={13} />
                   {t(`stores.${game.store}`)}
                 </span>
+                {game.store === "playstation" && (
+                  <span className="rounded-sm border border-amber-400/45 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                    {t("views.settings.accounts.betaBadge")}
+                  </span>
+                )}
                 {displayMeta?.releaseYear && (
                   <span className="text-zinc-300">{displayMeta.releaseYear}</span>
                 )}
@@ -324,6 +410,7 @@ export function GameDetailModal({
                     : copy.status.archivedOnShelf
                       ? "text-amber-300 border-amber-500/40 bg-amber-500/10"
                       : "text-zinc-400 border-white/10 bg-[#090A0D]";
+                  const copyTheme = getStoreButtonTheme(copy.store);
                   return (
                     <button
                       key={key}
@@ -334,7 +421,7 @@ export function GameDetailModal({
                       onClick={() => setSelectedCopyKey(key)}
                       className={`inline-flex items-center gap-2 rounded-sm border px-3 py-1.5 text-xs font-medium transition-colors ${
                         active
-                          ? "border-amber-500 bg-amber-500/15 text-amber-100"
+                          ? copyTheme.activeTabClass
                           : "border-white/10 bg-[#111318] text-zinc-300 hover:border-white/25 hover:text-white"
                       }`}
                     >
@@ -366,12 +453,15 @@ export function GameDetailModal({
           )}
 
           {/* Hardware & Store Telemetry Grid */}
-          <div className="grid gap-3 rounded-sm border border-white/[0.08] bg-[#111318] p-4 font-mono text-xs sm:grid-cols-2 lg:grid-cols-3">
+          <div className={`grid gap-3 rounded-sm border bg-[#111318] p-4 font-mono text-xs transition-colors duration-200 sm:grid-cols-2 lg:grid-cols-3 ${storeTheme.telemetryBorderClass}`}>
             <div>
               <span className="block text-[10px] uppercase tracking-wider text-zinc-500">
                 {t("gameDetail.storeLabel")}
               </span>
-              <span className="text-zinc-200">{t(`stores.${game.store}`)}</span>
+              <span className={`inline-flex items-center gap-1.5 font-semibold ${storeTheme.accentTextClass}`}>
+                <StoreIcon store={game.store} size={12} />
+                {t(`stores.${game.store}`)}
+              </span>
             </div>
             <div>
               <span className="block text-[10px] uppercase tracking-wider text-zinc-500">
@@ -457,7 +547,7 @@ export function GameDetailModal({
             <p role={storeResult.error ? "alert" : "status"} className={storeResult.error ? "text-xs text-rose-400" : "text-xs text-zinc-300"}>
               {storeResult.error
                 ? `${t("common.errorPrefix")}: ${storeResult.error}`
-                : t(storeResult.notice === "gogGame" ? "gameDetail.gogGameNotice" : storeResult.notice === "gogInstall" ? "gameDetail.gogInstallNotice" : storeResult.notice === "epicLibrary" ? "gameDetail.epicLibraryNotice" : storeResult.notice === "xboxApp" ? "gameDetail.xboxAppNotice" : storeResult.notice === "xboxProduct" ? "gameDetail.xboxProductNotice" : storeResult.notice === "eaClient" ? "gameDetail.eaClientNotice" : storeResult.notice === "amazonInstall" ? "gameDetail.amazonInstallNotice" : storeResult.notice === "ubisoftClient" ? "gameDetail.ubisoftClientNotice" : storeResult.notice === "ubisoftLaunch" ? "gameDetail.ubisoftLaunchNotice" : storeResult.notice === "ubisoftInstall" ? "gameDetail.ubisoftInstallNotice" : "gameDetail.storeHandoffNotice")}
+                : t(storeResult.notice ? STORE_NOTICE_KEYS[storeResult.notice] : "gameDetail.storeHandoffNotice")}
             </p>
           )}
         </div>
@@ -465,31 +555,17 @@ export function GameDetailModal({
         {/* Footer Action Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] bg-[#090A0D] px-6 py-4">
           <div className="flex flex-wrap items-center gap-2.5">
-            {platform === "windows" && game.store !== "manual" && game.store !== "playstation" && (
+            {canOpenStoreOrLaunch && (
               <button
                 type="button"
                 disabled={openingStore}
                 onClick={() => void handleOpenStore()}
-                className="inline-flex items-center gap-2 rounded-sm bg-sky-500 px-4 py-2 text-xs font-bold uppercase tracking-wider text-zinc-950 hover:bg-sky-400 disabled:opacity-50"
+                className={`inline-flex items-center gap-2 rounded-sm px-4 py-2 text-xs font-bold uppercase tracking-wider transition-colors ${storeTheme.buttonClass}`}
               >
                 <Play className="h-3.5 w-3.5" aria-hidden="true" />
                 {openingStore
                   ? t("gameDetail.openingStore")
-                  : game.store === "steam"
-                    ? t(game.status.installed ? "gameDetail.playSteam" : "gameDetail.installSteam")
-                    : game.store === "epic"
-                      ? t(game.status.installed ? "gameDetail.playEpic" : "gameDetail.installEpic")
-                    : game.store === "xbox"
-                      ? t(game.status.installed ? "gameDetail.playXbox" : "gameDetail.openXbox")
-                    : game.store === "ea"
-                      ? t(game.status.installed ? "gameDetail.playEa" : "gameDetail.openEa")
-                    : game.store === "amazon"
-                      ? t(game.status.installed ? "gameDetail.playAmazon" : "gameDetail.openAmazonInstall")
-                      : game.store === "ubisoft"
-                        ? t(game.status.installed ? "gameDetail.playUbisoft" : "gameDetail.installUbisoft")
-                      : game.store === "gog"
-                        ? t(game.status.installed ? "gameDetail.playGog" : "gameDetail.installGog")
-                      : t("gameDetail.openStoreClient")}
+                  : t(getStoreActionLabelKey(game.store, game.status.installed))}
               </button>
             )}
             {game.installedGame && isGameArchivable(game) && (

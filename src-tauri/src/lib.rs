@@ -41,6 +41,11 @@ fn update_installation_kind() -> &'static str {
 }
 
 #[tauri::command]
+fn set_window_visibility_cmd(state: tauri::State<'_, AppState>, visible: bool) {
+    state.watcher_control.set_visible(visible);
+}
+
+#[tauri::command]
 fn install_deb_apt_update() -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
@@ -132,14 +137,26 @@ pub fn run() {
                     }
                 }
             }
-            let catalog_path = app.state::<AppState>().catalog_path.clone();
-            watcher::spawn_media_watcher(app.handle().clone(), catalog_path);
+            let app_state = app.state::<AppState>();
+            let catalog_path = app_state.catalog_path.clone();
+            let watcher_control = std::sync::Arc::clone(&app_state.watcher_control);
+            if let Some(main_window) = app.get_webview_window("main") {
+                let focus_control = std::sync::Arc::clone(&watcher_control);
+                main_window.on_window_event(move |event| {
+                    if let tauri::WindowEvent::Focused(true) = event {
+                        focus_control.set_visible(true);
+                        focus_control.wake();
+                    }
+                });
+            }
+            watcher::spawn_media_watcher(app.handle().clone(), catalog_path, watcher_control);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             update_installation_kind,
             install_deb_apt_update,
             latest_deb_update_version,
+            set_window_visibility_cmd,
             diagnostics::log_frontend_error_cmd,
             commands::get_app_info,
             commands::get_settings,
@@ -147,6 +164,7 @@ pub fn run() {
             commands::cancel_job,
             commands::library::scan_installed_games,
             commands::library::get_unified_library,
+            commands::library::get_cached_grouped_library_cmd,
             commands::library::get_grouped_library_cmd,
             commands::library::unmerge_duplicate_copy_cmd,
             commands::library::reset_dedup_exclusions_cmd,
@@ -182,6 +200,7 @@ pub fn run() {
             commands::accounts::start_store_webview_login_cmd,
             commands::accounts::link_steam_account,
             commands::accounts::link_epic_account,
+            commands::accounts::link_playstation_npsso_cmd,
             commands::accounts::sync_single_account_cmd,
             commands::accounts::sync_all_accounts,
             commands::accounts::unlink_account,

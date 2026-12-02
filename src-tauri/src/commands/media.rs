@@ -305,33 +305,7 @@ pub async fn open_path_in_os_cmd(path: PathBuf) -> Result<(), String> {
         if !path.exists() {
             return Err(format!("Path does not exist: {}", path.display()));
         }
-        #[cfg(target_os = "windows")]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            std::process::Command::new("cmd")
-                .args(["/C", "start", "", &path.to_string_lossy()])
-                .creation_flags(CREATE_NO_WINDOW)
-                .spawn()
-                .map_err(|e| format!("Failed to open path: {e}"))?;
-            Ok(())
-        }
-        #[cfg(target_os = "macos")]
-        {
-            std::process::Command::new("open")
-                .arg(&path)
-                .spawn()
-                .map_err(|e| format!("Failed to open path: {e}"))?;
-            Ok(())
-        }
-        #[cfg(all(unix, not(target_os = "macos")))]
-        {
-            std::process::Command::new("xdg-open")
-                .arg(&path)
-                .spawn()
-                .map_err(|e| format!("Failed to open path: {e}"))?;
-            Ok(())
-        }
+        crate::commands::launcher::open_target_safely(path.as_os_str())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -746,33 +720,7 @@ pub async fn open_external_url_cmd(url: String) -> Result<(), String> {
     }
     let clean_url = parsed.to_string();
     tauri::async_runtime::spawn_blocking(move || {
-        #[cfg(target_os = "windows")]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            std::process::Command::new("cmd")
-                .args(["/C", "start", "", &clean_url])
-                .creation_flags(CREATE_NO_WINDOW)
-                .spawn()
-                .map_err(|e| format!("Failed to open browser: {e}"))?;
-            Ok(())
-        }
-        #[cfg(target_os = "macos")]
-        {
-            std::process::Command::new("open")
-                .arg(&clean_url)
-                .spawn()
-                .map_err(|e| format!("Failed to open browser: {e}"))?;
-            Ok(())
-        }
-        #[cfg(all(unix, not(target_os = "macos")))]
-        {
-            std::process::Command::new("xdg-open")
-                .arg(&clean_url)
-                .spawn()
-                .map_err(|e| format!("Failed to open browser: {e}"))?;
-            Ok(())
-        }
+        crate::commands::launcher::open_target_safely(std::ffi::OsStr::new(&clean_url))
     })
     .await
     .map_err(|e| e.to_string())?

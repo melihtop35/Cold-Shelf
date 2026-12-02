@@ -246,6 +246,21 @@
 - [x] **2.15.D `coldshelf export-stl` CLI Parity, `README.md` Overhaul & Brand Attribution (`meganss`):**
   - [x] Implement `coldshelf export-stl` with CLI STL integration test inside `tempfile::tempdir()`, rewrite `README.md` for full beta parity, update ownership/copyright across `LICENSE`, `Cargo.toml`, `package.json`, `tauri.conf.json`, `CONTRIBUTING.md`, `SettingsView`, `ConsoleHudFooter`, and Print Studio margins to **meganss** (`https://meganss.com.tr`), and keep 100% EN/TR i18n parity.
 
+### Phase 2.16 — Cross-Platform Store Handoff Audit, Low-Hardware Performance Optimization, Store-Themed Actions & Documentation Sync
+- [x] **2.16.A Zero-Hardcoding Store & Worker Audit (`gog.rs`, `steam.rs`, `epic.rs`, `xbox.rs`):**
+  - [x] Enumerate `mounted_fixed_drive_roots()` for Windows GOG discovery, add `dirs::data_dir()` / Snap paths for Linux Steam, and clamp Epic/Xbox catalog worker pools via `available_parallelism().clamp(1, 4)`.
+- [x] **2.16.B Cross-Platform Store Handoff & Shell-Free Execution (`launcher.rs`, `media.rs`):**
+  - [x] Add `open_target_safely` (Win32 `ShellExecuteExW` / macOS `open` / Linux `xdg-open`, zero `cmd.exe` shell interpolation) shared by `launcher.rs` and `media.rs`.
+  - [x] Support Windows + Linux Play/Install/Open-in-Store actions across all 9 `StoreKind`s, adding verified local execution for `Manual` (`ManualLaunch`), cross-platform GOG `start.sh`/playTask launching, native Linux Steam URI support, and graceful HTTPS `StoreWebFallback` with OS-neutral EN/TR notices.
+  - [x] Generate `StoreHandoff` via `ts_rs::TS` in `ipc_contract.rs`.
+- [x] **2.16.C Low-Hardware Startup & Adaptive Polling (`watcher.rs`, `state.rs`, `library.rs`, `accounts.rs`, `src/`):**
+  - [x] Add SQLite-cache-first instant render (`get_cached_grouped_library_cmd`), 15s `installed_scan_cache`, single post-bulk-sync staggered metadata enrichment (`<= 2` workers, `1200ms` delay, `200ms` pacing), and `WatcherControl` (`5s -> 10s -> 15s` active, `30s` hidden, topology-gated SQLite reconciliation).
+  - [x] Add `mergeGroupedLibraryDiff` / `patchGroupedMetadataDiff`, bounded LRU `artworkCache` (`MAX_CONCURRENT_READS = 3`, max 240 entries), visibility-aware timer/RAF pausing, `React.memo`, CSS `content-visibility: auto`, and progressive `60 + 48` grid windowing.
+- [x] **2.16.D Store-Themed `GameDetailModal` Buttons (`storeTheme.ts`, `StoreIcon.tsx`, `GameDetailModal.tsx`), PlayStation Beta Parity & `.md` Documentation Sync:**
+  - [x] Centralize WCAG AA (`>= 4.5:1`) brand themes and modal visual accents across all 9 stores.
+  - [x] Align PlayStation (PSN) with Playnite-style paginated `gamelist/v2` + `trophy/v1` import, best-effort profile label resolution, and manual NPSSO (`ssocookie`) token linking (`link_playstation_npsso_cmd`), while marking PlayStation explicitly as **BETA** (untested live account, console catalog-only, zero PC install/archival).
+  - [x] Synchronize `README.md`, `ARCHITECTURE.md`, `SPEC.md`, `ROADMAP.md`, `PROGRESS.md`, and `CONTRIBUTING.md`.
+
 ---
 
 ## Phase 3 — Hardware Ecosystem & Direct Optical Burning *(DO NOT IMPLEMENT YET)*

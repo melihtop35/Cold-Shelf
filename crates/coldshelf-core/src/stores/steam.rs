@@ -38,10 +38,14 @@ impl SteamAdapter {
                 roots.push(PathBuf::from(pf).join("Steam"));
             }
         }
+        if let Some(data_dir) = dirs::data_dir() {
+            roots.push(data_dir.join("Steam"));
+        }
         if let Some(home) = dirs::home_dir() {
             roots.push(home.join(".local/share/Steam"));
             roots.push(home.join(".steam/steam"));
             roots.push(home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"));
+            roots.push(home.join("snap/steam/common/.local/share/Steam"));
         }
         roots
     }

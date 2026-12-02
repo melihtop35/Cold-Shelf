@@ -51,6 +51,8 @@
 
 .game-poster-card {
   contain: layout style;
+  content-visibility: auto;
+  contain-intrinsic-size: 200px 300px;
   border-color: rgba(255, 255, 255, 0.08);
   transition:
     transform 160ms ease-out,

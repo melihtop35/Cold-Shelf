@@ -138,9 +138,9 @@
     "eaClientNotice": "EA App açıldı. Oyunu EA kütüphanenizden seçin; ColdShelf oyunu başlatmadı veya yüklemedi.",
     "amazonInstallNotice": "Amazon Games kurulum seçeneklerinin açılması istendi. Kurulumu Amazon Games'te onaylayın; ColdShelf indirmenin başladığını doğrulamaz.",
     "ubisoftClientNotice": "Ubisoft Connect açıldı. Oyunu oradan seçip Oyna veya Yükle'yi kullanın; ColdShelf oyunu başlatmadı veya yüklemedi.",
-    "ubisoftLaunchNotice": "Ubisoft Connect'e başlatma isteği gönderildi. Manuel testte Child of Light açıldı; ColdShelf diğer oyunlarda eşleşmeyi veya açılışı doğrulayamaz.",
+    "ubisoftLaunchNotice": "Seçili oyun için Ubisoft Connect başlatma isteği gönderildi; ColdShelf eşleşmeyi veya oyunun açıldığını doğrulayamaz.",
     "ubisoftInstallNotice": "Ubisoft Connect'e kurulum URI'si gönderildi. Doğru oyunun seçildiğini doğrulayıp kurulumu istemcide onaylayın; ColdShelf oyun eşleşmesini veya indirme durumunu doğrulayamaz.",
-    "gogGameNotice": "Windows, kurulu GOG oyunu için başlatma isteğini kabul etti; oyunun açıldığı doğrulanmadı.",
+    "gogGameNotice": "Kurulu GOG oyunu için başlatma isteği işletim sistemine iletildi; oyunun açıldığı doğrulanmadı.",
     "gogInstallNotice": "GOG Galaxy kurulum isteğini aldı ve indirmeyi başlatmalı. Galaxy'deki giriş veya onay istemlerini tamamlayın; ColdShelf indirme tamamlanmasını izlemez.",
     "playEa": "EA App ile Oyna",
     "openEa": "EA App'te Aç",
@@ -151,11 +151,15 @@
     "installUbisoft": "Ubisoft Connect ile Yükle",
     "playGog": "GOG Oyununu Oyna",
     "installGog": "GOG Galaxy ile Yükle",
+    "playManual": "Yerel Oyunu Oyna",
+    "openPlaystation": "PlayStation Store'da Aç",
     "openStoreClient": "Mağaza İstemcisini Aç",
     "openXbox": "Xbox Uygulamasını Aç",
     "playXbox": "Xbox ile Oyna",
     "openingStore": "Açılıyor...",
-    "storeHandoffNotice": "İstek Windows'a iletildi. Giriş, kurulum veya başlatma işlemini mağaza istemcisinde tamamlayın; bu mesaj oyunun başladığını doğrulamaz.",
+    "storeHandoffNotice": "İstek işletim sistemine iletildi. Giriş, kurulum veya başlatma işlemini mağaza istemcisinde tamamlayın; bu mesaj oyunun başladığını doğrulamaz.",
+    "manualLaunchNotice": "Doğrulanmış kurulum klasöründeki yerel oyun yürütücüsü için başlatma istendi; ColdShelf çalışma süresini izlemez.",
+    "storeWebFallbackNotice": "Mağaza istemcisi bu sistemde bulunamadı; resmi mağaza web sayfası varsayılan tarayıcınızda açıldı.",
     "availableCopies": "Mevcut Kopyalar ({{count}} Mağaza)",
     "splitDuplicateButton": "Yineleneni Ayır (Ayrı Göster)",
     "splittingLabel": "Ayrılıyor..."
@@ -228,6 +232,7 @@
       "modeGrid": "Kart Görünümü",
       "modeShelf": "3B Fiziksel Raf",
       "syncMetadataButton": "Görsel & Bilgi Eşitle",
+      "loadMoreGames": "Daha Fazla Oyun Göster ({{remaining}} kaldı)",
       "noHeroDescription": "Optik diskler veya çıkarılabilir ColdShelf kasaları üzerinde fiziksel korumaya hazır.",
       "posterCount": "{{count}} oyun",
       "storeBadgeTooltipSep": " • ",
@@ -946,6 +951,11 @@
         "authCodeLabel": "Yetkilendirme Kodu",
         "linkGogButton": "GOG Bağla ve Eşitle",
         "linkEpicButton": "Epic Bağla ve Eşitle",
+        "betaBadge": "BETA",
+        "playstationBetaHint": "Deneysel (canlı PSN hesabı olmadan test edilmedi): konsol kütüphaneleri yalnızca katalog amaçlıdır; PC'ye yüklenemez veya arşivlenemez. Sony girişi açılır pencereyi engellerse aşağıdaki Gelişmiş bölümünden NPSSO belirteci yapıştırabilirsiniz.",
+        "openPsnSsoPage": "Sony NPSSO Çerez Sayfasını Aç",
+        "psnNpssoLabel": "NPSSO Belirteci (veya ssocookie JSON)",
+        "linkPlaystationButton": "PlayStation Bağla ve Eşitle (Beta)",
         "catalogOnlyBadge": "Yalnızca Katalog · Arşivleme Kapalı",
         "steamGridTitle": "SteamGridDB Kapak Görseli Anahtarı (İsteğe Bağlı)",
         "steamGridHint": "Anahtarsız Steam ve GOG kapak görseli eşitleme varsayılan olarak otomatik çalışır. İsteğe bağlı olarak gelişmiş kullanıcı geçersiz kılması için API anahtarı ekleyebilirsiniz.",
@@ -963,7 +973,8 @@
           "api_key": "API Anahtarı",
           "oauth2": "OAuth 2.0",
           "oauth2_device": "OAuth Cihaz",
-          "oauth2_xsts": "Xbox XSTS"
+          "oauth2_xsts": "Xbox XSTS",
+          "npsso_beta": "PSN NPSSO (Beta)"
         }
       }
     }

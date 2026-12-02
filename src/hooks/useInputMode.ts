@@ -72,7 +72,13 @@ export function useInputMode(): InputMode {
     }
 
     let rafId = 0;
+    let stopped = false;
+
     const pollGamepadActivity = () => {
+      if (stopped || (typeof document !== "undefined" && document.visibilityState === "hidden")) {
+        rafId = 0;
+        return;
+      }
       if (modeRef.current !== "gamepad") {
         const pads = navigator.getGamepads();
         const activePress = pads.some(
@@ -88,9 +94,34 @@ export function useInputMode(): InputMode {
       rafId = window.requestAnimationFrame(pollGamepadActivity);
     };
 
-    rafId = window.requestAnimationFrame(pollGamepadActivity);
+    const startPolling = () => {
+      if (stopped || rafId) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      rafId = window.requestAnimationFrame(pollGamepadActivity);
+    };
+
+    const onVisibilityChange = () => {
+      if (typeof document === "undefined") return;
+      if (document.visibilityState === "hidden") {
+        if (rafId && typeof window.cancelAnimationFrame === "function") {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else {
+        startPolling();
+      }
+    };
+
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    }
+    startPolling();
 
     return () => {
+      stopped = true;
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      }
       if (rafId && typeof window.cancelAnimationFrame === "function") {
         window.cancelAnimationFrame(rafId);
       }

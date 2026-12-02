@@ -1,5 +1,5 @@
 import { Archive, HardDriveDownload, Printer, Sparkles } from "lucide-react";
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   formatBytes,
@@ -20,7 +20,7 @@ interface LibraryHeroBannerProps {
   onOpenFixMatch: (game: UnifiedGameEntry) => void;
 }
 
-export function LibraryHeroBanner({
+export const LibraryHeroBanner = memo(function LibraryHeroBanner({
   focusedGame,
   focusedMergedMeta,
   onArchiveGame,
@@ -207,4 +207,4 @@ export function LibraryHeroBanner({
       </div>
     </section>
   );
-}
+});

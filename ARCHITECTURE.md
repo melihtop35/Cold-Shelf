@@ -1,7 +1,7 @@
 # ColdShelf System Architecture (`ARCHITECTURE.md`)
 
-**Architecture Version:** `1.7`  
-**Status:** Phase 2.14 Active  
+**Architecture Version:** `1.8`  
+**Status:** Phase 2.16 Complete  
 
 ---
 
@@ -120,10 +120,10 @@ crates/coldshelf-cli/src/
 src-tauri/src/
 ├── lib.rs            # Tauri v2 builder, panic hook setup, protocol-asset & async command registration
 ├── diagnostics.rs    # Panic hook & rotating local crash/frontend error log (<app_log_dir>/coldshelf.log)
-├── state.rs          # Persisted AppSettings (including printOutputDir) & thread-safe AppState
-├── watcher.rs        # Removable media & ISO polling watcher (`MediaRemovedPayload` ts-rs annotated)
+├── state.rs          # Persisted AppSettings, 15s installed_scan_cache & WatcherControl
+├── watcher.rs        # Adaptive visibility-aware removable media & ISO watcher (`5s->10s->15s` active, `30s` hidden; topology-gated SQLite reconciliation)
 ├── auth_webview/     # Modular per-store WebviewWindow OAuth/Session broker (mod.rs, window.rs, steam.rs, oauth_stores.rs)
-└── commands/         # Async spawn_blocking IPC command handlers (mod.rs, library.rs, archive.rs, restore.rs, vault.rs, storage.rs, accounts.rs, media.rs)
+└── commands/         # Async spawn_blocking IPC handlers (mod.rs, library.rs, launcher.rs, archive.rs, restore.rs, vault.rs, storage.rs, accounts.rs, media.rs)
 ```
 
 ---
@@ -224,7 +224,12 @@ Each store adapter implements:
 | **2.14** | `export_case_stl_cmd` | `StlExportRequest` | `StlExportResult` | Exports 1:1 millimeter Z-up STL; full case mode uses supplied body/lid assets plus a selected modular holder. |
 | **2.15** | `build_box_art_scene_cmd` | `{ design, includePrintMarks, options? }` | `BoxArtScene` | Runs the Single-Source Vector Scene IR builder in-memory (zero disk writes) for 2D SVG and 3D texture rasterization. |
 | **2.15** | `get_physical_specs_cmd` | *(none)* | `PhysicalSpecsCatalog` | Exposes the authoritative millimeter geometry catalog (`physical_specs.rs`). |
-| **2.15** | `open_external_url_cmd` | `{ url }` | `void` | Validates HTTPS scheme/host and opens official external attribution links (e.g. `https://meganss.com.tr`) in the OS browser. |
+| **2.15** | `open_external_url_cmd` | `{ url }` | `void` | Validates HTTPS scheme/host and opens official external attribution links (e.g. `https://meganss.com.tr`) safely via `open_target_safely`. |
+| **2.16** | `get_cached_grouped_library_cmd` | *(none)* | `GroupedGameEntry[]` | Reads SQLite cached catalog immediately with zero disk scan for instant startup rendering. |
+| **2.16** | `set_window_visibility_cmd` | `{ visible }` | `void` | Updates `WatcherControl` visibility state to throttle background polling when minimized/hidden and wake immediately on focus regain. |
+| **2.16** | `open_game_in_store_cmd` | `{ store, appId, installed, installPath?, executableRelPath? }` | `StoreHandoff` | Cross-platform (Windows/Linux) store URI/client launcher, local GOG/Manual executable runner, and graceful HTTPS `storeWebFallback` dispatcher. |
+| **2.16** | `link_playstation_npsso_cmd` | `{ npsso }` | `LinkedAccountInfo` | Experimental PlayStation (Beta) linking via raw NPSSO token or `ssocookie` JSON fallback (`gamelist/v2` + `trophy/v1` paginated catalog-only sync). |
+| **2.16** | `update_installation_kind` / `latest_deb_update_version` / `install_deb_apt_update` | *(none)* | `string` / `string?` / `void` | Detects desktop packaging mode (`windows`, `appimage`, `deb`, `unsupported`) and checks/applies signed APT updates on Debian packages. |
 
 ### 4.2 Event Streams (`listen`)
 
@@ -267,7 +272,8 @@ Each store adapter implements:
 - **Console-Inspired Navigation & Visual Polish (`Phase 2.5`–`2.7`):**
   - Keyboard-first focus rings (`focus-visible`) and top console navigation (`Library`, `Cold Storage`, `Physical Shelf`, `Print Box Art`, `Settings`) with slide-over `ArchiveWizard` / `RestoreWizard` hardware drawers.
   - Interactive `useGamepad` + `useInputMode` hooks polling `navigator.getGamepads()` and rendering the adaptive `ConsoleHudFooter.tsx`.
-  - Visual/Audio modules: `src/utils/ambientPalette.ts` (HTML5 Canvas RGB sampler driving `--ambient-*` CSS variables), `src/utils/soundFx.ts` (Web Audio API lock-in chime), `src/components/StoreIcon.tsx` (crisp inline vector store SVG emblems & top-right card badge pills), `src/components/StatsHeroStrip.tsx`, `src/components/ShelfView.tsx` (CSS 3D `rotateY` case inspector), `src/components/GameDetailModal.tsx` (interactive game detail drawer with multi-store copy switcher & split duplicate override), `src/components/FixMetadataModal.tsx`, `src/components/MediaRitualOverlay.tsx`, and `src/components/ExtrasViewer.tsx`.
+  - Visual/Audio modules: `src/utils/ambientPalette.ts` (HTML5 Canvas RGB sampler driving `--ambient-*` CSS variables), `src/utils/soundFx.ts` (Web Audio API lock-in chime), `src/utils/storeTheme.ts` (`STORE_THEME` / `getStoreButtonTheme` WCAG AA store action styling), `src/utils/libraryDiff.ts` (`mergeGroupedLibraryDiff` / `patchGroupedMetadataDiff`), bounded LRU `src/utils/artworkCache.ts` (`MAX_CONCURRENT_READS = 3`, max 240 entries), `src/components/StoreIcon.tsx`, `src/components/StatsHeroStrip.tsx`, `src/components/ShelfView.tsx` (CSS 3D `rotateY` case inspector), `src/components/GameDetailModal.tsx` (interactive game detail drawer with store-themed Launch/Install actions, multi-store copy switcher, and split duplicate override), `src/components/FixMetadataModal.tsx`, `src/components/MediaRitualOverlay.tsx`, and `src/components/ExtrasViewer.tsx`.
+  - Low-hardware rendering optimizations: visibility-aware timer/RAF pausing (`useGamepad`, `useInputMode`, `LibraryView`), `React.memo` on hero/filter/stats/card components, CSS `content-visibility: auto`, and progressive grid windowing (`60` initial + `48` incremental cards with `IntersectionObserver` + manual fallback button).
 
 ---
 

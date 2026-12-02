@@ -243,6 +243,8 @@ export type JobErrorPayload = { jobId: string, error: string, };
 
 export type MediaRemovedPayload = { mountPath: string, };
 
+export type StoreHandoff = "requested" | "epicLibrary" | "xboxApp" | "xboxProduct" | "gogGame" | "gogInstall" | "eaClient" | "amazonInstall" | "ubisoftClient" | "ubisoftLaunch" | "ubisoftInstall" | "manualLaunch" | "storeWebFallback";
+
 export type JobProgressEvent = JobProgressPayload;
 export type VolumeSwapEvent = VolumeSwapRequiredPayload;
 export type StorageDeviceDto = ClassifiedStorageVolume;

@@ -39,5 +39,6 @@ ColdShelf is a 100% original, clean-room Rust and TypeScript implementation:
    - `cargo test --workspace`
    - `cargo clippy --workspace --all-targets -- -D warnings`
    - `npm run typecheck` (`tsc --noEmit`)
+   - `npm test`
    - `npm run build`
 4. Open a Pull Request clearly describing the change, tests run, and any spec impacts.

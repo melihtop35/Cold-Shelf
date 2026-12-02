@@ -65,6 +65,15 @@ enum Commands {
         /// Additional Ubisoft Connect install directory path(s) to scan.
         #[arg(long)]
         ubisoft_path: Vec<PathBuf>,
+        /// Skip dynamic DRM-free discovery and scan only store adapters.
+        #[arg(long)]
+        no_deep_scan: bool,
+        /// Output only dynamically discovered standalone DRM-free games.
+        #[arg(long)]
+        drm_free_only: bool,
+        /// Print heuristic score, confidence, engine, source, and signal breakdown for discovered DRM-free games.
+        #[arg(long)]
+        explain: bool,
     },
     /// Analyze a game directory and recommend optimal physical media.
     Advise {
@@ -274,6 +283,9 @@ fn run() -> coldshelf_core::Result<()> {
             amazon_path,
             ea_path,
             ubisoft_path,
+            no_deep_scan,
+            drm_free_only,
+            explain,
         } => handle_scan(ScanArgs {
             json,
             steam_path,
@@ -282,6 +294,9 @@ fn run() -> coldshelf_core::Result<()> {
             amazon_path,
             ea_path,
             ubisoft_path,
+            no_deep_scan,
+            drm_free_only,
+            explain,
         })?,
         Commands::Advise { path, json } => handle_advise(path, 6, json)?,
         Commands::Pack {

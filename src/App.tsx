@@ -21,6 +21,7 @@ import {
   DEFAULT_STORE_PRIORITY_ORDER,
   fetchGameArtwork,
   getAppInfo,
+  getCachedGroupedLibrary,
   getCatalogStats,
   getGroupedLibrary,
   getSettings,
@@ -29,6 +30,7 @@ import {
   isStoreArchivable,
   isTauriRuntime,
   listStorageDevices,
+  setWindowVisibility,
   startMetadataEnrichment,
   subscribeEvent,
   unmergeDuplicateCopy,
@@ -60,6 +62,10 @@ import {
   invalidateArtworkPaths,
   resolveCachedImageDataUrl,
 } from "./utils/artworkCache";
+import {
+  mergeGroupedLibraryDiff,
+  patchGroupedMetadataDiff,
+} from "./utils/libraryDiff";
 
 const DEFAULT_SETTINGS: AppSettings = {
   language: "en",
@@ -108,7 +114,7 @@ export function App() {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [groupedGames, setGroupedGames] = useState<GroupedGameEntry[]>([]);
   const [catalogStats, setCatalogStats] = useState<CatalogStats>(EMPTY_STATS);
-  const [loadingGames, setLoadingGames] = useState(false);
+  const [loadingGames, setLoadingGames] = useState(true);
   const [devices, setDevices] = useState<StorageDeviceDto[]>([]);
   const [metadataSync, setMetadataSync] = useState({ syncing: false, completed: 0, total: 0 });
   const [accountSyncProgress, setAccountSyncProgress] = useState<
@@ -127,6 +133,7 @@ export function App() {
   const [ipcError, setIpcError] = useState<string | null>(null);
 
   const libraryRefreshInFlightRef = useRef(false);
+  const cachedPrefetchStartedRef = useRef(false);
   const enrichedOnceRef = useRef(false);
   const dynamicAmbientRef = useRef(settings.dynamicAmbientLighting);
   const lastFocusRef = useRef<FocusGameTarget | null>(null);
@@ -205,13 +212,16 @@ export function App() {
     [devices],
   );
 
-  const refreshLibrary = useCallback(async () => {
+  const refreshLibrary = useCallback(async (forceRefresh = false) => {
     if (libraryRefreshInFlightRef.current) return;
     libraryRefreshInFlightRef.current = true;
     setLoadingGames(true);
     try {
-      const [list, stats] = await Promise.all([getGroupedLibrary(), getCatalogStats()]);
-      setGroupedGames(list);
+      const [list, stats] = await Promise.all([
+        getGroupedLibrary(forceRefresh),
+        getCatalogStats(),
+      ]);
+      setGroupedGames((prev) => mergeGroupedLibraryDiff(prev, list));
       setCatalogStats(stats);
       setIpcError(null);
     } catch (err) {
@@ -403,18 +413,38 @@ export function App() {
     void applyFocusAmbient(lastFocusRef.current);
   }, [settings.dynamicAmbientLighting, applyFocusAmbient]);
 
+  const staggerEnrichTimerRef = useRef<number | null>(null);
+
   const bootstrapApp = useCallback(async () => {
     try {
       setIpcError(null);
+      if (!cachedPrefetchStartedRef.current) {
+        cachedPrefetchStartedRef.current = true;
+        void getCachedGroupedLibrary()
+          .then((cached) => {
+            if (Array.isArray(cached) && cached.length > 0) {
+              setGroupedGames((prev) => (prev.length === 0 ? cached : prev));
+            }
+          })
+          .catch(() => {});
+      }
+      const refreshPromise = refreshLibrary(false);
+      const devicesPromise = refreshDevices();
       const [info, loadedSettings] = await Promise.all([getAppInfo(), getSettings()]);
       setAppInfo(info);
       setSettings(loadedSettings);
-      await Promise.all([refreshLibrary(), refreshDevices()]);
+      await Promise.all([refreshPromise, devicesPromise]);
       if (!enrichedOnceRef.current) {
         enrichedOnceRef.current = true;
-        void triggerMetadataSync(false);
+        staggerEnrichTimerRef.current = window.setTimeout(() => {
+          staggerEnrichTimerRef.current = null;
+          void triggerMetadataSync(false);
+        }, 1500);
       }
     } catch (err) {
+      if (!libraryRefreshInFlightRef.current) {
+        setLoadingGames(false);
+      }
       setIpcError(err instanceof Error ? err.message : String(err));
     }
   }, [refreshDevices, refreshLibrary, triggerMetadataSync]);
@@ -452,18 +482,7 @@ export function App() {
         }
         invalidateArtworkPaths(invalidatedPaths);
         invalidateAmbientPalettePaths(invalidatedPaths);
-        const patchCopy = (entry: UnifiedGameEntry): UnifiedGameEntry => {
-          const itemKey = `${entry.store}:${entry.storeAppId}`;
-          const nextMeta = batch.get(itemKey);
-          return nextMeta ? { ...entry, metadata: nextMeta } : entry;
-        };
-        setGroupedGames((prev) =>
-          prev.map((group) => ({
-            ...group,
-            primary: patchCopy(group.primary),
-            copies: group.copies.map(patchCopy),
-          })),
-        );
+        setGroupedGames((prev) => patchGroupedMetadataDiff(prev, batch));
       }
     };
 
@@ -521,6 +540,11 @@ export function App() {
       return () => {
         mounted = false;
         disposed = true;
+        if (staggerEnrichTimerRef.current !== null) {
+          window.clearTimeout(staggerEnrichTimerRef.current);
+          staggerEnrichTimerRef.current = null;
+          enrichedOnceRef.current = false;
+        }
         if (metaFlushTimerRef.current !== null) {
           window.clearTimeout(metaFlushTimerRef.current);
           metaFlushTimerRef.current = null;
@@ -531,8 +555,28 @@ export function App() {
       };
     }, [bootstrapApp, refreshDevices, refreshLibrary]);
 
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    let wasHidden = document.visibilityState === "hidden";
+    void setWindowVisibility(!wasHidden);
+
+    const onVisibilityChange = () => {
+      const visible = document.visibilityState === "visible";
+      void setWindowVisibility(visible);
+      if (visible && wasHidden && isTauriRuntime()) {
+        void refreshDevices();
+      }
+      wasHidden = !visible;
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [refreshDevices]);
+
   const handleRefreshLibrary = useCallback(() => {
-    void refreshLibrary();
+    void refreshLibrary(true);
   }, [refreshLibrary]);
 
   const handleSyncMetadata = useCallback(() => {
@@ -576,17 +620,8 @@ export function App() {
     const paths = [meta.coverPath, meta.heroPath, meta.logoPath, meta.iconPath];
     invalidateArtworkPaths(paths);
     invalidateAmbientPalettePaths(paths);
-    const patchCopy = (entry: UnifiedGameEntry): UnifiedGameEntry =>
-      `${entry.store}:${entry.storeAppId}` === meta.gameKey
-        ? { ...entry, metadata: meta }
-        : entry;
-    setGroupedGames((prev) =>
-      prev.map((group) => ({
-        ...group,
-        primary: patchCopy(group.primary),
-        copies: group.copies.map(patchCopy),
-      })),
-    );
+    const batch = new Map([[meta.gameKey, meta]]);
+    setGroupedGames((prev) => patchGroupedMetadataDiff(prev, batch));
   }, []);
 
   const handleSplitDuplicateCopy = useCallback(

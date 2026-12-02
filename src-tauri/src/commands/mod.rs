@@ -150,6 +150,7 @@ pub(crate) fn scan_config_from_settings(settings: &AppSettings) -> ScanConfig {
         ubisoft_paths: settings.ubisoft_paths.clone(),
         manual_games: settings.manual_games.clone(),
         include_xbox_game_pass: settings.include_xbox_game_pass,
+        discover_drm_free: true,
     }
 }
 

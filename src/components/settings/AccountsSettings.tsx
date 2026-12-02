@@ -15,7 +15,9 @@ import {
   IPC_EVENTS,
   isStoreArchivable,
   linkEpicAccount,
+  linkPlaystationNpsso,
   linkSteamAccount,
+  openExternalUrl,
   startStoreWebviewLogin,
   subscribeEvent,
   syncAllAccounts,
@@ -78,6 +80,7 @@ export function AccountsSettings({
   const [steamId64, setSteamId64] = useState("");
   const [steamApiKey, setSteamApiKey] = useState("");
   const [epicCode, setEpicCode] = useState("");
+  const [psnNpsso, setPsnNpsso] = useState("");
   const [pendingStore, setPendingStore] = useState<StoreKind | null>(null);
   const [authBanner, setAuthBanner] = useState<AuthBannerState | null>(null);
 
@@ -138,7 +141,7 @@ export function AccountsSettings({
   }, []);
 
   function findAccount(store: StoreKind): LinkedAccountInfo | undefined {
-    return settings.linkedAccounts.find((a) => a.store === store);
+    return settings.linkedAccounts.find((a) => a?.store === store);
   }
 
   function formatSyncTimestamp(iso: string | null): string {
@@ -228,6 +231,11 @@ export function AccountsSettings({
                       {storeLabel}
                     </span>
                     <h3 className="text-sm font-semibold text-white">{storeLabel}</h3>
+                    {store === "playstation" && (
+                      <span className="rounded-sm border border-amber-400/45 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                        {t("views.settings.accounts.betaBadge")}
+                      </span>
+                    )}
                     {!isStoreArchivable(store) && (
                       <span className="rounded-sm border border-sky-400/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] text-sky-300">
                         {t("views.settings.accounts.catalogOnlyBadge")}
@@ -280,6 +288,12 @@ export function AccountsSettings({
 
                 {store === "xbox" && connected && (
                   <p className="text-xs text-zinc-400">{t("views.library.gamePassNotice")}</p>
+                )}
+
+                {store === "playstation" && (
+                  <p className="text-xs text-sky-200/90">
+                    {t("views.settings.accounts.playstationBetaHint")}
+                  </p>
                 )}
 
                 {authBanner?.tone === "error" && authBanner.store === store && (
@@ -479,6 +493,54 @@ export function AccountsSettings({
               className="w-full rounded-sm border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-300"
             >
               {t("views.settings.accounts.linkEpicButton")}
+            </button>
+          </div>
+
+          {/* Manual PlayStation NPSSO (Beta) */}
+          <div className="space-y-2 rounded-sm border border-[#0070d1]/25 bg-[#111318] p-3">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-xs font-bold text-white">{t("stores.playstation")}</h4>
+              <span className="rounded-sm border border-amber-400/45 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-amber-300">
+                {t("views.settings.accounts.betaBadge")}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void openExternalUrl("https://ca.account.sony.com/api/v1/ssocookie")}
+              className="inline-flex items-center gap-1 text-[11px] text-[#7dd3fc] hover:underline"
+            >
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              {t("views.settings.accounts.openPsnSsoPage")}
+            </button>
+            <input
+              type="password"
+              value={psnNpsso}
+              onChange={(e) => setPsnNpsso(e.target.value)}
+              placeholder={t("views.settings.accounts.psnNpssoLabel")}
+              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 font-mono text-xs text-white"
+            />
+            <button
+              type="button"
+              disabled={accountBusy || !psnNpsso.trim()}
+              onClick={() =>
+                void runAccountAction(async () => {
+                  const info = await linkPlaystationNpsso(psnNpsso);
+                  if (info) {
+                    onSettingsSaved({
+                      ...settings,
+                      linkedAccounts: [
+                        ...settings.linkedAccounts.filter((a) => a && a.store !== "playstation"),
+                        info,
+                      ],
+                    });
+                    onLibraryChanged();
+                  }
+                  setPsnNpsso("");
+                })
+              }
+              className="w-full rounded-sm border border-[#38bdf8]/45 bg-[#003791] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0070d1] disabled:opacity-50"
+            >
+              {t("views.settings.accounts.linkPlaystationButton")}
             </button>
           </div>
         </div>

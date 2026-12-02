@@ -43,6 +43,7 @@ import type {
   StlExportRequest,
   StlExportResult,
   StorageDeviceDto,
+  StoreHandoff,
   StoreKind,
   StudioSnapshotResult,
   SyncBackPlan,
@@ -210,8 +211,27 @@ export async function getUnifiedLibrary(): Promise<UnifiedGameEntry[]> {
   return invokeOrDevMock("get_unified_library", undefined, (m) => m.getUnifiedLibrary());
 }
 
-export async function getGroupedLibrary(): Promise<GroupedGameEntry[]> {
-  return invokeOrDevMock("get_grouped_library_cmd", undefined, (m) => m.getGroupedLibrary());
+export async function getCachedGroupedLibrary(): Promise<GroupedGameEntry[]> {
+  return invokeOrDevMock("get_cached_grouped_library_cmd", undefined, (m) =>
+    m.getGroupedLibrary(),
+  );
+}
+
+export async function getGroupedLibrary(forceRefresh = false): Promise<GroupedGameEntry[]> {
+  return invokeOrDevMock(
+    "get_grouped_library_cmd",
+    forceRefresh ? { forceRefresh: true } : undefined,
+    (m) => m.getGroupedLibrary(),
+  );
+}
+
+export async function setWindowVisibility(visible: boolean): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    await invoke<void>("set_window_visibility_cmd", { visible });
+  } catch {
+    // Non-critical visibility hint
+  }
 }
 
 export async function unmergeDuplicateCopy(gameKey: string): Promise<string[]> {
@@ -292,6 +312,10 @@ export async function linkSteamAccount(
 
 export async function linkEpicAccount(authCode: string): Promise<LinkedAccountInfo> {
   return invoke<LinkedAccountInfo>("link_epic_account", { authCode });
+}
+
+export async function linkPlaystationNpsso(npsso: string): Promise<LinkedAccountInfo> {
+  return invoke<LinkedAccountInfo>("link_playstation_npsso_cmd", { npsso });
 }
 
 export async function syncSingleAccount(store: StoreKind): Promise<LinkedAccountInfo> {
@@ -425,16 +449,21 @@ export async function openPathInOs(path: string): Promise<void> {
   return invokeOrDevMock("open_path_in_os_cmd", { path }, () => undefined);
 }
 
-export type StoreHandoff = "requested" | "epicLibrary" | "xboxApp" | "xboxProduct" | "gogGame" | "gogInstall" | "eaClient" | "amazonInstall" | "ubisoftClient" | "ubisoftLaunch" | "ubisoftInstall";
-
 export async function openGameInStore(
   store: StoreKind,
   appId: string,
   installed: boolean,
   installPath: string | null,
+  executableRelPath: string | null = null,
 ): Promise<StoreHandoff> {
   if (!isTauriRuntime()) throw new IpcBridgeUnavailableError("open_game_in_store_cmd");
-  return invoke<StoreHandoff>("open_game_in_store_cmd", { store, appId, installed, installPath });
+  return invoke<StoreHandoff>("open_game_in_store_cmd", {
+    store,
+    appId,
+    installed,
+    installPath,
+    executableRelPath,
+  });
 }
 
 export async function revealPathInFolder(path: string): Promise<void> {

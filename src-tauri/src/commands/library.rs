@@ -13,7 +13,12 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, State};
+
+const SCAN_CACHE_TTL: Duration = Duration::from_secs(15);
+const ENRICHMENT_SCAN_CACHE_TTL: Duration = Duration::from_secs(30);
+const ENRICHMENT_STAGGER_DELAY_MS: u64 = 1200;
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -90,8 +95,41 @@ pub async fn get_unified_library(
 }
 
 #[tauri::command]
+pub async fn get_cached_grouped_library_cmd(
+    state: State<'_, AppState>,
+) -> Result<Vec<GroupedGameEntry>, String> {
+    let settings = state
+        .settings
+        .lock()
+        .map(|s| s.clone())
+        .map_err(|e| e.to_string())?;
+    let dedup_cfg = DedupConfig {
+        hide_duplicates: settings.hide_duplicates,
+        fuzzy_matching: settings.fuzzy_duplicate_matching,
+        store_priority_order: settings.store_priority_order.clone(),
+    };
+    let catalog_path = state.catalog_path.clone();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        let unified = catalog
+            .build_unified_library_with_game_pass(&[], settings.include_xbox_game_pass)
+            .map_err(|e| e.to_string())?;
+        let exclusions: std::collections::HashSet<String> = catalog
+            .list_dedup_exclusions()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .collect();
+        Ok(group_library_entries(&unified, &exclusions, &dedup_cfg))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 pub async fn get_grouped_library_cmd(
     state: State<'_, AppState>,
+    force_refresh: Option<bool>,
 ) -> Result<Vec<GroupedGameEntry>, String> {
     let settings = state
         .settings
@@ -105,9 +143,20 @@ pub async fn get_grouped_library_cmd(
         store_priority_order: settings.store_priority_order.clone(),
     };
     let catalog_path = state.catalog_path.clone();
+    let cached_installed = if force_refresh.unwrap_or(false) {
+        None
+    } else {
+        state.cached_installed_games(SCAN_CACHE_TTL)
+    };
 
-    tauri::async_runtime::spawn_blocking(move || {
-        let installed = scan_all_games(&cfg);
+    let (grouped, fresh_installed) = tauri::async_runtime::spawn_blocking(move || {
+        let (installed, scanned_fresh) = match cached_installed {
+            Some(cached) => (cached, None),
+            None => {
+                let scanned = scan_all_games(&cfg);
+                (scanned.clone(), Some(scanned))
+            }
+        };
         let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
         let volumes = coldshelf_core::list_classified_storage_volumes();
         let _ = coldshelf_core::reconcile_shelf_with_mounted_volumes(&catalog, &volumes);
@@ -119,10 +168,22 @@ pub async fn get_grouped_library_cmd(
             .map_err(|e| e.to_string())?
             .into_iter()
             .collect();
-        Ok(group_library_entries(&unified, &exclusions, &dedup_cfg))
+        Ok::<_, String>((
+            group_library_entries(&unified, &exclusions, &dedup_cfg),
+            fresh_installed_opt(scanned_fresh),
+        ))
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())??;
+
+    if let Some(entries) = fresh_installed {
+        state.store_installed_games(entries);
+    }
+    Ok(grouped)
+}
+
+fn fresh_installed_opt(scanned: Option<Vec<GameEntry>>) -> Option<Vec<GameEntry>> {
+    scanned
 }
 
 #[tauri::command]
@@ -182,6 +243,7 @@ pub async fn add_manual_game(
         .map_err(|e| e.to_string())?;
     updated.manual_games.push(spec);
     state.persist_settings(updated)?;
+    state.invalidate_scan_cache();
     Ok(entry)
 }
 
@@ -364,12 +426,26 @@ fn metadata_needs_enrichment(meta: Option<&GameRichMetadata>) -> bool {
         || unresolved
 }
 
+type EnrichmentTarget = (MetadataResolveInput, Option<GameRichMetadata>);
+
+struct PreparedEnrichmentTargets {
+    targets: Vec<EnrichmentTarget>,
+    freshly_scanned: Option<Vec<GameEntry>>,
+}
+
 fn prepare_enrichment_targets(
     cfg: &coldshelf_core::ScanConfig,
     catalog_path: &std::path::Path,
     force: bool,
-) -> Result<Vec<(MetadataResolveInput, Option<GameRichMetadata>)>, String> {
-    let installed = scan_all_games(cfg);
+    cached_installed: Option<Vec<GameEntry>>,
+) -> Result<PreparedEnrichmentTargets, String> {
+    let (installed, freshly_scanned) = match cached_installed {
+        Some(entries) => (entries, None),
+        None => {
+            let scanned = scan_all_games(cfg);
+            (scanned.clone(), Some(scanned))
+        }
+    };
     let catalog = ColdShelfCatalog::open(catalog_path).map_err(|e| e.to_string())?;
     let unified = catalog
         .build_unified_library_with_game_pass(&installed, cfg.include_xbox_game_pass)
@@ -412,10 +488,13 @@ fn prepare_enrichment_targets(
     }
     // Enrich installed games before cloud-only titles so active home/library games get full logos & art first.
     targets.sort_by_key(|(installed, input, _)| (!*installed, input.title.to_lowercase()));
-    Ok(targets
-        .into_iter()
-        .map(|(_, input, meta)| (input, meta))
-        .collect())
+    Ok(PreparedEnrichmentTargets {
+        targets: targets
+            .into_iter()
+            .map(|(_, input, meta)| (input, meta))
+            .collect(),
+        freshly_scanned,
+    })
 }
 
 fn spawn_enrichment_workers(
@@ -425,13 +504,29 @@ fn spawn_enrichment_workers(
     cache_dir: std::path::PathBuf,
     targets: Vec<(MetadataResolveInput, Option<GameRichMetadata>)>,
     force: bool,
+    initial_delay_ms: u64,
 ) {
     let total = targets.len();
 
     thread::spawn(move || {
+        // Stagger non-forced startup enrichment so UI rendering and disk scans settle first.
+        let mut remaining_ms = initial_delay_ms;
+        while remaining_ms > 0 {
+            if guard.generation.load(Ordering::SeqCst) != guard.my_generation {
+                return;
+            }
+            let step = remaining_ms.min(100);
+            thread::sleep(Duration::from_millis(step));
+            remaining_ms -= step;
+        }
+
         let queue = Mutex::new(VecDeque::from(targets));
         let completed = AtomicUsize::new(0);
-        let worker_count = total.clamp(1, 3);
+        let max_workers = thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(2)
+            .clamp(1, 2);
+        let worker_count = total.clamp(1, max_workers);
 
         thread::scope(|scope| {
             for _ in 0..worker_count {
@@ -502,7 +597,7 @@ fn spawn_enrichment_workers(
                                 total,
                             },
                         );
-                        thread::sleep(std::time::Duration::from_millis(100));
+                        thread::sleep(Duration::from_millis(200));
                     }
                 });
             }
@@ -555,14 +650,34 @@ pub fn trigger_background_metadata_enrichment(
     let catalog_path = state.catalog_path.clone();
     let cache_dir = state.cache_dir.clone();
 
-    let targets = prepare_enrichment_targets(&cfg, &catalog_path, force)?;
+    let cached_installed = if force {
+        None
+    } else {
+        state.cached_installed_games(ENRICHMENT_SCAN_CACHE_TTL)
+    };
+    let PreparedEnrichmentTargets {
+        targets,
+        freshly_scanned,
+    } = prepare_enrichment_targets(&cfg, &catalog_path, force, cached_installed)?;
+    if let Some(entries) = freshly_scanned {
+        state.store_installed_games(entries);
+    }
     let total = targets.len();
     if total == 0 {
         drop(guard);
         return Ok(0);
     }
 
-    spawn_enrichment_workers(app.clone(), guard, catalog_path, cache_dir, targets, force);
+    let initial_delay_ms = if force { 0 } else { ENRICHMENT_STAGGER_DELAY_MS };
+    spawn_enrichment_workers(
+        app.clone(),
+        guard,
+        catalog_path,
+        cache_dir,
+        targets,
+        force,
+        initial_delay_ms,
+    );
     Ok(total)
 }
 
@@ -590,13 +705,25 @@ pub async fn start_metadata_enrichment_cmd(
     let cfg = scan_config_from_settings(&settings);
     let catalog_path = state.catalog_path.clone();
     let cache_dir = state.cache_dir.clone();
+    let cached_installed = if force {
+        None
+    } else {
+        state.cached_installed_games(ENRICHMENT_SCAN_CACHE_TTL)
+    };
 
     let catalog_path_scan = catalog_path.clone();
-    let targets = tauri::async_runtime::spawn_blocking(move || {
-        prepare_enrichment_targets(&cfg, &catalog_path_scan, force)
+    let PreparedEnrichmentTargets {
+        targets,
+        freshly_scanned,
+    } = tauri::async_runtime::spawn_blocking(move || {
+        prepare_enrichment_targets(&cfg, &catalog_path_scan, force, cached_installed)
     })
     .await
     .map_err(|e| e.to_string())??;
+
+    if let Some(entries) = freshly_scanned {
+        state.store_installed_games(entries);
+    }
 
     let total = targets.len();
     if total == 0 {
@@ -604,6 +731,15 @@ pub async fn start_metadata_enrichment_cmd(
         return Ok(0);
     }
 
-    spawn_enrichment_workers(app, guard, catalog_path, cache_dir, targets, force);
+    let initial_delay_ms = if force { 0 } else { ENRICHMENT_STAGGER_DELAY_MS };
+    spawn_enrichment_workers(
+        app,
+        guard,
+        catalog_path,
+        cache_dir,
+        targets,
+        force,
+        initial_delay_ms,
+    );
     Ok(total)
 }

@@ -109,6 +109,10 @@ pub use storage::{
     OsDriveType, PartitionClass, StorageBusType, StorageEligibility, MIN_ELIGIBLE_VOLUME_BYTES,
 };
 pub use stores::{
+    discovery::{
+        discover_drm_free_games, discover_drm_free_games_excluding, DiscoveredGame,
+        DiscoveryConfidence, DiscoveryConfig,
+    },
     manual::{ManualAdapter, ManualGameSpec},
     scan_all_games, scan_games_isolated, RestorePostAction, ScanConfig,
 };
