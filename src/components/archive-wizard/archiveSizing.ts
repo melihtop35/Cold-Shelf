@@ -3,6 +3,7 @@ import type {
   DeviceCandidateEvaluation,
   MediaPreset,
   MediaRecommendation,
+  StorageDeviceDto,
 } from "../../types/ipc";
 
 export const DATA_SHARDS = 16;
@@ -245,6 +246,51 @@ export function computeEffectiveArchiveSizing(
     recommendedLabel,
     candidates,
     recommendations: [flashRec, ...opticalRecs],
+  };
+}
+
+export function mergeLiveDevicesIntoBestFit(
+  bestFit: BestFitRecommendation,
+  liveDevices: StorageDeviceDto[],
+): BestFitRecommendation {
+  const required = bestFit.requiredBytesWithMargin;
+  const eligible = liveDevices.filter((v) => v.eligibility === "eligible_removable");
+  const eligibleFitting = eligible
+    .filter((v) => v.freeBytes >= required)
+    .sort((a, b) => {
+      if (a.freeBytes !== b.freeBytes) {
+        return a.freeBytes - b.freeBytes;
+      }
+      return a.totalBytes - b.totalBytes;
+    });
+
+  const best = eligibleFitting[0] ?? null;
+  const recommendedMountPath = best?.mountPath ?? null;
+  const recommendedLabel = best?.label ?? null;
+  const fallbackReason =
+    recommendedMountPath !== null
+      ? null
+      : eligible.length > 0
+        ? "No connected removable drive has enough free space."
+        : "No eligible removable drives connected.";
+
+  const candidates: DeviceCandidateEvaluation[] = liveDevices.map((volume) => {
+    const fits = volume.eligibility === "eligible_removable" && volume.freeBytes >= required;
+    const isBest = recommendedMountPath !== null && volume.mountPath === recommendedMountPath;
+    return {
+      volume,
+      fitsSingleMedium: fits,
+      isRecommendedBestFit: isBest,
+      remainingAfterArchiveBytes: fits ? Math.max(0, volume.freeBytes - required) : null,
+    };
+  });
+
+  return {
+    ...bestFit,
+    recommendedMountPath,
+    recommendedLabel,
+    fallbackReason,
+    candidates,
   };
 }
 

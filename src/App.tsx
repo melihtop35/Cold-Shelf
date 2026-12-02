@@ -232,12 +232,14 @@ export function App() {
     }
   }, []);
 
-  const refreshDevices = useCallback(async () => {
+  const refreshDevices = useCallback(async (): Promise<StorageDeviceDto[] | null> => {
     try {
       const list = await listStorageDevices();
       setDevices(list);
+      return list;
     } catch (err) {
       setIpcError(err instanceof Error ? err.message : String(err));
+      return null;
     }
   }, []);
 
@@ -834,6 +836,7 @@ export function App() {
                     devices={devices}
                     selectedGame={selectedGameForArchive}
                     defaultCompressionLevel={settings.defaultCompressionLevel}
+                    onRefreshDevices={refreshDevices}
                     onSelectGame={(game) => {
                       setSelectedGameForArchive(game);
                       if (game) handleFocusGame(game.title, game.store, game.storeAppId);

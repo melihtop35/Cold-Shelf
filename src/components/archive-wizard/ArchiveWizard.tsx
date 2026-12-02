@@ -6,6 +6,7 @@ import {
   cancelJob,
   IPC_EVENTS,
   isStoreArchivable,
+  listStorageDevices,
   pickArchiveOutputDir,
   planVaultBundles,
   recommendBestFit,
@@ -20,6 +21,7 @@ import {
   type MediaPreset,
   type PackResult,
   type StagedExtraItemDto,
+  type StorageDeviceDto,
   type VaultBundlePlan,
   type VaultPackResult,
 } from "../../types/ipc";
@@ -29,6 +31,7 @@ import {
   computeEffectiveArchiveSizing,
   estimateParityBytes,
   evaluateSmartParityDefault,
+  mergeLiveDevicesIntoBestFit,
   type SmartParityReason,
 } from "./archiveSizing";
 import { DriveAndIsoSelector } from "./DriveAndIsoSelector";
@@ -45,6 +48,7 @@ export function ArchiveWizard({
   games,
   devices,
   selectedGame,
+  onRefreshDevices,
   onSelectGame,
   onBackToLibrary,
   onArchivedSuccess,
@@ -65,6 +69,15 @@ export function ArchiveWizard({
   const [showAdvancedOptical, setShowAdvancedOptical] = useState(false);
   const [bestFit, setBestFit] = useState<BestFitRecommendation | null>(null);
   const [advising, setAdvising] = useState(false);
+  const [refreshingDrives, setRefreshingDrives] = useState(false);
+  const [liveDevicesOverride, setLiveDevicesOverride] = useState<StorageDeviceDto[] | null>(null);
+  const [driveRefreshTick, setDriveRefreshTick] = useState(0);
+
+  useEffect(() => {
+    setLiveDevicesOverride(null);
+  }, [devices]);
+
+  const effectiveDevices = liveDevicesOverride ?? devices;
 
   const archivableGames = useMemo(
     () => games.filter((g) => isStoreArchivable(g.store)),
@@ -72,8 +85,8 @@ export function ArchiveWizard({
   );
 
   const eligibleDevices = useMemo(
-    () => devices.filter((d) => d.eligibility === "eligible_removable"),
-    [devices],
+    () => effectiveDevices.filter((d) => d.eligibility === "eligible_removable"),
+    [effectiveDevices],
   );
   const [vaultDriveMount, setVaultDriveMount] = useState("");
   const [vaultLabel, setVaultLabel] = useState(() => t("views.archive.vaultNamePlaceholder"));
@@ -195,7 +208,14 @@ export function ArchiveWizard({
     return () => {
       cancelled = true;
     };
-  }, [selectedGame, effectiveSizing?.recommendedMountPath, compressionLevel, enableParity, parityPct]);
+  }, [
+    selectedGame,
+    effectiveSizing?.recommendedMountPath,
+    compressionLevel,
+    enableParity,
+    parityPct,
+    driveRefreshTick,
+  ]);
 
   useEffect(() => {
     if (wizardMode !== "vault" || !vaultDriveMount) return;
@@ -226,7 +246,7 @@ export function ArchiveWizard({
     return () => {
       cancelled = true;
     };
-  }, [wizardMode, vaultDriveMount, compressionLevel, enableParity, parityPct, t]);
+  }, [wizardMode, vaultDriveMount, compressionLevel, enableParity, parityPct, driveRefreshTick, t]);
 
   useEffect(() => {
     if (!activeJobId) return;
@@ -278,6 +298,46 @@ export function ArchiveWizard({
     };
   }, [activeJobId, onArchivedSuccess]);
 
+  async function handleRefreshDrives() {
+    if (refreshingDrives) return;
+    setRefreshingDrives(true);
+    setError(null);
+    try {
+      let freshDevices: StorageDeviceDto[] | null = null;
+      if (onRefreshDevices) {
+        const res = await onRefreshDevices();
+        if (Array.isArray(res)) {
+          freshDevices = res;
+        }
+      }
+      if (!freshDevices) {
+        freshDevices = await listStorageDevices();
+      }
+      setLiveDevicesOverride(freshDevices);
+      let nextRecMount: string | null = null;
+      setBestFit((prev) => {
+        if (!prev) return prev;
+        const merged = mergeLiveDevicesIntoBestFit(prev, freshDevices);
+        nextRecMount = merged.recommendedMountPath;
+        return merged;
+      });
+      if (selectedGame && !emitIso && !outputDir.trim() && nextRecMount) {
+        setOutputDir(joinArchiveSubdir(nextRecMount, selectedGame.title));
+      }
+      if (!vaultDriveMount) {
+        const firstEligible = freshDevices.find((d) => d.eligibility === "eligible_removable");
+        if (firstEligible) {
+          setVaultDriveMount(firstEligible.mountPath);
+        }
+      }
+      setDriveRefreshTick((n) => n + 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRefreshingDrives(false);
+    }
+  }
+
   async function handleRunAdvisor() {
     if (!selectedGame) return;
     if (!selectedGame.installPath) {
@@ -286,6 +346,7 @@ export function ArchiveWizard({
     }
     setAdvising(true);
     setError(null);
+    void onRefreshDevices?.();
     try {
       const rec = await recommendBestFit(selectedGame.installPath, compressionLevel);
       setBestFit(rec);
@@ -551,6 +612,8 @@ export function ArchiveWizard({
           setParityPct={setParityPct}
           activeJobId={activeJobId}
           cancelling={cancelling}
+          refreshingDrives={refreshingDrives}
+          onRefreshDrives={() => void handleRefreshDrives()}
           onStartVault={handleStartVault}
           onCancelJob={handleCancelJob}
         />
@@ -591,6 +654,8 @@ export function ArchiveWizard({
           onApplyScenario={handleApplyScenario}
           activeJobId={activeJobId}
           cancelling={cancelling}
+          refreshingDrives={refreshingDrives}
+          onRefreshDrives={() => void handleRefreshDrives()}
           onStartSingle={(e) => void handleStartSingle(e)}
           onCancelJob={handleCancelJob}
         />

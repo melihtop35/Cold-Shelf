@@ -1,4 +1,4 @@
-import { Layers, ShieldCheck, XCircle } from "lucide-react";
+import { Layers, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   formatBytes,
@@ -127,6 +127,8 @@ interface VaultPlannerPanelProps {
   setParityPct: (value: number) => void;
   activeJobId: string | null;
   cancelling?: boolean;
+  refreshingDrives?: boolean;
+  onRefreshDrives?: () => void;
   onStartVault: (e: React.FormEvent) => void;
   onCancelJob: (jobId: string) => void;
 }
@@ -155,6 +157,8 @@ export function VaultPlannerPanel({
   setParityPct,
   activeJobId,
   cancelling = false,
+  refreshingDrives = false,
+  onRefreshDrives,
   onStartVault,
   onCancelJob,
 }: VaultPlannerPanelProps) {
@@ -172,9 +176,26 @@ export function VaultPlannerPanel({
         className="space-y-4 rounded-md border border-white/[0.08] bg-[#111318] p-5"
       >
         <div className="grid gap-4 md:grid-cols-2">
-          <label className="space-y-1 text-xs text-zinc-300">
-            <span>{t("views.archive.vaultDriveLabel")}</span>
+          <div className="space-y-1 text-xs text-zinc-300">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="vault-drive-select">{t("views.archive.vaultDriveLabel")}</label>
+              {onRefreshDrives && (
+                <button
+                  type="button"
+                  disabled={refreshingDrives || Boolean(activeJobId)}
+                  onClick={onRefreshDrives}
+                  className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-amber-400 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`h-3 w-3 ${refreshingDrives ? "animate-spin" : ""}`}
+                    aria-hidden="true"
+                  />
+                  {t("views.archive.refreshDrivesButton")}
+                </button>
+              )}
+            </div>
             <select
+              id="vault-drive-select"
               value={vaultDriveMount}
               onChange={(e) => onChangeVaultDriveMount(e.target.value)}
               className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 text-sm text-white"
@@ -185,7 +206,7 @@ export function VaultPlannerPanel({
                 </option>
               ))}
             </select>
-          </label>
+          </div>
 
           <label className="space-y-1 text-xs text-zinc-300">
             <span>{t("views.archive.vaultNameLabel")}</span>

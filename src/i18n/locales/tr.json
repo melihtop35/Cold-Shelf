@@ -429,6 +429,7 @@
         "impractical": "Çok fazla disk ({{count}} adet) — kilitli"
       },
       "analyzeButton": "En Uygun Medya Danışmanını Yenile",
+      "refreshDrivesButton": "Sürücüleri Yenile",
       "advisorTitle": "Akıllı Medya Danışmanı ve En Uygun Bağlı Medya",
       "originalSize": "Özgün Boyut",
       "estimatedSize": "Tahmini Arşiv (%{{ratio}})",

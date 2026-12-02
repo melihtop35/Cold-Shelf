@@ -83,6 +83,8 @@ interface DriveAndIsoSelectorProps {
   onApplyScenario: (scenario: BundleScenario, targetMount?: string) => void;
   activeJobId: string | null;
   cancelling?: boolean;
+  refreshingDrives?: boolean;
+  onRefreshDrives?: () => void;
   onStartSingle: (e: React.FormEvent) => void;
   onCancelJob: (jobId: string) => void;
 }
@@ -154,6 +156,8 @@ export function DriveAndIsoSelector({
   onApplyScenario,
   activeJobId,
   cancelling = false,
+  refreshingDrives = false,
+  onRefreshDrives,
   onStartSingle,
   onCancelJob,
 }: DriveAndIsoSelectorProps) {
@@ -390,9 +394,25 @@ export function DriveAndIsoSelector({
           )}
 
           <div className="space-y-2">
-            <p className="text-xs font-medium text-zinc-300">
-              {t("views.archive.connectedDrivesTitle")}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-medium text-zinc-300">
+                {t("views.archive.connectedDrivesTitle")}
+              </p>
+              {onRefreshDrives && (
+                <button
+                  type="button"
+                  disabled={refreshingDrives || Boolean(activeJobId)}
+                  onClick={onRefreshDrives}
+                  className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-2.5 py-1 text-xs font-medium text-zinc-200 hover:border-amber-400 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${refreshingDrives ? "animate-spin" : ""}`}
+                    aria-hidden="true"
+                  />
+                  {t("views.archive.refreshDrivesButton")}
+                </button>
+              )}
+            </div>
             <div className="grid gap-2 sm:grid-cols-2">
               {displayCandidates.map((cand) => {
                 const eligible = cand.volume.eligibility === "eligible_removable";

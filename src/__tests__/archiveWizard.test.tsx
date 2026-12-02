@@ -447,4 +447,54 @@ describe("ArchiveWizard redesigned UX", () => {
     expect(screen.getByText(/Kalan 2 sa 42 dk 27 sn/)).toBeInTheDocument();
     expect(screen.queryByText(/9747sn/)).not.toBeInTheDocument();
   });
+
+  it("refreshes connected drives inside the wizard and immediately updates fit and start eligibility", async () => {
+    const initialTightBestFit = makeBestFit(100 * GIB, 80 * GIB);
+    const updatedDevices = [makeDevice("F:\\", "Ventoy", 150 * GIB, 256 * GIB)];
+
+    mockInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "recommend_best_fit_cmd") return initialTightBestFit;
+      if (cmd === "list_storage_devices") return updatedDevices;
+      if (cmd === "plan_vault_bundles_cmd") {
+        return {
+          targetMountPath: "F:\\",
+          targetLabel: "Ventoy",
+          availableFreeBytes: 150 * GIB,
+          anchorGameKey: null,
+          scenarios: [],
+          allFittingCandidates: [],
+        };
+      }
+      return null;
+    });
+
+    render(
+      <ArchiveWizard
+        games={[SAMPLE_GAME]}
+        devices={[makeDevice("F:\\", "Ventoy", 80 * GIB, 256 * GIB)]}
+        selectedGame={SAMPLE_GAME}
+        defaultCompressionLevel={6}
+        onSelectGame={() => {}}
+        onBackToLibrary={() => {}}
+        onArchivedSuccess={() => {}}
+      />,
+    );
+
+    await screen.findByText(/Not enough free space/i);
+    const startBtn = screen.getByRole("button", { name: /Start Cold Storage Archive/i });
+    expect(startBtn).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent(/Cannot start archive/i);
+
+    const refreshDrivesBtn = screen.getByRole("button", { name: /Refresh Drives/i });
+    fireEvent.click(refreshDrivesBtn);
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("list_storage_devices", undefined);
+    });
+    await waitFor(() => {
+      expect(startBtn).toBeEnabled();
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText(/Fits \(/i)).toBeInTheDocument();
+  });
 });

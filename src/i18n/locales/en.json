@@ -429,6 +429,7 @@
         "impractical": "Too many discs ({{count}}) — locked"
       },
       "analyzeButton": "Refresh Best-Fit Advisor",
+      "refreshDrivesButton": "Refresh Drives",
       "advisorTitle": "Smart Media Advisor & Connected Media Best-Fit",
       "originalSize": "Original Size",
       "estimatedSize": "Estimated Archive ({{ratio}}%)",

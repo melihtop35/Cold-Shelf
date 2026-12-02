@@ -11,6 +11,7 @@ export interface ArchiveWizardProps {
   devices: StorageDeviceDto[];
   selectedGame: GameEntry | null;
   defaultCompressionLevel: number;
+  onRefreshDevices?: () => Promise<StorageDeviceDto[] | void | null> | void;
   onSelectGame: (game: GameEntry | null) => void;
   onBackToLibrary: () => void;
   onArchivedSuccess: () => void;
