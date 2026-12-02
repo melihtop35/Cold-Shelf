@@ -141,6 +141,42 @@ describe("Windows store handoff", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("EA app was opened");
   });
 
+  it("launches installed GOG games and opens an uninstalled game's Galaxy page", async () => {
+    const user = userEvent.setup();
+    const installed = entry("gog", true, "1163487128");
+    installed.title = "The Coma: Recut";
+    installed.installPath = "C:\\Games\\The Coma Recut";
+    invoke.mockResolvedValueOnce("gogGame");
+    const rendered = show([installed]);
+    await user.click(screen.getByRole("button", { name: "Play GOG Game" }));
+    expect(invoke).toHaveBeenCalledWith("open_game_in_store_cmd", {
+      store: "gog",
+      appId: "1163487128",
+      installed: true,
+      installPath: installed.installPath,
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "accepted the launch request for the installed GOG game",
+    );
+    rendered.unmount();
+
+    const uninstalled = entry("gog", false, "1854689188");
+    uninstalled.title = "The Coma 2: Vicious Sisters";
+    invoke.mockResolvedValueOnce("gogInstall");
+    const uninstalledModal = show([uninstalled]);
+    await user.click(screen.getByRole("button", { name: "Install with GOG Galaxy" }));
+    expect(invoke).toHaveBeenLastCalledWith("open_game_in_store_cmd", {
+      store: "gog",
+      appId: "1854689188",
+      installed: false,
+      installPath: null,
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "GOG Galaxy received the install request",
+    );
+    uninstalledModal.unmount();
+  });
+
   it("explains that an uninstalled game must be selected in the Xbox app", async () => {
     invoke.mockResolvedValueOnce("xboxApp");
     const user = userEvent.setup();

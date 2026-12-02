@@ -425,7 +425,7 @@ export async function openPathInOs(path: string): Promise<void> {
   return invokeOrDevMock("open_path_in_os_cmd", { path }, () => undefined);
 }
 
-export type StoreHandoff = "requested" | "epicLibrary" | "xboxApp" | "xboxProduct" | "eaClient";
+export type StoreHandoff = "requested" | "epicLibrary" | "xboxApp" | "xboxProduct" | "gogGame" | "gogInstall" | "eaClient";
 
 export async function openGameInStore(
   store: StoreKind,

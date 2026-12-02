@@ -13,6 +13,8 @@ pub enum StoreHandoff {
     EpicLibrary,
     XboxApp,
     XboxProduct,
+    GogGame,
+    GogInstall,
     EaClient,
 }
 
@@ -77,6 +79,94 @@ fn xbox_product_uri(id: &str) -> Result<String, String> {
         return Err("Invalid Xbox Store product ID".into());
     }
     Ok(format!("msxbox://game/?productId={id}"))
+}
+
+fn gog_game_view_uri(id: &str) -> Result<String, String> {
+    if !valid_gog_game_id(id) {
+        return Err("Invalid GOG game ID".into());
+    }
+    Ok(format!("goggalaxy://openGameView/{id}"))
+}
+
+fn valid_gog_game_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.bytes().all(|byte| byte.is_ascii_digit())
+        && id.parse::<u64>().is_ok()
+}
+
+fn gog_install_arguments(id: &str) -> Result<[String; 2], String> {
+    if !valid_gog_game_id(id) {
+        return Err("Invalid GOG game ID".into());
+    }
+    Ok([format!("/gameId={id}"), "/command=installGame".into()])
+}
+
+fn gog_installed_executable(
+    app_id: &str,
+    install_path: &std::path::Path,
+) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
+    use std::path::Component;
+
+    if !valid_gog_game_id(app_id) || !install_path.is_absolute() || !install_path.is_dir() {
+        return Err("GOG game installation is unavailable; refresh the library".into());
+    }
+    let install_dir = install_path
+        .canonicalize()
+        .map_err(|error| format!("Cannot resolve GOG installation directory: {error}"))?;
+    let manifests: Vec<_> = std::fs::read_dir(&install_dir)
+        .map_err(|error| format!("Cannot read GOG installation directory: {error}"))?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("goggame-") && name.ends_with(".info"))
+        })
+        .collect();
+    if manifests.len() != 1 {
+        return Err("GOG game manifest is missing or ambiguous; refresh the library".into());
+    }
+    let manifest = std::fs::read(&manifests[0])
+        .map_err(|error| format!("Cannot read GOG game manifest: {error}"))?;
+    let manifest: serde_json::Value = serde_json::from_slice(&manifest)
+        .map_err(|error| format!("Invalid GOG game manifest: {error}"))?;
+    if manifest.get("gameId").and_then(serde_json::Value::as_str) != Some(app_id) {
+        return Err("GOG installation does not match the selected game; refresh the library".into());
+    }
+    let tasks = manifest
+        .get("playTasks")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("GOG game manifest does not specify a launch executable")?;
+    let task = tasks
+        .iter()
+        .find(|task| task.get("isPrimary").and_then(serde_json::Value::as_bool) == Some(true))
+        .or_else(|| tasks.first())
+        .ok_or("GOG game manifest does not specify a launch executable")?;
+    let relative = task
+        .get("path")
+        .and_then(serde_json::Value::as_str)
+        .ok_or("GOG game manifest does not specify a launch executable")?;
+    let relative_path = std::path::Path::new(relative);
+    if relative_path.as_os_str().is_empty()
+        || !relative_path
+            .components()
+            .all(|component| matches!(component, Component::Normal(_)))
+    {
+        return Err("Invalid GOG launch executable path".into());
+    }
+    let executable = install_dir
+        .join(relative_path)
+        .canonicalize()
+        .map_err(|error| format!("Cannot resolve GOG launch executable: {error}"))?;
+    if !executable.starts_with(&install_dir)
+        || !executable.is_file()
+        || !executable
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
+    {
+        return Err("GOG launch executable is invalid or outside the installation directory".into());
+    }
+    Ok((executable, install_dir))
 }
 
 fn epic_install_uri(target: &coldshelf_core::accounts::epic::EpicLaunchTarget) -> Result<String, String> {
@@ -306,6 +396,18 @@ fn open_game_in_store(
             return Err("EA App target is unavailable".into());
         };
         (windows::find_client(client)?, StoreHandoff::EaClient)
+    } else if store == StoreKind::Gog && installed {
+        let path = install_path.ok_or("GOG installation path is unavailable; refresh the library")?;
+        let (executable, install_dir) = gog_installed_executable(app_id, std::path::Path::new(path))?;
+        windows::launch_gog_game(&executable, &install_dir)?;
+        return Ok(StoreHandoff::GogGame);
+    } else if store == StoreKind::Gog {
+        let client = windows::find_client(StoreKind::Gog)?;
+        windows::launch_gog_install(&client, app_id)?;
+        std::thread::sleep(std::time::Duration::from_millis(2500));
+        windows::open(std::ffi::OsStr::new(&gog_game_view_uri(app_id)?))
+            .map_err(|error| format!("GOG install was requested, but its game page could not be opened: {error}"))?;
+        return Ok(StoreHandoff::GogInstall);
     } else {
         let target = match target_for_game(store, app_id, installed)? {
             Target::Uri(uri) => uri.into(),
@@ -505,6 +607,23 @@ mod windows {
         ))
     }
 
+    pub(super) fn launch_gog_game(executable: &Path, install_dir: &Path) -> Result<(), String> {
+        std::process::Command::new(executable)
+            .current_dir(install_dir)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("Windows could not launch the GOG game: {error}"))
+    }
+
+    pub(super) fn launch_gog_install(client: &Path, app_id: &str) -> Result<(), String> {
+        let arguments = gog_install_arguments(app_id)?;
+        std::process::Command::new(client)
+            .args(arguments)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("Windows could not request GOG Galaxy installation: {error}"))
+    }
+
     pub(super) fn open(target: &OsStr) -> Result<(), String> {
         let wide: Vec<u16> = target.encode_wide().chain(std::iter::once(0)).collect();
         if wide[..wide.len() - 1].contains(&0) {
@@ -560,6 +679,55 @@ mod tests {
         assert_eq!(xbox_product_uri("9AAAA1111BBB").unwrap(), "msxbox://game/?productId=9AAAA1111BBB");
         assert!(xbox_product_uri("9AAAA1111BB&").is_err());
         assert!(xbox_product_uri("123").is_err());
+    }
+
+    #[test]
+    fn gog_game_view_uri_accepts_only_numeric_ids() {
+        assert_eq!(
+            gog_game_view_uri("1854689188").unwrap(),
+            "goggalaxy://openGameView/1854689188"
+        );
+        assert!(gog_game_view_uri("1854689188?command=installGame").is_err());
+        assert!(gog_game_view_uri("").is_err());
+    }
+
+    #[test]
+    fn gog_install_arguments_are_bound_to_a_numeric_game_id() {
+        assert_eq!(
+            gog_install_arguments("1854689188").unwrap(),
+            [
+                "/gameId=1854689188".to_owned(),
+                "/command=installGame".to_owned()
+            ]
+        );
+        assert!(gog_install_arguments("1854689188 /command=runGame").is_err());
+    }
+
+    #[test]
+    fn gog_installed_executable_requires_a_matching_manifest_and_contained_exe() {
+        let root = std::env::temp_dir().join(format!("coldshelf-gog-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let manifest = root.join("goggame-1163487128.info");
+        let executable = root.join("TheComaRecut.exe");
+        std::fs::write(
+            &manifest,
+            r#"{"gameId":"1163487128","name":"The Coma: Recut","playTasks":[{"isPrimary":true,"path":"TheComaRecut.exe"}]}"#,
+        )
+        .unwrap();
+        std::fs::write(&executable, b"MZ").unwrap();
+
+        assert_eq!(
+            gog_installed_executable("1163487128", &root).unwrap(),
+            (executable.canonicalize().unwrap(), root.canonicalize().unwrap())
+        );
+        assert!(gog_installed_executable("1854689188", &root).is_err());
+        std::fs::write(
+            &manifest,
+            r#"{"gameId":"1163487128","playTasks":[{"isPrimary":true,"path":"..\\outside.exe"}]}"#,
+        )
+        .unwrap();
+        assert!(gog_installed_executable("1163487128", &root).is_err());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
