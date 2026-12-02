@@ -141,6 +141,29 @@ describe("Windows store handoff", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("EA app was opened");
   });
 
+  it("requests Amazon game launch and shows install options without claiming a download", async () => {
+    const user = userEvent.setup();
+    const installed = entry("amazon", true, "installed-id");
+    installed.title = "10 Second Ninja X";
+    const rendered = show([installed]);
+    await user.click(screen.getByRole("button", { name: "Play with Amazon Games" }));
+    expect(invoke).toHaveBeenCalledWith("open_game_in_store_cmd", {
+      store: "amazon", appId: "installed-id", installed: true, installPath: null,
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("does not confirm");
+    rendered.unmount();
+
+    const uninstalled = entry("amazon", false, "owned-id");
+    uninstalled.title = "Caravan SandWitch";
+    invoke.mockResolvedValueOnce("amazonInstall");
+    show([uninstalled]);
+    await user.click(screen.getByRole("button", { name: "Open Amazon Games Install Options" }));
+    expect(invoke).toHaveBeenLastCalledWith("open_game_in_store_cmd", {
+      store: "amazon", appId: "owned-id", installed: false, installPath: null,
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("does not confirm that a download started");
+  });
+
   it("launches installed GOG games and opens an uninstalled game's Galaxy page", async () => {
     const user = userEvent.setup();
     const installed = entry("gog", true, "1163487128");

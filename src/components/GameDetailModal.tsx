@@ -23,6 +23,7 @@ import {
   type GroupedGameEntry,
   openPathInOs,
   openGameInStore,
+  type StoreHandoff,
   type UnifiedGameEntry,
 } from "../types/ipc";
 import { useCachedImageDataUrl } from "../utils/artworkCache";
@@ -84,7 +85,7 @@ export function GameDetailModal({
   const [detectedLandscape, setDetectedLandscape] = useState(false);
   const [folderError, setFolderError] = useState<string | null>(null);
   const [openingStore, setOpeningStore] = useState(false);
-  const [storeResult, setStoreResult] = useState<{ key: string; error?: string; notice?: "epicLibrary" | "xboxApp" | "xboxProduct" | "gogGame" | "gogInstall" | "eaClient" } | null>(null);
+  const [storeResult, setStoreResult] = useState<{ key: string; error?: string; notice?: Exclude<StoreHandoff, "requested"> } | null>(null);
 
   useEffect(() => {
     setCoverFailed(false);
@@ -456,7 +457,7 @@ export function GameDetailModal({
             <p role={storeResult.error ? "alert" : "status"} className={storeResult.error ? "text-xs text-rose-400" : "text-xs text-zinc-300"}>
               {storeResult.error
                 ? `${t("common.errorPrefix")}: ${storeResult.error}`
-                : t(storeResult.notice === "gogGame" ? "gameDetail.gogGameNotice" : storeResult.notice === "gogInstall" ? "gameDetail.gogInstallNotice" : storeResult.notice === "epicLibrary" ? "gameDetail.epicLibraryNotice" : storeResult.notice === "xboxApp" ? "gameDetail.xboxAppNotice" : storeResult.notice === "xboxProduct" ? "gameDetail.xboxProductNotice" : storeResult.notice === "eaClient" ? "gameDetail.eaClientNotice" : "gameDetail.storeHandoffNotice")}
+                : t(storeResult.notice === "gogGame" ? "gameDetail.gogGameNotice" : storeResult.notice === "gogInstall" ? "gameDetail.gogInstallNotice" : storeResult.notice === "epicLibrary" ? "gameDetail.epicLibraryNotice" : storeResult.notice === "xboxApp" ? "gameDetail.xboxAppNotice" : storeResult.notice === "xboxProduct" ? "gameDetail.xboxProductNotice" : storeResult.notice === "eaClient" ? "gameDetail.eaClientNotice" : storeResult.notice === "amazonInstall" ? "gameDetail.amazonInstallNotice" : "gameDetail.storeHandoffNotice")}
             </p>
           )}
         </div>
@@ -482,6 +483,8 @@ export function GameDetailModal({
                       ? t(game.status.installed ? "gameDetail.playXbox" : "gameDetail.openXbox")
                     : game.store === "ea"
                       ? t(game.status.installed ? "gameDetail.playEa" : "gameDetail.openEa")
+                    : game.store === "amazon"
+                      ? t(game.status.installed ? "gameDetail.playAmazon" : "gameDetail.openAmazonInstall")
                       : game.store === "gog"
                         ? t(game.status.installed ? "gameDetail.playGog" : "gameDetail.installGog")
                       : t("gameDetail.openStoreClient")}

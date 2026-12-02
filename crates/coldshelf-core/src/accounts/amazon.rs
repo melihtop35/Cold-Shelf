@@ -83,7 +83,7 @@ pub fn build_pkce_challenge() -> AmazonPkceChallenge {
     hasher.update(verifier_raw.as_bytes());
     let challenge = base64url_nopad(&hasher.finalize());
 
-    let device_serial = Uuid::new_v4().simple().to_string();
+    let device_serial = Uuid::new_v4().simple().to_string().to_ascii_uppercase();
     let client_id_src = format!("{device_serial}#{AMAZON_DEVICE_TYPE}");
     let client_id_hex = hex_encode_lower(client_id_src.as_bytes());
     let oa2_client_id = format!("device:{client_id_hex}");
@@ -151,7 +151,13 @@ pub fn extract_amazon_auth_result(url: &str) -> AmazonRedirectOutcome {
 
     if let Some(code) = pairs
         .get("openid.oa2.authorization_code")
-        .or_else(|| pairs.get("code"))
+        .or_else(|| {
+            if parsed.path() == "/ap/maplanding" {
+                pairs.get("code")
+            } else {
+                None
+            }
+        })
         .filter(|s| !s.trim().is_empty())
     {
         return AmazonRedirectOutcome::Code(code.trim().to_owned());
@@ -215,7 +221,20 @@ pub fn register_device(auth_code: &str, pkce: &AmazonPkceChallenge) -> Result<Am
         .timeout(Duration::from_secs(20))
         .build()
         .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+    register_device_at(
+        &client,
+        "https://api.amazon.com/auth/register",
+        auth_code,
+        pkce,
+    )
+}
 
+fn register_device_at(
+    client: &reqwest::blocking::Client,
+    endpoint: &str,
+    auth_code: &str,
+    pkce: &AmazonPkceChallenge,
+) -> Result<AmazonDeviceTokens> {
     let payload = serde_json::json!({
         "auth_data": {
             "authorization_code": auth_code.trim(),
@@ -229,25 +248,48 @@ pub fn register_device(auth_code: &str, pkce: &AmazonPkceChallenge) -> Result<Am
             "app_name": AMAZON_APP_NAME,
             "app_version": AMAZON_APP_VERSION,
             "device_model": "Windows",
-            "device_name": "ColdShelf",
+            "device_name": serde_json::Value::Null,
             "device_serial": pkce.device_serial,
             "device_type": AMAZON_DEVICE_TYPE,
             "domain": "Device",
-            "os_version": "10.0"
+            "os_version": "10.0.19044.0"
         },
         "requested_extensions": ["customer_info", "device_info"],
-        "requested_token_type": ["bearer", "mac_dms"]
+        "requested_token_type": ["bearer", "mac_dms"],
+        "user_context_map": {}
     });
 
     let resp = client
-        .post("https://api.amazon.com/auth/register")
+        .post(endpoint)
+        .header(
+            reqwest::header::USER_AGENT,
+            concat!("ColdShelf/", env!("CARGO_PKG_VERSION")),
+        )
         .json(&payload)
         .send()
         .map_err(|e| ColdShelfError::Http(e.to_string()))?;
     if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.json::<serde_json::Value>().ok();
+        let field = |name: &str, max: usize| {
+            body.as_ref()
+                .and_then(|b| b.get("response")?.get("error")?.get(name)?.as_str())
+                .map(|s| s.chars().take(max).collect::<String>())
+                .filter(|s| {
+                    !s.is_empty()
+                        && !s.contains(auth_code.trim())
+                        && !s.contains(&pkce.verifier)
+                        && s.chars()
+                            .all(|c| c.is_ascii_alphanumeric() || " .,:'_-".contains(c))
+                })
+        };
+        let detail = match (field("code", 40), field("message", 120)) {
+            (Some(code), Some(message)) => format!(" ({code}: {message})"),
+            (Some(code), None) => format!(" ({code})"),
+            _ => String::new(),
+        };
         return Err(ColdShelfError::AccountError(format!(
-            "Amazon auth register returned HTTP {}",
-            resp.status()
+            "Amazon auth register returned HTTP {status}{detail}"
         )));
     }
     let body = resp.text().map_err(|e| ColdShelfError::Http(e.to_string()))?;
@@ -526,6 +568,14 @@ mod tests {
             extract_amazon_auth_result("https://www.amazon.com/ap/signin"),
             AmazonRedirectOutcome::NotFinal
         );
+        assert_eq!(
+            extract_amazon_auth_result("https://www.amazon.com/ap/signin?code=intermediate"),
+            AmazonRedirectOutcome::NotFinal
+        );
+        assert_eq!(
+            extract_amazon_auth_result("https://www.amazon.com/ap/maplanding?code=authorization"),
+            AmazonRedirectOutcome::Code("authorization".to_owned())
+        );
     }
 
     #[test]
@@ -561,6 +611,77 @@ mod tests {
         assert_eq!(parsed.games[0].title, "10 Second Ninja X");
         assert_eq!(parsed.next_token.as_deref(), Some("page_2_tok"));
         assert!(parse_entitlements_page_json(r#"{"error":"invalid"}"#).is_err());
+    }
+
+    #[test]
+    fn registration_sends_context_and_reports_only_safe_error_details() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}/register", listener.local_addr().unwrap());
+        let pkce = build_pkce_challenge();
+        let expected = pkce.clone();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut request = Vec::new();
+            let mut chunk = [0; 4096];
+            let (header_end, content_length) = loop {
+                let n = stream.read(&mut chunk).unwrap();
+                assert!(n > 0);
+                request.extend_from_slice(&chunk[..n]);
+                if let Some(pos) = request.windows(4).position(|w| w == b"\r\n\r\n") {
+                    let headers = String::from_utf8_lossy(&request[..pos]).to_ascii_lowercase();
+                    assert!(headers.contains("user-agent: coldshelf/"));
+                    let length = headers
+                        .lines()
+                        .find_map(|line| line.strip_prefix("content-length:"))
+                        .unwrap()
+                        .trim()
+                        .parse::<usize>()
+                        .unwrap();
+                    break (pos + 4, length);
+                }
+            };
+            while request.len() < header_end + content_length {
+                let n = stream.read(&mut chunk).unwrap();
+                assert!(n > 0);
+                request.extend_from_slice(&chunk[..n]);
+            }
+            let body: serde_json::Value = serde_json::from_slice(
+                &request[header_end..header_end + content_length],
+            )
+            .unwrap();
+            assert_eq!(body["auth_data"]["authorization_code"], "test-code");
+            assert_eq!(body["auth_data"]["client_id"], expected.client_id_hex);
+            assert_eq!(body["auth_data"]["code_verifier"], expected.verifier);
+            assert_eq!(
+                body["registration_data"]["device_serial"],
+                expected.device_serial
+            );
+            assert_eq!(body["user_context_map"], serde_json::json!({}));
+            assert!(body["registration_data"]["device_name"].is_null());
+            let response = r#"{"response":{"error":{"code":"InvalidValue","message":"Bad value test-code"}}}"#;
+            write!(
+                stream,
+                "HTTP/1.1 400 Bad Request\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                response.len(),
+                response
+            )
+            .unwrap();
+        });
+        let error = register_device_at(
+            &reqwest::blocking::Client::new(),
+            &endpoint,
+            "test-code",
+            &pkce,
+        )
+        .unwrap_err()
+        .to_string();
+        server.join().unwrap();
+        assert!(error.contains("400 Bad Request (InvalidValue)"));
+        assert!(!error.contains("Bad value"));
+        assert!(!error.contains("test-code"));
     }
 
     #[test]

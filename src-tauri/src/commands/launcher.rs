@@ -16,6 +16,7 @@ pub enum StoreHandoff {
     GogGame,
     GogInstall,
     EaClient,
+    AmazonInstall,
 }
 
 #[cfg(any(target_os = "windows", test))]
@@ -297,6 +298,18 @@ fn xbox_matches_selected_game(identity: &str, store_id: Option<&str>, selected: 
         || store_id.is_some_and(|id| id.eq_ignore_ascii_case(selected))
 }
 
+fn amazon_game_uri(app_id: &str, installed: bool) -> Result<String, String> {
+    if app_id.is_empty()
+        || app_id.len() > 256
+        || matches!(app_id, "." | "..")
+        || !app_id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    {
+        return Err("Invalid Amazon Games product ID".into());
+    }
+    let action = if installed { "play" } else { "install" };
+    Ok(format!("amazon-games://{action}/{app_id}"))
+}
+
 fn target_for_game(store: StoreKind, app_id: &str, installed: bool) -> Result<Target, String> {
     match store {
         StoreKind::Steam => {
@@ -310,8 +323,8 @@ fn target_for_game(store: StoreKind, app_id: &str, installed: bool) -> Result<Ta
             r"shell:AppsFolder\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App".to_owned(),
         )),
         StoreKind::Epic => Err("Epic requests must be resolved from the library".to_owned()),
+        StoreKind::Amazon => Ok(Target::Uri(amazon_game_uri(app_id, installed)?)),
         StoreKind::Gog
-        | StoreKind::Amazon
         | StoreKind::Ea
         | StoreKind::Ubisoft => Ok(Target::Client(store)),
         StoreKind::Manual | StoreKind::Playstation => {
@@ -387,6 +400,13 @@ fn open_game_in_store(
                 (uri.into(), StoreHandoff::XboxApp)
             }
         }
+    } else if store == StoreKind::Amazon {
+        let target = target_for_game(store, app_id, installed)?;
+        windows::ensure_amazon_ready()?;
+        let Target::Uri(uri) = target else {
+            return Err("Amazon Games target is unavailable".into());
+        };
+        (uri.into(), if installed { StoreHandoff::Requested } else { StoreHandoff::AmazonInstall })
     } else if store == StoreKind::Ea && installed {
         let path = install_path.ok_or("EA installation path is unavailable; refresh the library")?;
         (ea_installed_target(app_id, std::path::Path::new(path))?.into(), StoreHandoff::Requested)
@@ -425,10 +445,14 @@ mod windows {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use std::path::{Path, PathBuf};
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+    use windows_sys::Win32::Foundation::ERROR_INVALID_PARAMETER;
     use windows_sys::Win32::Storage::Packaging::Appx::PackageFamilyNameFromFullName;
     use windows_sys::Win32::System::Com::{
         CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
     };
+    use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
     use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SHELLEXECUTEINFOW, SEE_MASK_NOASYNC};
     use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
     use winreg::RegKey;
@@ -605,6 +629,67 @@ mod windows {
             "{} client was not found. Install it or open it manually.",
             store.display_name()
         ))
+    }
+
+    fn amazon_process_counts(system: &mut System, session: u32) -> Result<(usize, usize), String> {
+        system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+        let mut counts = (0, 0);
+        for (pid, process) in system.processes() {
+            let name = process.name().to_string_lossy();
+            let index = if name.eq_ignore_ascii_case("Amazon Games Services.exe") {
+                0
+            } else if name.eq_ignore_ascii_case("Amazon Games UI.exe") {
+                1
+            } else {
+                continue;
+            };
+            let mut process_session = 0;
+            if unsafe { ProcessIdToSessionId(pid.as_u32(), &mut process_session) } == 0 {
+                let error = std::io::Error::last_os_error();
+                if error.raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32) {
+                    continue;
+                }
+                return Err(format!("Cannot inspect Amazon Games process session: {error}"));
+            }
+            if process_session == session {
+                match index {
+                    0 => counts.0 += 1,
+                    _ => counts.1 += 1,
+                }
+            }
+        }
+        Ok(counts)
+    }
+
+    pub(super) fn ensure_amazon_ready() -> Result<(), String> {
+        let client = find_client(StoreKind::Amazon)?;
+        let mut session = 0;
+        if unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) } == 0 {
+            return Err(format!("Cannot determine the current Windows session: {}", std::io::Error::last_os_error()));
+        }
+        let mut system = System::new();
+        let (_, ui_count) = amazon_process_counts(&mut system, session)?;
+        if ui_count == 0 {
+            open(client.as_os_str())?;
+        }
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let mut ready_samples = 0;
+        loop {
+            let (services, ui) = amazon_process_counts(&mut system, session)?;
+            if services > 0 && ui == 4 {
+                ready_samples += 1;
+                if ready_samples == 2 {
+                    return Ok(());
+                }
+            } else {
+                ready_samples = 0;
+            }
+            if std::time::Instant::now() >= deadline {
+                return Err("Amazon Games did not become ready. Open it, complete sign-in, and try again.".into());
+            }
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
     }
 
     pub(super) fn launch_gog_game(executable: &Path, install_dir: &Path) -> Result<(), String> {
@@ -844,7 +929,6 @@ mod tests {
     fn other_pc_stores_open_client_and_catalog_only_entries_are_rejected() {
         for store in [
             StoreKind::Gog,
-            StoreKind::Amazon,
             StoreKind::Ea,
             StoreKind::Ubisoft,
         ] {
@@ -855,5 +939,43 @@ mod tests {
         }
         assert!(target_for_game(StoreKind::Manual, "", true).is_err());
         assert!(target_for_game(StoreKind::Playstation, "", false).is_err());
+    }
+
+    #[test]
+    fn amazon_targets_are_game_specific_and_reject_invalid_ids() {
+        assert_eq!(
+            amazon_game_uri("13a0d6e1-fce9-4b6c-9f3a-582a0f04b6b7", true).unwrap(),
+            "amazon-games://play/13a0d6e1-fce9-4b6c-9f3a-582a0f04b6b7"
+        );
+        assert_eq!(
+            amazon_game_uri("amzn1.adg.product.1d092246-e48f-40f6-83fd-924af905ca9b", false).unwrap(),
+            "amazon-games://install/amzn1.adg.product.1d092246-e48f-40f6-83fd-924af905ca9b"
+        );
+        for invalid in ["", ".", "..", "id/path", "id?x=1", "id#other", "id with spaces"] {
+            assert!(amazon_game_uri(invalid, false).is_err());
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    #[ignore = "opens a real Amazon Games launch or installation dialog"]
+    fn amazon_real_client_handoff() {
+        let app_id = std::env::var("COLDSHELF_TEST_AMAZON_APP_ID")
+            .expect("Set COLDSHELF_TEST_AMAZON_APP_ID to the explicitly selected game");
+        let installed = match std::env::var("COLDSHELF_TEST_AMAZON_ACTION").as_deref() {
+            Ok("play") => true,
+            Ok("install") => false,
+            _ => panic!("Set COLDSHELF_TEST_AMAZON_ACTION to play or install"),
+        };
+        let result = open_game_in_store(
+            StoreKind::Amazon,
+            &app_id,
+            installed,
+            None,
+            &[],
+            std::path::Path::new(""),
+        )
+        .expect("Amazon Games handoff failed");
+        assert_eq!(result, if installed { StoreHandoff::Requested } else { StoreHandoff::AmazonInstall });
     }
 }

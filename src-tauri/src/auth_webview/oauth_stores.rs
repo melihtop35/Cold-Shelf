@@ -52,12 +52,13 @@ fn amazon_init_script() -> &'static str {
         !domains.some(function (d) { return host === d || host.endsWith('.' + d); })) return;
     var qParams = new URLSearchParams(window.location.search || '');
     var code = qParams.get('openid.oa2.authorization_code');
-    if (!code && path.indexOf('/ap/maplanding') !== -1) {
+    if (!code && path === '/ap/maplanding') {
       code = qParams.get('code');
     }
     if (!code && window.location.hash && window.location.hash.length > 1) {
       var hp = new URLSearchParams(window.location.hash.slice(1));
-      code = hp.get('openid.oa2.authorization_code') || hp.get('code');
+      code = hp.get('openid.oa2.authorization_code');
+      if (!code && path === '/ap/maplanding') code = hp.get('code');
     }
     if (code) {
       sent = true;
