@@ -141,6 +141,53 @@ describe("Windows store handoff", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("EA app was opened");
   });
 
+  it("uses the Ubisoft install URI for a numeric game ID and preserves client fallback", async () => {
+    const user = userEvent.setup();
+    const installed = entry("ubisoft", true, "local-id");
+    const installedModal = show([installed]);
+    invoke.mockResolvedValueOnce("ubisoftClient");
+    await user.click(screen.getByRole("button", { name: "Play with Ubisoft Connect" }));
+    expect(invoke).toHaveBeenCalledWith("open_game_in_store_cmd", {
+      store: "ubisoft", appId: "local-id", installed: true, installPath: null,
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Select the game there and choose Play or Install; ColdShelf did not launch or install it",
+    );
+    installedModal.unmount();
+
+    const installedNumeric = entry("ubisoft", true, "609");
+    const installedNumericModal = show([installedNumeric]);
+    invoke.mockResolvedValueOnce("ubisoftLaunch");
+    await user.click(screen.getByRole("button", { name: "Play with Ubisoft Connect" }));
+    expect(invoke).toHaveBeenLastCalledWith("open_game_in_store_cmd", {
+      store: "ubisoft", appId: "609", installed: true, installPath: null,
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "A Ubisoft Connect launch request was sent",
+    );
+    installedNumericModal.unmount();
+
+    const uninstalled = entry("ubisoft", false, "609");
+    const uninstalledModal = show([uninstalled]);
+    invoke.mockResolvedValueOnce("ubisoftInstall");
+    await user.click(screen.getByRole("button", { name: "Install with Ubisoft Connect" }));
+    expect(invoke).toHaveBeenLastCalledWith("open_game_in_store_cmd", {
+      store: "ubisoft", appId: "609", installed: false, installPath: null,
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "An Ubisoft Connect install URI was sent",
+    );
+    uninstalledModal.unmount();
+
+    const unknownId = entry("ubisoft", false, "cloud-space-id");
+    invoke.mockResolvedValueOnce("ubisoftClient");
+    show([unknownId]);
+    await user.click(screen.getByRole("button", { name: "Install with Ubisoft Connect" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Select the game there and choose Play or Install",
+    );
+  });
+
   it("requests Amazon game launch and shows install options without claiming a download", async () => {
     const user = userEvent.setup();
     const installed = entry("amazon", true, "installed-id");

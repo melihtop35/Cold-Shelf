@@ -37,6 +37,7 @@ manifold-csg = "0.4.2"
 cap-std = "4"
 cap-fs-ext = "4"
 tempfile.workspace = true
+aes-gcm = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
@@ -46,6 +47,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_Storage_FileSystem",
     "Win32_System_IO",
     "Win32_System_Ioctl",
+    "Win32_Security_Cryptography",
 ] }
 
 [target.'cfg(not(windows))'.dependencies]

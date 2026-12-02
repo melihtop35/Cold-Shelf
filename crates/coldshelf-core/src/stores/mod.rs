@@ -12,6 +12,7 @@ pub mod manual;
 pub mod playstation;
 pub mod steam;
 pub mod ubisoft;
+pub mod ubisoft_cache;
 pub mod vdf;
 pub mod xbox;
 

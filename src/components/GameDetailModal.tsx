@@ -457,7 +457,7 @@ export function GameDetailModal({
             <p role={storeResult.error ? "alert" : "status"} className={storeResult.error ? "text-xs text-rose-400" : "text-xs text-zinc-300"}>
               {storeResult.error
                 ? `${t("common.errorPrefix")}: ${storeResult.error}`
-                : t(storeResult.notice === "gogGame" ? "gameDetail.gogGameNotice" : storeResult.notice === "gogInstall" ? "gameDetail.gogInstallNotice" : storeResult.notice === "epicLibrary" ? "gameDetail.epicLibraryNotice" : storeResult.notice === "xboxApp" ? "gameDetail.xboxAppNotice" : storeResult.notice === "xboxProduct" ? "gameDetail.xboxProductNotice" : storeResult.notice === "eaClient" ? "gameDetail.eaClientNotice" : storeResult.notice === "amazonInstall" ? "gameDetail.amazonInstallNotice" : "gameDetail.storeHandoffNotice")}
+                : t(storeResult.notice === "gogGame" ? "gameDetail.gogGameNotice" : storeResult.notice === "gogInstall" ? "gameDetail.gogInstallNotice" : storeResult.notice === "epicLibrary" ? "gameDetail.epicLibraryNotice" : storeResult.notice === "xboxApp" ? "gameDetail.xboxAppNotice" : storeResult.notice === "xboxProduct" ? "gameDetail.xboxProductNotice" : storeResult.notice === "eaClient" ? "gameDetail.eaClientNotice" : storeResult.notice === "amazonInstall" ? "gameDetail.amazonInstallNotice" : storeResult.notice === "ubisoftClient" ? "gameDetail.ubisoftClientNotice" : storeResult.notice === "ubisoftLaunch" ? "gameDetail.ubisoftLaunchNotice" : storeResult.notice === "ubisoftInstall" ? "gameDetail.ubisoftInstallNotice" : "gameDetail.storeHandoffNotice")}
             </p>
           )}
         </div>
@@ -485,6 +485,8 @@ export function GameDetailModal({
                       ? t(game.status.installed ? "gameDetail.playEa" : "gameDetail.openEa")
                     : game.store === "amazon"
                       ? t(game.status.installed ? "gameDetail.playAmazon" : "gameDetail.openAmazonInstall")
+                      : game.store === "ubisoft"
+                        ? t(game.status.installed ? "gameDetail.playUbisoft" : "gameDetail.installUbisoft")
                       : game.store === "gog"
                         ? t(game.status.installed ? "gameDetail.playGog" : "gameDetail.installGog")
                       : t("gameDetail.openStoreClient")}

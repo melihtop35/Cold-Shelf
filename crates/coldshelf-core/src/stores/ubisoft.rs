@@ -137,8 +137,35 @@ impl UbisoftAdapter {
         self.scan_entries(&entries)
     }
 
+    fn normalized_path(path: &Path) -> String {
+        path.to_string_lossy()
+            .replace('\\', "/")
+            .trim_end_matches('/')
+            .to_ascii_lowercase()
+    }
+
+    /// One install directory yields one entry; a numeric registry ID wins over a directory-name fallback ID.
+    fn push_unique(games: &mut Vec<GameEntry>, seen_ids: &mut BTreeSet<String>, game: GameEntry) {
+        let path = Self::normalized_path(&game.install_path);
+        if let Some(existing) = games
+            .iter_mut()
+            .find(|g| Self::normalized_path(&g.install_path) == path)
+        {
+            let is_numeric = |id: &str| !id.is_empty() && id.chars().all(|c| c.is_ascii_digit());
+            if is_numeric(&game.store_app_id) && !is_numeric(&existing.store_app_id) {
+                seen_ids.remove(&existing.store_app_id);
+                seen_ids.insert(game.store_app_id.clone());
+                *existing = game;
+            }
+            return;
+        }
+        if seen_ids.insert(game.store_app_id.clone()) {
+            games.push(game);
+        }
+    }
+
     fn scan_entries(&self, entries: &[(PathBuf, Option<String>)]) -> Vec<GameEntry> {
-        let mut games = Vec::new();
+        let mut games: Vec<GameEntry> = Vec::new();
         let mut seen_ids = BTreeSet::new();
 
         for (root, reg_id) in entries {
@@ -146,9 +173,7 @@ impl UbisoftAdapter {
                 continue;
             }
             if let Some(direct) = Self::scan_game_dir(root, reg_id.as_deref()) {
-                if seen_ids.insert(direct.store_app_id.clone()) {
-                    games.push(direct);
-                }
+                Self::push_unique(&mut games, &mut seen_ids, direct);
                 continue;
             }
             let Ok(children) = fs::read_dir(root) else {
@@ -158,9 +183,7 @@ impl UbisoftAdapter {
                 let path = child.path();
                 if path.is_dir() {
                     if let Some(game) = Self::scan_game_dir(&path, None) {
-                        if seen_ids.insert(game.store_app_id.clone()) {
-                            games.push(game);
-                        }
+                        Self::push_unique(&mut games, &mut seen_ids, game);
                     }
                 }
             }
@@ -255,5 +278,21 @@ mod tests {
             games[0].executable_rel_path.as_deref(),
             Some("WatchDogs2.exe")
         );
+    }
+
+    #[test]
+    fn registry_id_wins_over_directory_name_for_same_install() {
+        let root = tempdir().unwrap();
+        let game_dir = root.path().join("Child of Light");
+        fs::create_dir_all(&game_dir).unwrap();
+        fs::write(game_dir.join("uplay_install.state"), b"\x08\x01binary").unwrap();
+
+        let entries = vec![
+            (root.path().to_path_buf(), None),
+            (game_dir.clone(), Some("609".to_owned())),
+        ];
+        let games = UbisoftAdapter.scan_entries(&entries);
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0].store_app_id, "609");
     }
 }

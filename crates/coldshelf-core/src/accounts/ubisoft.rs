@@ -328,7 +328,25 @@ pub fn reconcile_with_local(
     }) {
         by_id.insert(g.store_app_id.clone(), g);
     }
+    // The client's own ownership cache lists every owned game with its numeric Uplay ID,
+    // which the install/launch URIs need and the cloud library does not expose.
+    for c in crate::stores::ubisoft_cache::read_cached_owned_games() {
+        let id = c.uplay_id.to_string();
+        by_id.entry(id.clone()).or_insert(OwnedCloudGame {
+            store: StoreKind::Ubisoft,
+            store_app_id: id,
+            title: c.name,
+            platform: Platform::Windows,
+        });
+    }
+    let mut seen_titles = std::collections::BTreeSet::new();
+    by_id.retain(|_, g| seen_titles.insert(g.title.to_lowercase()));
+    let local_titles = seen_titles;
     for g in cloud_games {
+        // Stale cached local rows or cloud rows for an installed game must not duplicate the local entry.
+        if local_titles.contains(&g.title.to_lowercase()) {
+            continue;
+        }
         by_id.entry(g.store_app_id.clone()).or_insert(g);
     }
     let mut merged: Vec<OwnedCloudGame> = by_id.into_values().collect();

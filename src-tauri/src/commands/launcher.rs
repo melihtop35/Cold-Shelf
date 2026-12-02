@@ -17,6 +17,9 @@ pub enum StoreHandoff {
     GogInstall,
     EaClient,
     AmazonInstall,
+    UbisoftClient,
+    UbisoftLaunch,
+    UbisoftInstall,
 }
 
 #[cfg(any(target_os = "windows", test))]
@@ -310,6 +313,26 @@ fn amazon_game_uri(app_id: &str, installed: bool) -> Result<String, String> {
     Ok(format!("amazon-games://{action}/{app_id}"))
 }
 
+/// Builds an undocumented Ubisoft Connect URI only when the supplied game ID is numeric.
+fn ubisoft_game_uri(action: &str, app_id: &str) -> Option<String> {
+    if app_id.is_empty() || !app_id.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let game_id = app_id.parse::<u32>().ok()?;
+    if game_id == 0 {
+        return None;
+    }
+    Some(format!("uplay://{action}/{game_id}"))
+}
+
+fn ubisoft_install_uri(app_id: &str) -> Option<String> {
+    ubisoft_game_uri("install", app_id)
+}
+
+fn ubisoft_launch_uri(app_id: &str) -> Option<String> {
+    ubisoft_game_uri("launch", app_id)
+}
+
 fn target_for_game(store: StoreKind, app_id: &str, installed: bool) -> Result<Target, String> {
     match store {
         StoreKind::Steam => {
@@ -324,6 +347,12 @@ fn target_for_game(store: StoreKind, app_id: &str, installed: bool) -> Result<Ta
         )),
         StoreKind::Epic => Err("Epic requests must be resolved from the library".to_owned()),
         StoreKind::Amazon => Ok(Target::Uri(amazon_game_uri(app_id, installed)?)),
+        StoreKind::Ubisoft if installed => Ok(ubisoft_launch_uri(app_id)
+            .map(Target::Uri)
+            .unwrap_or(Target::Client(store))),
+        StoreKind::Ubisoft if !installed => Ok(ubisoft_install_uri(app_id)
+            .map(Target::Uri)
+            .unwrap_or(Target::Client(store))),
         StoreKind::Gog
         | StoreKind::Ea
         | StoreKind::Ubisoft => Ok(Target::Client(store)),
@@ -428,6 +457,18 @@ fn open_game_in_store(
         windows::open(std::ffi::OsStr::new(&gog_game_view_uri(app_id)?))
             .map_err(|error| format!("GOG install was requested, but its game page could not be opened: {error}"))?;
         return Ok(StoreHandoff::GogInstall);
+    } else if store == StoreKind::Ubisoft {
+        match target_for_game(store, app_id, installed)? {
+            Target::Uri(uri) => (
+                uri.into(),
+                if installed {
+                    StoreHandoff::UbisoftLaunch
+                } else {
+                    StoreHandoff::UbisoftInstall
+                },
+            ),
+            Target::Client(client) => (windows::find_client(client)?, StoreHandoff::UbisoftClient),
+        }
     } else {
         let target = match target_for_game(store, app_id, installed)? {
             Target::Uri(uri) => uri.into(),
@@ -937,8 +978,48 @@ mod tests {
                 Target::Client(store)
             );
         }
+        assert_eq!(
+            target_for_game(StoreKind::Ubisoft, "local-id", true).unwrap(),
+            Target::Client(StoreKind::Ubisoft)
+        );
+        assert_eq!(
+            target_for_game(StoreKind::Ubisoft, "609", true).unwrap(),
+            Target::Uri("uplay://launch/609".into())
+        );
         assert!(target_for_game(StoreKind::Manual, "", true).is_err());
         assert!(target_for_game(StoreKind::Playstation, "", false).is_err());
+    }
+
+    #[test]
+    fn ubisoft_install_uses_numeric_game_ids_and_falls_back_for_unknown_ids() {
+        assert_eq!(
+            ubisoft_install_uri("609").as_deref(),
+            Some("uplay://install/609")
+        );
+        assert_eq!(
+            ubisoft_launch_uri("609").as_deref(),
+            Some("uplay://launch/609")
+        );
+        assert_eq!(
+            target_for_game(StoreKind::Ubisoft, "609", false).unwrap(),
+            Target::Uri("uplay://install/609".into())
+        );
+        assert_eq!(
+            target_for_game(StoreKind::Ubisoft, "609", true).unwrap(),
+            Target::Uri("uplay://launch/609".into())
+        );
+        for invalid in ["", "0", "Child of Light", "space-id", "12/3", "4294967296"] {
+            assert!(ubisoft_install_uri(invalid).is_none());
+            assert!(ubisoft_launch_uri(invalid).is_none());
+            assert_eq!(
+                target_for_game(StoreKind::Ubisoft, invalid, false).unwrap(),
+                Target::Client(StoreKind::Ubisoft)
+            );
+            assert_eq!(
+                target_for_game(StoreKind::Ubisoft, invalid, true).unwrap(),
+                Target::Client(StoreKind::Ubisoft)
+            );
+        }
     }
 
     #[test]
