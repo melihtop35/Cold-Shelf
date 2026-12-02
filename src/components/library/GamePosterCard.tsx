@@ -362,7 +362,7 @@ export const GamePosterCard = memo(function GamePosterCard({
       {/* Clean tactile action strip */}
       <div className="flex items-center justify-between gap-2 border-t border-white/[0.06] bg-[#0D0F14] px-2.5 py-2">
         <div className="min-w-0">
-          <h3 className="truncate text-xs font-semibold text-white">{game.title}</h3>
+          <h3 title={game.title} className="line-clamp-2 text-xs font-semibold text-white">{game.title}</h3>
           <p className="truncate font-mono text-[10px] text-zinc-500">
             {t(`stores.${game.store}`)}
             {group.copies.length > 1 ? ` (+${group.copies.length - 1})` : ""}

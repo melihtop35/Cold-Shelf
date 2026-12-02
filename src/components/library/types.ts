@@ -11,6 +11,7 @@ export type StatusFilter = "all" | "installed" | "shelf" | "cloud";
 
 export interface LibraryViewProps {
   groupedGames: GroupedGameEntry[];
+  platform?: "windows" | "linux";
   stats: CatalogStats;
   loading: boolean;
   soundEnabled: boolean;

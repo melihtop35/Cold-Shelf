@@ -434,9 +434,9 @@ pub fn link_epic_account_with_progress(
                 "Epic did not return a refresh token; sign in again".to_owned(),
             )
         })?;
-    let games = epic::fetch_owned_games_with_progress(&token.access_token, progress)?;
+    let (games, targets) = epic::fetch_owned_games_and_targets_with_progress(&token.access_token, progress)?;
     keyring_store::store_secret(secret_key_epic_refresh(), refresh)?;
-    catalog.replace_owned_games(StoreKind::Epic, &games)?;
+    catalog.replace_epic_owned_games(&games, &targets)?;
 
     let fetched_name = token
         .display_name
@@ -743,6 +743,7 @@ pub fn link_ubisoft_session_with_progress(
 
 struct XboxCloudFetchOutcome {
     merged: Vec<OwnedCloudGame>,
+    identities: Option<Vec<xbox::XboxPackageIdentity>>,
     label: Option<String>,
     status_note: Option<String>,
     titlehub_ok: bool,
@@ -790,8 +791,12 @@ fn fetch_and_merge_xbox_library(
     let xsts = xbox::authorize_xsts(&xbl)?;
     let label = xsts.gamertag.clone().or_else(|| Some(xsts.xuid.clone()));
 
-    let titlehub = xbox::fetch_titlehub_games_with_progress(&xsts, progress);
+    let titlehub = xbox::fetch_titlehub_history_with_progress(&xsts, progress);
     let titlehub_ok = titlehub.is_ok();
+    let (titlehub, identities) = match titlehub {
+        Ok(history) => (Ok(history.games), Some(history.identities)),
+        Err(error) => (Err(error), None),
+    };
     let local = crate::stores::xbox::XboxAdapter
         .scan_games(&[])
         .map(|games| {
@@ -809,6 +814,7 @@ fn fetch_and_merge_xbox_library(
 
     Ok(XboxCloudFetchOutcome {
         merged,
+        identities,
         label,
         status_note,
         titlehub_ok,
@@ -896,7 +902,7 @@ pub fn link_xbox_oauth_code_with_options(
         None,
         None,
     );
-    catalog.replace_owned_games(StoreKind::Xbox, &outcome.merged)?;
+    catalog.replace_xbox_owned_games(&outcome.merged, outcome.identities.as_deref())?;
     let status_note = combine_xbox_warnings(
         outcome.status_note,
         refresh_public_game_pass_catalog(catalog, include_game_pass, progress),
@@ -941,8 +947,12 @@ pub fn link_xbox_session(
     games_json: Option<&str>,
 ) -> Result<(LinkedAccountInfo, Vec<OwnedCloudGame>)> {
     let parsed = xbox::parse_xbox_session_payload(gamertag, xuid, access_token, games_json)?;
+    let identities = match games_json {
+        Some(raw) => xbox::parse_xbox_history_json(raw)?.identities,
+        None => Vec::new(),
+    };
     let merged = xbox::reconcile_with_local(parsed.cloud_games);
-    persist_webview_session(
+    let result = persist_webview_session(
         catalog,
         StoreKind::Xbox,
         secret_key_xbox_session(),
@@ -950,7 +960,9 @@ pub fn link_xbox_session(
         parsed.account_label,
         "Xbox Account",
         merged,
-    )
+    )?;
+    catalog.replace_xbox_owned_games(&result.1, Some(&identities))?;
+    Ok(result)
 }
 
 /// Links a PlayStation Store account from an authenticated Webview session (catalog-only; archiving disabled).
@@ -1115,8 +1127,8 @@ pub fn refresh_account_with_progress(
             if let Some(ref new_refresh) = token.refresh_token {
                 keyring_store::store_secret(secret_key_epic_refresh(), new_refresh)?;
             }
-            let games = epic::fetch_owned_games_with_progress(&token.access_token, progress)?;
-            catalog.replace_owned_games(StoreKind::Epic, &games)?;
+            let (games, targets) = epic::fetch_owned_games_and_targets_with_progress(&token.access_token, progress)?;
+            catalog.replace_epic_owned_games(&games, &targets)?;
             let next_label = token
                 .display_name
                 .filter(|s| !s.trim().is_empty())
@@ -1266,6 +1278,7 @@ pub fn refresh_account_with_progress(
                                 eprintln!("[Xbox refresh] XBL/XSTS auth failed: {err}");
                                 XboxCloudFetchOutcome {
                                     merged: cached,
+                                    identities: None,
                                     label: info.account_label.clone(),
                                     status_note: Some(format!("Xbox cloud auth failed: {err}")),
                                     titlehub_ok: false,
@@ -1277,6 +1290,7 @@ pub fn refresh_account_with_progress(
                         eprintln!("[Xbox refresh] MSA token refresh failed: {err}");
                         XboxCloudFetchOutcome {
                             merged: cached,
+                            identities: None,
                             label: info.account_label.clone(),
                             status_note: Some(format!("Xbox token refresh failed: {err}")),
                             titlehub_ok: false,
@@ -1299,12 +1313,13 @@ pub fn refresh_account_with_progress(
                 let merged = xbox::merge_and_deduplicate_xbox_games(local, cached, Vec::new());
                 XboxCloudFetchOutcome {
                     merged,
+                    identities: None,
                     label: info.account_label.clone(),
                     status_note: info.status_note.clone(),
                     titlehub_ok: false,
                 }
             };
-            catalog.replace_owned_games(StoreKind::Xbox, &refresh_res.merged)?;
+            catalog.replace_xbox_owned_games(&refresh_res.merged, refresh_res.identities.as_deref())?;
             let status_note = combine_xbox_warnings(
                 refresh_res.status_note,
                 refresh_public_game_pass_catalog(

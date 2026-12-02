@@ -28,6 +28,7 @@ import {
 
 export function LibraryView({
   groupedGames,
+  platform,
   stats,
   loading,
   soundEnabled,
@@ -456,6 +457,7 @@ export function LibraryView({
 
       {detailState && (
         <GameDetailModal
+          platform={platform}
           group={
             groupedGames.find((g) => g.groupId === detailState.group.groupId) ??
             detailState.group

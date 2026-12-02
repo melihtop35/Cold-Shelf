@@ -26,6 +26,7 @@ pub struct EpicTokenResponse {
 #[serde(rename_all = "camelCase")]
 struct EpicAssetRow {
     app_name: Option<String>,
+    artifact_id: Option<String>,
     catalog_item_id: Option<String>,
     namespace: Option<String>,
     #[serde(default)]
@@ -52,6 +53,7 @@ struct EpicLibraryRecord {
     namespace: Option<String>,
     catalog_item_id: Option<String>,
     app_name: Option<String>,
+    artifact_id: Option<String>,
     sandbox_name: Option<String>,
     record_type: Option<String>,
     #[serde(default)]
@@ -97,6 +99,8 @@ struct EpicLibraryCandidate {
     namespace: String,
     catalog_item_id: String,
     app_name: Option<String>,
+    artifact_id: Option<String>,
+    launch_identity_conflict: bool,
     sandbox_name: String,
     metadata_title: Option<String>,
     asset_display_name: Option<String>,
@@ -106,6 +110,14 @@ struct EpicLibraryCandidate {
 pub struct EpicLibraryPage {
     pub games: Vec<OwnedCloudGame>,
     pub next_cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EpicLaunchTarget {
+    pub store_app_id: String,
+    pub namespace: String,
+    pub catalog_item_id: String,
+    pub artifact_id: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -300,12 +312,19 @@ fn parse_library_items_page_candidates(
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(ToOwned::to_owned);
-        let catalog_item_id = rec
+        let explicit_catalog_item_id = rec
             .catalog_item_id
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned)
+            .map(ToOwned::to_owned);
+        let artifact_id = launcher_artifact_id(
+            rec.artifact_id.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+            app_name.as_deref(),
+            &ns,
+            explicit_catalog_item_id.as_deref(),
+        );
+        let catalog_item_id = explicit_catalog_item_id
             .or_else(|| app_name.clone())
             .unwrap_or_default();
         if catalog_item_id.is_empty() && app_name.is_none() {
@@ -323,6 +342,8 @@ fn parse_library_items_page_candidates(
             namespace: ns,
             catalog_item_id,
             app_name,
+            artifact_id,
+            launch_identity_conflict: false,
             sandbox_name: sandbox,
             metadata_title,
             asset_display_name: None,
@@ -717,6 +738,14 @@ pub fn fetch_owned_games_with_progress(
     access_token: &str,
     progress: Option<SyncProgressFn<'_>>,
 ) -> Result<Vec<OwnedCloudGame>> {
+    fetch_owned_games_and_targets_with_progress(access_token, progress).map(|(games, _)| games)
+}
+
+/// Fetches owned games and their unambiguous Epic launcher identifiers together.
+pub fn fetch_owned_games_and_targets_with_progress(
+    access_token: &str,
+    progress: Option<SyncProgressFn<'_>>,
+) -> Result<(Vec<OwnedCloudGame>, Vec<EpicLaunchTarget>)> {
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
         .build()
@@ -761,8 +790,17 @@ pub fn fetch_owned_games_with_progress(
             candidates_by_key
                 .entry(key)
                 .and_modify(|existing| {
+                    if existing.app_name.is_some() && c.app_name.is_some() && existing.app_name != c.app_name {
+                        existing.launch_identity_conflict = true;
+                    }
+                    if existing.artifact_id.is_some() && c.artifact_id.is_some() && existing.artifact_id != c.artifact_id {
+                        existing.launch_identity_conflict = true;
+                    }
                     if existing.app_name.is_none() && c.app_name.is_some() {
                         existing.app_name = c.app_name.clone();
+                    }
+                    if existing.artifact_id.is_none() {
+                        existing.artifact_id = c.artifact_id.clone();
                     }
                     if existing.metadata_title.is_none() && c.metadata_title.is_some() {
                         existing.metadata_title = c.metadata_title.clone();
@@ -811,10 +849,18 @@ pub fn fetch_owned_games_with_progress(
             .app_name
             .map(|s| s.trim().to_owned())
             .filter(|s| !s.is_empty());
-        let catalog_item_id = row
+        let explicit_artifact_id = row.artifact_id.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+        let explicit_catalog_item_id = row
             .catalog_item_id
             .map(|s| s.trim().to_owned())
-            .filter(|s| !s.is_empty())
+            .filter(|s| !s.is_empty());
+        let artifact_id = launcher_artifact_id(
+            explicit_artifact_id.as_deref(),
+            app_name.as_deref(),
+            &ns,
+            explicit_catalog_item_id.as_deref(),
+        );
+        let catalog_item_id = explicit_catalog_item_id
             .or_else(|| app_name.clone())
             .unwrap_or_default();
         if catalog_item_id.is_empty() && app_name.is_none() {
@@ -828,8 +874,17 @@ pub fn fetch_owned_games_with_progress(
         candidates_by_key
             .entry(key)
             .and_modify(|existing| {
+                if existing.app_name.is_some() && app_name.is_some() && existing.app_name != app_name {
+                    existing.launch_identity_conflict = true;
+                }
+                if existing.artifact_id.is_some() && artifact_id.is_some() && existing.artifact_id != artifact_id {
+                    existing.launch_identity_conflict = true;
+                }
                 if existing.app_name.is_none() && app_name.is_some() {
                     existing.app_name = app_name.clone();
+                }
+                if existing.artifact_id.is_none() {
+                    existing.artifact_id = artifact_id.clone();
                 }
                 if existing.asset_display_name.is_none() && display_name.is_some() {
                     existing.asset_display_name = display_name.clone();
@@ -839,6 +894,8 @@ pub fn fetch_owned_games_with_progress(
                 namespace: ns,
                 catalog_item_id,
                 app_name,
+                artifact_id,
+                launch_identity_conflict: false,
                 sandbox_name: String::new(),
                 metadata_title: None,
                 asset_display_name: display_name,
@@ -847,7 +904,8 @@ pub fn fetch_owned_games_with_progress(
 
     let candidates: Vec<EpicLibraryCandidate> = candidates_by_key.into_values().collect();
     let catalog_map = fetch_catalog_bulk_map(&client, access_token, &candidates, progress)?;
-    let games = finalize_epic_candidates(candidates, &catalog_map);
+    let games = finalize_epic_candidates(candidates.clone(), &catalog_map);
+    let targets = launch_targets_for_games(&candidates, &games);
 
     emit_progress(
         progress,
@@ -858,12 +916,113 @@ pub fn fetch_owned_games_with_progress(
         None,
         None,
     );
-    Ok(games)
+    Ok((games, targets))
+}
+
+fn launcher_artifact_id(
+    artifact_id: Option<&str>,
+    app_name: Option<&str>,
+    namespace: &str,
+    catalog_item_id: Option<&str>,
+) -> Option<String> {
+    artifact_id
+        .or_else(|| {
+            // Launcher library appName is an application identifier, not the artifact's display name.
+            if namespace.is_empty() || catalog_item_id.is_none() {
+                None
+            } else {
+                app_name
+            }
+        })
+        .map(str::to_owned)
+}
+
+fn launch_targets_for_games(
+    candidates: &[EpicLibraryCandidate],
+    games: &[OwnedCloudGame],
+) -> Vec<EpicLaunchTarget> {
+    let game_ids: HashSet<&str> = games.iter().map(|game| game.store_app_id.as_str()).collect();
+    let mut targets: BTreeMap<String, Option<EpicLaunchTarget>> = BTreeMap::new();
+    for candidate in candidates {
+        let app_id = candidate.app_name.as_deref().unwrap_or(&candidate.catalog_item_id);
+        if !game_ids.contains(app_id) {
+            continue;
+        }
+        let target = candidate.artifact_id.as_deref().filter(|artifact| {
+            !candidate.launch_identity_conflict
+                && !candidate.namespace.is_empty()
+                && !candidate.catalog_item_id.is_empty()
+                && candidate.catalog_item_id != *artifact
+                && candidate.catalog_item_id != app_id
+        }).map(|artifact| EpicLaunchTarget {
+                store_app_id: app_id.to_owned(),
+                namespace: candidate.namespace.clone(),
+                catalog_item_id: candidate.catalog_item_id.clone(),
+                artifact_id: artifact.to_owned(),
+            });
+        targets
+            .entry(app_id.to_owned())
+            .and_modify(|existing| {
+                if *existing != target {
+                    *existing = None;
+                }
+            })
+            .or_insert(target);
+    }
+    targets.into_values().flatten().collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launcher_app_name_requires_its_catalog_and_namespace() {
+        assert_eq!(
+            launcher_artifact_id(None, Some("Quail"), "sandbox", Some("catalog")),
+            Some("Quail".into())
+        );
+        assert_eq!(launcher_artifact_id(None, Some("Quail"), "", Some("catalog")), None);
+        assert_eq!(launcher_artifact_id(None, Some("Quail"), "sandbox", None), None);
+        assert_eq!(
+            launcher_artifact_id(Some("artifact"), Some("different-name"), "sandbox", Some("catalog")),
+            Some("artifact".into())
+        );
+    }
+
+    #[test]
+    fn launcher_targets_require_unambiguous_complete_identifiers() {
+        let body = r#"{"records":[
+          {"namespace":"ns","catalogItemId":"cat","appName":"app","artifactId":"artifact"},
+          {"namespace":"ns","appName":"missing"},
+          {"namespace":"ns","catalogItemId":"cat2","appName":"ambiguous","artifactId":"a"},
+          {"namespace":"ns","catalogItemId":"cat3","appName":"ambiguous","artifactId":"b"},
+          {"namespace":"ns","catalogItemId":"cat4","appName":"incomplete","artifactId":"a"},
+          {"namespace":"","catalogItemId":"cat5","appName":"incomplete"},
+          {"namespace":"ns","catalogItemId":"cat6","appName":"game-app"}
+        ]}"#;
+        let (candidates, _) = parse_library_items_page_candidates(body).unwrap();
+        let games = ["app", "missing", "ambiguous", "incomplete", "game-app"].into_iter().map(|id| OwnedCloudGame {
+            store: StoreKind::Epic,
+            store_app_id: id.to_owned(),
+            title: id.to_owned(),
+            platform: Platform::Windows,
+        }).collect::<Vec<_>>();
+        assert_eq!(launch_targets_for_games(&candidates, &games), vec![
+            EpicLaunchTarget {
+                store_app_id: "app".into(),
+                namespace: "ns".into(),
+                catalog_item_id: "cat".into(),
+                artifact_id: "artifact".into(),
+            },
+            EpicLaunchTarget {
+                store_app_id: "game-app".into(),
+                namespace: "ns".into(),
+                catalog_item_id: "cat6".into(),
+                artifact_id: "game-app".into(),
+            },
+        ]);
+    }
 
     #[test]
     fn parses_epic_assets_payload_and_deduplicates_non_adjacent_ids() {
@@ -960,6 +1119,8 @@ mod tests {
                 namespace: "77f2b98e2cef40c8a7437518bf420e47".to_owned(),
                 catalog_item_id: base_id.clone(),
                 app_name: Some("Ginger".to_owned()),
+                artifact_id: None,
+                launch_identity_conflict: false,
                 sandbox_name: "uniform Production".to_owned(),
                 metadata_title: None,
                 asset_display_name: None,
@@ -968,6 +1129,8 @@ mod tests {
                 namespace: "77f2b98e2cef40c8a7437518bf420e47".to_owned(),
                 catalog_item_id: dup_hex_id.clone(),
                 app_name: None,
+                artifact_id: None,
+                launch_identity_conflict: false,
                 sandbox_name: "Live".to_owned(),
                 metadata_title: None,
                 asset_display_name: None,
@@ -976,6 +1139,8 @@ mod tests {
                 namespace: "77f2b98e2cef40c8a7437518bf420e47".to_owned(),
                 catalog_item_id: dlc_id.clone(),
                 app_name: Some("GingerPhantom".to_owned()),
+                artifact_id: None,
+                launch_identity_conflict: false,
                 sandbox_name: "Live".to_owned(),
                 metadata_title: None,
                 asset_display_name: None,
@@ -984,6 +1149,8 @@ mod tests {
                 namespace: "arkns".to_owned(),
                 catalog_item_id: devkit_id.clone(),
                 app_name: Some("ARKDevKit".to_owned()),
+                artifact_id: None,
+                launch_identity_conflict: false,
                 sandbox_name: "Live".to_owned(),
                 metadata_title: None,
                 asset_display_name: None,
@@ -992,6 +1159,8 @@ mod tests {
                 namespace: "subnautica".to_owned(),
                 catalog_item_id: live_game_id.clone(),
                 app_name: Some("Jaguar".to_owned()),
+                artifact_id: None,
+                launch_identity_conflict: false,
                 sandbox_name: "Live".to_owned(),
                 metadata_title: None,
                 asset_display_name: None,

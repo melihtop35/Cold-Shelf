@@ -9,6 +9,53 @@ use std::path::PathBuf;
 use tempfile::tempdir;
 
 #[test]
+fn xbox_identity_provenance_is_replaced_and_catalog_ids_are_not_guessed() {
+    use crate::accounts::xbox::XboxPackageIdentity;
+    let dir = tempdir().unwrap();
+    let mut catalog = ColdShelfCatalog::open(&dir.path().join("catalog.sqlite")).unwrap();
+    let game = OwnedCloudGame {
+        store: StoreKind::Xbox, store_app_id: "123".into(), title: "Example".into(), platform: Platform::Windows,
+    };
+    let identity = XboxPackageIdentity { store_app_id: "123".into(), package_family_name: "Studio.Game_pub".into() };
+    catalog.replace_xbox_owned_games(std::slice::from_ref(&game), Some(std::slice::from_ref(&identity))).unwrap();
+    assert_eq!(catalog.get_xbox_package_identity("123").unwrap(), Some(("Example".into(), "Studio.Game_pub".into())));
+    catalog.replace_xbox_owned_games(std::slice::from_ref(&game), None).unwrap();
+    assert!(catalog.get_xbox_package_identity("123").unwrap().is_some());
+    catalog.replace_xbox_owned_games(std::slice::from_ref(&game), Some(&[identity.clone(), XboxPackageIdentity { package_family_name: "Other.Game_pub".into(), ..identity }])).unwrap();
+    assert_eq!(catalog.get_xbox_package_identity("123").unwrap(), None);
+    catalog.replace_game_pass_catalog(&[OwnedCloudGame { store_app_id: "9AAAA1111BBB".into(), ..game.clone() }]).unwrap();
+    assert_eq!(catalog.xbox_catalog_product_id("9AAAA1111BBB").unwrap(), Some("9AAAA1111BBB".into()));
+    assert_eq!(catalog.xbox_catalog_product_id("123").unwrap(), None);
+    catalog.clear_owned_games(StoreKind::Xbox).unwrap();
+    assert_eq!(catalog.get_xbox_package_identity("123").unwrap(), None);
+}
+
+#[test]
+fn epic_targets_are_replaced_atomically_with_the_owned_library() {
+    use crate::accounts::epic::EpicLaunchTarget;
+    let dir = tempdir().unwrap();
+    let mut catalog = ColdShelfCatalog::open(&dir.path().join("catalog.sqlite")).unwrap();
+    let game = OwnedCloudGame {
+        store: StoreKind::Epic,
+        store_app_id: "app".into(),
+        title: "Test".into(),
+        platform: Platform::Windows,
+    };
+    let target = EpicLaunchTarget {
+        store_app_id: "app".into(),
+        namespace: "ns".into(),
+        catalog_item_id: "catalog".into(),
+        artifact_id: "artifact".into(),
+    };
+    catalog.replace_epic_owned_games(std::slice::from_ref(&game), std::slice::from_ref(&target)).unwrap();
+    assert_eq!(catalog.get_epic_launch_target("app").unwrap(), Some(target.clone()));
+    assert!(catalog.replace_epic_owned_games(&[game], &[target.clone(), target.clone()]).is_err());
+    assert_eq!(catalog.get_epic_launch_target("app").unwrap(), Some(target));
+    catalog.clear_owned_games(StoreKind::Epic).unwrap();
+    assert_eq!(catalog.get_epic_launch_target("app").unwrap(), None);
+}
+
+#[test]
 fn game_pass_catalog_is_separate_from_owned_games_and_can_be_refreshed() {
     let dir = tempdir().unwrap();
     let mut catalog = ColdShelfCatalog::open(&dir.path().join("catalog.sqlite")).unwrap();

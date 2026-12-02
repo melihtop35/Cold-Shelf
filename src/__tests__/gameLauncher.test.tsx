@@ -1,0 +1,167 @@
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../i18n";
+import i18n from "../i18n";
+import { GameDetailModal } from "../components/GameDetailModal";
+import type { GroupedGameEntry, UnifiedGameEntry } from "../types/ipc";
+
+const invoke = vi.fn();
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: (...args: unknown[]) => invoke(...args),
+}));
+
+function entry(store: UnifiedGameEntry["store"], installed: boolean, id: string): UnifiedGameEntry {
+  return {
+    title: "Test game",
+    store,
+    storeAppId: id,
+    buildVersion: "1",
+    installPath: null,
+    installDirName: null,
+    executableRelPath: null,
+    sizeBytes: 0,
+    platform: "windows",
+    status: { installed, archivedOnShelf: false, ownedCloudOnly: !installed },
+    shelfArchives: [],
+    installedGame: null,
+    metadata: null,
+  };
+}
+
+function group(...copies: UnifiedGameEntry[]): GroupedGameEntry {
+  return {
+    groupId: "test",
+    primary: copies[0],
+    copies,
+    storeBadges: [],
+    hasInstalledCopy: copies.some((copy) => copy.status.installed),
+    hasArchivedCopy: false,
+  };
+}
+
+function show(copies: UnifiedGameEntry[], platform: "windows" | "linux" = "windows") {
+  return render(
+    <GameDetailModal
+      group={group(...copies)}
+      platform={platform}
+      onClose={() => {}}
+      onArchiveGame={() => {}}
+      onRestoreArchivePath={() => {}}
+      onPrintBoxArt={() => {}}
+      onFixMatch={() => {}}
+    />,
+  );
+}
+
+describe("Windows store handoff", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+    window.__TAURI_INTERNALS__ = {};
+    invoke.mockReset().mockResolvedValue("requested");
+  });
+
+  afterEach(() => {
+    cleanup();
+    delete window.__TAURI_INTERNALS__;
+  });
+
+  it("requests Steam installation and then opens the selected store copy", async () => {
+    const user = userEvent.setup();
+    show([entry("steam", false, "620"), entry("epic", true, "epic-id")]);
+    await user.click(screen.getByRole("button", { name: "Install with Steam" }));
+    expect(invoke).toHaveBeenCalledWith("open_game_in_store_cmd", {
+      store: "steam", appId: "620", installed: false, installPath: null,
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("does not confirm");
+    await user.click(screen.getByRole("tab", { name: /Epic Games/i }));
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Play with Epic Games" }));
+    expect(invoke).toHaveBeenLastCalledWith("open_game_in_store_cmd", {
+      store: "epic", appId: "epic-id", installed: true, installPath: null,
+    });
+  });
+
+  it("reports failed handoffs without claiming success", async () => {
+    invoke.mockRejectedValueOnce("Client not found");
+    const user = userEvent.setup();
+    show([entry("steam", true, "620")]);
+    await user.click(screen.getByRole("button", { name: "Play with Steam" }));
+    expect(invoke).toHaveBeenCalledWith("open_game_in_store_cmd", {
+      store: "steam", appId: "620", installed: true, installPath: null,
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Client not found");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("explains when Epic opens the library instead of starting installation", async () => {
+    invoke.mockResolvedValueOnce("epicLibrary");
+    const user = userEvent.setup();
+    show([entry("epic", false, "epic-id")]);
+    await user.click(screen.getByRole("button", { name: "Install with Epic Games" }));
+    expect(invoke).toHaveBeenCalledWith("open_game_in_store_cmd", {
+      store: "epic", appId: "epic-id", installed: false, installPath: null,
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("Select the game in Epic Games Launcher");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("requests an installed Xbox game's package launch", async () => {
+    const user = userEvent.setup();
+    const xbox = entry("xbox", true, "9ABC1234DEF5");
+    xbox.installPath = "C:\\Games\\Example";
+    show([xbox]);
+    await user.click(screen.getByRole("button", { name: "Play with Xbox" }));
+    expect(invoke).toHaveBeenCalledWith("open_game_in_store_cmd", {
+      store: "xbox", appId: "9ABC1234DEF5", installed: true, installPath: xbox.installPath,
+    });
+
+  });
+
+  it("launches installed EA games and opens EA App for uninstalled games", async () => {
+    const user = userEvent.setup();
+    const game = entry("ea", true, "123");
+    game.installPath = "C:\\Games\\Example";
+    const rendered = show([game]);
+    await user.click(screen.getByRole("button", { name: "Play with EA app" }));
+    expect(invoke).toHaveBeenCalledWith("open_game_in_store_cmd", {
+      store: "ea", appId: "123", installed: true, installPath: game.installPath,
+    });
+    rendered.unmount();
+    invoke.mockResolvedValueOnce("eaClient");
+    const uninstalled = entry("ea", false, "offer");
+    show([uninstalled]);
+    await user.click(screen.getByRole("button", { name: "Open in EA app" }));
+    expect(invoke).toHaveBeenLastCalledWith("open_game_in_store_cmd", {
+      store: "ea",
+      appId: "offer",
+      installed: false,
+      installPath: null,
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("EA app was opened");
+  });
+
+  it("explains that an uninstalled game must be selected in the Xbox app", async () => {
+    invoke.mockResolvedValueOnce("xboxApp");
+    const user = userEvent.setup();
+    show([entry("xbox", false, "9ABC1234DEF5")]);
+    await user.click(screen.getByRole("button", { name: "Open Xbox App" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("could not be matched reliably");
+  });
+
+  it("explains that opening an Xbox product does not start installation", async () => {
+    invoke.mockResolvedValueOnce("xboxProduct");
+    const user = userEvent.setup();
+    show([entry("xbox", false, "example")]);
+    await user.click(screen.getByRole("button", { name: "Open Xbox App" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Select Install in the Xbox app");
+  });
+
+  it("does not offer client actions on Linux or for catalog-only and manual entries", () => {
+    const rendered = show([entry("steam", true, "620")], "linux");
+    expect(within(screen.getByRole("dialog")).queryByRole("button", { name: /Steam/i })).not.toBeInTheDocument();
+    rendered.unmount();
+    show([entry("playstation", false, "id")]);
+    expect(screen.queryByRole("button", { name: /Open Store Client/i })).not.toBeInTheDocument();
+  });
+});

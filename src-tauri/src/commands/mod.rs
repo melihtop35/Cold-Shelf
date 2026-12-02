@@ -1,6 +1,7 @@
 pub mod accounts;
 pub mod archive;
 pub mod library;
+pub mod launcher;
 pub mod media;
 pub mod restore;
 pub mod storage;

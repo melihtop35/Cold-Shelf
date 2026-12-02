@@ -89,6 +89,16 @@ impl ColdShelfCatalog {
                 synced_at TEXT NOT NULL,
                 PRIMARY KEY (store, store_app_id)
             );
+            CREATE TABLE IF NOT EXISTS epic_launch_targets (
+                store_app_id TEXT PRIMARY KEY,
+                namespace TEXT NOT NULL,
+                catalog_item_id TEXT NOT NULL,
+                artifact_id TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS xbox_package_identities (
+                store_app_id TEXT PRIMARY KEY,
+                package_family_name TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS game_pass_catalog (
                 store_app_id TEXT PRIMARY KEY,
                 title TEXT NOT NULL

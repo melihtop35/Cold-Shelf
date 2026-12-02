@@ -658,6 +658,7 @@ export function App() {
           <ErrorBoundary key="library" viewName={t("nav.library")}>
             <LibraryView
               groupedGames={groupedGames}
+              platform={appInfo?.platform}
               stats={catalogStats}
               loading={loadingGames}
               soundEnabled={settings.uiSoundEffects}

@@ -69,6 +69,7 @@ The current integration review distinguishes the following:
 
 ## Key Features
 
+- **Windows store handoff:** Game details can request Steam to play an installed game or open its installer. For Epic, installed games can be requested by their local installation path. After an Epic account sync, unambiguous sandbox, catalog and launcher app identifiers can be used to request the game's installation dialog. This uses the legacy `action=install` link rather than Epic's documented `action=installer`; [Playnite notes](https://github.com/JosefNemec/PlayniteExtensions/blob/master/source/Libraries/EpicLibrary/EpicGameController.cs) that the legacy dialog may not report progress correctly. ColdShelf verified the dialog with 20XX, not every game or client version, and did not verify a completed download. When identifiers are unavailable, ColdShelf requests the Epic library and asks the user to select the game there. GOG, Amazon and Ubisoft entries open the detected store client; select the game there. For installed EA games, ColdShelf checks the local installation manifest and requests launch using its content IDs via `origin2`, an undocumented community-observed protocol, not a verified EA-supported integration. Uninstalled EA games open EA App for the user to select; installation is not started automatically. For an installed Xbox game, ColdShelf attempts to launch its registered Windows package after checking its manifest and installation path. Ambiguous or inaccessible packages cannot be launched this way. For an uninstalled Xbox history entry, sync the Xbox account to retain its package family; ColdShelf searches Microsoft's US catalog and requests an Xbox product page only when the exact title and package family identify one product. Game Pass catalog entries use their catalog product ID. Missing or ambiguous matches open the Xbox app instead. Catalog/network errors are reported. This uses Microsoft's `msxbox://game/?productId=...` [sample link](https://learn.microsoft.com/en-us/samples/microsoft/xbox-gdk-samples/fundamentalsdesktop/); the user selects Install, and neither ownership nor download is confirmed. Different products, such as a game and a bundle containing a launcher, can appear separately. Catalog availability does not establish a Game Pass subscription. These actions require the relevant client and account, and a successful handoff does not confirm installation or launch. Client discovery may not find every custom installation. Manual and PlayStation entries have no store-client action; Linux is not supported by this feature yet.
 - **Cold Storage + Zstd + BLAKE3 &amp; Sync-Back:** Streaming `tar -> zstdmt -> blake3` archiver with `&lt;= 2 GiB` chunking, cooperative cancellation, full `checksums.b3` / `volumes.b3` verification, and differential **Sync-Back** updates (`coldshelf sync-back`) for writable removable drives.
 - **High-Speed Reed-Solomon `GF(2^8)` Bit-Rot Protection:** Parallelized bounded-memory Cauchy Reed-Solomon parity (`747+ MiB/s`, `&lt;200 MiB RAM`, `shard_pXXX.rs`) + `coldshelf health --repair` bit-rot recovery.
 - **Built-In Duplicate Hider:** Non-destructive 3-tier cross-store grouping with Sequel &amp; Variant Guard, top-right multi-store badges, copy switcher in `GameDetailModal`, configurable store priority order, and per-game **Split Duplicate** overrides.
@@ -162,6 +163,17 @@ cargo build --workspace
 # Run Tauri v2 desktop application in dev mode or build production binary
 npm run tauri dev
 npm run tauri build
+```
+
+For an opt-in Windows Steam handoff check, choose a game you have permission to
+open or install. This sends a real request to Steam; the test only verifies that
+Windows accepted it, so check the resulting Steam or game window separately.
+An install request may display Steam's installation options.
+
+```powershell
+$env:COLDSHELF_TEST_STEAM_APP_ID = "<app-id>"
+$env:COLDSHELF_TEST_STEAM_ACTION = "play" # Use "install" for an uninstalled game.
+cargo test -p coldshelf-app --lib steam_real_client_handoff -- --ignored
 ```
 
 ### Docker Verification (Linux Container)

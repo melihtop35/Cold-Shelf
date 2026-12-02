@@ -25,6 +25,7 @@ serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = ["protocol-asset"] }
 reqwest.workspace = true
+quick-xml = "0.42"
 tauri-plugin-process = "2"
 tauri-plugin-updater = "2"
 dirs.workspace = true
@@ -32,3 +33,7 @@ uuid.workspace = true
 chrono.workspace = true
 tokio = { version = "1", features = ["sync"] }
 ts-rs = { workspace = true, optional = true }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+windows-sys = { version = "0.59", features = ["Win32_Storage_Packaging_Appx", "Win32_System_Com", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

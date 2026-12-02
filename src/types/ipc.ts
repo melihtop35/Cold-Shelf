@@ -425,6 +425,18 @@ export async function openPathInOs(path: string): Promise<void> {
   return invokeOrDevMock("open_path_in_os_cmd", { path }, () => undefined);
 }
 
+export type StoreHandoff = "requested" | "epicLibrary" | "xboxApp" | "xboxProduct" | "eaClient";
+
+export async function openGameInStore(
+  store: StoreKind,
+  appId: string,
+  installed: boolean,
+  installPath: string | null,
+): Promise<StoreHandoff> {
+  if (!isTauriRuntime()) throw new IpcBridgeUnavailableError("open_game_in_store_cmd");
+  return invoke<StoreHandoff>("open_game_in_store_cmd", { store, appId, installed, installPath });
+}
+
 export async function revealPathInFolder(path: string): Promise<void> {
   return invokeOrDevMock("reveal_path_in_folder_cmd", { path }, () => undefined);
 }

@@ -4,6 +4,7 @@ use super::{
     platform_to_str, shelf_sync, store_to_str, str_to_platform, str_to_store, ColdShelfCatalog,
 };
 use crate::error::Result;
+use crate::accounts::epic::EpicLaunchTarget;
 use crate::model::{
     GameEntry, GameLibraryStatus, OwnedCloudGame, Platform, ShelfArchiveRecord, StoreKind,
     UnifiedGameEntry,
@@ -164,6 +165,33 @@ impl ColdShelfCatalog {
         store: StoreKind,
         games: &[OwnedCloudGame],
     ) -> Result<()> {
+        let identities = if store == StoreKind::Xbox { Some(&[][..]) } else { None };
+        self.replace_owned_games_with_targets(store, games, &[], identities)
+    }
+
+    pub fn replace_epic_owned_games(
+        &mut self,
+        games: &[OwnedCloudGame],
+        targets: &[EpicLaunchTarget],
+    ) -> Result<()> {
+        self.replace_owned_games_with_targets(StoreKind::Epic, games, targets, None)
+    }
+
+    pub fn replace_xbox_owned_games(
+        &mut self,
+        games: &[OwnedCloudGame],
+        identities: Option<&[crate::accounts::xbox::XboxPackageIdentity]>,
+    ) -> Result<()> {
+        self.replace_owned_games_with_targets(StoreKind::Xbox, games, &[], identities)
+    }
+
+    fn replace_owned_games_with_targets(
+        &mut self,
+        store: StoreKind,
+        games: &[OwnedCloudGame],
+        targets: &[EpicLaunchTarget],
+        xbox_identities: Option<&[crate::accounts::xbox::XboxPackageIdentity]>,
+    ) -> Result<()> {
         let tx = self.conn.transaction()?;
         let store_key = store_to_str(store);
         tx.execute(
@@ -186,17 +214,98 @@ impl ColdShelfCatalog {
                 ])?;
             }
         }
+        if store == StoreKind::Epic {
+            tx.execute("DELETE FROM epic_launch_targets", [])?;
+            let mut stmt = tx.prepare(
+                "INSERT INTO epic_launch_targets (store_app_id, namespace, catalog_item_id, artifact_id)
+                 VALUES (?1, ?2, ?3, ?4)",
+            )?;
+            for target in targets {
+                if games.iter().any(|game| game.store_app_id == target.store_app_id) {
+                    stmt.execute(params![
+                        target.store_app_id,
+                        target.namespace,
+                        target.catalog_item_id,
+                        target.artifact_id
+                    ])?;
+                }
+            }
+        }
+        if store == StoreKind::Xbox {
+            if let Some(identities) = xbox_identities {
+                tx.execute("DELETE FROM xbox_package_identities", [])?;
+                let mut unique = std::collections::BTreeMap::<&str, Option<&str>>::new();
+                for identity in identities {
+                    if games.iter().any(|game| game.store_app_id == identity.store_app_id) {
+                        unique.entry(&identity.store_app_id).and_modify(|pfn| {
+                            if pfn.is_some_and(|p| !p.eq_ignore_ascii_case(&identity.package_family_name)) {
+                                *pfn = None;
+                            }
+                        }).or_insert(Some(&identity.package_family_name));
+                    }
+                }
+                let mut stmt = tx.prepare(
+                    "INSERT INTO xbox_package_identities (store_app_id, package_family_name) VALUES (?1, ?2)",
+                )?;
+                for (id, pfn) in unique {
+                    if let Some(pfn) = pfn {
+                        stmt.execute(params![id, pfn])?;
+                    }
+                }
+            } else {
+                tx.execute(
+                    "DELETE FROM xbox_package_identities WHERE store_app_id NOT IN (SELECT store_app_id FROM owned_games WHERE store = 'xbox')",
+                    [],
+                )?;
+            }
+        }
         tx.commit()?;
         Ok(())
     }
 
+    pub fn get_epic_launch_target(&self, app_id: &str) -> Result<Option<EpicLaunchTarget>> {
+        Ok(self.conn.query_row(
+            "SELECT store_app_id, namespace, catalog_item_id, artifact_id
+             FROM epic_launch_targets WHERE store_app_id = ?1",
+            params![app_id],
+            |row| Ok(EpicLaunchTarget {
+                store_app_id: row.get(0)?,
+                namespace: row.get(1)?,
+                catalog_item_id: row.get(2)?,
+                artifact_id: row.get(3)?,
+            }),
+        ).optional()?)
+    }
+
     /// Removes all cached owned titles for `store` (e.g., on account unlink).
     pub fn clear_owned_games(&self, store: StoreKind) -> Result<()> {
+        if store == StoreKind::Epic {
+            self.conn.execute("DELETE FROM epic_launch_targets", [])?;
+        }
+        if store == StoreKind::Xbox {
+            self.conn.execute("DELETE FROM xbox_package_identities", [])?;
+        }
         self.conn.execute(
             "DELETE FROM owned_games WHERE store = ?1",
             params![store_to_str(store)],
         )?;
         Ok(())
+    }
+
+    pub fn get_xbox_package_identity(&self, app_id: &str) -> Result<Option<(String, String)>> {
+        Ok(self.conn.query_row(
+            "SELECT g.title, i.package_family_name FROM owned_games g JOIN xbox_package_identities i ON i.store_app_id = g.store_app_id WHERE g.store = 'xbox' AND g.store_app_id = ?1",
+            params![app_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ).optional()?)
+    }
+
+    pub fn xbox_catalog_product_id(&self, app_id: &str) -> Result<Option<String>> {
+        Ok(self.conn.query_row(
+            "SELECT c.store_app_id FROM game_pass_catalog c LEFT JOIN owned_games g ON g.store = 'xbox' AND g.store_app_id = c.store_app_id WHERE c.store_app_id = ?1 AND (g.store_app_id IS NULL OR g.title = c.title COLLATE NOCASE)",
+            params![app_id],
+            |row| row.get(0),
+        ).optional()?)
     }
 
     /// Lists all cached cloud-owned titles across linked stores.

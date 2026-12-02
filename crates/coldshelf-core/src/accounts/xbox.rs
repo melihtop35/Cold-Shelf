@@ -80,6 +80,18 @@ struct TitleHubAvailability {
     product_id: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct XboxPackageIdentity {
+    pub store_app_id: String,
+    pub package_family_name: String,
+}
+
+#[derive(Debug, Default)]
+pub struct XboxTitleHistory {
+    pub games: Vec<OwnedCloudGame>,
+    pub identities: Vec<XboxPackageIdentity>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct MsaTokenResponse {
     pub access_token: String,
@@ -351,6 +363,13 @@ pub fn fetch_titlehub_games_with_progress(
     session: &XstsSession,
     progress: Option<SyncProgressFn<'_>>,
 ) -> Result<Vec<OwnedCloudGame>> {
+    Ok(fetch_titlehub_history_with_progress(session, progress)?.games)
+}
+
+pub fn fetch_titlehub_history_with_progress(
+    session: &XstsSession,
+    progress: Option<SyncProgressFn<'_>>,
+) -> Result<XboxTitleHistory> {
     let client = build_http_client()?;
     let xuid = resolve_numeric_xuid(session);
     let base_candidates = [
@@ -361,6 +380,7 @@ pub fn fetch_titlehub_games_with_progress(
 
     let mut active_base = base_candidates[0].clone();
     let mut all = Vec::new();
+    let mut identities = Vec::new();
     let mut continuation: Option<String> = None;
     let mut seen_tokens: HashSet<String> = HashSet::new();
 
@@ -442,8 +462,9 @@ pub fn fetch_titlehub_games_with_progress(
                     .map(ToOwned::to_owned)
             });
 
-        let parsed = parse_xbox_games_json(&body)?;
-        all.extend(parsed);
+        let parsed = parse_xbox_history_json(&body)?;
+        all.extend(parsed.games);
+        identities.extend(parsed.identities);
         emit_progress(
             progress,
             StoreKind::Xbox,
@@ -470,7 +491,7 @@ pub fn fetch_titlehub_games_with_progress(
         }
     }
 
-    Ok(all)
+    Ok(XboxTitleHistory { games: all, identities })
 }
 
 /// Parses Microsoft Store Collections API (`collections.mp.microsoft.com/v7.0/beneficiaries/me/products`) JSON,
@@ -811,8 +832,9 @@ pub fn fetch_pc_gamepass_catalog_games(
     Ok(games)
 }
 
-fn map_xbox_rows(rows: Vec<XboxTitleRow>) -> Vec<OwnedCloudGame> {
+fn map_xbox_rows(rows: Vec<XboxTitleRow>) -> XboxTitleHistory {
     let mut by_id: BTreeMap<String, OwnedCloudGame> = BTreeMap::new();
+    let mut identities: BTreeMap<String, Option<String>> = BTreeMap::new();
     for r in rows {
         let keep = r.title_type.as_deref().is_none_or(|t| {
             !matches!(
@@ -826,6 +848,8 @@ fn map_xbox_rows(rows: Vec<XboxTitleRow>) -> Vec<OwnedCloudGame> {
         if !keep || !is_pc {
             continue;
         }
+        let pfn = r.pfn.clone().map(|p| p.trim().to_owned())
+            .filter(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')));
         let product_id = r
             .detail
             .and_then(|d| d.availabilities.into_iter().find_map(|a| a.product_id))
@@ -847,6 +871,13 @@ fn map_xbox_rows(rows: Vec<XboxTitleRow>) -> Vec<OwnedCloudGame> {
         else {
             continue;
         };
+        if let Some(pfn) = pfn {
+            identities.entry(id.clone()).and_modify(|existing| {
+                if existing.as_ref().is_some_and(|value| !value.eq_ignore_ascii_case(&pfn)) {
+                    *existing = None;
+                }
+            }).or_insert(Some(pfn));
+        }
         let title = r
             .name
             .or(r.title)
@@ -869,14 +900,23 @@ fn map_xbox_rows(rows: Vec<XboxTitleRow>) -> Vec<OwnedCloudGame> {
     }
     let mut out: Vec<OwnedCloudGame> = by_id.into_values().collect();
     out.sort_by_key(|g| g.title.to_lowercase());
-    out
+    XboxTitleHistory {
+        games: out,
+        identities: identities.into_iter().filter_map(|(store_app_id, package_family_name)| {
+            package_family_name.map(|package_family_name| XboxPackageIdentity { store_app_id, package_family_name })
+        }).collect(),
+    }
 }
 
 /// Parses Xbox title history (`{"titles": [...]}`) or array JSON captured from TitleHub/Webview.
 pub fn parse_xbox_games_json(raw_json: &str) -> Result<Vec<OwnedCloudGame>> {
+    Ok(parse_xbox_history_json(raw_json)?.games)
+}
+
+pub fn parse_xbox_history_json(raw_json: &str) -> Result<XboxTitleHistory> {
     let trimmed = raw_json.trim();
     if trimmed.is_empty() {
-        return Ok(Vec::new());
+        return Ok(XboxTitleHistory::default());
     }
     let value: serde_json::Value = serde_json::from_str(trimmed)?;
     if value.is_array() {
@@ -885,6 +925,85 @@ pub fn parse_xbox_games_json(raw_json: &str) -> Result<Vec<OwnedCloudGame>> {
     }
     let env: XboxTitlesEnvelope = serde_json::from_value(value)?;
     Ok(map_xbox_rows(env.titles))
+}
+
+fn valid_store_product_id(id: &str) -> bool {
+    id.len() == 12 && id.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+fn xbox_search_ids(body: &str, title: &str) -> Result<Vec<String>> {
+    let json: serde_json::Value = serde_json::from_str(body)?;
+    let groups = json.get("Results").and_then(|v| v.as_array())
+        .ok_or_else(|| ColdShelfError::AccountError("Microsoft catalog search returned an invalid response".into()))?;
+    let mut ids = std::collections::BTreeSet::new();
+    for group in groups {
+        let products = group.get("Products").and_then(|v| v.as_array())
+            .ok_or_else(|| ColdShelfError::AccountError("Microsoft catalog search returned an invalid product group".into()))?;
+        for product in products {
+            if product.get("Title").and_then(|v| v.as_str()).is_some_and(|candidate| candidate.trim().eq_ignore_ascii_case(title.trim())) {
+                let id = product.get("ProductId").and_then(|v| v.as_str()).filter(|id| valid_store_product_id(id))
+                    .ok_or_else(|| ColdShelfError::AccountError("Microsoft catalog returned an invalid product ID".into()))?;
+                ids.insert(id.to_ascii_uppercase());
+            }
+        }
+    }
+    if ids.len() > 50 {
+        return Err(ColdShelfError::AccountError("Microsoft catalog returned too many exact title matches".into()));
+    }
+    Ok(ids.into_iter().collect())
+}
+
+fn xbox_match_catalog_products(body: &str, ids: &[String], title: &str, pfn: &str) -> Result<Vec<String>> {
+    let json: serde_json::Value = serde_json::from_str(body)?;
+    let products = json.get("Products").and_then(|v| v.as_array())
+        .ok_or_else(|| ColdShelfError::AccountError("Microsoft catalog returned invalid product details".into()))?;
+    let mut returned = HashSet::new();
+    let mut matches = HashSet::new();
+    for product in products {
+        let id = product.get("ProductId").and_then(|v| v.as_str()).filter(|id| valid_store_product_id(id))
+            .ok_or_else(|| ColdShelfError::AccountError("Microsoft catalog returned an invalid product ID".into()))?
+            .to_ascii_uppercase();
+        if !ids.contains(&id) || !returned.insert(id.clone()) {
+            return Err(ColdShelfError::AccountError("Microsoft catalog returned unexpected product details".into()));
+        }
+        let product_title = product.get("LocalizedProperties").and_then(|v| v.as_array()).and_then(|v| v.first())
+            .and_then(|v| v.get("ProductTitle")).and_then(|v| v.as_str());
+        let family = product.get("Properties").and_then(|v| v.get("PackageFamilyName")).and_then(|v| v.as_str());
+        let game = product.get("ProductKind").and_then(|v| v.as_str()).is_some_and(|kind| kind.eq_ignore_ascii_case("Game"));
+        if game && product_title.is_some_and(|t| t.trim().eq_ignore_ascii_case(title.trim()))
+            && family.is_some_and(|f| f.trim().eq_ignore_ascii_case(pfn.trim())) {
+            matches.insert(id);
+        }
+    }
+    if returned.len() != ids.len() {
+        return Err(ColdShelfError::AccountError("Microsoft catalog returned incomplete product details".into()));
+    }
+    Ok(matches.into_iter().collect())
+}
+
+/// Resolves only an exact title and package-family match. Missing or ambiguous matches stay unresolved.
+pub fn resolve_store_product_for_package(title: &str, pfn: &str) -> Result<Option<String>> {
+    if title.trim().is_empty() || pfn.trim().is_empty() {
+        return Err(ColdShelfError::AccountError("Xbox title or package family is missing".into()));
+    }
+    let client = build_http_client()?;
+    let search = client.get("https://displaycatalog.mp.microsoft.com/v7.0/productFamilies/autosuggest")
+        .query(&[("market", "US"), ("languages", "en-US"), ("query", title), ("productFamilyNames", "Games")])
+        .send().and_then(|response| response.error_for_status()).and_then(|response| response.text())
+        .map_err(|error| ColdShelfError::Http(error.without_url().to_string()))?;
+    let ids = xbox_search_ids(&search, title)?;
+    if ids.is_empty() {
+        return Ok(None);
+    }
+    let mut matches = Vec::new();
+    for batch in ids.chunks(DISPLAYCATALOG_BATCH_SIZE) {
+        let details = client.get("https://displaycatalog.mp.microsoft.com/v7.0/products")
+            .query(&[("bigIds", batch.join(",")), ("market", "US".into()), ("languages", "en-US".into())])
+            .send().and_then(|response| response.error_for_status()).and_then(|response| response.text())
+            .map_err(|error| ColdShelfError::Http(error.without_url().to_string()))?;
+        matches.extend(xbox_match_catalog_products(&details, batch, title, pfn)?);
+    }
+    Ok(if matches.len() == 1 { matches.pop() } else { None })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1002,6 +1121,47 @@ pub fn reconcile_with_local(cloud_games: Vec<OwnedCloudGame>) -> Vec<OwnedCloudG
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "queries the live Microsoft catalog"]
+    fn xbox_live_package_product_resolution() {
+        let title = std::env::var("COLDSHELF_TEST_XBOX_TITLE").expect("Set COLDSHELF_TEST_XBOX_TITLE");
+        let pfn = std::env::var("COLDSHELF_TEST_XBOX_PFN").expect("Set COLDSHELF_TEST_XBOX_PFN");
+        let expected = std::env::var("COLDSHELF_TEST_XBOX_PRODUCT_ID").expect("Set COLDSHELF_TEST_XBOX_PRODUCT_ID");
+        assert_eq!(resolve_store_product_for_package(&title, &pfn).unwrap(), Some(expected));
+    }
+
+    #[test]
+    fn history_preserves_unambiguous_package_family_for_each_selected_id() {
+        let history = parse_xbox_history_json(r#"{"titles":[
+            {"titleId":"123","name":"Example","devices":["PC"],"pfn":"Studio.Game_pub"},
+            {"titleId":"456","name":"Ambiguous","devices":["PC"],"pfn":"Studio.One_pub"},
+            {"titleId":"456","name":"Ambiguous","devices":["PC"],"pfn":"Studio.Two_pub"},
+            {"titleId":"789","name":"Console","devices":["XboxSeries"],"pfn":"Studio.Console_pub"}
+        ]}"#).unwrap();
+        assert_eq!(history.identities, vec![XboxPackageIdentity {
+            store_app_id: "123".into(), package_family_name: "Studio.Game_pub".into()
+        }]);
+    }
+
+    #[test]
+    fn catalog_matching_requires_exact_title_and_package_and_complete_results() {
+        let ids = xbox_search_ids(r#"{"Results":[{"Products":[
+            {"ProductId":"9AAAA1111BBB","Title":"Example for Windows"},
+            {"ProductId":"9CCCC2222DDD","Title":"Example for Windows"},
+            {"ProductId":"9EEEE3333FFF","Title":"Example for Windows + Launcher"}
+        ]}]}"#, "Example for Windows").unwrap();
+        assert_eq!(ids.len(), 2);
+        let details = r#"{"Products":[
+          {"ProductId":"9AAAA1111BBB","ProductKind":"Game","LocalizedProperties":[{"ProductTitle":"Example for Windows"}],"Properties":{"PackageFamilyName":"Studio.Game_pub"}},
+          {"ProductId":"9CCCC2222DDD","ProductKind":"Game","LocalizedProperties":[{"ProductTitle":"Example for Windows"}],"Properties":{"PackageFamilyName":"Studio.Other_pub"}}
+        ]}"#;
+        assert_eq!(xbox_match_catalog_products(details, &ids, "Example for Windows", "studio.game_PUB").unwrap(), vec!["9AAAA1111BBB"]);
+        assert!(xbox_match_catalog_products(details, &ids, "Example for Windows", "missing_pub").unwrap().is_empty());
+        assert!(xbox_match_catalog_products(r#"{"Products":[]}"#, &ids, "Example for Windows", "Studio.Game_pub").is_err());
+        let ambiguous = details.replace("Studio.Other_pub", "Studio.Game_pub");
+        assert_eq!(xbox_match_catalog_products(&ambiguous, &ids, "Example for Windows", "Studio.Game_pub").unwrap().len(), 2);
+    }
 
     #[test]
     fn parses_xbox_title_history_and_array_payloads() {

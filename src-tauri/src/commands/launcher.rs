@@ -1,0 +1,691 @@
+use coldshelf_core::StoreKind;
+
+#[derive(Debug, PartialEq, Eq)]
+enum Target {
+    Uri(String),
+    Client(StoreKind),
+}
+
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StoreHandoff {
+    Requested,
+    EpicLibrary,
+    XboxApp,
+    XboxProduct,
+    EaClient,
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn ea_launch_uri(xml: &str, selected: &str) -> Result<String, String> {
+    use quick_xml::{events::Event, Reader};
+    let mut reader = Reader::from_str(xml);
+    let mut stack: Vec<String> = Vec::new();
+    let mut ids = Vec::new();
+    let mut groups = 0;
+    loop {
+        match reader.read_event().map_err(|error| format!("Invalid EA game manifest: {error}"))? {
+            Event::Start(ref event) => {
+                let local = event.local_name();
+                let name = local.as_ref();
+                if stack.as_slice() == ["DiPManifest"] && name == "contentIDs" {
+                    groups += 1;
+                }
+                if stack.as_slice() == ["DiPManifest", "contentIDs"] && name == "contentID" {
+                    let value = reader.read_text(event.name())
+                        .map_err(|error| format!("Invalid EA game manifest: {error}"))?;
+                    let id = value.trim();
+                    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':')) {
+                        return Err("Invalid EA content ID in game manifest".into());
+                    }
+                    ids.push(id.to_owned());
+                } else {
+                    stack.push(name.to_owned());
+                }
+            }
+            Event::Empty(ref event) if stack.as_slice() == ["DiPManifest", "contentIDs"] && event.local_name().as_ref() == "contentID" => {
+                return Err("Invalid EA content ID in game manifest".into());
+            }
+            Event::End(_) => { stack.pop(); }
+            Event::Eof if stack.is_empty() => break,
+            Event::Eof => return Err("Invalid EA game manifest: unclosed element".into()),
+            _ => {}
+        }
+    }
+    if groups != 1 || ids.is_empty() || ids[0] != selected {
+        return Err("EA installation does not match the selected game; refresh the library".into());
+    }
+    Ok(format!("origin2://game/launch/?offerIds={}", ids.join(",")))
+}
+
+#[cfg(target_os = "windows")]
+fn ea_installed_target(app_id: &str, path: &std::path::Path) -> Result<String, String> {
+    if !path.is_absolute() || !path.is_dir() {
+        return Err("EA game installation directory is unavailable; refresh the library".into());
+    }
+    let manifests = [path.join("__Installer").join("installerdata.xml"), path.join("installerdata.xml")];
+    let existing: Vec<_> = manifests.iter().filter(|p| p.is_file()).collect();
+    if existing.len() != 1 {
+        return Err("EA game manifest is missing or ambiguous; refresh the library".into());
+    }
+    let xml = std::fs::read_to_string(existing[0]).map_err(|e| format!("Cannot read EA game manifest: {e}"))?;
+    ea_launch_uri(&xml, app_id)
+}
+
+fn xbox_product_uri(id: &str) -> Result<String, String> {
+    if id.len() != 12 || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err("Invalid Xbox Store product ID".into());
+    }
+    Ok(format!("msxbox://game/?productId={id}"))
+}
+
+fn epic_install_uri(target: &coldshelf_core::accounts::epic::EpicLaunchTarget) -> Result<String, String> {
+    let valid = |value: &str| {
+        !value.is_empty()
+            && value.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))
+    };
+    if !valid(&target.namespace) || !valid(&target.catalog_item_id) || !valid(&target.artifact_id) {
+        return Err("Invalid Epic launcher identifiers".to_owned());
+    }
+    Ok(format!(
+        "com.epicgames.launcher://apps/{}%3A{}%3A{}?action=install",
+        target.namespace, target.catalog_item_id, target.artifact_id
+    ))
+}
+
+fn epic_install_target(
+    target: Option<&coldshelf_core::accounts::epic::EpicLaunchTarget>,
+) -> Result<(String, StoreHandoff), String> {
+    match target {
+        Some(target) => Ok((epic_install_uri(target)?, StoreHandoff::Requested)),
+        None => Ok((
+            "com.epicgames.launcher://store/library".to_owned(),
+            StoreHandoff::EpicLibrary,
+        )),
+    }
+}
+
+fn epic_launch_uri(path: &std::path::Path) -> Result<String, String> {
+    if !path.is_absolute() || !path.is_dir() {
+        return Err("Epic game installation directory is unavailable; refresh the library".to_owned());
+    }
+    let path = path.to_str().ok_or("Epic installation path is not valid Unicode")?.replace('\\', "/");
+    let encoded = path.bytes().map(|byte| {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            (byte as char).to_string()
+        } else {
+            format!("%{byte:02X}")
+        }
+    }).collect::<String>();
+    Ok(format!("com.epicgames.launcher://apps/{encoded}?action=launch"))
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn xbox_manifest_ids(xml: &str) -> Result<(String, String), String> {
+    use quick_xml::{events::Event, Reader};
+    let mut reader = Reader::from_str(xml);
+    let mut identity = None;
+    let mut applications = Vec::new();
+    let mut stack: Vec<String> = Vec::new();
+    loop {
+        match reader.read_event().map_err(|e| format!("Invalid Xbox package manifest: {e}"))? {
+            event @ (Event::Start(_) | Event::Empty(_)) => {
+                let element = match &event {
+                    Event::Start(element) | Event::Empty(element) => element,
+                    _ => unreachable!(),
+                };
+                let name = element.local_name();
+                let field = match (stack.as_slice(), name.as_ref()) {
+                    ([package], "Identity") if package == "Package" => Some("Name"),
+                    ([package, parent], "Application") if package == "Package" && parent == "Applications" => Some("Id"),
+                    _ => None,
+                };
+                if let Some(field) = field {
+                    let mut found = false;
+                    for attribute in element.attributes() {
+                        let attribute = attribute.map_err(|e| format!("Invalid Xbox package manifest: {e}"))?;
+                        if attribute.key.as_ref() == field {
+                            found = true;
+                            let value = attribute.normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                                .map_err(|e| format!("Invalid Xbox package manifest: {e}"))?.into_owned();
+                            if field == "Name" {
+                                if identity.replace(value).is_some() {
+                                    return Err("Xbox package identity is ambiguous".into());
+                                }
+                            } else {
+                                applications.push(value);
+                            }
+                        }
+                    }
+                    if !found {
+                        return Err(format!("Xbox package manifest is missing {field}"));
+                    }
+                }
+                if matches!(event, Event::Start(_)) {
+                    stack.push(name.as_ref().to_owned());
+                }
+            }
+            Event::End(_) => { stack.pop(); }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    if applications.len() != 1 {
+        return Err("Xbox package does not have exactly one launchable application".into());
+    }
+    let identity = identity.filter(|s| !s.is_empty()).ok_or("Xbox package identity is missing")?;
+    let application = applications.remove(0);
+    if application.is_empty() || !application.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.')) {
+        return Err("Xbox application ID is invalid".into());
+    }
+    Ok((identity, application))
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn xbox_store_id(xml: &str) -> Result<Option<String>, String> {
+    use quick_xml::{events::Event, Reader};
+    let mut reader = Reader::from_str(xml);
+    let mut store_id = None;
+    loop {
+        match reader.read_event().map_err(|e| format!("Invalid Xbox game configuration: {e}"))? {
+            Event::Start(ref event) if event.local_name().as_ref() == "StoreId" => {
+                let value = reader.read_text(event.name())
+                    .map_err(|e| format!("Invalid Xbox game configuration: {e}"))?.trim().to_owned();
+                if store_id.replace(value).is_some() {
+                    return Err("Xbox Store ID is ambiguous".into());
+                }
+            }
+            Event::Eof => return Ok(store_id),
+            _ => {}
+        }
+    }
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn xbox_matches_selected_game(identity: &str, store_id: Option<&str>, selected: &str) -> bool {
+    identity.eq_ignore_ascii_case(selected)
+        || store_id.is_some_and(|id| id.eq_ignore_ascii_case(selected))
+}
+
+fn target_for_game(store: StoreKind, app_id: &str, installed: bool) -> Result<Target, String> {
+    match store {
+        StoreKind::Steam => {
+            if app_id.is_empty() || !app_id.bytes().all(|b| b.is_ascii_digit()) {
+                return Err("Invalid Steam application ID".to_owned());
+            }
+            let action = if installed { "run" } else { "install" };
+            Ok(Target::Uri(format!("steam://{action}/{app_id}")))
+        }
+        StoreKind::Xbox => Ok(Target::Uri(
+            r"shell:AppsFolder\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App".to_owned(),
+        )),
+        StoreKind::Epic => Err("Epic requests must be resolved from the library".to_owned()),
+        StoreKind::Gog
+        | StoreKind::Amazon
+        | StoreKind::Ea
+        | StoreKind::Ubisoft => Ok(Target::Client(store)),
+        StoreKind::Manual | StoreKind::Playstation => {
+            Err("No PC store client is available for this entry".to_owned())
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn open_game_in_store_cmd(
+    state: tauri::State<'_, crate::state::AppState>,
+    store: StoreKind,
+    app_id: String,
+    installed: bool,
+    install_path: Option<String>,
+) -> Result<StoreHandoff, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let epic_paths = state.settings.lock().map_err(|e| e.to_string())?.epic_paths.clone();
+        let catalog_path = state.catalog_path.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            open_game_in_store(store, &app_id, installed, install_path.as_deref(), &epic_paths, &catalog_path)
+        })
+        .await
+        .map_err(|error| error.to_string())?
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (state, store, app_id, installed, install_path);
+        Err("Opening games in store clients is currently supported only on Windows".to_owned())
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn open_game_in_store(
+    store: StoreKind,
+    app_id: &str,
+    installed: bool,
+    install_path: Option<&str>,
+    epic_paths: &[std::path::PathBuf],
+    catalog_path: &std::path::Path,
+) -> Result<StoreHandoff, String> {
+    let (target, outcome): (std::path::PathBuf, StoreHandoff) = if store == StoreKind::Epic {
+        if installed {
+            use coldshelf_core::stores::{epic::EpicAdapter, StoreAdapter};
+            let games = EpicAdapter.scan_games(epic_paths).map_err(|e| e.to_string())?;
+            let game = games.iter().find(|game| game.store_app_id == app_id)
+                .ok_or("Epic installation not found; refresh the library and try again")?;
+            (epic_launch_uri(&game.install_path)?.into(), StoreHandoff::Requested)
+        } else {
+            let catalog = coldshelf_core::ColdShelfCatalog::open(catalog_path).map_err(|e| e.to_string())?;
+            let target = catalog.get_epic_launch_target(app_id).map_err(|e| e.to_string())?;
+            let (uri, outcome) = epic_install_target(target.as_ref())?;
+            (uri.into(), outcome)
+        }
+    } else if store == StoreKind::Xbox && installed {
+        let path = install_path.ok_or("Xbox installation path is unavailable; refresh the library")?;
+        (windows::xbox_launch_target(app_id, std::path::Path::new(path))?.into(), StoreHandoff::Requested)
+    } else if store == StoreKind::Xbox {
+        let catalog = coldshelf_core::ColdShelfCatalog::open(catalog_path).map_err(|e| e.to_string())?;
+        let product_id = if let Some((title, pfn)) = catalog.get_xbox_package_identity(app_id).map_err(|e| e.to_string())? {
+            coldshelf_core::accounts::xbox::resolve_store_product_for_package(&title, &pfn)
+                .map_err(|e| e.to_string())?
+        } else {
+            catalog.xbox_catalog_product_id(app_id).map_err(|e| e.to_string())?
+        };
+        match product_id {
+            Some(id) => (xbox_product_uri(&id)?.into(), StoreHandoff::XboxProduct),
+            None => {
+                let Target::Uri(uri) = target_for_game(store, app_id, installed)? else {
+                    return Err("Xbox application target is unavailable".into());
+                };
+                (uri.into(), StoreHandoff::XboxApp)
+            }
+        }
+    } else if store == StoreKind::Ea && installed {
+        let path = install_path.ok_or("EA installation path is unavailable; refresh the library")?;
+        (ea_installed_target(app_id, std::path::Path::new(path))?.into(), StoreHandoff::Requested)
+    } else if store == StoreKind::Ea {
+        let target = target_for_game(store, app_id, installed)?;
+        let Target::Client(client) = target else {
+            return Err("EA App target is unavailable".into());
+        };
+        (windows::find_client(client)?, StoreHandoff::EaClient)
+    } else {
+        let target = match target_for_game(store, app_id, installed)? {
+            Target::Uri(uri) => uri.into(),
+            Target::Client(client) => windows::find_client(client)?,
+        };
+        (target, StoreHandoff::Requested)
+    };
+    windows::open(target.as_os_str())?;
+    Ok(outcome)
+}
+
+#[cfg(target_os = "windows")]
+mod windows {
+    use super::*;
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::{Path, PathBuf};
+    use windows_sys::Win32::Storage::Packaging::Appx::PackageFamilyNameFromFullName;
+    use windows_sys::Win32::System::Com::{
+        CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+    };
+    use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SHELLEXECUTEINFOW, SEE_MASK_NOASYNC};
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    use winreg::RegKey;
+
+    pub(super) fn xbox_launch_target(app_id: &str, install_path: &Path) -> Result<String, String> {
+        let manifest_roots = [install_path.to_path_buf(), install_path.join("Content")];
+        let roots: Vec<_> = manifest_roots.into_iter()
+            .filter(|root| root.join("AppxManifest.xml").is_file())
+            .collect();
+        if roots.len() != 1 {
+            return Err("Xbox package manifest is missing or ambiguous; refresh the library".into());
+        }
+        let root = &roots[0];
+        let xml = std::fs::read_to_string(root.join("AppxManifest.xml"))
+            .map_err(|e| format!("Cannot read Xbox package manifest: {e}"))?;
+        let (identity, application) = xbox_manifest_ids(&xml)?;
+        if !xbox_matches_selected_game(&identity, None, app_id) {
+            let config = [root.join("MicrosoftGame.config"), install_path.join("MicrosoftGame.config")]
+                .into_iter().find(|p| p.is_file()).ok_or("Xbox game configuration is unavailable")?;
+            let xml = std::fs::read_to_string(&config)
+                .map_err(|e| format!("Cannot verify Xbox Store ID: {e}"))?;
+            if !xbox_matches_selected_game(&identity, xbox_store_id(&xml)?.as_deref(), app_id) {
+                return Err("Xbox installation does not match the selected game".into());
+            }
+        }
+        let canonical = std::fs::canonicalize(root)
+            .map_err(|e| format!("Cannot resolve Xbox installation path: {e}"))?;
+        let packages = RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey(r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages")
+            .map_err(|e| format!("Cannot read registered Xbox packages: {e}"))?;
+        let mut matches = Vec::new();
+        for name in packages.enum_keys() {
+            let name = name.map_err(|e| format!("Cannot enumerate Xbox packages: {e}"))?;
+            if !name.split('_').next().is_some_and(|part| part.eq_ignore_ascii_case(&identity)) {
+                continue;
+            }
+            let package = packages.open_subkey(&name)
+                .map_err(|e| format!("Cannot read Xbox package registration: {e}"))?;
+            let registered: String = package.get_value("PackageRootFolder")
+                .map_err(|e| format!("Cannot read Xbox package location: {e}"))?;
+            let registered = std::fs::canonicalize(registered)
+                .map_err(|e| format!("Cannot resolve registered Xbox package: {e}"))?;
+            if canonical.to_string_lossy().eq_ignore_ascii_case(&registered.to_string_lossy()) {
+                matches.push(name);
+            }
+        }
+        if matches.len() != 1 {
+            return Err("Xbox package registration is missing or ambiguous".into());
+        }
+        let full: Vec<u16> = OsStr::new(&matches[0]).encode_wide().chain(std::iter::once(0)).collect();
+        let mut len = 0u32;
+        let status = unsafe { PackageFamilyNameFromFullName(full.as_ptr(), &mut len, std::ptr::null_mut()) };
+        if status != 122 || len == 0 {
+            return Err(format!("Cannot resolve Xbox package family (Windows error {status})"));
+        }
+        let mut family = vec![0u16; len as usize];
+        let status = unsafe { PackageFamilyNameFromFullName(full.as_ptr(), &mut len, family.as_mut_ptr()) };
+        if status != 0 {
+            return Err(format!("Cannot resolve Xbox package family (Windows error {status})"));
+        }
+        let family = String::from_utf16(&family[..(len as usize).saturating_sub(1)])
+            .map_err(|e| format!("Invalid Xbox package family: {e}"))?;
+        if family.is_empty() || !family.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.')) {
+            return Err("Xbox package family is invalid".into());
+        }
+        Ok(format!(r"shell:AppsFolder\{family}!{application}"))
+    }
+
+    fn client_info(store: StoreKind) -> (&'static [&'static str], &'static [&'static str]) {
+        match store {
+            StoreKind::Epic => (
+                &["Epic Games Launcher", "Epic Games Launcher Preview"],
+                &[
+                    r"EpicGamesLauncher.exe",
+                    r"Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe",
+                    r"Launcher\Engine\Binaries\Win64\EpicGamesLauncher.exe",
+                ],
+            ),
+            StoreKind::Gog => (&["GOG GALAXY", "GOG Galaxy"], &[r"GalaxyClient.exe"]),
+            StoreKind::Ea => (
+                &["EA app"],
+                &[r"EADesktop.exe", r"EA Desktop\EADesktop.exe"],
+            ),
+            StoreKind::Ubisoft => (&["Ubisoft Connect"], &[r"UbisoftConnect.exe"]),
+            StoreKind::Amazon => (
+                &["Amazon Games"],
+                &[r"Amazon Games.exe", r"AmazonGames.exe"],
+            ),
+            _ => (&[], &[]),
+        }
+    }
+
+    fn executable_in(root: &Path, candidates: &[&str]) -> Option<PathBuf> {
+        candidates
+            .iter()
+            .map(|name| root.join(name))
+            .find(|path| path.is_file())
+    }
+
+    pub(super) fn find_client(store: StoreKind) -> Result<PathBuf, String> {
+        let (names, executables) = client_info(store);
+        for hive in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+            let registry = RegKey::predef(hive);
+            for subkey in [
+                r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+                r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+            ] {
+                if let Ok(uninstall) = registry.open_subkey(subkey) {
+                    for key in uninstall.enum_keys().flatten() {
+                        if let Ok(entry) = uninstall.open_subkey(key) {
+                            let name: String = entry.get_value("DisplayName").unwrap_or_default();
+                            if names
+                                .iter()
+                                .any(|expected| name.eq_ignore_ascii_case(expected))
+                            {
+                                if let Ok(location) =
+                                    entry.get_value::<String, _>("InstallLocation")
+                                {
+                                    let root = Path::new(&location);
+                                    if root.is_absolute() {
+                                        if let Some(path) = executable_in(root, executables) {
+                                            return Ok(path);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let roots: &[(&str, &[&str])] = match store {
+            StoreKind::Epic => &[
+                ("ProgramFiles", &[r"Epic Games", r"Epic Games\Launcher"]),
+                (
+                    "ProgramFiles(x86)",
+                    &[r"Epic Games", r"Epic Games\Launcher"],
+                ),
+                ("LOCALAPPDATA", &[r"Epic Games\Launcher"]),
+            ],
+            StoreKind::Gog => &[
+                ("ProgramFiles(x86)", &[r"GOG Galaxy"]),
+                ("ProgramFiles", &[r"GOG Galaxy"]),
+            ],
+            StoreKind::Ea => &[(
+                "ProgramFiles",
+                &[
+                    r"Electronic Arts\EA Desktop",
+                    r"Electronic Arts\EA Desktop\EA Desktop",
+                ],
+            )],
+            StoreKind::Ubisoft => &[
+                ("ProgramFiles(x86)", &[r"Ubisoft\Ubisoft Game Launcher"]),
+                ("ProgramFiles", &[r"Ubisoft\Ubisoft Game Launcher"]),
+            ],
+            StoreKind::Amazon => &[
+                ("LOCALAPPDATA", &[r"Amazon Games\App"]),
+                ("ProgramFiles", &[r"Amazon Games\App"]),
+            ],
+            _ => &[],
+        };
+        for (variable, directories) in roots {
+            if let Some(base) = std::env::var_os(variable) {
+                for directory in *directories {
+                    if let Some(path) =
+                        executable_in(&PathBuf::from(&base).join(directory), executables)
+                    {
+                        return Ok(path);
+                    }
+                }
+            }
+        }
+        Err(format!(
+            "{} client was not found. Install it or open it manually.",
+            store.display_name()
+        ))
+    }
+
+    pub(super) fn open(target: &OsStr) -> Result<(), String> {
+        let wide: Vec<u16> = target.encode_wide().chain(std::iter::once(0)).collect();
+        if wide[..wide.len() - 1].contains(&0) {
+            return Err("The target contains an invalid null character".to_owned());
+        }
+        let initialized = unsafe {
+            CoInitializeEx(
+                std::ptr::null(),
+                (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32,
+            )
+        };
+        if initialized < 0 {
+            return Err(format!("Windows could not initialize the store handoff (HRESULT 0x{:08X})", initialized as u32));
+        }
+        let open: Vec<u16> = OsStr::new("open").encode_wide().chain(std::iter::once(0)).collect();
+        // The blocking worker has no message loop; wait for the shell handoff before
+        // uninitializing COM so protocol handlers can finish starting.
+        let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+        info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+        info.fMask = SEE_MASK_NOASYNC;
+        info.lpVerb = open.as_ptr();
+        info.lpFile = wide.as_ptr();
+        info.nShow = 1;
+        let result = unsafe { ShellExecuteExW(&mut info) };
+        let error = if result == 0 { Some(std::io::Error::last_os_error()) } else { None };
+        unsafe { CoUninitialize() };
+        if let Some(error) = error {
+            return Err(format!("Windows could not open the store client: {error}"));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ea_launch_requires_matching_explicit_manifest_identifiers() {
+        let manifest = r#"<DiPManifest><contentIDs><contentID>123</contentID><contentID>abc_1</contentID></contentIDs><other><contentID>ignored</contentID></other></DiPManifest>"#;
+        assert_eq!(ea_launch_uri(manifest, "123").unwrap(), "origin2://game/launch/?offerIds=123,abc_1");
+        assert!(ea_launch_uri(manifest, "abc_1").is_err());
+        assert!(ea_launch_uri(r#"<DiPManifest><contentIDs><contentID>123?x=1</contentID></contentIDs></DiPManifest>"#, "123?x=1").is_err());
+        assert!(ea_launch_uri(r#"<DiPManifest><contentIDs><contentID>123</contentID></contentIDs><contentIDs><contentID>456</contentID></contentIDs></DiPManifest>"#, "123").is_err());
+        assert!(ea_launch_uri(r#"<DiPManifest><contentIDs><contentID>123</contentID></contentIDs>"#, "123").is_err());
+        assert!(ea_launch_uri(r#"<DiPManifest><contentIDs><contentID>123</contentID><contentID/></contentIDs></DiPManifest>"#, "123").is_err());
+        assert!(ea_launch_uri(r#"<DiPManifest><contentIDs><contentID>123</contentID><contentID> </contentID></contentIDs></DiPManifest>"#, "123").is_err());
+        assert!(ea_launch_uri(r#"<DiPManifest><contentIDs><contentID>123</contentID></wrong></DiPManifest>"#, "123").is_err());
+    }
+
+    #[test]
+    fn xbox_product_uri_accepts_only_product_ids() {
+        assert_eq!(xbox_product_uri("9AAAA1111BBB").unwrap(), "msxbox://game/?productId=9AAAA1111BBB");
+        assert!(xbox_product_uri("9AAAA1111BB&").is_err());
+        assert!(xbox_product_uri("123").is_err());
+    }
+
+    #[test]
+    fn xbox_manifest_requires_a_single_valid_application_and_matching_identity() {
+        let xml = r#"<Package><Identity Name="Studio.Game"/><Applications><Application Id="Game.App"/></Applications></Package>"#;
+        assert_eq!(xbox_manifest_ids(xml).unwrap(), ("Studio.Game".into(), "Game.App".into()));
+        assert!(xbox_manifest_ids(r#"<Package><Identity Name="Studio.Game"/><Applications><Application Id="A"/><Application Id="B"/></Applications></Package>"#).is_err());
+        assert!(xbox_manifest_ids(r#"<Package><Identity Name="Studio.Game"/><Applications><Application Id="A!other"/></Applications></Package>"#).is_err());
+        assert!(xbox_manifest_ids(r#"<Package><Other><Identity Name="Studio.Game"/></Other><Applications><Application Id="A"/></Applications></Package>"#).is_err());
+        assert!(xbox_manifest_ids(r#"<Package><Identity Name="Studio.Game"/><Other><Application Id="A"/></Other></Package>"#).is_err());
+        assert!(xbox_manifest_ids(r#"<Package><Identity Name="Studio.Game"/><Applications><Application Id="A"/><Application/></Applications></Package>"#).is_err());
+        let config = "<Game><StoreId>9ABC1234DEF5</StoreId></Game>";
+        let store_id = xbox_store_id(config).unwrap();
+        assert!(xbox_matches_selected_game("Studio.Game", store_id.as_deref(), "9abc1234def5"));
+        assert!(xbox_matches_selected_game("Studio.Game", None, "studio.game"));
+        assert!(!xbox_matches_selected_game("Studio.Game", store_id.as_deref(), "9ABC1234DEF6"));
+        assert!(xbox_store_id("<Game><StoreId>a</StoreId><StoreId>b</StoreId></Game>").is_err());
+    }
+
+    #[test]
+    fn epic_installer_requires_safe_explicit_identifiers() {
+        use coldshelf_core::accounts::epic::EpicLaunchTarget;
+        let mut target = EpicLaunchTarget {
+            store_app_id: "app".into(),
+            namespace: "ns".into(),
+            catalog_item_id: "item".into(),
+            artifact_id: "artifact".into(),
+        };
+        assert_eq!(epic_install_uri(&target).unwrap(), "com.epicgames.launcher://apps/ns%3Aitem%3Aartifact?action=install");
+        target.artifact_id = "bad?other=1".into();
+        assert!(epic_install_uri(&target).is_err());
+        assert!(epic_install_target(Some(&target)).is_err());
+    }
+
+    #[test]
+    fn epic_installer_falls_back_to_the_library_only_for_missing_identifiers() {
+        assert_eq!(
+            epic_install_target(None).unwrap(),
+            ("com.epicgames.launcher://store/library".into(), StoreHandoff::EpicLibrary)
+        );
+        let target = coldshelf_core::accounts::epic::EpicLaunchTarget {
+            store_app_id: "app".into(),
+            namespace: "ns".into(),
+            catalog_item_id: "item".into(),
+            artifact_id: "artifact".into(),
+        };
+        assert_eq!(
+            epic_install_target(Some(&target)).unwrap(),
+            ("com.epicgames.launcher://apps/ns%3Aitem%3Aartifact?action=install".into(), StoreHandoff::Requested)
+        );
+    }
+
+    #[test]
+    fn epic_launch_path_is_encoded_and_must_exist() {
+        let path = std::env::current_dir().unwrap();
+        let uri = epic_launch_uri(&path).unwrap();
+        assert!(uri.starts_with("com.epicgames.launcher://apps/"));
+        assert!(uri.contains("%2F"));
+        #[cfg(target_os = "windows")]
+        assert!(uri.contains("%3A%2F"));
+        assert!(uri.ends_with("?action=launch"));
+        assert!(epic_launch_uri(std::path::Path::new("not-an-absolute-path")).is_err());
+    }
+
+    #[test]
+    fn steam_targets_are_validated_and_follow_install_status() {
+        assert_eq!(
+            target_for_game(StoreKind::Steam, "620", true).unwrap(),
+            Target::Uri("steam://run/620".into())
+        );
+        assert_eq!(
+            target_for_game(StoreKind::Steam, "620", false).unwrap(),
+            Target::Uri("steam://install/620".into())
+        );
+        assert!(target_for_game(StoreKind::Steam, "620?x=1", false).is_err());
+        assert!(target_for_game(StoreKind::Steam, "", false).is_err());
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    #[ignore = "opens a real Steam game or installation dialog"]
+    fn steam_real_client_handoff() {
+        let app_id = std::env::var("COLDSHELF_TEST_STEAM_APP_ID")
+            .expect("Set COLDSHELF_TEST_STEAM_APP_ID to the explicitly selected game");
+        let installed = match std::env::var("COLDSHELF_TEST_STEAM_ACTION").as_deref() {
+            Ok("play") => true,
+            Ok("install") => false,
+            _ => panic!("Set COLDSHELF_TEST_STEAM_ACTION to play or install"),
+        };
+        open_game_in_store(
+            StoreKind::Steam,
+            &app_id,
+            installed,
+            None,
+            &[],
+            std::path::Path::new(""),
+        )
+        .expect("Windows rejected the Steam handoff");
+    }
+
+    #[test]
+    fn xbox_does_not_assume_unverified_ids_are_product_ids() {
+        assert_eq!(
+            target_for_game(StoreKind::Xbox, "9ABC1234DEF5", false).unwrap(),
+            Target::Uri(r"shell:AppsFolder\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App".into())
+        );
+        assert_eq!(
+            target_for_game(StoreKind::Xbox, "title-id", true).unwrap(),
+            Target::Uri(r"shell:AppsFolder\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App".into())
+        );
+    }
+
+    #[test]
+    fn other_pc_stores_open_client_and_catalog_only_entries_are_rejected() {
+        for store in [
+            StoreKind::Gog,
+            StoreKind::Amazon,
+            StoreKind::Ea,
+            StoreKind::Ubisoft,
+        ] {
+            assert_eq!(
+                target_for_game(store, "anything", false).unwrap(),
+                Target::Client(store)
+            );
+        }
+        assert!(target_for_game(StoreKind::Manual, "", true).is_err());
+        assert!(target_for_game(StoreKind::Playstation, "", false).is_err());
+    }
+}

@@ -7,6 +7,7 @@ import {
   HardDriveDownload,
   Lock,
   Printer,
+  Play,
   Scissors,
   Sparkles,
   X,
@@ -21,6 +22,7 @@ import {
   mergeGroupMetadata,
   type GroupedGameEntry,
   openPathInOs,
+  openGameInStore,
   type UnifiedGameEntry,
 } from "../types/ipc";
 import { useCachedImageDataUrl } from "../utils/artworkCache";
@@ -29,6 +31,7 @@ import { StoreIcon } from "./StoreIcon";
 
 interface GameDetailModalProps {
   group: GroupedGameEntry;
+  platform?: "windows" | "linux";
   initialCopyKey?: string;
   onClose: () => void;
   onArchiveGame: (game: NonNullable<UnifiedGameEntry["installedGame"]>) => void;
@@ -44,6 +47,7 @@ function makeCopyKey(entry: UnifiedGameEntry): string {
 
 export function GameDetailModal({
   group,
+  platform,
   initialCopyKey,
   onClose,
   onArchiveGame,
@@ -79,6 +83,8 @@ export function GameDetailModal({
   const [logoFailed, setLogoFailed] = useState(false);
   const [detectedLandscape, setDetectedLandscape] = useState(false);
   const [folderError, setFolderError] = useState<string | null>(null);
+  const [openingStore, setOpeningStore] = useState(false);
+  const [storeResult, setStoreResult] = useState<{ key: string; error?: string; notice?: "epicLibrary" | "xboxApp" | "xboxProduct" | "eaClient" } | null>(null);
 
   useEffect(() => {
     setCoverFailed(false);
@@ -126,6 +132,20 @@ export function GameDetailModal({
       await openPathInOs(game.installPath);
     } catch (err) {
       setFolderError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handleOpenStore() {
+    const key = makeCopyKey(game);
+    setStoreResult(null);
+    setOpeningStore(true);
+    try {
+      const result = await openGameInStore(game.store, game.storeAppId, game.status.installed, game.installPath);
+      setStoreResult({ key, notice: result === "requested" ? undefined : result });
+    } catch (error) {
+      setStoreResult({ key, error: error instanceof Error ? error.message : String(error) });
+    } finally {
+      setOpeningStore(false);
     }
   }
 
@@ -432,11 +452,39 @@ export function GameDetailModal({
               {t("common.errorPrefix")}: {folderError}
             </p>
           )}
+          {storeResult?.key === makeCopyKey(game) && (
+            <p role={storeResult.error ? "alert" : "status"} className={storeResult.error ? "text-xs text-rose-400" : "text-xs text-zinc-300"}>
+              {storeResult.error
+                ? `${t("common.errorPrefix")}: ${storeResult.error}`
+                : t(storeResult.notice === "epicLibrary" ? "gameDetail.epicLibraryNotice" : storeResult.notice === "xboxApp" ? "gameDetail.xboxAppNotice" : storeResult.notice === "xboxProduct" ? "gameDetail.xboxProductNotice" : storeResult.notice === "eaClient" ? "gameDetail.eaClientNotice" : "gameDetail.storeHandoffNotice")}
+            </p>
+          )}
         </div>
 
         {/* Footer Action Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] bg-[#090A0D] px-6 py-4">
           <div className="flex flex-wrap items-center gap-2.5">
+            {platform === "windows" && game.store !== "manual" && game.store !== "playstation" && (
+              <button
+                type="button"
+                disabled={openingStore}
+                onClick={() => void handleOpenStore()}
+                className="inline-flex items-center gap-2 rounded-sm bg-sky-500 px-4 py-2 text-xs font-bold uppercase tracking-wider text-zinc-950 hover:bg-sky-400 disabled:opacity-50"
+              >
+                <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                {openingStore
+                  ? t("gameDetail.openingStore")
+                  : game.store === "steam"
+                    ? t(game.status.installed ? "gameDetail.playSteam" : "gameDetail.installSteam")
+                    : game.store === "epic"
+                      ? t(game.status.installed ? "gameDetail.playEpic" : "gameDetail.installEpic")
+                    : game.store === "xbox"
+                      ? t(game.status.installed ? "gameDetail.playXbox" : "gameDetail.openXbox")
+                    : game.store === "ea"
+                      ? t(game.status.installed ? "gameDetail.playEa" : "gameDetail.openEa")
+                      : t("gameDetail.openStoreClient")}
+              </button>
+            )}
             {game.installedGame && isGameArchivable(game) && (
               <button
                 type="button"
