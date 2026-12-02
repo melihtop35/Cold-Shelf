@@ -271,6 +271,15 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
           };
         case "start_vault_archive_job":
           return { jobId: "vault-job-1" };
+        case "inspect_archive_extra_paths_cmd":
+          return ((args.paths as string[]) ?? []).map((p) => ({
+            path: p,
+            fileName: p.split(/[\\/]/).filter(Boolean).pop() ?? p,
+            sizeBytes: 1_024_000,
+            isDir: false,
+            fileCount: 1,
+            category: "manual",
+          }));
         case "recommend_best_fit_cmd":
           return {
             advisor: {
@@ -500,12 +509,14 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
       });
     });
 
+    await user.click(within(drawer).getByRole("button", { name: /Include Extras/i }));
+    await user.click(within(drawer).getByRole("button", { name: /Paste Path/i }));
     const extrasInput = await within(drawer).findByPlaceholderText(
-      /Enter path to PDF manual, map image, or save zip/i,
+      /Enter path to PDF manual, map, folder, or save zip/i,
     );
     await user.type(extrasInput, "C:\\Docs\\manual.pdf");
-    await user.click(within(drawer).getByRole("button", { name: /Add Extra File/i }));
-    expect(within(drawer).getByText("C:\\Docs\\manual.pdf")).toBeInTheDocument();
+    await user.click(within(drawer).getByRole("button", { name: /^Add$/i }));
+    expect(await within(drawer).findByText("manual.pdf")).toBeInTheDocument();
 
     await user.click(within(drawer).getByRole("button", { name: /Change Game/i }));
     expect(

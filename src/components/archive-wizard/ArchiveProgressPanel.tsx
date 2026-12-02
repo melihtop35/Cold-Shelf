@@ -6,7 +6,8 @@ import {
   type PackResult,
   type VaultPackResult,
 } from "../../types/ipc";
-import { localizeJobPhase } from "../../utils/i18nFormat";
+import { formatDuration, localizeJobPhase } from "../../utils/i18nFormat";
+import { MiniProgressBar } from "../MiniProgressBar";
 
 interface ArchiveProgressPanelProps {
   activeJobId: string | null;
@@ -30,9 +31,24 @@ export function ArchiveProgressPanel({
       ? Math.min(100, Math.round((progress.bytesProcessed / progress.totalBytes) * 100))
       : 0;
 
+  const isIndeterminatePhase = Boolean(activeJobId) && (!progress || progress.totalBytes === 0);
+
   return (
     <>
-      {progress && activeJobId && (
+      {isIndeterminatePhase && (
+        <div className="rounded-md border border-white/10 bg-[#111318] p-4 font-mono">
+          <MiniProgressBar
+            label={
+              progress
+                ? t("views.archive.progressPhase", { phase: localizeJobPhase(t, progress.phase) })
+                : t("progress.actions.preparingJob")
+            }
+            detail={progress?.currentFile || null}
+          />
+        </div>
+      )}
+
+      {progress && activeJobId && progress.totalBytes > 0 && (
         <div className="space-y-2 rounded-md border border-white/10 bg-[#111318] p-4 font-mono">
           <div className="flex justify-between text-xs text-zinc-300">
             <span>
@@ -41,14 +57,17 @@ export function ArchiveProgressPanel({
             <span>{pct}%</span>
           </div>
           <div className="h-2 w-full overflow-hidden rounded-sm bg-[#181B22]">
-            <div className="h-full bg-amber-500 transition-all" style={{ width: `${pct}%` }} />
+            <div
+              className="h-full bg-amber-500 transition-[width] duration-200 cold-progress-shimmer"
+              style={{ width: `${pct}%` }}
+            />
           </div>
           <p className="truncate text-xs text-zinc-400">
             {t("views.archive.progressStats", {
               processed: formatBytes(progress.bytesProcessed),
               total: formatBytes(progress.totalBytes),
               speed: formatBytes(progress.bytesPerSec),
-              eta: progress.etaSeconds ?? 0,
+              eta: formatDuration(t, progress.etaSeconds),
             })}{" "}
             · {progress.currentFile}
           </p>

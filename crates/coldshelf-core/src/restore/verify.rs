@@ -165,7 +165,7 @@ impl<'a> MultiVolumeChunkReader<'a> {
 impl Read for MultiVolumeChunkReader<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         if self.cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
-            return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
+            return Err(io::Error::other("cancelled"));
         }
         if buf.is_empty() {
             return Ok(0);

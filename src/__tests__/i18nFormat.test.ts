@@ -7,6 +7,7 @@ import type {
   ShelfRepairReport,
 } from "../types/ipc";
 import {
+  formatDuration,
   formatLocaleDate,
   localizeAccountLabel,
   localizeAuthMode,
@@ -163,5 +164,28 @@ describe("i18nFormat helpers (EN/TR)", () => {
       },
     };
     expect(localizeRestorePostAction(t, restore, "steam")).toContain("Steam bildirimi");
+  });
+
+  it("formats durations dynamically in hours, minutes, and seconds for EN and TR", async () => {
+    await i18n.changeLanguage("tr");
+    const tTr = i18n.t.bind(i18n);
+    expect(formatDuration(tTr, 9747)).toBe("2 sa 42 dk 27 sn");
+    expect(formatDuration(tTr, 11720)).toBe("3 sa 15 dk 20 sn");
+    expect(formatDuration(tTr, 3600)).toBe("1 sa");
+    expect(formatDuration(tTr, 125)).toBe("2 dk 5 sn");
+    expect(formatDuration(tTr, 60)).toBe("1 dk");
+    expect(formatDuration(tTr, 45)).toBe("45 sn");
+    expect(formatDuration(tTr, 0)).toBe("0 sn");
+    expect(formatDuration(tTr, null)).toBe("hesaplanıyor...");
+
+    await i18n.changeLanguage("en");
+    const tEn = i18n.t.bind(i18n);
+    expect(formatDuration(tEn, 9747)).toBe("2h 42m 27s");
+    expect(formatDuration(tEn, 11720)).toBe("3h 15m 20s");
+    expect(formatDuration(tEn, 3600)).toBe("1h");
+    expect(formatDuration(tEn, 125)).toBe("2m 5s");
+    expect(formatDuration(tEn, 45)).toBe("45s");
+    expect(formatDuration(tEn, 0)).toBe("0s");
+    expect(formatDuration(tEn, undefined)).toBe("calculating...");
   });
 });

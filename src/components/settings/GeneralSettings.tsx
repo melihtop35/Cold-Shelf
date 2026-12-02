@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, ExternalLink, RotateCcw } from "lucide-react";
+import { ArrowDown, ArrowUp, ExternalLink, FileText, RotateCcw } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -7,7 +7,9 @@ import { isTauriRuntime } from "../../types/ipc";
 import { UPDATE_CHECK_REQUEST_EVENT, type InstallationKind } from "../../utils/updates";
 import {
   DEFAULT_STORE_PRIORITY_ORDER,
+  getLogFilePath,
   openExternalUrl,
+  revealPathInFolder,
   type AppInfo,
   type StoreKind,
 } from "../../types/ipc";
@@ -293,14 +295,26 @@ export function GeneralSettings({
               {t("updates.check")}
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => void openExternalUrl("https://meganss.com.tr")}
-            className="inline-flex items-center gap-1.5 rounded-sm border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-300 transition-colors hover:bg-amber-500 hover:text-zinc-950"
-          >
-            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-            {t("views.settings.aboutVisitWebsite")}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void openExternalUrl("https://meganss.com.tr")}
+              className="inline-flex items-center gap-1.5 rounded-sm border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-300 transition-colors hover:bg-amber-500 hover:text-zinc-950"
+            >
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              {t("views.settings.aboutVisitWebsite")}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void getLogFilePath().then((p) => revealPathInFolder(p));
+              }}
+              className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-amber-400 hover:text-white"
+            >
+              <FileText className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+              {t("views.settings.openLogButton")}
+            </button>
+          </div>
         </div>
       </section>
     </div>

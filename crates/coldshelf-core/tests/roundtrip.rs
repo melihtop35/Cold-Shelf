@@ -106,8 +106,8 @@ fn adaptive_level_is_recorded_and_incompressible_data_roundtrips() {
         None,
         None,
     ).unwrap();
-    assert_eq!(packed.manifest.archive.compression_level, 1);
-    assert_eq!(inspect_volume(&packed.output_paths[0]).unwrap().archive.compression_level, 1);
+    assert_eq!(packed.manifest.archive.compression_level, -3);
+    assert_eq!(inspect_volume(&packed.output_paths[0]).unwrap().archive.compression_level, -3);
     let destination = tmp.path().join("restored");
     restore_archive(
         &RestoreJobOptions {

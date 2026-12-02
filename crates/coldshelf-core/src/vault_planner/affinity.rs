@@ -2,7 +2,7 @@
 
 use super::SizedGameCandidate;
 use crate::advisor::{advise_media, MIN_OVERHEAD_MARGIN_BYTES};
-use crate::model::{GameEntry, GameRichMetadata};
+use crate::model::{GameEntry, GameRichMetadata, ProgressReporter};
 use std::collections::{BTreeMap, HashMap};
 
 /// Purely generic release/edition words stripped when inferring title series prefixes.
@@ -174,20 +174,72 @@ pub(crate) fn affinity_match(
     None
 }
 
+/// Computes the Reed-Solomon `GF(2^8)` parity storage overhead in bytes for a given
+/// compressed payload size and requested redundancy percentage (matching `parity/mod.rs`).
+pub fn parity_overhead_bytes(compressed_bytes: u64, parity_redundancy_pct: Option<u8>) -> u64 {
+    let Some(pct) = parity_redundancy_pct.filter(|&p| p > 0) else {
+        return 0;
+    };
+    if compressed_bytes == 0 {
+        return 0;
+    }
+    let k = 16u64;
+    let clamped = pct.clamp(5, 100) as usize;
+    let m = ((16 * clamped).div_ceil(100)).clamp(2, 64) as u64;
+    compressed_bytes.saturating_mul(m).div_ceil(k)
+}
+
 /// Computes calibrated compressed + overhead budget estimates and metadata tags for candidate games.
 pub fn prepare_sized_candidates(
     games: &[GameEntry],
     metadata_map: &HashMap<String, GameRichMetadata>,
     compression_level: i32,
 ) -> Vec<SizedGameCandidate> {
+    prepare_sized_candidates_with_parity(games, metadata_map, compression_level, None)
+}
+
+/// Computes calibrated compressed + optional Reed-Solomon parity + overhead budget estimates
+/// and metadata tags for candidate games.
+pub fn prepare_sized_candidates_with_parity(
+    games: &[GameEntry],
+    metadata_map: &HashMap<String, GameRichMetadata>,
+    compression_level: i32,
+    parity_redundancy_pct: Option<u8>,
+) -> Vec<SizedGameCandidate> {
+    prepare_sized_candidates_with_progress(
+        games,
+        metadata_map,
+        compression_level,
+        parity_redundancy_pct,
+        None,
+    )
+}
+
+/// Computes calibrated compressed + optional Reed-Solomon parity + overhead budget estimates
+/// with optional live progress reporting.
+pub fn prepare_sized_candidates_with_progress(
+    games: &[GameEntry],
+    metadata_map: &HashMap<String, GameRichMetadata>,
+    compression_level: i32,
+    parity_redundancy_pct: Option<u8>,
+    progress: Option<&dyn ProgressReporter>,
+) -> Vec<SizedGameCandidate> {
+    let total = games.len() as u64;
     games
         .iter()
-        .map(|game| {
+        .enumerate()
+        .map(|(idx, game)| {
+            if let Some(cb) = progress {
+                cb.on_progress("sizing_games", idx as u64, total, &game.title);
+            }
             let estimated_compressed_bytes = advise_media(&game.install_path, compression_level)
                 .map(|rep| rep.estimated_compressed_bytes)
                 .unwrap_or_else(|_| ((game.size_bytes as f64) * 0.85).ceil().max(1.0) as u64);
-            let margin = (estimated_compressed_bytes / 50).max(MIN_OVERHEAD_MARGIN_BYTES);
-            let required_bytes_with_margin = estimated_compressed_bytes.saturating_add(margin);
+            let parity_bytes =
+                parity_overhead_bytes(estimated_compressed_bytes, parity_redundancy_pct);
+            let total_with_parity = estimated_compressed_bytes.saturating_add(parity_bytes);
+            let margin = (total_with_parity / 50).max(MIN_OVERHEAD_MARGIN_BYTES);
+            let required_bytes_with_margin = total_with_parity.saturating_add(margin);
 
             let key = game_key(game);
             let meta = metadata_map.get(&key);
@@ -209,7 +261,7 @@ pub fn prepare_sized_candidates(
                 .unwrap_or_default();
             let genres = meta.map(|m| m.genres.clone()).unwrap_or_default();
 
-            SizedGameCandidate {
+            let cand = SizedGameCandidate {
                 game: game.clone(),
                 estimated_compressed_bytes,
                 required_bytes_with_margin,
@@ -218,7 +270,11 @@ pub fn prepare_sized_candidates(
                 developers,
                 publishers,
                 genres,
+            };
+            if let Some(cb) = progress {
+                cb.on_progress("sizing_games", (idx + 1) as u64, total, &game.title);
             }
+            cand
         })
         .collect()
 }

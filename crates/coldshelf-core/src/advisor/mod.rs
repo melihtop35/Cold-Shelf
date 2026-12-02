@@ -3,7 +3,7 @@
 //! and Best-Fit connected removable drive selection.
 
 use crate::error::{ColdShelfError, Result};
-use crate::model::MediaPreset;
+use crate::model::{MediaPreset, ProgressReporter};
 use crate::storage::{ClassifiedStorageVolume, StorageEligibility};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -81,7 +81,8 @@ pub(crate) fn extension_weight(path: &Path) -> f64 {
     match ext.to_ascii_lowercase().as_str() {
         "zip" | "7z" | "rar" | "gz" | "zst" | "xz" | "bz2" | "mp4" | "mkv" | "webm"
         | "ogg" | "mp3" | "opus" | "flac" | "png" | "jpg" | "jpeg" | "webp" | "bik"
-        | "bk2" | "wem" | "pck" => 0.99,
+        | "bk2" | "wem" | "pck" | "cak" | "cas" | "rpf" | "forge" | "bnk" | "bank"
+        | "fsb" | "cpk" | "usm" | "bik2" | "m4a" | "aac" | "avif" | "heic" => 0.99,
         "pak" | "vpk" | "upk" | "bundle" | "assets" | "bsa" | "ba2" | "bin" | "dat"
         | "unity3d" | "ress" | "resource" => 0.82,
         "exe" | "dll" | "so" | "json" | "xml" | "toml" | "ini" | "cfg" | "txt" | "csv"
@@ -138,6 +139,15 @@ fn sample_file_ratio(path: &Path, len: u64, scratch: &mut Vec<u8>) -> Option<(us
 /// for compressible data, capped at a realistic tar+Zstd frame ceiling for incompressible data)
 /// and recommends optimal optical and removable flash/HDD targets.
 pub fn advise_media(game_dir: &Path, compression_level: i32) -> Result<MediaAdvisorReport> {
+    advise_media_with_progress(game_dir, compression_level, None)
+}
+
+/// Analyzes `game_dir` with optional progress reporting.
+pub fn advise_media_with_progress(
+    game_dir: &Path,
+    compression_level: i32,
+    progress: Option<&dyn ProgressReporter>,
+) -> Result<MediaAdvisorReport> {
     if !game_dir.is_dir() {
         return Err(ColdShelfError::InvalidPath(format!(
             "game directory does not exist: {}",
@@ -149,6 +159,10 @@ pub fn advise_media(game_dir: &Path, compression_level: i32) -> Result<MediaAdvi
     let mut original_bytes = 0u64;
     let mut total_file_count = 0u64;
 
+    if let Some(cb) = progress {
+        cb.on_progress("scanning_files", 0, 0, "");
+    }
+
     for entry in WalkDir::new(game_dir).follow_links(false) {
         let entry = entry?;
         if entry.file_type().is_file() {
@@ -157,6 +171,11 @@ pub fn advise_media(game_dir: &Path, compression_level: i32) -> Result<MediaAdvi
             original_bytes = original_bytes.saturating_add(len);
             if len > 0 {
                 files.push((entry.into_path(), len));
+            }
+            if let Some(cb) = progress {
+                if total_file_count % 256 == 0 {
+                    cb.on_progress("scanning_files", total_file_count, 0, "");
+                }
             }
         }
     }
@@ -200,12 +219,25 @@ pub fn advise_media(game_dir: &Path, compression_level: i32) -> Result<MediaAdvi
     let mut weighted_sampled_comp = 0.0f64;
     let mut sampled_set = HashSet::new();
     let mut scratch = Vec::with_capacity(SLICE_BYTES * 3);
+    let sample_total = selected_indices.len() as u64;
 
-    for idx in selected_indices {
+    for (sample_idx, idx) in selected_indices.into_iter().enumerate() {
         if total_read >= MAX_TOTAL_SAMPLE_READ_BYTES {
             break;
         }
         let (ref path, len) = files[idx];
+        if let Some(cb) = progress {
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("");
+            cb.on_progress(
+                "sampling_compression",
+                (sample_idx + 1) as u64,
+                sample_total,
+                name,
+            );
+        }
         if let Some((read_bytes, ratio)) = sample_file_ratio(path, len, &mut scratch) {
             total_read += read_bytes;
             weighted_sampled_orig += len as f64;

@@ -38,3 +38,21 @@ dejavu = "2.37"
 qrcode = { version = "0.15", default-features = false }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 sha2 = "0.10"
+
+[profile.dev.package.blake3]
+opt-level = 3
+
+[profile.dev.package.zstd-sys]
+opt-level = 3
+
+[profile.dev.package.zstd-safe]
+opt-level = 3
+
+[profile.dev.package.zstd]
+opt-level = 3
+
+[profile.dev.package.tar]
+opt-level = 3
+
+[profile.dev.package.rayon]
+opt-level = 3

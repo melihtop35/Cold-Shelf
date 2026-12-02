@@ -16,6 +16,7 @@ pub mod artwork_io;
 pub mod matcher;
 pub mod pipeline;
 pub mod providers;
+pub mod query_filter;
 pub mod steam_local;
 pub mod types;
 
@@ -32,9 +33,13 @@ pub use artwork_io::{
 pub use matcher::{score_candidate, MIN_MATCH_CONFIDENCE};
 pub use pipeline::{
     apply_metadata_candidate, fetch_game_artwork, filter_search_candidates,
-    harvest_game_media_gallery, harvest_game_media_gallery_for_kind, is_metadata_complete, is_metadata_complete_on_disk,
+    filter_search_candidates_with_filters, harvest_game_media_gallery,
+    harvest_game_media_gallery_for_kind, is_metadata_complete, is_metadata_complete_on_disk,
     metadata_missing_fields_count, rank_candidates_for_gaps, resolve_game_metadata,
     search_metadata_candidates,
+};
+pub use query_filter::{
+    parse_search_query, ParsedSearchQuery, ProviderMask, SearchQueryFilters, YearCondition,
 };
 pub use providers::{
     has_steamgriddb_api_key, parse_epic_graphql_json, parse_gog_catalog_candidates,

@@ -34,6 +34,7 @@ import {
   type ScenePrimitive,
   type ShelfHealthReport,
   type ShelfRepairReport,
+  type StagedExtraItemDto,
   type StlExportRequest,
   type StlExportResult,
   type StorageDeviceDto,
@@ -474,6 +475,62 @@ export const mockIpc = {
 
   startArchiveJob(): JobStartedDto {
     return { jobId: "preview-archive-job" };
+  },
+
+  pickArchiveOutputDir(initialDir?: string | null): string | null {
+    return initialDir ?? "F:\\ColdShelf\\preview-archive";
+  },
+
+  pickArchiveExtraFiles(): StagedExtraItemDto[] {
+    return [
+      {
+        path: "C:\\Games\\Extras\\manual.pdf",
+        fileName: "manual.pdf",
+        sizeBytes: 12_500_000,
+        isDir: false,
+        fileCount: 1,
+        category: "manual",
+      },
+    ];
+  },
+
+  pickArchiveExtraFolder(): StagedExtraItemDto | null {
+    return {
+      path: "C:\\Games\\Saves\\Profile01",
+      fileName: "Profile01",
+      sizeBytes: 45_000_000,
+      isDir: true,
+      fileCount: 14,
+      category: "folder",
+    };
+  },
+
+  inspectArchiveExtraPaths(paths: string[]): StagedExtraItemDto[] {
+    return paths.map((p) => {
+      const normalized = p.trim();
+      const parts = normalized.split(/[\\/]/).filter(Boolean);
+      const fileName = parts[parts.length - 1] ?? normalized;
+      const lower = fileName.toLowerCase();
+      const category = lower.endsWith(".pdf")
+        ? "manual"
+        : /\.(png|jpe?g|webp|gif)$/.test(lower)
+          ? "image"
+          : /\.(zip|7z|rar|sav)$/.test(lower)
+            ? "save"
+            : /\.(mp3|flac|ogg|wav|mp4|mkv)$/.test(lower)
+              ? "audio_video"
+              : /\.(txt|md|json|ini|cfg)$/.test(lower)
+                ? "note"
+                : "other";
+      return {
+        path: normalized,
+        fileName,
+        sizeBytes: 2_048_000,
+        isDir: false,
+        fileCount: 1,
+        category,
+      };
+    });
   },
 
   startRestoreJob(): JobStartedDto {

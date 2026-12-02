@@ -1,10 +1,12 @@
 import { Archive, ArrowLeft, Layers } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useTaskProgress } from "../../hooks/useTaskProgress";
 import {
   cancelJob,
   IPC_EVENTS,
   isStoreArchivable,
+  pickArchiveOutputDir,
   planVaultBundles,
   recommendBestFit,
   startArchiveJob,
@@ -17,11 +19,18 @@ import {
   type JobProgressEvent,
   type MediaPreset,
   type PackResult,
+  type StagedExtraItemDto,
   type VaultBundlePlan,
   type VaultPackResult,
 } from "../../types/ipc";
 import { localizeBundleScenario } from "../../utils/i18nFormat";
 import { ArchiveProgressPanel } from "./ArchiveProgressPanel";
+import {
+  computeEffectiveArchiveSizing,
+  estimateParityBytes,
+  evaluateSmartParityDefault,
+  type SmartParityReason,
+} from "./archiveSizing";
 import { DriveAndIsoSelector } from "./DriveAndIsoSelector";
 import {
   gameKeyStr,
@@ -49,8 +58,11 @@ export function ArchiveWizard({
   const [customMb, setCustomMb] = useState(4400);
   const compressionLevel = 6;
   const [enableParity, setEnableParity] = useState(false);
-  const [parityPct, setParityPct] = useState(15);
-  const [extraFiles, setExtraFiles] = useState<string[]>([]);
+  const [parityPct, setParityPct] = useState(10);
+  const [parityTouchedByUser, setParityTouchedByUser] = useState(false);
+  const [parityAutoReason, setParityAutoReason] = useState<SmartParityReason | null>(null);
+  const [stagedExtras, setStagedExtras] = useState<StagedExtraItemDto[]>([]);
+  const [showAdvancedOptical, setShowAdvancedOptical] = useState(false);
   const [bestFit, setBestFit] = useState<BestFitRecommendation | null>(null);
   const [advising, setAdvising] = useState(false);
 
@@ -68,9 +80,15 @@ export function ArchiveWizard({
   const [companionPlan, setCompanionPlan] = useState<VaultBundlePlan | null>(null);
   const [vaultPlan, setVaultPlan] = useState<VaultBundlePlan | null>(null);
   const [planningBundles, setPlanningBundles] = useState(false);
+  const [planningCompanion, setPlanningCompanion] = useState(false);
   const [selectedVaultKeys, setSelectedVaultKeys] = useState<string[]>([]);
+  const initializedVaultDriveRef = useRef<string | null>(null);
+
+  const advisingProgress = useTaskProgress("advise_media", advising);
+  const vaultProgress = useTaskProgress("plan_vault", planningBundles || planningCompanion);
 
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
   const [progress, setProgress] = useState<JobProgressEvent | null>(null);
   const [singleResult, setSingleResult] = useState<PackResult | null>(null);
   const [vaultResult, setVaultResult] = useState<VaultPackResult | null>(null);
@@ -82,11 +100,27 @@ export function ArchiveWizard({
     }
   }, [eligibleDevices, vaultDriveMount]);
 
+  const extrasTotalBytes = useMemo(
+    () => stagedExtras.reduce((acc, item) => acc + item.sizeBytes, 0),
+    [stagedExtras],
+  );
+
+  const effectiveSizing = useMemo(() => {
+    if (!bestFit) return null;
+    return computeEffectiveArchiveSizing(bestFit, extrasTotalBytes, enableParity, parityPct);
+  }, [bestFit, extrasTotalBytes, enableParity, parityPct]);
+
   useEffect(() => {
     setBestFit(null);
     setCompanionPlan(null);
     setSingleResult(null);
     setError(null);
+    setParityTouchedByUser(false);
+    setParityAutoReason(null);
+    setStagedExtras([]);
+    setEmitIso(false);
+    setPreset("single_drive");
+    setShowAdvancedOptical(false);
     if (!selectedGame) return;
     if (!selectedGame.installPath) {
       setError(t("views.archive.missingInstallPathError"));
@@ -99,15 +133,20 @@ export function ArchiveWizard({
       .then((rec) => {
         if (cancelled) return;
         setBestFit(rec);
+        const decision = evaluateSmartParityDefault(rec, 0, 10);
+        setEnableParity(decision.autoEnable);
+        setParityAutoReason(decision.reason);
         const recMount = rec.recommendedMountPath;
-        if (recMount && !emitIso) {
+        if (recMount) {
           setOutputDir(joinArchiveSubdir(recMount, selectedGame.title));
           setVaultDriveMount(recMount);
-          void planVaultBundles(recMount, gameKeyStr(selectedGame), compressionLevel)
-            .then((bp) => {
-              if (!cancelled) setCompanionPlan(bp);
-            })
-            .catch(() => {});
+        } else {
+          const firstEligible = rec.candidates.find(
+            (c) => c.volume.eligibility === "eligible_removable",
+          );
+          if (firstEligible) {
+            setOutputDir(joinArchiveSubdir(firstEligible.volume.mountPath, selectedGame.title));
+          }
         }
       })
       .catch((err) => {
@@ -122,17 +161,57 @@ export function ArchiveWizard({
     return () => {
       cancelled = true;
     };
-  }, [selectedGame, compressionLevel, emitIso, t]);
+  }, [selectedGame, compressionLevel, t]);
+
+  useEffect(() => {
+    if (!bestFit || parityTouchedByUser) return;
+    const decision = evaluateSmartParityDefault(bestFit, extrasTotalBytes, 10);
+    setEnableParity(decision.autoEnable);
+    setParityAutoReason(decision.reason);
+  }, [bestFit, extrasTotalBytes, parityTouchedByUser]);
+
+  useEffect(() => {
+    const recMount = effectiveSizing?.recommendedMountPath;
+    if (!selectedGame || !recMount) {
+      setCompanionPlan(null);
+      setPlanningCompanion(false);
+      return;
+    }
+    let cancelled = false;
+    setPlanningCompanion(true);
+    void planVaultBundles(
+      recMount,
+      gameKeyStr(selectedGame),
+      compressionLevel,
+      enableParity ? parityPct : null,
+    )
+      .then((bp) => {
+        if (!cancelled) setCompanionPlan(bp);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setPlanningCompanion(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedGame, effectiveSizing?.recommendedMountPath, compressionLevel, enableParity, parityPct]);
 
   useEffect(() => {
     if (wizardMode !== "vault" || !vaultDriveMount) return;
     let cancelled = false;
     setPlanningBundles(true);
-    void planVaultBundles(vaultDriveMount, null, compressionLevel)
+    void planVaultBundles(
+      vaultDriveMount,
+      null,
+      compressionLevel,
+      enableParity ? parityPct : null,
+    )
       .then((bp) => {
         if (cancelled) return;
         setVaultPlan(bp);
-        if (bp.scenarios.length > 0 && selectedVaultKeys.length === 0) {
+        if (bp.scenarios.length > 0 && initializedVaultDriveRef.current !== vaultDriveMount) {
+          initializedVaultDriveRef.current = vaultDriveMount;
           const top = bp.scenarios[0];
           const localized = localizeBundleScenario(t, top, bp.targetLabel);
           setSelectedVaultKeys(top.games.map((g) => gameKeyStr(g.game)));
@@ -147,7 +226,7 @@ export function ArchiveWizard({
     return () => {
       cancelled = true;
     };
-  }, [wizardMode, vaultDriveMount, compressionLevel, selectedVaultKeys.length, t]);
+  }, [wizardMode, vaultDriveMount, compressionLevel, enableParity, parityPct, t]);
 
   useEffect(() => {
     if (!activeJobId) return;
@@ -177,6 +256,7 @@ export function ArchiveWizard({
           } else {
             setVaultResult(ev.result);
           }
+          setCancelling(false);
           setActiveJobId(null);
           onArchivedSuccess();
         }
@@ -185,6 +265,7 @@ export function ArchiveWizard({
     void register<JobErrorPayload>(IPC_EVENTS.JOB_ERROR, (ev) => {
       if (ev.jobId === activeJobId) {
         setError(ev.error);
+        setCancelling(false);
         setActiveJobId(null);
       }
     });
@@ -235,23 +316,90 @@ export function ArchiveWizard({
     );
   }
 
+  function handleChangeOutputMode(isIso: boolean) {
+    setEmitIso(isIso);
+    if (!isIso) {
+      setPreset("single_drive");
+      return;
+    }
+    if (preset === "single_drive") {
+      const bestOptical = effectiveSizing?.recommendations.find(
+        (r) => r.isOptical && !r.disabled,
+      );
+      setPreset(bestOptical?.preset ?? "bd50");
+    }
+  }
+
+  async function handleBrowseOutputDir() {
+    const picked = await pickArchiveOutputDir(outputDir.trim() || null);
+    if (picked) {
+      setOutputDir(picked);
+    }
+  }
+
+  function handleToggleParity(enabled: boolean) {
+    setParityTouchedByUser(true);
+    setEnableParity(enabled);
+  }
+
+  function handleAddExtras(items: StagedExtraItemDto[]) {
+    setStagedExtras((prev) => {
+      const existing = new Set(prev.map((item) => item.path));
+      const next = [...prev];
+      for (const item of items) {
+        if (!existing.has(item.path)) {
+          existing.add(item.path);
+          next.push(item);
+        }
+      }
+      return next;
+    });
+  }
+
+  function handleRemoveExtra(path: string) {
+    setStagedExtras((prev) => prev.filter((item) => item.path !== path));
+  }
+
+  function handleClearExtras() {
+    setStagedExtras([]);
+  }
+
   async function handleStartSingle(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedGame || !isStoreArchivable(selectedGame.store)) return;
+    const normalizedOut = outputDir.trim().toLowerCase();
+    const selectedCand =
+      !emitIso && normalizedOut && effectiveSizing
+        ? effectiveSizing.candidates.find((c) =>
+            normalizedOut.startsWith(c.volume.mountPath.toLowerCase()),
+          )
+        : undefined;
+    if (
+      !emitIso &&
+      selectedCand &&
+      selectedCand.volume.eligibility === "eligible_removable" &&
+      !selectedCand.fitsSingleMedium
+    ) {
+      return;
+    }
     setError(null);
     setSingleResult(null);
     setVaultResult(null);
     setProgress(null);
+    setCancelling(false);
+    const effectivePreset = emitIso ? (preset === "single_drive" ? "dvd5" : preset) : "single_drive";
     try {
       const started = await startArchiveJob({
         game: selectedGame,
         outputDir: outputDir.trim(),
-        mediaPreset: preset,
-        customVolumeBytes: preset === "custom" ? customMb * 1024 * 1024 : undefined,
+        mediaPreset: effectivePreset,
+        customVolumeBytes:
+          emitIso && effectivePreset === "custom" ? customMb * 1024 * 1024 : undefined,
         compressionLevel,
         emitIso,
         parityRedundancyPct: enableParity ? parityPct : undefined,
-        extraFiles: extraFiles.length > 0 ? extraFiles : undefined,
+        extraFiles:
+          stagedExtras.length > 0 ? stagedExtras.map((item) => item.path) : undefined,
       });
       setActiveJobId(started.jobId);
     } catch (err) {
@@ -262,11 +410,15 @@ export function ArchiveWizard({
   async function handleStartVault(e: React.FormEvent) {
     e.preventDefault();
     const chosenGames = archivableGames.filter((g) => selectedVaultKeys.includes(gameKeyStr(g)));
-    if (chosenGames.length === 0 || !vaultDriveMount) return;
+    const isVaultOverflow = Boolean(
+      activeVaultDrive && selectedVaultEstBytes > activeVaultDrive.freeBytes,
+    );
+    if (chosenGames.length === 0 || !vaultDriveMount || isVaultOverflow) return;
     setError(null);
     setSingleResult(null);
     setVaultResult(null);
     setProgress(null);
+    setCancelling(false);
     try {
       const started = await startVaultArchiveJob({
         vaultRoot: joinVaultRoot(vaultDriveMount, vaultLabel),
@@ -279,6 +431,11 @@ export function ArchiveWizard({
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
+  }
+
+  function handleCancelJob(id: string) {
+    setCancelling(true);
+    void cancelJob(id);
   }
 
   const companionScenarios = useMemo(
@@ -310,10 +467,13 @@ export function ArchiveWizard({
   }, [vaultPlan, companionPlan]);
 
   const activeVaultDrive = eligibleDevices.find((d) => d.mountPath === vaultDriveMount);
-  const selectedVaultEstBytes = selectedVaultGames.reduce(
-    (acc, g) => acc + (estMap.get(gameKeyStr(g)) ?? Math.round(g.sizeBytes * 0.85)),
-    0,
-  );
+  const selectedVaultEstBytes = selectedVaultGames.reduce((acc, g) => {
+    const mapped = estMap.get(gameKeyStr(g));
+    if (mapped !== undefined) return acc + mapped;
+    const baseEst = Math.round(g.sizeBytes * 0.85);
+    const parityEst = enableParity ? estimateParityBytes(baseEst, parityPct) : 0;
+    return acc + baseEst + parityEst;
+  }, 0);
   const vaultUtilPct =
     activeVaultDrive && activeVaultDrive.freeBytes > 0
       ? Math.min(
@@ -368,12 +528,14 @@ export function ArchiveWizard({
           eligibleDevices={eligibleDevices}
           vaultDriveMount={vaultDriveMount}
           onChangeVaultDriveMount={(mount) => {
+            initializedVaultDriveRef.current = null;
             setVaultDriveMount(mount);
             setSelectedVaultKeys([]);
           }}
           vaultLabel={vaultLabel}
           onChangeVaultLabel={setVaultLabel}
           planningBundles={planningBundles}
+          planningProgress={vaultProgress}
           vaultPlan={vaultPlan}
           selectedVaultKeys={selectedVaultKeys}
           onToggleVaultKey={toggleVaultKey}
@@ -383,9 +545,14 @@ export function ArchiveWizard({
           selectedVaultEstBytes={selectedVaultEstBytes}
           vaultUtilPct={vaultUtilPct}
           selectedVaultGamesCount={selectedVaultGames.length}
+          enableParity={enableParity}
+          onToggleParity={handleToggleParity}
+          parityPct={parityPct}
+          setParityPct={setParityPct}
           activeJobId={activeJobId}
+          cancelling={cancelling}
           onStartVault={handleStartVault}
-          onCancelJob={(id) => void cancelJob(id)}
+          onCancelJob={handleCancelJob}
         />
       ) : (
         <DriveAndIsoSelector
@@ -393,33 +560,39 @@ export function ArchiveWizard({
           selectedGame={selectedGame}
           onSelectGame={onSelectGame}
           advising={advising}
+          advisingProgress={advisingProgress}
           onRunAdvisor={() => void handleRunAdvisor()}
           bestFit={bestFit}
+          effectiveSizing={effectiveSizing}
           emitIso={emitIso}
-          setEmitIso={setEmitIso}
+          onChangeOutputMode={handleChangeOutputMode}
           preset={preset}
           setPreset={setPreset}
           customMb={customMb}
           setCustomMb={setCustomMb}
           outputDir={outputDir}
           setOutputDir={setOutputDir}
+          onBrowseOutputDir={handleBrowseOutputDir}
           enableParity={enableParity}
-          setEnableParity={setEnableParity}
+          onToggleParity={handleToggleParity}
           parityPct={parityPct}
           setParityPct={setParityPct}
-          extraFiles={extraFiles}
-          onAddExtra={(file) =>
-            setExtraFiles((prev) => (prev.includes(file) ? prev : [...prev, file]))
-          }
-          onRemoveExtra={(file) =>
-            setExtraFiles((prev) => prev.filter((f) => f !== file))
-          }
+          parityAutoReason={parityAutoReason}
+          stagedExtras={stagedExtras}
+          onAddExtras={handleAddExtras}
+          onRemoveExtra={handleRemoveExtra}
+          onClearExtras={handleClearExtras}
+          showAdvancedOptical={showAdvancedOptical}
+          setShowAdvancedOptical={setShowAdvancedOptical}
           companionScenarios={companionScenarios}
           companionPlan={companionPlan}
+          planningCompanion={planningCompanion}
+          companionProgress={vaultProgress}
           onApplyScenario={handleApplyScenario}
           activeJobId={activeJobId}
+          cancelling={cancelling}
           onStartSingle={(e) => void handleStartSingle(e)}
-          onCancelJob={(id) => void cancelJob(id)}
+          onCancelJob={handleCancelJob}
         />
       )}
 

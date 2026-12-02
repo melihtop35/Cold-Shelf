@@ -16,6 +16,7 @@ use std::fs::{self, File};
 use std::io::{self, BufWriter, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 use uuid::Uuid;
 use walkdir::WalkDir;
 
@@ -45,15 +46,36 @@ pub(crate) fn detect_mime_type(path: &Path) -> &'static str {
         .unwrap_or_default();
     match ext.as_str() {
         "pdf" => "application/pdf",
+        "epub" => "application/epub+zip",
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
         "webp" => "image/webp",
         "gif" => "image/gif",
-        "txt" | "md" | "nfo" | "log" => "text/plain; charset=utf-8",
+        "svg" => "image/svg+xml",
+        "bmp" => "image/bmp",
+        "txt" | "md" | "nfo" | "log" | "ini" | "cfg" => "text/plain; charset=utf-8",
+        "xml" => "application/xml",
         "json" => "application/json",
         "zip" => "application/zip",
+        "7z" => "application/x-7z-compressed",
+        "rar" => "application/vnd.rar",
+        "mp3" => "audio/mpeg",
+        "flac" => "audio/flac",
+        "ogg" => "audio/ogg",
+        "wav" => "audio/wav",
+        "mp4" => "video/mp4",
+        "mkv" => "video/x-matroska",
+        "webm" => "video/webm",
+        "sav" => "application/octet-stream",
         _ => "application/octet-stream",
     }
+}
+
+fn parity_shard_counts(pct: u8) -> (u64, u64) {
+    let k = 16usize;
+    let clamped = pct.clamp(5, 100) as usize;
+    let m = ((k * clamped).div_ceil(100)).clamp(2, 64);
+    (k as u64, m as u64)
 }
 
 fn sanitize_extra_filename(name: &str) -> String {
@@ -73,7 +95,70 @@ fn sanitize_extra_filename(name: &str) -> String {
     }
 }
 
-fn pack_extras(vol1_dir: &Path, extra_files: &[PathBuf]) -> Result<Vec<ExtraFileEntry>> {
+fn allocate_unique_extra_name(base: &str, used_names: &mut std::collections::HashSet<String>) -> String {
+    let mut candidate = base.to_owned();
+    let mut suffix = 1usize;
+    while !used_names.insert(candidate.clone()) {
+        let path_obj = Path::new(base);
+        let stem = path_obj
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("extra");
+        let ext = path_obj.extension().and_then(|s| s.to_str());
+        candidate = match ext {
+            Some(e) => format!("{stem}_{suffix}.{e}"),
+            None => format!("{stem}_{suffix}"),
+        };
+        suffix += 1;
+    }
+    candidate
+}
+
+fn copy_and_hash_extra_file(
+    src: &Path,
+    extras_dir: &Path,
+    base_name: &str,
+    used_names: &mut std::collections::HashSet<String>,
+    cancel: Option<&AtomicBool>,
+) -> Result<ExtraFileEntry> {
+    let candidate = allocate_unique_extra_name(base_name, used_names);
+    let dest = extras_dir.join(&candidate);
+
+    let mut reader = io::BufReader::with_capacity(256 * 1024, File::open(src)?);
+    let mut writer = BufWriter::with_capacity(256 * 1024, File::create(&dest)?);
+    let mut hasher = blake3::Hasher::new();
+    let mut buf = vec![0u8; 256 * 1024];
+    let mut size_bytes = 0u64;
+
+    loop {
+        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+            return Err(ColdShelfError::Cancelled);
+        }
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        writer.write_all(&buf[..n])?;
+        hasher.update(&buf[..n]);
+        size_bytes += n as u64;
+    }
+    writer.flush()?;
+
+    let blake3 = hasher.finalize().to_hex().to_string();
+    Ok(ExtraFileEntry {
+        relative_path: format!(".coldshelf/extras/{candidate}"),
+        file_name: candidate,
+        size_bytes,
+        mime_type: detect_mime_type(src).to_owned(),
+        blake3,
+    })
+}
+
+fn pack_extras(
+    vol1_dir: &Path,
+    extra_files: &[PathBuf],
+    cancel: Option<&AtomicBool>,
+) -> Result<Vec<ExtraFileEntry>> {
     if extra_files.is_empty() {
         return Ok(Vec::new());
     }
@@ -83,44 +168,60 @@ fn pack_extras(vol1_dir: &Path, extra_files: &[PathBuf]) -> Result<Vec<ExtraFile
     let mut used_names = std::collections::HashSet::new();
     let mut entries = Vec::new();
     for src in extra_files {
-        if !src.is_file() {
+        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+            return Err(ColdShelfError::Cancelled);
+        }
+        if src.is_dir() {
+            let dir_label = src
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(sanitize_extra_filename)
+                .unwrap_or_else(|| "folder".to_owned());
+
+            let mut dir_files: Vec<(String, PathBuf)> = Vec::new();
+            for entry in WalkDir::new(src).follow_links(false) {
+                if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                    return Err(ColdShelfError::Cancelled);
+                }
+                let entry = entry?;
+                if entry.file_type().is_file() {
+                    let path = entry.into_path();
+                    let rel = to_posix_rel_path(src, &path)?;
+                    dir_files.push((rel, path));
+                }
+            }
+            dir_files.sort_by(|a, b| a.0.cmp(&b.0));
+
+            for (rel, file_path) in dir_files {
+                let flattened_rel = rel.replace('/', "__");
+                let base = sanitize_extra_filename(&format!("{dir_label}__{flattened_rel}"));
+                entries.push(copy_and_hash_extra_file(
+                    &file_path,
+                    &extras_dir,
+                    &base,
+                    &mut used_names,
+                    cancel,
+                )?);
+            }
+        } else if src.is_file() {
+            let raw_name = src
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("extra.bin");
+            let base = sanitize_extra_filename(raw_name);
+            entries.push(copy_and_hash_extra_file(
+                src,
+                &extras_dir,
+                &base,
+                &mut used_names,
+                cancel,
+            )?);
+        } else {
             return Err(ColdShelfError::InvalidPath(format!(
-                "Extra file does not exist or is not a regular file: {}",
+                "Extra file or directory does not exist: {}",
                 src.display()
             )));
         }
-        let raw_name = src
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("extra.bin");
-        let base = sanitize_extra_filename(raw_name);
-        let mut candidate = base.clone();
-        let mut suffix = 1usize;
-        while !used_names.insert(candidate.clone()) {
-            let path_obj = Path::new(&base);
-            let stem = path_obj
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("extra");
-            let ext = path_obj.extension().and_then(|s| s.to_str());
-            candidate = match ext {
-                Some(e) => format!("{stem}_{suffix}.{e}"),
-                None => format!("{stem}_{suffix}"),
-            };
-            suffix += 1;
-        }
-
-        let dest = extras_dir.join(&candidate);
-        fs::copy(src, &dest)?;
-        let bytes = fs::read(&dest)?;
-        let blake3 = blake3::hash(&bytes).to_hex().to_string();
-        entries.push(ExtraFileEntry {
-            relative_path: format!(".coldshelf/extras/{candidate}"),
-            file_name: candidate,
-            size_bytes: bytes.len() as u64,
-            mime_type: detect_mime_type(src).to_owned(),
-            blake3,
-        });
     }
     Ok(entries)
 }
@@ -149,7 +250,9 @@ struct CompletedVolume {
     chunks: Vec<ChunkEntry>,
 }
 
-struct ChunkedVolumeWriter {
+const WRITER_BUF_BYTES: usize = 2 * 1024 * 1024;
+
+struct ChunkedVolumeWriter<'a> {
     base_dir: PathBuf,
     volume_budget: u64,
     max_chunk_bytes: u64,
@@ -164,10 +267,16 @@ struct ChunkedVolumeWriter {
     current_chunk_hasher: blake3::Hasher,
     stream_hasher: blake3::Hasher,
     total_compressed_bytes: u64,
+    cancel: Option<&'a AtomicBool>,
 }
 
-impl ChunkedVolumeWriter {
-    fn new(base_dir: PathBuf, volume_budget: u64, max_chunk_bytes: u64) -> Result<Self> {
+impl<'a> ChunkedVolumeWriter<'a> {
+    fn new(
+        base_dir: PathBuf,
+        volume_budget: u64,
+        max_chunk_bytes: u64,
+        cancel: Option<&'a AtomicBool>,
+    ) -> Result<Self> {
         let vol_dir = base_dir.join("vol_001");
         fs::create_dir_all(vol_dir.join("payload"))?;
         Ok(Self {
@@ -185,6 +294,7 @@ impl ChunkedVolumeWriter {
             current_chunk_hasher: blake3::Hasher::new(),
             stream_hasher: blake3::Hasher::new(),
             total_compressed_bytes: 0,
+            cancel,
         })
     }
 
@@ -206,7 +316,7 @@ impl ChunkedVolumeWriter {
         let rel = format!("payload/data.tar.zst.{:03}", self.chunk_global_index);
         let full = self.current_vol_dir.join(&rel);
         let file = File::create(full)?;
-        self.current_chunk_file = Some(BufWriter::with_capacity(256 * 1024, file));
+        self.current_chunk_file = Some(BufWriter::with_capacity(WRITER_BUF_BYTES, file));
         self.current_chunk_rel_path = rel;
         self.current_chunk_bytes = 0;
         self.current_chunk_hasher = blake3::Hasher::new();
@@ -239,8 +349,11 @@ impl ChunkedVolumeWriter {
     }
 }
 
-impl Write for ChunkedVolumeWriter {
+impl Write for ChunkedVolumeWriter<'_> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if self.cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+            return Err(io::Error::other("cancelled"));
+        }
         let mut offset = 0usize;
         while offset < buf.len() {
             if self.current_chunk_file.is_none() {
@@ -399,18 +512,43 @@ pub fn pack_archive(
     }
     files.sort_by(|a, b| a.0.cmp(&b.0));
 
+    let job_start = Instant::now();
     let archive_id = Uuid::new_v4().to_string();
     let slug = iso::sanitize_slug(&game.title);
     let workers = std::thread::available_parallelism()
-        .map(|n| n.get() as u32)
+        .map(|n| n.get().saturating_sub(1) as u32)
         .unwrap_or(4)
-        .clamp(1, 8);
+        .clamp(1, 16);
+    crate::diag::log_info(
+        "archive",
+        format!(
+            "Starting pack_archive title='{}' files={} original_bytes={} workers={} preset={:?} emit_iso={} parity_pct={:?} src='{}' out='{}'",
+            game.title,
+            files.len(),
+            original_size_bytes,
+            workers,
+            options.media_preset,
+            options.emit_iso,
+            options.parity_redundancy_pct,
+            options.source_dir.display(),
+            options.output_dir.display()
+        ),
+    );
     if let Some(cb) = progress {
         cb.on_progress("analyzing_compression", 0, 0, &game.title);
     }
     fs::create_dir_all(&options.output_dir)?;
     let level = adaptive::select_level(&files, &options.output_dir, workers, cancel)?;
     check_cancel()?;
+    crate::diag::log_info(
+        "archive",
+        format!(
+            "Selected Zstd level={} for '{}' after {:.2}s",
+            level,
+            game.title,
+            job_start.elapsed().as_secs_f64()
+        ),
+    );
 
     // Stage into `<output_dir>/<slug>` for multi-volume/single-drive, or temporary staging for ISO mode
     let staging_root = if options.emit_iso {
@@ -423,32 +561,52 @@ pub fn pack_archive(
     }
     fs::create_dir_all(&staging_root)?;
 
-    let cleanup_on_err = |err: ColdShelfError| -> ColdShelfError {
-        if options.emit_iso {
-            let _ = fs::remove_dir_all(&staging_root);
-        }
+    let cleanup_staging = |err: ColdShelfError| -> ColdShelfError {
+        let rm_res = fs::remove_dir_all(&staging_root);
+        crate::diag::log_warn(
+            "archive",
+            format!(
+                "Cleaning staging_root='{}' after err='{}' removed={}",
+                staging_root.display(),
+                err,
+                rm_res.is_ok()
+            ),
+        );
         err
     };
 
-    let volume_budget = resolve_volume_budget(options.media_preset, options.custom_volume_bytes);
+    let mut volume_budget = resolve_volume_budget(options.media_preset, options.custom_volume_bytes);
+    if options.media_preset != MediaPreset::SingleDrive {
+        if let Some(pct) = options.parity_redundancy_pct.filter(|&p| p > 0) {
+            let (k, m) = parity_shard_counts(pct);
+            volume_budget = (volume_budget.saturating_mul(k) / (k + m)).max(128 * 1024);
+        }
+    }
     let max_chunk = options
         .max_chunk_bytes
         .unwrap_or(MAX_CHUNK_BYTES)
         .min(volume_budget);
 
     let chunk_writer =
-        ChunkedVolumeWriter::new(staging_root.clone(), volume_budget, max_chunk).map_err(cleanup_on_err)?;
-    let mut zstd_encoder = zstd::Encoder::new(chunk_writer, level).map_err(|e| cleanup_on_err(e.into()))?;
-    zstd_encoder.multithread(workers).map_err(|e| cleanup_on_err(e.into()))?;
-    let mut tar_builder = tar::Builder::new(zstd_encoder);
+        ChunkedVolumeWriter::new(staging_root.clone(), volume_budget, max_chunk, cancel)
+            .map_err(&cleanup_staging)?;
+    let mut zstd_encoder =
+        zstd::Encoder::new(chunk_writer, level).map_err(|e| cleanup_staging(e.into()))?;
+    zstd_encoder
+        .multithread(workers)
+        .map_err(|e| cleanup_staging(e.into()))?;
+    // Coalesce tar's small 512B/8KiB writes into 2 MiB blocks before hitting zstdmt workers.
+    let zstd_buf = BufWriter::with_capacity(WRITER_BUF_BYTES, zstd_encoder);
+    let mut tar_builder = tar::Builder::new(zstd_buf);
 
     let mut file_checksums: BTreeMap<String, String> = BTreeMap::new();
     let mut bytes_processed = 0u64;
-    let mut copy_buf = vec![0u8; 256 * 1024];
+    let stream_start = Instant::now();
 
     for (rel, abs_path, file_len) in &files {
         if let Err(e) = check_cancel() {
-            return Err(cleanup_on_err(e));
+            drop(tar_builder);
+            return Err(cleanup_staging(e));
         }
 
         if let Some(cb) = progress {
@@ -456,12 +614,24 @@ pub fn pack_archive(
         }
 
         // Compute file BLAKE3 while streaming into tar
-        let f = File::open(abs_path).map_err(|e| cleanup_on_err(e.into()))?;
+        let f = match File::open(abs_path) {
+            Ok(f) => f,
+            Err(e) => {
+                drop(tar_builder);
+                return Err(cleanup_staging(e.into()));
+            }
+        };
         let mut reader = io::BufReader::with_capacity(1024 * 1024, f);
         let mut hasher = blake3::Hasher::new();
 
         // Read metadata and prepare tar header
-        let meta = fs::metadata(abs_path).map_err(|e| cleanup_on_err(e.into()))?;
+        let meta = match fs::metadata(abs_path) {
+            Ok(m) => m,
+            Err(e) => {
+                drop(tar_builder);
+                return Err(cleanup_staging(e.into()));
+            }
+        };
         let mut header = tar::Header::new_gnu();
         header.set_metadata(&meta);
         header.set_size(*file_len);
@@ -483,7 +653,7 @@ pub fn pack_archive(
             fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
                 const PROGRESS_STEP_BYTES: u64 = 4 * 1024 * 1024;
                 if self.cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
-                    return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
+                    return Err(io::Error::other("cancelled"));
                 }
                 let n = self.inner.read(buf)?;
                 if n > 0 {
@@ -508,7 +678,6 @@ pub fn pack_archive(
         }
 
         let initial_reported = bytes_processed;
-        let _ = &mut copy_buf; // keep buffer reuse pattern clean if extended
         let mut hr = HashingReader {
             inner: &mut reader,
             hasher: &mut hasher,
@@ -521,21 +690,74 @@ pub fn pack_archive(
         };
 
         if let Err(err) = tar_builder.append_data(&mut header, rel, &mut hr) {
+            drop(tar_builder);
             let mapped = if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
                 ColdShelfError::Cancelled
             } else {
                 ColdShelfError::Io(err)
             };
-            return Err(cleanup_on_err(mapped));
+            return Err(cleanup_staging(mapped));
         }
 
         file_checksums.insert(rel.clone(), hasher.finalize().to_hex().to_string());
     }
 
-    let zstd_encoder = tar_builder.into_inner().map_err(|e| cleanup_on_err(e.into()))?;
-    let chunk_writer = zstd_encoder.finish().map_err(|e| cleanup_on_err(e.into()))?;
-    let (mut volumes, compressed_size_bytes, stream_blake3) =
-        chunk_writer.finish().map_err(|e| cleanup_on_err(e.into()))?;
+    let zstd_buf = match tar_builder.into_inner() {
+        Ok(b) => b,
+        Err(e) => {
+            let mapped = if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                ColdShelfError::Cancelled
+            } else {
+                ColdShelfError::Io(e)
+            };
+            return Err(cleanup_staging(mapped));
+        }
+    };
+    let zstd_encoder = match zstd_buf.into_inner() {
+        Ok(enc) => enc,
+        Err(e) => {
+            let inner_err = e.into_error();
+            let mapped = if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                ColdShelfError::Cancelled
+            } else {
+                ColdShelfError::Io(inner_err)
+            };
+            return Err(cleanup_staging(mapped));
+        }
+    };
+    let chunk_writer = match zstd_encoder.finish() {
+        Ok(cw) => cw,
+        Err(e) => {
+            let mapped = if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                ColdShelfError::Cancelled
+            } else {
+                ColdShelfError::Io(e)
+            };
+            return Err(cleanup_staging(mapped));
+        }
+    };
+    let (mut volumes, compressed_size_bytes, stream_blake3) = match chunk_writer.finish() {
+        Ok(res) => res,
+        Err(e) => {
+            let mapped = if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                ColdShelfError::Cancelled
+            } else {
+                ColdShelfError::Io(e)
+            };
+            return Err(cleanup_staging(mapped));
+        }
+    };
+
+    let stream_secs = stream_start.elapsed().as_secs_f64().max(0.001);
+    let stream_mib_s = (original_size_bytes as f64 / (1024.0 * 1024.0)) / stream_secs;
+    crate::diag::log_info(
+        "archive",
+        format!(
+            "Finished tar+zstd stream for '{}' elapsed_s={stream_secs:.2} avg_mib_s={stream_mib_s:.2} compressed_bytes={compressed_size_bytes} volumes={}",
+            game.title,
+            volumes.len()
+        ),
+    );
 
     // If single volume with single chunk, simplify `data.tar.zst.001` -> `data.tar.zst` per SPEC.md §2.1
     if volumes.len() == 1 && volumes[0].chunks.len() == 1 {
@@ -543,7 +765,7 @@ pub fn pack_archive(
         let new_rel = "payload/data.tar.zst".to_owned();
         if old_rel != &new_rel {
             fs::rename(volumes[0].dir.join(old_rel), volumes[0].dir.join(&new_rel))
-                .map_err(|e| cleanup_on_err(e.into()))?;
+                .map_err(|e| cleanup_staging(e.into()))?;
             volumes[0].chunks[0].path = new_rel;
         }
     }
@@ -553,26 +775,26 @@ pub fn pack_archive(
         let single_dir = volumes[0].dir.clone();
         let target_payload = staging_root.join("payload");
         fs::rename(single_dir.join("payload"), &target_payload)
-            .map_err(|e| cleanup_on_err(e.into()))?;
-        fs::remove_dir_all(&single_dir).map_err(|e| cleanup_on_err(e.into()))?;
+            .map_err(|e| cleanup_staging(e.into()))?;
+        fs::remove_dir_all(&single_dir).map_err(|e| cleanup_staging(e.into()))?;
         volumes[0].dir = staging_root.clone();
     }
 
     let adapter = adapter_for(game.store);
     let store_manifest = adapter
         .prepare_snapshot(game)
-        .map_err(cleanup_on_err)?;
+        .map_err(&cleanup_staging)?;
 
     // Write `.coldshelf/checksums.b3`, `.coldshelf/volumes.b3`, and `store_snapshot/` on Volume 1
     let vol1_meta_dir = volumes[0].dir.join(".coldshelf");
-    fs::create_dir_all(&vol1_meta_dir).map_err(|e| cleanup_on_err(e.into()))?;
+    fs::create_dir_all(&vol1_meta_dir).map_err(|e| cleanup_staging(e.into()))?;
 
     let mut checksums_text = String::new();
     for (rel, digest) in &file_checksums {
         checksums_text.push_str(&format!("{digest}  {rel}\n"));
     }
     fs::write(vol1_meta_dir.join("checksums.b3"), checksums_text)
-        .map_err(|e| cleanup_on_err(e.into()))?;
+        .map_err(|e| cleanup_staging(e.into()))?;
 
     let mut volumes_b3_text = String::new();
     for vol in &volumes {
@@ -581,14 +803,14 @@ pub fn pack_archive(
         }
     }
     fs::write(vol1_meta_dir.join("volumes.b3"), volumes_b3_text)
-        .map_err(|e| cleanup_on_err(e.into()))?;
+        .map_err(|e| cleanup_staging(e.into()))?;
 
     copy_store_snapshot(
         game,
         &store_manifest.snapshot_files,
         &vol1_meta_dir.join("store_snapshot"),
     )
-    .map_err(cleanup_on_err)?;
+    .map_err(&cleanup_staging)?;
 
     // Write `coldshelf.toml` on every volume
     let total_volumes = volumes.len() as u32;
@@ -612,7 +834,16 @@ pub fn pack_archive(
         read_only: true,
     };
 
-    let extra_entries = pack_extras(&volumes[0].dir, &options.extra_files).map_err(cleanup_on_err)?;
+    if let Err(e) = check_cancel() {
+        return Err(cleanup_staging(e));
+    }
+    if !options.extra_files.is_empty() {
+        if let Some(cb) = progress {
+            cb.on_progress("packing_extras", 0, 0, &game.title);
+        }
+    }
+    let extra_entries =
+        pack_extras(&volumes[0].dir, &options.extra_files, cancel).map_err(&cleanup_staging)?;
 
     let mut first_manifest: Option<ArchiveManifest> = None;
     for (idx, vol) in volumes.iter().enumerate() {
@@ -631,9 +862,9 @@ pub fn pack_archive(
         if idx == 0 && !extra_entries.is_empty() {
             vol_manifest.extensions.extras = extra_entries.clone();
         }
-        let toml_str = vol_manifest.to_toml_string().map_err(cleanup_on_err)?;
+        let toml_str = vol_manifest.to_toml_string().map_err(&cleanup_staging)?;
         fs::write(vol.dir.join("coldshelf.toml"), toml_str)
-            .map_err(|e| cleanup_on_err(e.into()))?;
+            .map_err(|e| cleanup_staging(e.into()))?;
         if first_manifest.is_none() {
             first_manifest = Some(vol_manifest);
         }
@@ -641,11 +872,17 @@ pub fn pack_archive(
 
     if let Some(pct) = options.parity_redundancy_pct.filter(|&p| p > 0) {
         for vol in &volumes {
-            crate::parity::generate_volume_parity(&vol.dir, pct).map_err(cleanup_on_err)?;
+            crate::parity::generate_volume_parity_with_progress_and_cancel(
+                &vol.dir, pct, progress, cancel,
+            )
+            .map_err(&cleanup_staging)?;
         }
     }
 
     let output_paths = if options.emit_iso {
+        if let Err(e) = check_cancel() {
+            return Err(cleanup_staging(e));
+        }
         if let Some(cb) = progress {
             cb.on_progress(
                 "building_iso",
@@ -655,13 +892,33 @@ pub fn pack_archive(
             );
         }
         let vol_dirs: Vec<PathBuf> = volumes.iter().map(|v| v.dir.clone()).collect();
-        let isos = iso::build_split_isos(&vol_dirs, &options.output_dir, &game.title)
-            .map_err(cleanup_on_err)?;
+        let isos =
+            iso::build_split_isos_with_cancel(&vol_dirs, &options.output_dir, &game.title, cancel)
+                .map_err(&cleanup_staging)?;
         let _ = fs::remove_dir_all(&staging_root);
         isos
     } else {
         volumes.iter().map(|v| v.dir.clone()).collect()
     };
+
+    let total_secs = job_start.elapsed().as_secs_f64().max(0.001);
+    let total_mib_s = (original_size_bytes as f64 / (1024.0 * 1024.0)) / total_secs;
+    let ratio_pct = if original_size_bytes > 0 {
+        (compressed_size_bytes as f64 / original_size_bytes as f64) * 100.0
+    } else {
+        100.0
+    };
+    crate::diag::log_info(
+        "archive",
+        format!(
+            "Completed pack_archive title='{}' level={} volumes={} original_bytes={} compressed_bytes={} ratio_pct={ratio_pct:.2}% total_s={total_secs:.2} avg_mib_s={total_mib_s:.2}",
+            game.title,
+            level,
+            total_volumes,
+            original_size_bytes,
+            compressed_size_bytes
+        ),
+    );
 
     Ok(PackResult {
         archive_id,
@@ -742,5 +999,214 @@ mod tests {
         ] {
             assert!(allowed_store.is_archivable());
         }
+    }
+
+    #[test]
+    fn packs_extra_directories_and_reserves_parity_volume_budget() {
+        let tmp = tempdir().unwrap();
+        let game_dir = tmp.path().join("ExtraDirGame");
+        fs::create_dir_all(&game_dir).unwrap();
+        let mut seed: u64 = 0x5A17_C01D_58E1_F001;
+        let mut pseudo = vec![0u8; 250 * 1024];
+        for b in &mut pseudo {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            *b = (seed >> 56) as u8;
+        }
+        fs::write(game_dir.join("pak0.bin"), &pseudo).unwrap();
+
+        let saves_dir = tmp.path().join("MySaves");
+        fs::create_dir_all(saves_dir.join("slot1")).unwrap();
+        fs::write(saves_dir.join("slot1").join("save.sav"), b"SAVE_DATA_1").unwrap();
+        fs::write(saves_dir.join("notes.txt"), b"Boss guide").unwrap();
+
+        let empty_dir = tmp.path().join("EmptyExtras");
+        fs::create_dir_all(&empty_dir).unwrap();
+
+        let game = GameEntry {
+            title: "ExtraDirGame".to_owned(),
+            store: StoreKind::Manual,
+            store_app_id: "extradir".to_owned(),
+            build_version: "1.0".to_owned(),
+            install_path: game_dir.clone(),
+            install_dir_name: "ExtraDirGame".to_owned(),
+            executable_rel_path: None,
+            size_bytes: pseudo.len() as u64,
+            platform: Platform::current(),
+        };
+
+        let out = tmp.path().join("Out");
+        let res = pack_archive(
+            &game,
+            &ArchiveJobOptions {
+                source_dir: game_dir,
+                output_dir: out,
+                media_preset: MediaPreset::Custom,
+                custom_volume_bytes: Some(256 * 1024),
+                max_chunk_bytes: None,
+                compression_level: 1,
+                emit_iso: false,
+                parity_redundancy_pct: Some(10),
+                extra_files: vec![saves_dir, empty_dir],
+            },
+            None,
+            None,
+        )
+        .unwrap();
+
+        // Parity headroom shrinks the 256 KiB payload budget to ~227 KiB, splitting 250 KiB into 2 volumes.
+        assert_eq!(res.volume_count, 2);
+        assert_eq!(res.manifest.extensions.extras.len(), 2);
+        let extra_names: Vec<&str> = res
+            .manifest
+            .extensions
+            .extras
+            .iter()
+            .map(|e| e.file_name.as_str())
+            .collect();
+        assert!(extra_names.contains(&"MySaves__notes.txt"));
+        assert!(extra_names.contains(&"MySaves__slot1__save.sav"));
+    }
+
+    #[test]
+    fn cancels_mid_stream_without_hanging_and_cleans_staging_dir() {
+        struct CancellingProgress<'a> {
+            cancel: &'a AtomicBool,
+        }
+        impl ProgressReporter for CancellingProgress<'_> {
+            fn on_progress(&self, phase: &str, bytes_processed: u64, _total: u64, _item: &str) {
+                if phase == "archiving" && bytes_processed >= 1024 * 1024 {
+                    self.cancel.store(true, Ordering::SeqCst);
+                }
+            }
+        }
+
+        let tmp = tempdir().unwrap();
+        let game_dir = tmp.path().join("CancelGame");
+        fs::create_dir_all(&game_dir).unwrap();
+        // >8 MiB file so HashingReader fires mid-stream progress and hits cancel
+        let mut data = vec![0u8; 9 * 1024 * 1024];
+        let mut seed: u64 = 0x1234_5678_9ABC_DEF0;
+        for b in &mut data {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            *b = (seed >> 56) as u8;
+        }
+        fs::write(game_dir.join("big.cak"), &data).unwrap();
+
+        let game = GameEntry {
+            title: "Cancel Game".to_owned(),
+            store: StoreKind::Manual,
+            store_app_id: "cancel-game".to_owned(),
+            build_version: "1.0".to_owned(),
+            install_path: game_dir.clone(),
+            install_dir_name: "CancelGame".to_owned(),
+            executable_rel_path: None,
+            size_bytes: data.len() as u64,
+            platform: Platform::current(),
+        };
+
+        let out = tmp.path().join("Out");
+        let cancel = AtomicBool::new(false);
+        let reporter = CancellingProgress { cancel: &cancel };
+        let res = pack_archive(
+            &game,
+            &ArchiveJobOptions {
+                source_dir: game_dir,
+                output_dir: out.clone(),
+                media_preset: MediaPreset::SingleDrive,
+                custom_volume_bytes: None,
+                max_chunk_bytes: None,
+                compression_level: 6,
+                emit_iso: false,
+                parity_redundancy_pct: None,
+                extra_files: Vec::new(),
+            },
+            Some(&reporter),
+            Some(&cancel),
+        );
+
+        assert!(matches!(res, Err(ColdShelfError::Cancelled)));
+        assert!(cancel.load(Ordering::SeqCst));
+        assert!(
+            !out.join("cancel-game").exists(),
+            "cancelled archive staging dir should be removed cleanly"
+        );
+    }
+
+    #[test]
+    fn incompressible_cak_selects_negative_fast_level_and_round_trips() {
+        let tmp = tempdir().unwrap();
+        let game_dir = tmp.path().join("CakGame");
+        fs::create_dir_all(&game_dir).unwrap();
+
+        let mut data = vec![0u8; 1024 * 1024];
+        let mut seed: u64 = 0xCAFE_BABE_DEAD_BEEF;
+        for b in &mut data {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            *b = seed as u8;
+        }
+        fs::write(game_dir.join("bakedfile01.cak"), &data).unwrap();
+
+        let game = GameEntry {
+            title: "Cak Game".to_owned(),
+            store: StoreKind::Manual,
+            store_app_id: "cak-game".to_owned(),
+            build_version: "1.0".to_owned(),
+            install_path: game_dir.clone(),
+            install_dir_name: "CakGame".to_owned(),
+            executable_rel_path: None,
+            size_bytes: data.len() as u64,
+            platform: Platform::current(),
+        };
+
+        let out = tmp.path().join("Out");
+        let pack_res = pack_archive(
+            &game,
+            &ArchiveJobOptions {
+                source_dir: game_dir,
+                output_dir: out.clone(),
+                media_preset: MediaPreset::SingleDrive,
+                custom_volume_bytes: None,
+                max_chunk_bytes: None,
+                compression_level: 6,
+                emit_iso: false,
+                parity_redundancy_pct: None,
+                extra_files: Vec::new(),
+            },
+            None,
+            None,
+        )
+        .unwrap();
+
+        assert_eq!(pack_res.manifest.archive.compression_level, -3);
+
+        let verify_res = crate::restore::verify_archive(
+            &pack_res.output_paths[0],
+            &crate::restore::SiblingOnlyVolumeProvider,
+            None,
+            None,
+        )
+        .unwrap();
+        assert!(verify_res.stream_blake3_valid);
+        assert_eq!(verify_res.verified_files, 1);
+
+        let restore_dest = tmp.path().join("Restored");
+        let restore_res = crate::restore::restore_archive(
+            &crate::restore::RestoreJobOptions {
+                volume_one_path: pack_res.output_paths[0].clone(),
+                destination_dir: restore_dest.clone(),
+                verify_extracted_files: true,
+                register_with_store: false,
+            },
+            &crate::restore::SiblingOnlyVolumeProvider,
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(restore_res.restored_files, 1);
+        assert_eq!(fs::read(restore_dest.join("bakedfile01.cak")).unwrap(), data);
     }
 }

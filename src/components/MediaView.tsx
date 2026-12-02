@@ -1,6 +1,8 @@
 import { CheckCircle2, Disc3, HardDrive, Layers, Lock, RefreshCw, ShieldAlert, ShieldCheck, Sparkles, Trash2, Wrench } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useTaskProgress } from "../hooks/useTaskProgress";
+import { formatTaskProgressText, MiniProgressBar } from "./MiniProgressBar";
 import {
   deleteArchiveFromStorage,
   formatBytes,
@@ -75,7 +77,24 @@ export function MediaView({
   } | null>(null);
   const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState(false);
+  const [activeOp, setActiveOp] = useState<
+    "inspect" | "verify" | "scan_health" | "repair" | "preview_sync" | "apply_sync" | "delete" | null
+  >(null);
   const [error, setError] = useState<string | null>(null);
+
+  const activeTaskName =
+    activeOp === "verify"
+      ? "verify_archive"
+      : activeOp === "scan_health"
+        ? "scan_health"
+        : activeOp === "repair"
+          ? "repair_volume"
+          : activeOp === "preview_sync"
+            ? "preview_sync_back"
+            : activeOp === "apply_sync"
+              ? "run_sync_back"
+              : null;
+  const opProgress = useTaskProgress(activeTaskName, activeOp !== null);
 
   async function handleInspect(e: React.FormEvent) {
     e.preventDefault();
@@ -88,6 +107,7 @@ export function MediaView({
     setSyncPlan(null);
     setSyncResult(null);
     const trimmed = inspectPath.trim();
+    setActiveOp("inspect");
     try {
       const m = await inspectColdShelfMedia(trimmed);
       setInspected({ path: trimmed, manifest: m });
@@ -104,23 +124,31 @@ export function MediaView({
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       }
+    } finally {
+      setActiveOp(null);
     }
   }
 
   async function handleVerify(path: string) {
     setError(null);
     setVerifyReport(null);
+    setActiveOp("verify");
+    setBusyAction(true);
     try {
       const report = await verifyArchive(path);
       setVerifyReport(report);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyAction(false);
+      setActiveOp(null);
     }
   }
 
   async function handleScanHealth(path: string) {
     setError(null);
     setRepairReport(null);
+    setActiveOp("scan_health");
     setBusyAction(true);
     try {
       const report = await scanShelfHealth(path);
@@ -129,11 +157,13 @@ export function MediaView({
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusyAction(false);
+      setActiveOp(null);
     }
   }
 
   async function handleRepairBitRot(path: string) {
     setError(null);
+    setActiveOp("repair");
     setBusyAction(true);
     try {
       const rep = await repairShelfVolume(path);
@@ -144,6 +174,7 @@ export function MediaView({
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusyAction(false);
+      setActiveOp(null);
     }
   }
 
@@ -155,6 +186,7 @@ export function MediaView({
     if (!selectedSyncGame) return;
     setError(null);
     setSyncResult(null);
+    setActiveOp("preview_sync");
     setBusyAction(true);
     try {
       const plan = await previewSyncBack(
@@ -167,12 +199,14 @@ export function MediaView({
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusyAction(false);
+      setActiveOp(null);
     }
   }
 
   async function handleApplySync(vol1Path: string) {
     if (!selectedSyncGame) return;
     setError(null);
+    setActiveOp("apply_sync");
     setBusyAction(true);
     try {
       const res = await runSyncBack(selectedSyncGame, vol1Path, defaultCompressionLevel);
@@ -182,6 +216,7 @@ export function MediaView({
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusyAction(false);
+      setActiveOp(null);
     }
   }
 
@@ -190,6 +225,7 @@ export function MediaView({
     const target = pendingDelete;
     setError(null);
     setDeleteNotice(null);
+    setActiveOp("delete");
     setBusyAction(true);
     try {
       await deleteArchiveFromStorage(target.path, target.archiveId);
@@ -220,6 +256,7 @@ export function MediaView({
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusyAction(false);
+      setActiveOp(null);
     }
   }
 
@@ -254,6 +291,33 @@ export function MediaView({
           {t("common.refresh")}
         </button>
       </form>
+
+      {activeOp && (
+        <div className="rounded-md border border-amber-500/35 bg-[#111318] p-3.5">
+          <MiniProgressBar
+            {...formatTaskProgressText(
+              t,
+              opProgress,
+              t(
+                activeOp === "inspect"
+                  ? "progress.actions.inspectingMedia"
+                  : activeOp === "verify"
+                    ? "progress.actions.verifyingArchive"
+                    : activeOp === "scan_health"
+                      ? "progress.actions.scanningHealth"
+                      : activeOp === "repair"
+                        ? "progress.actions.repairingVolume"
+                        : activeOp === "preview_sync"
+                          ? "progress.actions.previewingSync"
+                          : activeOp === "apply_sync"
+                            ? "progress.actions.applyingSync"
+                            : "progress.actions.deletingArchive",
+              ),
+            )}
+            formatAsBytes={activeOp === "verify" || activeOp === "apply_sync"}
+          />
+        </div>
+      )}
 
       {error && (
         <div className="rounded-sm border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-300">

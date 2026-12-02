@@ -35,6 +35,7 @@ import {
   localizeAccountLabel,
   localizeAuthMode,
 } from "../../utils/i18nFormat";
+import { MiniProgressBar } from "../MiniProgressBar";
 
 interface AccountsSettingsProps {
   settings: AppSettings;
@@ -175,6 +176,16 @@ export function AccountsSettings({
           {t("views.settings.accounts.syncAll")}
         </button>
       </div>
+
+      {accountBusy && (
+        <div className="rounded-sm border border-sky-500/35 bg-sky-500/10 p-3">
+          <MiniProgressBar
+            tone="sky"
+            size="xs"
+            label={t("progress.actions.syncingAccounts")}
+          />
+        </div>
+      )}
 
       {authBanner && (
         <div

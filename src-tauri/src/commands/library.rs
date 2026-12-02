@@ -1,4 +1,4 @@
-use super::scan_config_from_settings;
+use super::{scan_config_from_settings, TauriTaskProgressReporter};
 use crate::state::AppState;
 use chrono::Utc;
 use coldshelf_core::{
@@ -128,6 +128,7 @@ pub async fn get_cached_grouped_library_cmd(
 
 #[tauri::command]
 pub async fn get_grouped_library_cmd(
+    app: AppHandle,
     state: State<'_, AppState>,
     force_refresh: Option<bool>,
 ) -> Result<Vec<GroupedGameEntry>, String> {
@@ -150,16 +151,20 @@ pub async fn get_grouped_library_cmd(
     };
 
     let (grouped, fresh_installed) = tauri::async_runtime::spawn_blocking(move || {
+        let reporter = TauriTaskProgressReporter::new(app, "scan_library");
         let (installed, scanned_fresh) = match cached_installed {
             Some(cached) => (cached, None),
             None => {
+                reporter.emit_stage("scanning_stores", 1, 3, "");
                 let scanned = scan_all_games(&cfg);
                 (scanned.clone(), Some(scanned))
             }
         };
+        reporter.emit_stage("reconciling_shelf", 2, 3, "");
         let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
         let volumes = coldshelf_core::list_classified_storage_volumes();
         let _ = coldshelf_core::reconcile_shelf_with_mounted_volumes(&catalog, &volumes);
+        reporter.emit_stage("grouping_library", 3, 3, "");
         let unified = catalog
             .build_unified_library_with_game_pass(&installed, settings.include_xbox_game_pass)
             .map_err(|e| e.to_string())?;

@@ -1,6 +1,7 @@
 import { Box, CheckCircle2, ExternalLink, FolderOpen, Printer, Save, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { MiniProgressBar } from "../MiniProgressBar";
 import {
   cacheRemoteMediaAsset,
   defaultPrintOutputDir,
@@ -809,6 +810,21 @@ export function PrintStudioView({
           </div>
         )}
       </form>
+
+      {(busy || galleryLoading || hydrating) && (
+        <div className="rounded-md border border-amber-500/30 bg-[#111318] p-3">
+          <MiniProgressBar
+            label={
+              busy
+                ? t("progress.actions.exportingPrint")
+                : galleryLoading
+                  ? t("progress.actions.loadingGallery")
+                  : t("progress.actions.loadingArchiveInfo")
+            }
+            size="xs"
+          />
+        </div>
+      )}
 
       {error && (
         <p className="text-xs text-rose-400">

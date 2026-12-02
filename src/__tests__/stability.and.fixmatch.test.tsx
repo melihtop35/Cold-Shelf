@@ -183,7 +183,7 @@ describe("Phase 2.10 Stability, StrictMode Cleanup & Fix Match Flows", () => {
     });
 
     const { unmount } = render(<App />);
-    await waitFor(() => expect(mockListen).toHaveBeenCalledTimes(5));
+    await waitFor(() => expect(mockListen).toHaveBeenCalledTimes(6));
     unmount();
 
     await act(async () => {
@@ -195,7 +195,7 @@ describe("Phase 2.10 Stability, StrictMode Cleanup & Fix Match Flows", () => {
       await Promise.resolve();
     });
 
-    expect(unlistenFns).toHaveLength(5);
+    expect(unlistenFns).toHaveLength(6);
     for (const un of unlistenFns) {
       expect(un).toHaveBeenCalledTimes(1);
     }

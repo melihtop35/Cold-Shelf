@@ -331,3 +331,44 @@
   -webkit-backface-visibility: hidden;
   transform: rotateY(180deg);
 }
+
+@keyframes coldshelf-indeterminate {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
+}
+
+@keyframes coldshelf-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.cold-progress-indeterminate {
+  width: 36%;
+  animation: coldshelf-indeterminate 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.cold-progress-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.22) 50%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  animation: coldshelf-shimmer 1.6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cold-progress-indeterminate,
+  .cold-progress-shimmer {
+    animation: none;
+  }
+}

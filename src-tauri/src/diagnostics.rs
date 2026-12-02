@@ -1,14 +1,14 @@
 //! Crash diagnostics: Rust panic hook, rotating `<app_log_dir>/coldshelf.log`,
 //! and frontend ErrorBoundary / unhandled rejection IPC logging.
 
-use chrono::Utc;
+use chrono::{Local, SecondsFormat};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::panic::PanicHookInfo;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
-const MAX_LOG_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_LOG_BYTES: u64 = 10 * 1024 * 1024;
 
 static LOG_PATH: OnceLock<PathBuf> = OnceLock::new();
 static LOG_MUTEX: OnceLock<Mutex<()>> = OnceLock::new();
@@ -23,6 +23,11 @@ fn default_log_path() -> PathBuf {
 
 fn log_path() -> PathBuf {
     LOG_PATH.get().cloned().unwrap_or_else(default_log_path)
+}
+
+/// Returns the resolved path of the rotating ColdShelf diagnostic log file.
+pub fn current_log_path() -> PathBuf {
+    log_path()
 }
 
 /// Appends a timestamped diagnostic entry to the rotating log file (never panics).
@@ -46,7 +51,7 @@ pub fn append_log(level: &str, source: &str, message: &str) {
     }
 
     if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) {
-        let ts = Utc::now().to_rfc3339();
+        let ts = Local::now().to_rfc3339_opts(SecondsFormat::Millis, false);
         let _ = writeln!(file, "[{ts}] [{level}] [{source}] {message}");
     }
 }
@@ -72,8 +77,9 @@ pub fn init_diagnostics(app_log_dir: Option<PathBuf>) {
     let resolved = app_log_dir
         .map(|d| d.join("coldshelf.log"))
         .unwrap_or_else(default_log_path);
-    let _ = LOG_PATH.set(resolved);
+    let _ = LOG_PATH.set(resolved.clone());
     let _ = LOG_MUTEX.get_or_init(|| Mutex::new(()));
+    coldshelf_core::set_log_sink(append_log);
 
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -82,7 +88,31 @@ pub fn init_diagnostics(app_log_dir: Option<PathBuf>) {
         prev(info);
     }));
 
-    append_log("INFO", "startup", "ColdShelf diagnostics initialized");
+    let profile = if cfg!(debug_assertions) {
+        "debug"
+    } else {
+        "release"
+    };
+    let cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(0);
+    append_log(
+        "INFO",
+        "startup",
+        &format!(
+            "ColdShelf diagnostics initialized version={} profile={} os={} cpu_threads={} log_path={}",
+            env!("CARGO_PKG_VERSION"),
+            profile,
+            std::env::consts::OS,
+            cores,
+            resolved.display()
+        ),
+    );
+}
+
+#[tauri::command]
+pub fn get_log_file_path_cmd() -> String {
+    current_log_path().to_string_lossy().into_owned()
 }
 
 #[tauri::command]

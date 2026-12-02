@@ -7,13 +7,15 @@ pub mod restore;
 pub mod storage;
 pub mod vault;
 
+use crate::diagnostics::append_log;
 use crate::state::{AppSettings, AppState};
 use coldshelf_core::{Platform, ProgressReporter, ScanConfig, CORE_VERSION, SPEC_VERSION};
 use serde::Serialize;
+use std::collections::VecDeque;
 use std::sync::atomic::Ordering;
 use std::sync::Mutex;
-use std::time::Instant;
-use tauri::{AppHandle, Emitter, State};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -74,54 +76,163 @@ pub struct JobFinishedPayload<T> {
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
+pub struct TaskProgressPayload {
+    pub task: String,
+    pub stage: String,
+    pub current_item: String,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub current: u64,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub total: u64,
+    pub done: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
 pub struct JobErrorPayload {
     pub job_id: String,
     pub error: String,
+}
+
+struct ProgressTracker {
+    job_started_at: Instant,
+    phase: String,
+    phase_started_at: Instant,
+    samples: VecDeque<(Instant, u64)>,
+    last_emit: Instant,
+    last_log: Instant,
 }
 
 pub(crate) struct TauriProgressReporter {
     app: AppHandle,
     event_name: &'static str,
     job_id: String,
-    started_at: Instant,
-    last_emit: Mutex<Instant>,
+    tracker: Mutex<ProgressTracker>,
 }
 
 impl TauriProgressReporter {
     pub(crate) fn new(app: AppHandle, event_name: &'static str, job_id: String) -> Self {
+        let now = Instant::now();
         Self {
             app,
             event_name,
             job_id,
-            started_at: Instant::now(),
-            last_emit: Mutex::new(Instant::now()),
+            tracker: Mutex::new(ProgressTracker {
+                job_started_at: now,
+                phase: String::new(),
+                phase_started_at: now,
+                samples: VecDeque::with_capacity(128),
+                last_emit: now - Duration::from_millis(200),
+                last_log: now,
+            }),
         }
     }
 }
 
 impl ProgressReporter for TauriProgressReporter {
     fn on_progress(&self, phase: &str, bytes_processed: u64, total_bytes: u64, current_item: &str) {
-        let should_emit = if let Ok(mut last) = self.last_emit.lock() {
-            if last.elapsed().as_millis() >= 100 || bytes_processed >= total_bytes {
-                *last = Instant::now();
-                true
-            } else {
-                false
+        const ROLLING_WINDOW: Duration = Duration::from_secs(10);
+        const LOG_INTERVAL: Duration = Duration::from_secs(30);
+
+        let now = Instant::now();
+        let (should_emit, speed, eta_seconds) = if let Ok(mut tr) = self.tracker.lock() {
+            let phase_changed = tr.phase != phase;
+            if phase_changed {
+                if !tr.phase.is_empty() {
+                    let prev_secs = tr.phase_started_at.elapsed().as_secs_f64();
+                    append_log(
+                        "INFO",
+                        "job_progress",
+                        &format!(
+                            "job_id={} phase_end={} duration_s={prev_secs:.2}",
+                            self.job_id, tr.phase
+                        ),
+                    );
+                }
+                tr.phase = phase.to_owned();
+                tr.phase_started_at = now;
+                tr.samples.clear();
+                tr.last_log = now;
+                append_log(
+                    "INFO",
+                    "job_progress",
+                    &format!(
+                        "job_id={} phase_start={} total_bytes={} item='{}'",
+                        self.job_id, phase, total_bytes, current_item
+                    ),
+                );
             }
+
+            tr.samples.push_back((now, bytes_processed));
+            while tr
+                .samples
+                .front()
+                .is_some_and(|(t, _)| now.duration_since(*t) > ROLLING_WINDOW && tr.samples.len() > 2)
+            {
+                tr.samples.pop_front();
+            }
+
+            let rolling_speed = tr.samples.front().and_then(|&(t0, b0)| {
+                let dt = now.duration_since(t0).as_secs_f64();
+                if dt >= 0.5 && bytes_processed >= b0 {
+                    Some(((bytes_processed - b0) as f64 / dt) as u64)
+                } else {
+                    None
+                }
+            });
+            let phase_dt = now.duration_since(tr.phase_started_at).as_secs_f64();
+            let phase_avg_speed = if phase_dt >= 0.25 && bytes_processed > 0 {
+                (bytes_processed as f64 / phase_dt) as u64
+            } else {
+                0
+            };
+            let speed = rolling_speed.unwrap_or(phase_avg_speed);
+
+            let eta_seconds = if total_bytes == 0 {
+                None
+            } else if bytes_processed >= total_bytes {
+                Some(0)
+            } else if speed > 0 {
+                Some((total_bytes - bytes_processed) / speed)
+            } else {
+                None
+            };
+
+            if total_bytes > 0 && now.duration_since(tr.last_log) >= LOG_INTERVAL {
+                tr.last_log = now;
+                let pct = (bytes_processed as f64 / total_bytes as f64) * 100.0;
+                let rolling_mib_s = speed as f64 / (1024.0 * 1024.0);
+                let phase_mib_s = phase_avg_speed as f64 / (1024.0 * 1024.0);
+                let total_elapsed_s = now.duration_since(tr.job_started_at).as_secs_f64();
+                append_log(
+                    "INFO",
+                    "job_progress",
+                    &format!(
+                        "job_id={} phase={} pct={pct:.1}% processed={}/{} rolling_mib_s={rolling_mib_s:.2} phase_avg_mib_s={phase_mib_s:.2} eta_s={:?} elapsed_s={total_elapsed_s:.1} item='{}'",
+                        self.job_id,
+                        phase,
+                        bytes_processed,
+                        total_bytes,
+                        eta_seconds,
+                        current_item
+                    ),
+                );
+            }
+
+            let at_end = total_bytes > 0 && bytes_processed >= total_bytes;
+            let emit = phase_changed || at_end || now.duration_since(tr.last_emit).as_millis() >= 100;
+            if emit {
+                tr.last_emit = now;
+            }
+            (emit, speed, eta_seconds)
         } else {
-            true
+            (true, 0, None)
         };
+
         if !should_emit {
             return;
         }
-
-        let elapsed = self.started_at.elapsed().as_secs_f64().max(0.05);
-        let speed = (bytes_processed as f64 / elapsed) as u64;
-        let eta_seconds = if speed > 0 && total_bytes > bytes_processed {
-            Some((total_bytes - bytes_processed) / speed)
-        } else {
-            Some(0)
-        };
 
         let _ = self.app.emit(
             self.event_name,
@@ -135,6 +246,81 @@ impl ProgressReporter for TauriProgressReporter {
                 eta_seconds,
                 current_volume: 1,
                 total_volumes: 1,
+            },
+        );
+    }
+}
+
+pub(crate) fn remove_cancel_token(app: &AppHandle, job_id: &str) {
+    if let Ok(mut map) = app.state::<AppState>().cancel_tokens.lock() {
+        map.remove(job_id);
+    }
+}
+
+pub(crate) struct TauriTaskProgressReporter {
+    app: AppHandle,
+    task: String,
+    last_emit: Mutex<(String, Instant)>,
+}
+
+impl TauriTaskProgressReporter {
+    pub(crate) fn new(app: AppHandle, task: &str) -> Self {
+        let past = Instant::now() - std::time::Duration::from_secs(1);
+        Self {
+            app,
+            task: task.to_owned(),
+            last_emit: Mutex::new((String::new(), past)),
+        }
+    }
+
+    pub(crate) fn emit_stage(&self, stage: &str, current: u64, total: u64, current_item: &str) {
+        self.on_progress(stage, current, total, current_item);
+    }
+}
+
+impl ProgressReporter for TauriTaskProgressReporter {
+    fn on_progress(&self, stage: &str, current: u64, total: u64, current_item: &str) {
+        let should_emit = if let Ok(mut guard) = self.last_emit.lock() {
+            let stage_changed = guard.0 != stage;
+            let at_end = total > 0 && current >= total;
+            if stage_changed || at_end || guard.1.elapsed().as_millis() >= 80 {
+                guard.0 = stage.to_owned();
+                guard.1 = Instant::now();
+                true
+            } else {
+                false
+            }
+        } else {
+            true
+        };
+        if !should_emit {
+            return;
+        }
+        let _ = self.app.emit(
+            "coldshelf://task-progress",
+            TaskProgressPayload {
+                task: self.task.clone(),
+                stage: stage.to_owned(),
+                current_item: current_item.to_owned(),
+                current,
+                total,
+                done: false,
+            },
+        );
+    }
+}
+
+impl Drop for TauriTaskProgressReporter {
+    fn drop(&mut self) {
+        let _ = self.app.emit(
+            "coldshelf://task-progress",
+            TaskProgressPayload {
+                task: self.task.clone(),
+                stage: String::new(),
+                current_item: String::new(),
+                current: 0,
+                total: 0,
+                done: true,
             },
         );
     }
@@ -184,11 +370,18 @@ pub fn save_settings(
 
 #[tauri::command]
 pub fn cancel_job(state: State<'_, AppState>, job_id: String) -> Result<(), String> {
+    let mut found = false;
     if let Ok(map) = state.cancel_tokens.lock() {
         if let Some(flag) = map.get(&job_id) {
-            flag.store(true, Ordering::Relaxed);
+            flag.store(true, Ordering::SeqCst);
+            found = true;
         }
     }
+    append_log(
+        "WARN",
+        "cancel_job",
+        &format!("Cancel requested job_id={job_id} token_found={found}"),
+    );
     restore::clear_swap_waiter(&job_id);
     Ok(())
 }

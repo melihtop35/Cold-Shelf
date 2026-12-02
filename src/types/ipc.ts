@@ -40,6 +40,7 @@ import type {
   SceneBuildOptions,
   ShelfHealthReport,
   ShelfRepairReport,
+  StagedExtraItemDto,
   StlExportRequest,
   StlExportResult,
   StorageDeviceDto,
@@ -105,6 +106,7 @@ export const IPC_EVENTS = {
   ACCOUNT_AUTH_RESULT: "coldshelf://account-auth-result",
   ACCOUNT_SYNC_PROGRESS: "coldshelf://account-sync-progress",
   METADATA_UPDATED: "coldshelf://metadata-updated",
+  TASK_PROGRESS: "coldshelf://task-progress",
 } as const;
 
 export function isTauriRuntime(): boolean {
@@ -281,6 +283,32 @@ export async function verifyArchive(path: string): Promise<VerifyReport> {
 
 export async function startArchiveJob(request: ArchiveJobRequest): Promise<JobStartedDto> {
   return invokeOrDevMock("start_archive_job", { request }, (m) => m.startArchiveJob());
+}
+
+export async function pickArchiveOutputDir(initialDir?: string | null): Promise<string | null> {
+  return invokeOrDevMock(
+    "pick_archive_output_dir_cmd",
+    { initialDir: initialDir ?? null },
+    (m) => m.pickArchiveOutputDir(initialDir),
+  );
+}
+
+export async function pickArchiveExtraFiles(): Promise<StagedExtraItemDto[]> {
+  return invokeOrDevMock("pick_archive_extra_files_cmd", undefined, (m) =>
+    m.pickArchiveExtraFiles(),
+  );
+}
+
+export async function pickArchiveExtraFolder(): Promise<StagedExtraItemDto | null> {
+  return invokeOrDevMock("pick_archive_extra_folder_cmd", undefined, (m) =>
+    m.pickArchiveExtraFolder(),
+  );
+}
+
+export async function inspectArchiveExtraPaths(paths: string[]): Promise<StagedExtraItemDto[]> {
+  return invokeOrDevMock("inspect_archive_extra_paths_cmd", { paths }, (m) =>
+    m.inspectArchiveExtraPaths(paths),
+  );
 }
 
 export async function startRestoreJob(request: RestoreJobRequest): Promise<JobStartedDto> {
@@ -573,6 +601,7 @@ export async function planVaultBundles(
   targetMountPath: string,
   anchorGameKey: string | null,
   compressionLevel: number,
+  parityRedundancyPct?: number | null,
 ): Promise<VaultBundlePlan> {
   return invokeOrDevMock(
     "plan_vault_bundles_cmd",
@@ -580,6 +609,7 @@ export async function planVaultBundles(
       targetMountPath,
       anchorGameKey,
       compressionLevel,
+      parityRedundancyPct: parityRedundancyPct ?? null,
     },
     (m) => m.planVaultBundles(targetMountPath, anchorGameKey),
   );
@@ -656,6 +686,10 @@ export async function logFrontendError(
       // Never throw from error logging
     }
   }
+}
+
+export async function getLogFilePath(): Promise<string> {
+  return invokeOrDevMock("get_log_file_path_cmd", undefined, () => "coldshelf.log");
 }
 
 export async function resolveRestoreTarget(

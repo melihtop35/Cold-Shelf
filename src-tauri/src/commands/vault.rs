@@ -1,12 +1,13 @@
 use super::{
-    scan_config_from_settings, JobErrorPayload, JobFinishedPayload, JobStartedDto,
-    TauriProgressReporter,
+    remove_cancel_token, scan_config_from_settings, JobErrorPayload, JobFinishedPayload,
+    JobStartedDto, TauriProgressReporter, TauriTaskProgressReporter,
 };
+use crate::diagnostics::append_log;
 use crate::state::AppState;
 use coldshelf_core::{
     assert_eligible_archive_target, inspect_vault, list_classified_storage_volumes,
-    pack_games_into_vault, plan_vault_bundles, scan_all_games, ColdShelfCatalog, GameEntry,
-    ShelfArchiveRecord, VaultBundlePlan, VaultPackOptions, VaultSummary,
+    pack_games_into_vault, plan_vault_bundles_with_progress, scan_all_games, ColdShelfCatalog,
+    GameEntry, ShelfArchiveRecord, VaultBundlePlan, VaultPackOptions, VaultSummary,
 };
 use serde::Deserialize;
 use std::path::PathBuf;
@@ -31,10 +32,12 @@ pub struct VaultArchiveJobRequest {
 
 #[tauri::command]
 pub async fn plan_vault_bundles_cmd(
+    app: AppHandle,
     state: State<'_, AppState>,
     target_mount_path: String,
     anchor_game_key: Option<String>,
     compression_level: i32,
+    parity_redundancy_pct: Option<u8>,
 ) -> Result<VaultBundlePlan, String> {
     let settings = state
         .settings
@@ -45,6 +48,8 @@ pub async fn plan_vault_bundles_cmd(
     let catalog_path = state.catalog_path.clone();
 
     tauri::async_runtime::spawn_blocking(move || {
+        let reporter = TauriTaskProgressReporter::new(app, "plan_vault");
+        reporter.emit_stage("scanning_library", 0, 0, "");
         let installed = scan_all_games(&cfg);
         let metadata_map = ColdShelfCatalog::open(&catalog_path)
             .and_then(|c| c.list_all_game_metadata())
@@ -58,12 +63,14 @@ pub async fn plan_vault_bundles_cmd(
             .find(|v| norm(&v.mount_path) == target_norm)
             .ok_or_else(|| format!("Removable volume '{}' not found.", target_mount_path))?;
 
-        Ok(plan_vault_bundles(
+        Ok(plan_vault_bundles_with_progress(
             target_volume,
             &installed,
             &metadata_map,
             anchor_game_key.as_deref(),
             compression_level,
+            parity_redundancy_pct,
+            Some(&reporter),
         ))
     })
     .await
@@ -106,10 +113,22 @@ pub async fn start_vault_archive_job(
 
     let jid = job_id.clone();
     let catalog_path = state.catalog_path.clone();
+    append_log(
+        "INFO",
+        "vault_job",
+        &format!(
+            "Spawning vault job job_id={} label='{}' games={} parity_pct={:?} root='{}'",
+            jid,
+            request.vault_label,
+            request.games.len(),
+            request.parity_redundancy_pct,
+            request.vault_root.display()
+        ),
+    );
     thread::spawn(move || {
         let reporter =
             TauriProgressReporter::new(app.clone(), "coldshelf://archive-progress", jid.clone());
-        match pack_games_into_vault(
+        let outcome = pack_games_into_vault(
             &VaultPackOptions {
                 vault_root: request.vault_root,
                 vault_label: request.vault_label,
@@ -120,8 +139,22 @@ pub async fn start_vault_archive_job(
             },
             Some(&reporter),
             Some(&cancel),
-        ) {
+        );
+        remove_cancel_token(&app, &jid);
+        match outcome {
             Ok(result) => {
+                append_log(
+                    "INFO",
+                    "vault_job",
+                    &format!(
+                        "Vault job finished job_id={} label='{}' packed_games={} total_original_bytes={} total_compressed_bytes={}",
+                        jid,
+                        result.vault_label,
+                        result.packed_games.len(),
+                        result.total_original_bytes,
+                        result.total_compressed_bytes
+                    ),
+                );
                 if let Ok(catalog) = ColdShelfCatalog::open(&catalog_path) {
                     for g in &result.packed_games {
                         let _ = catalog.upsert_shelf_archive(&ShelfArchiveRecord {
@@ -151,6 +184,11 @@ pub async fn start_vault_archive_job(
                 );
             }
             Err(err) => {
+                append_log(
+                    "ERROR",
+                    "vault_job",
+                    &format!("Vault job ended with error job_id={} error='{}'", jid, err),
+                );
                 let _ = app.emit(
                     "coldshelf://job-error",
                     JobErrorPayload {

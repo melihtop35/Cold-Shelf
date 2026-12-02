@@ -1,7 +1,8 @@
 use super::{
-    scan_config_from_settings, JobErrorPayload, JobFinishedPayload, JobStartedDto,
-    TauriProgressReporter, VolumeSwapRequiredPayload,
+    remove_cancel_token, scan_config_from_settings, JobErrorPayload, JobFinishedPayload,
+    JobStartedDto, TauriProgressReporter, TauriTaskProgressReporter, VolumeSwapRequiredPayload,
 };
+use crate::diagnostics::append_log;
 use crate::state::AppState;
 use coldshelf_core::{
     encode_base64, list_archive_extras, read_archive_extra_bytes, resolve_store_restore_targets,
@@ -86,9 +87,11 @@ impl VolumeProvider for TauriVolumeSwapProvider {
 }
 
 #[tauri::command]
-pub async fn verify_archive_cmd(path: PathBuf) -> Result<VerifyReport, String> {
+pub async fn verify_archive_cmd(app: AppHandle, path: PathBuf) -> Result<VerifyReport, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        verify_archive(&path, &SiblingOnlyVolumeProvider, None, None).map_err(|e| e.to_string())
+        let reporter = TauriTaskProgressReporter::new(app, "verify_archive");
+        verify_archive(&path, &SiblingOnlyVolumeProvider, Some(&reporter), None)
+            .map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -108,6 +111,17 @@ pub fn start_restore_job(
 
     let jid = job_id.clone();
     let swap_registry = SWAP_WAITERS.clone();
+    append_log(
+        "INFO",
+        "restore_job",
+        &format!(
+            "Spawning restore job job_id={} vol1='{}' dest='{}' verify={}",
+            jid,
+            request.volume_one_path.display(),
+            request.destination_dir.display(),
+            request.verify_extracted_files
+        ),
+    );
     thread::spawn(move || {
         let reporter =
             TauriProgressReporter::new(app.clone(), "coldshelf://restore-progress", jid.clone());
@@ -124,8 +138,17 @@ pub fn start_restore_job(
         };
         let res: Result<RestoreResult, ColdShelfError> =
             restore_archive(&opts, &provider, Some(&reporter), Some(&cancel));
+        remove_cancel_token(&app, &jid);
         match res {
             Ok(result) => {
+                append_log(
+                    "INFO",
+                    "restore_job",
+                    &format!(
+                        "Restore job finished job_id={} title='{}' files={}",
+                        jid, result.game_title, result.restored_files
+                    ),
+                );
                 let _ = app.emit(
                     "coldshelf://job-finished",
                     JobFinishedPayload {
@@ -135,6 +158,11 @@ pub fn start_restore_job(
                 );
             }
             Err(err) => {
+                append_log(
+                    "ERROR",
+                    "restore_job",
+                    &format!("Restore job ended with error job_id={} error='{}'", jid, err),
+                );
                 let _ = app.emit(
                     "coldshelf://job-error",
                     JobErrorPayload {

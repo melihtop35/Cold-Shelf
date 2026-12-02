@@ -9,6 +9,7 @@ pub mod archive;
 pub mod artwork;
 pub mod catalog;
 pub mod dedup;
+pub mod diag;
 pub mod error;
 pub mod iso;
 pub mod manifest;
@@ -26,14 +27,18 @@ pub mod vault_planner;
 /// Semantic version of `coldshelf-core`.
 pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+pub use diag::set_log_sink;
+
 pub use accounts::{AccountSyncProgress, LinkedAccountInfo, OAuthConfigUrls};
 pub use artwork::{
     embed_artwork_into_archive, fetch_game_artwork, has_steamgriddb_api_key,
     save_steamgriddb_api_key, ArtworkBundle,
 };
 pub use parity::{
-    generate_volume_parity, repair_shelf_volume, scan_shelf_health, ParityMetadata,
-    ShelfHealthReport, ShelfHealthStatus, ShelfRepairReport,
+    generate_volume_parity, generate_volume_parity_with_progress,
+    generate_volume_parity_with_progress_and_cancel, repair_shelf_volume,
+    repair_shelf_volume_with_progress, scan_shelf_health, scan_shelf_health_with_progress,
+    ParityMetadata, ShelfHealthReport, ShelfHealthStatus, ShelfRepairReport,
 };
 pub use print_studio::{
     bluray_case_spec, build_box_art_scene, build_printable_case, calibration_ruler_spec, cd_jewel_case_spec,
@@ -62,13 +67,15 @@ pub use vault::{
     VAULT_SPEC_VERSION,
 };
 pub use vault_planner::{
-    extract_series_info, game_key, plan_vault_bundles, plan_vault_bundles_from_candidates,
-    prepare_sized_candidates, BundleScenario, BundleScenarioKind, PlannedGameItem,
-    SizedGameCandidate, VaultBundlePlan,
+    extract_series_info, game_key, parity_overhead_bytes, plan_vault_bundles,
+    plan_vault_bundles_from_candidates, plan_vault_bundles_with_parity,
+    plan_vault_bundles_with_progress, prepare_sized_candidates,
+    prepare_sized_candidates_with_parity, prepare_sized_candidates_with_progress, BundleScenario,
+    BundleScenarioKind, PlannedGameItem, SizedGameCandidate, VaultBundlePlan,
 };
 pub use advisor::{
-    advise_media, recommend_best_fit_device, BestFitRecommendation, DeviceCandidateEvaluation,
-    MediaAdvisorReport, MediaRecommendation,
+    advise_media, advise_media_with_progress, recommend_best_fit_device, BestFitRecommendation,
+    DeviceCandidateEvaluation, MediaAdvisorReport, MediaRecommendation,
 };
 pub use archive::{pack_archive, ArchiveJobOptions, PackResult};
 pub use catalog::{

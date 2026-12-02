@@ -106,29 +106,44 @@ export const TopConsoleBar = memo(function TopConsoleBar({
       {/* Right Status Cluster */}
       <div className="flex items-center gap-2.5">
         {accountSync && (
-          <span
+          <div
             role="status"
-            className="inline-flex items-center gap-1.5 rounded-sm border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 font-mono text-[11px] text-sky-200"
+            className="flex min-w-44 flex-col gap-1 rounded-sm border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 font-mono text-[11px] text-sky-200"
           >
-            <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
-            {t("topBar.accountSyncing", {
-              store: t(`stores.${accountSync.store}`),
-              count: accountSync.fetchedCount,
-              pageText: accountSync.currentPage
-                ? t("topBar.accountSyncingPage", { page: accountSync.currentPage })
-                : "",
-            })}
-          </span>
+            <span className="inline-flex items-center gap-1.5">
+              <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
+              {t("topBar.accountSyncing", {
+                store: t(`stores.${accountSync.store}`),
+                count: accountSync.fetchedCount,
+                pageText: accountSync.currentPage
+                  ? t("topBar.accountSyncingPage", { page: accountSync.currentPage })
+                  : "",
+              })}
+            </span>
+            <div className="h-1 w-full overflow-hidden rounded-full bg-sky-950/60">
+              <div className="h-full rounded-full bg-sky-400 cold-progress-indeterminate" />
+            </div>
+          </div>
         )}
 
         {metadataSync.syncing && metadataSync.total > 0 && (
-          <span className="inline-flex items-center gap-1.5 rounded-sm border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 font-mono text-[11px] text-amber-300">
-            <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
-            {t("topBar.metadataSyncing", {
-              completed: metadataSync.completed,
-              total: metadataSync.total,
-            })}
-          </span>
+          <div className="flex min-w-44 flex-col gap-1 rounded-sm border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 font-mono text-[11px] text-amber-300">
+            <span className="inline-flex items-center gap-1.5">
+              <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
+              {t("topBar.metadataSyncing", {
+                completed: metadataSync.completed,
+                total: metadataSync.total,
+              })}
+            </span>
+            <div className="h-1 w-full overflow-hidden rounded-full bg-amber-950/60">
+              <div
+                className="h-full rounded-full bg-amber-400 transition-[width] duration-200 cold-progress-shimmer"
+                style={{
+                  width: `${Math.min(100, Math.round((metadataSync.completed / metadataSync.total) * 100))}%`,
+                }}
+              />
+            </div>
+          </div>
         )}
 
         <span

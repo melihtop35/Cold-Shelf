@@ -1,5 +1,5 @@
-import { Check, Search, Sparkles, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Check, HelpCircle, Search, Sparkles, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useScrollLock } from "../hooks/useScrollLock";
 import {
@@ -10,12 +10,29 @@ import {
   type UnifiedGameEntry,
 } from "../types/ipc";
 import { localizeMetadataProvider } from "../utils/i18nFormat";
+import {
+  clearFilterTokens,
+  insertFilterToken,
+  matchesCandidateFilters,
+  parseSearchQuery,
+  removeFilterToken,
+} from "../utils/searchFilters";
+import { MiniProgressBar } from "./MiniProgressBar";
 
 interface FixMetadataModalProps {
   game: UnifiedGameEntry;
   onClose: () => void;
   onApplied: (metadata: GameRichMetadata) => void;
 }
+
+const FIX_MATCH_FILTER_CHIPS = [
+  { prefix: "#year:", hintKey: "searchFilters.items.year" },
+  { prefix: "#tag:", hintKey: "searchFilters.items.tag" },
+  { prefix: "#provider:", hintKey: "searchFilters.items.provider" },
+  { prefix: "#dev:", hintKey: "searchFilters.items.dev" },
+  { prefix: "#pub:", hintKey: "searchFilters.items.pub" },
+  { prefix: "#id:", hintKey: "searchFilters.items.id" },
+] as const;
 
 export function FixMetadataModal({ game, onClose, onApplied }: FixMetadataModalProps) {
   const { t } = useTranslation();
@@ -26,10 +43,18 @@ export function FixMetadataModal({ game, onClose, onApplied }: FixMetadataModalP
   const [error, setError] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<MetadataSearchCandidate[]>([]);
   const [thumbStep, setThumbStep] = useState<Record<string, number>>({});
+  const [showFilterHelp, setShowFilterHelp] = useState(false);
+  const [lastSubmittedQuery, setLastSubmittedQuery] = useState(game.title);
+  const [lastSearchedText, setLastSearchedText] = useState(game.title.trim().toLowerCase());
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const parsedQuery = useMemo(() => parseSearchQuery(query), [query]);
 
   async function runSearch(searchTerm: string) {
     const trimmed = searchTerm.trim();
     if (!trimmed) return;
+    const parsed = parseSearchQuery(trimmed);
+    if (!parsed.textQuery.trim()) return;
     setLoading(true);
     setError(null);
     setThumbStep({});
@@ -37,6 +62,8 @@ export function FixMetadataModal({ game, onClose, onApplied }: FixMetadataModalP
       const list = await searchMetadataCandidates(trimmed, game.store);
       const hasConfident = list.some((c) => c.confidence >= 0.25);
       setCandidates(hasConfident ? list.filter((c) => c.confidence >= 0.25) : list);
+      setLastSubmittedQuery(trimmed);
+      setLastSearchedText(parsed.textQuery.trim().toLowerCase());
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -59,6 +86,34 @@ export function FixMetadataModal({ game, onClose, onApplied }: FixMetadataModalP
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
+
+  const isLocalFilterActive =
+    parsedQuery.filters.length > 0 &&
+    (parsedQuery.textQuery.trim().toLowerCase() === lastSearchedText ||
+      parsedQuery.textQuery.trim() === "");
+
+  const visibleCandidates = useMemo(() => {
+    if (!isLocalFilterActive) return candidates;
+    return candidates.filter((cand) => matchesCandidateFilters(cand, parsedQuery));
+  }, [candidates, isLocalFilterActive, parsedQuery]);
+
+  function handleInsertChip(prefix: string) {
+    setQuery((prev) => insertFilterToken(prev, prefix));
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (!el) return;
+      el.focus();
+      const len = el.value.length;
+      el.setSelectionRange(len, len);
+    });
+  }
+
+  function handleUpdateQueryAndMaybeResearch(nextQuery: string) {
+    setQuery(nextQuery);
+    if (parseSearchQuery(lastSubmittedQuery).filters.length > 0) {
+      void runSearch(nextQuery);
+    }
+  }
 
   async function handleApply(candidate: MetadataSearchCandidate) {
     const candKey = `${candidate.provider}:${candidate.providerId}`;
@@ -118,6 +173,7 @@ export function FixMetadataModal({ game, onClose, onApplied }: FixMetadataModalP
               aria-hidden="true"
             />
             <input
+              ref={inputRef}
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -134,18 +190,155 @@ export function FixMetadataModal({ game, onClose, onApplied }: FixMetadataModalP
           </button>
         </form>
 
+        <div
+          data-testid="fix-match-filter-bar"
+          className="space-y-2 border-b border-white/[0.06] bg-[#0B0D12] px-5 py-2"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                {t("searchFilters.label")}
+              </span>
+              {FIX_MATCH_FILTER_CHIPS.map((chip) => (
+                <button
+                  key={chip.prefix}
+                  type="button"
+                  title={t(chip.hintKey)}
+                  onClick={() => handleInsertChip(chip.prefix)}
+                  className="rounded-sm border border-white/10 bg-[#141720] px-1.5 py-0.5 font-mono text-[10px] text-amber-300/90 transition-colors hover:border-amber-400/60 hover:bg-amber-500/15 hover:text-amber-200"
+                >
+                  {chip.prefix}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              aria-expanded={showFilterHelp}
+              onClick={() => setShowFilterHelp((prev) => !prev)}
+              className={`inline-flex items-center gap-1 rounded-sm border px-2 py-0.5 font-mono text-[10px] transition-colors ${
+                showFilterHelp
+                  ? "border-amber-400/60 bg-amber-500/15 text-amber-300"
+                  : "border-white/10 bg-[#141720] text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              <HelpCircle className="h-3 w-3" aria-hidden="true" />
+              {t("searchFilters.helpToggle")}
+            </button>
+          </div>
+
+          {showFilterHelp && (
+            <div
+              data-testid="fix-match-filter-help"
+              className="rounded-sm border border-amber-500/25 bg-[#090A0D] p-2.5 text-[11px] text-zinc-300"
+            >
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                {FIX_MATCH_FILTER_CHIPS.map((chip) => (
+                  <div key={chip.prefix} className="flex items-baseline gap-1.5">
+                    <code className="shrink-0 rounded bg-amber-500/10 px-1 py-0.5 font-mono text-[10px] text-amber-300">
+                      {chip.prefix}
+                    </code>
+                    <span className="text-[10px] text-zinc-400">{t(chip.hintKey)}</span>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-2 border-t border-white/[0.06] pt-1.5 font-mono text-[10px] text-zinc-400">
+                <span className="text-zinc-500">{t("searchFilters.exampleLabel")} </span>
+                <span className="text-amber-200">{t("searchFilters.exampleFixMatch")}</span>
+              </p>
+            </div>
+          )}
+
+          {parsedQuery.filters.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {parsedQuery.filters.map((token, idx) => (
+                  <button
+                    key={`${token.rawToken}-${idx}`}
+                    type="button"
+                    aria-label={t("searchFilters.removeFilter", { token: token.rawToken })}
+                    onClick={() =>
+                      handleUpdateQueryAndMaybeResearch(removeFilterToken(query, token))
+                    }
+                    className="inline-flex items-center gap-1 rounded-sm border border-amber-500/45 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-200 hover:border-amber-400 hover:bg-amber-500/25"
+                  >
+                    <span>{token.rawToken}</span>
+                    <X className="h-2.5 w-2.5" aria-hidden="true" />
+                  </button>
+                ))}
+                {parsedQuery.filters.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateQueryAndMaybeResearch(clearFilterTokens(query))}
+                    className="font-mono text-[10px] text-zinc-400 underline-offset-2 hover:text-white hover:underline"
+                  >
+                    {t("searchFilters.clearAll")}
+                  </button>
+                )}
+              </div>
+              {isLocalFilterActive && candidates.length > 0 && (
+                <span className="font-mono text-[10px] text-zinc-400">
+                  {t("searchFilters.showingCount", {
+                    shown: visibleCandidates.length,
+                    total: candidates.length,
+                  })}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
         <div className="flex-1 space-y-2.5 overflow-y-auto overscroll-contain p-5">
+          {(loading || applyingId !== null) && (
+            <div className="rounded-sm border border-amber-500/30 bg-[#090A0D] p-2.5">
+              <MiniProgressBar
+                label={
+                  applyingId !== null
+                    ? t("progress.actions.applyingMetadata")
+                    : t("progress.actions.searchingMetadata")
+                }
+                size="xs"
+              />
+            </div>
+          )}
+
           {error && (
             <p className="rounded-sm border border-rose-500/40 bg-rose-500/10 p-2.5 text-xs text-rose-300">
               {t("common.errorPrefix")}: {error}
             </p>
           )}
 
-          {!loading && candidates.length === 0 && (
-            <p className="py-8 text-center text-xs text-zinc-400">{t("fixMatch.noCandidates")}</p>
+          {!loading && visibleCandidates.length === 0 && (
+            <div className="space-y-3 py-8 text-center">
+              <p className="text-xs text-zinc-400">
+                {candidates.length > 0 && parsedQuery.filters.length > 0
+                  ? t("fixMatch.noFilteredCandidates")
+                  : t("fixMatch.noCandidates")}
+              </p>
+              {parsedQuery.filters.length > 0 && (
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateQueryAndMaybeResearch(clearFilterTokens(query))}
+                    className="rounded-sm border border-white/15 bg-[#181B22] px-3 py-1 font-mono text-[11px] text-zinc-200 hover:border-amber-400"
+                  >
+                    {t("searchFilters.clearAll")}
+                  </button>
+                  {query.trim() !== lastSubmittedQuery &&
+                    parsedQuery.textQuery.trim().length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => void runSearch(query)}
+                        className="rounded-sm bg-amber-500 px-3 py-1 text-[11px] font-bold text-zinc-950 hover:bg-amber-400"
+                      >
+                        {t("fixMatch.searchWithFilters")}
+                      </button>
+                    )}
+                </div>
+              )}
+            </div>
           )}
 
-          {candidates.map((cand) => {
+          {visibleCandidates.map((cand) => {
             const key = `${cand.provider}:${cand.providerId}`;
             const busy = applyingId === key;
             const steamFallbackHeader =
@@ -201,6 +394,18 @@ export function FixMetadataModal({ game, onClose, onApplied }: FixMetadataModalP
                         .filter(Boolean)
                         .join(" · ")}
                     </p>
+                    {cand.genres.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1">
+                        {cand.genres.slice(0, 3).map((genre) => (
+                          <span
+                            key={genre}
+                            className="rounded-sm border border-white/10 bg-[#141720] px-1.5 py-0.5 font-mono text-[9px] text-zinc-300"
+                          >
+                            {genre}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
 

@@ -1,4 +1,8 @@
-use super::{JobErrorPayload, JobFinishedPayload, JobStartedDto, TauriProgressReporter};
+use super::{
+    remove_cancel_token, JobErrorPayload, JobFinishedPayload, JobStartedDto,
+    TauriProgressReporter, TauriTaskProgressReporter,
+};
+use crate::diagnostics::append_log;
 use crate::state::AppState;
 use chrono::Utc;
 use coldshelf_core::{
@@ -6,13 +10,167 @@ use coldshelf_core::{
     ArchiveJobOptions, ColdShelfCatalog, GameEntry, MediaPreset, ShelfArchiveRecord, SyncBackPlan,
     SyncBackResult,
 };
-use serde::Deserialize;
-use std::path::PathBuf;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+use walkdir::WalkDir;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::thread;
 use tauri::{AppHandle, Emitter, State};
 use uuid::Uuid;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct StagedExtraItemDto {
+    pub path: String,
+    pub file_name: String,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub size_bytes: u64,
+    pub is_dir: bool,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub file_count: u64,
+    pub category: String,
+}
+
+fn classify_extra_category(path: &Path, is_dir: bool) -> &'static str {
+    if is_dir {
+        return "folder";
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "pdf" | "epub" | "chm" => "manual",
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "svg" => "image",
+        "zip" | "7z" | "rar" | "sav" | "tar" | "gz" | "zst" => "save",
+        "mp3" | "flac" | "ogg" | "wav" | "mp4" | "mkv" | "webm" => "audio_video",
+        "txt" | "md" | "nfo" | "log" | "ini" | "cfg" | "json" | "xml" => "note",
+        _ => "other",
+    }
+}
+
+fn inspect_single_extra_path(path: &Path) -> Result<StagedExtraItemDto, String> {
+    if !path.exists() {
+        return Err(format!("Path does not exist: {}", path.display()));
+    }
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(str::to_owned)
+        .unwrap_or_else(|| path.to_string_lossy().into_owned());
+    let path_str = path.to_string_lossy().into_owned();
+
+    if path.is_dir() {
+        let mut size_bytes = 0u64;
+        let mut file_count = 0u64;
+        for entry in WalkDir::new(path).follow_links(false) {
+            let entry = entry.map_err(|e| format!("Failed to read '{}': {e}", path.display()))?;
+            if entry.file_type().is_file() {
+                file_count = file_count.saturating_add(1);
+                let len = fs::metadata(entry.path()).map(|m| m.len()).unwrap_or(0);
+                size_bytes = size_bytes.saturating_add(len);
+            }
+        }
+        return Ok(StagedExtraItemDto {
+            path: path_str,
+            file_name,
+            size_bytes,
+            is_dir: true,
+            file_count,
+            category: classify_extra_category(path, true).to_owned(),
+        });
+    }
+
+    if path.is_file() {
+        let size_bytes = fs::metadata(path)
+            .map_err(|e| format!("Failed to read metadata for '{}': {e}", path.display()))?
+            .len();
+        return Ok(StagedExtraItemDto {
+            path: path_str,
+            file_name,
+            size_bytes,
+            is_dir: false,
+            file_count: 1,
+            category: classify_extra_category(path, false).to_owned(),
+        });
+    }
+
+    Err(format!(
+        "Unsupported file type (expected file or folder): {}",
+        path.display()
+    ))
+}
+
+fn resolve_existing_initial_dir(initial_dir: Option<PathBuf>) -> Option<PathBuf> {
+    let mut cur = initial_dir?;
+    loop {
+        if cur.is_dir() {
+            return Some(cur);
+        }
+        if !cur.pop() {
+            return None;
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn pick_archive_output_dir_cmd(
+    initial_dir: Option<PathBuf>,
+) -> Result<Option<String>, String> {
+    let mut dialog = rfd::AsyncFileDialog::new();
+    if let Some(dir) = resolve_existing_initial_dir(initial_dir) {
+        dialog = dialog.set_directory(dir);
+    }
+    let picked = dialog.pick_folder().await;
+    Ok(picked.map(|h| h.path().to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
+pub async fn pick_archive_extra_files_cmd() -> Result<Vec<StagedExtraItemDto>, String> {
+    let picked = rfd::AsyncFileDialog::new().pick_files().await;
+    let Some(handles) = picked else {
+        return Ok(Vec::new());
+    };
+    let paths: Vec<PathBuf> = handles.into_iter().map(|h| h.path().to_path_buf()).collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        paths
+            .iter()
+            .map(|p| inspect_single_extra_path(p))
+            .collect::<Result<Vec<_>, _>>()
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn pick_archive_extra_folder_cmd() -> Result<Option<StagedExtraItemDto>, String> {
+    let picked = rfd::AsyncFileDialog::new().pick_folder().await;
+    let Some(handle) = picked else {
+        return Ok(None);
+    };
+    let path = handle.path().to_path_buf();
+    tauri::async_runtime::spawn_blocking(move || inspect_single_extra_path(&path).map(Some))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn inspect_archive_extra_paths_cmd(
+    paths: Vec<PathBuf>,
+) -> Result<Vec<StagedExtraItemDto>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        paths
+            .iter()
+            .map(|p| inspect_single_extra_path(p))
+            .collect::<Result<Vec<_>, _>>()
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
 
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -69,6 +227,19 @@ pub async fn start_archive_job(
 
     let jid = job_id.clone();
     let catalog_path = state.catalog_path.clone();
+    append_log(
+        "INFO",
+        "archive_job",
+        &format!(
+            "Spawning archive job job_id={} title='{}' preset={:?} emit_iso={} parity_pct={:?} out='{}'",
+            jid,
+            request.game.title,
+            request.media_preset,
+            request.emit_iso,
+            request.parity_redundancy_pct,
+            request.output_dir.display()
+        ),
+    );
     thread::spawn(move || {
         let reporter =
             TauriProgressReporter::new(app.clone(), "coldshelf://archive-progress", jid.clone());
@@ -83,8 +254,23 @@ pub async fn start_archive_job(
             parity_redundancy_pct: request.parity_redundancy_pct,
             extra_files: request.extra_files.unwrap_or_default(),
         };
-        match pack_archive(&request.game, &opts, Some(&reporter), Some(&cancel)) {
+        let outcome = pack_archive(&request.game, &opts, Some(&reporter), Some(&cancel));
+        remove_cancel_token(&app, &jid);
+        match outcome {
             Ok(result) => {
+                append_log(
+                    "INFO",
+                    "archive_job",
+                    &format!(
+                        "Archive job finished job_id={} title='{}' level={} volumes={} original_bytes={} compressed_bytes={}",
+                        jid,
+                        request.game.title,
+                        result.manifest.archive.compression_level,
+                        result.volume_count,
+                        result.original_size_bytes,
+                        result.compressed_size_bytes
+                    ),
+                );
                 if let Ok(catalog) = ColdShelfCatalog::open(&catalog_path) {
                     let archive_path = result
                         .output_paths
@@ -117,6 +303,14 @@ pub async fn start_archive_job(
                 );
             }
             Err(err) => {
+                append_log(
+                    "ERROR",
+                    "archive_job",
+                    &format!(
+                        "Archive job ended with error job_id={} title='{}' error='{}'",
+                        jid, request.game.title, err
+                    ),
+                );
                 let _ = app.emit(
                     "coldshelf://job-error",
                     JobErrorPayload {
@@ -133,11 +327,14 @@ pub async fn start_archive_job(
 
 #[tauri::command]
 pub async fn preview_sync_back_cmd(
+    app: AppHandle,
     installed_dir: PathBuf,
     archive_vol1_dir: PathBuf,
     live_build_version: Option<String>,
 ) -> Result<SyncBackPlan, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let reporter = TauriTaskProgressReporter::new(app, "preview_sync_back");
+        reporter.emit_stage("diffing_files", 0, 0, "");
         compute_sync_diff(
             &installed_dir,
             &archive_vol1_dir,
@@ -151,6 +348,7 @@ pub async fn preview_sync_back_cmd(
 
 #[tauri::command]
 pub async fn run_sync_back_cmd(
+    app: AppHandle,
     game: GameEntry,
     archive_vol1_dir: PathBuf,
     compression_level: i32,
@@ -163,13 +361,14 @@ pub async fn run_sync_back_cmd(
         ));
     }
     tauri::async_runtime::spawn_blocking(move || {
+        let reporter = TauriTaskProgressReporter::new(app, "run_sync_back");
         apply_sync_back(
             &game,
             &archive_vol1_dir,
             compression_level,
             parity_redundancy_pct,
             true,
-            None,
+            Some(&reporter),
             None,
         )
         .map_err(|e| e.to_string())

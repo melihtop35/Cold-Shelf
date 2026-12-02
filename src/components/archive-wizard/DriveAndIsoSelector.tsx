@@ -1,4 +1,19 @@
-import { Archive, Disc, HardDrive, Lock, RefreshCw, Sparkles, XCircle } from "lucide-react";
+import {
+  Archive,
+  Ban,
+  ChevronDown,
+  ChevronUp,
+  Disc,
+  FolderOpen,
+  HardDrive,
+  Lock,
+  Pencil,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  XCircle,
+} from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   formatBytes,
@@ -6,15 +21,30 @@ import {
   type BundleScenario,
   type GameEntry,
   type MediaPreset,
+  type StagedExtraItemDto,
+  type TaskProgressPayload,
   type VaultBundlePlan,
 } from "../../types/ipc";
+import { formatTaskProgressText, MiniProgressBar } from "../MiniProgressBar";
 import {
   localizeBestFitFallback,
   localizeEligibilityReason,
   localizeMediaRecommendationLabel,
 } from "../../utils/i18nFormat";
+import {
+  computeParityShards,
+  effectiveParityPct,
+  estimateParityBytes,
+  maxFittingParityPct,
+  PARITY_SLIDER_STOPS,
+  parityPctToStopIndex,
+  stopIndexToParityPct,
+  type EffectiveArchiveSizing,
+  type MediaFeasibilityTier,
+  type SmartParityReason,
+} from "./archiveSizing";
 import { ExtrasSelector } from "./ExtrasSelector";
-import { joinArchiveSubdir, PRESET_ORDER } from "./types";
+import { joinArchiveSubdir, OPTICAL_PRESET_ORDER } from "./types";
 import { CompanionBundleSuggestions } from "./VaultPlannerPanel";
 
 interface DriveAndIsoSelectorProps {
@@ -22,29 +52,70 @@ interface DriveAndIsoSelectorProps {
   selectedGame: GameEntry | null;
   onSelectGame: (game: GameEntry | null) => void;
   advising: boolean;
+  advisingProgress: TaskProgressPayload | null;
   onRunAdvisor: () => void;
   bestFit: BestFitRecommendation | null;
+  effectiveSizing: EffectiveArchiveSizing | null;
   emitIso: boolean;
-  setEmitIso: (value: boolean) => void;
+  onChangeOutputMode: (isIso: boolean) => void;
   preset: MediaPreset;
   setPreset: (value: MediaPreset) => void;
   customMb: number;
   setCustomMb: (value: number) => void;
   outputDir: string;
   setOutputDir: (value: string) => void;
+  onBrowseOutputDir: () => Promise<void>;
   enableParity: boolean;
-  setEnableParity: (value: boolean) => void;
+  onToggleParity: (enabled: boolean) => void;
   parityPct: number;
   setParityPct: (value: number) => void;
-  extraFiles: string[];
-  onAddExtra: (file: string) => void;
-  onRemoveExtra: (file: string) => void;
+  parityAutoReason: SmartParityReason | null;
+  stagedExtras: StagedExtraItemDto[];
+  onAddExtras: (items: StagedExtraItemDto[]) => void;
+  onRemoveExtra: (path: string) => void;
+  onClearExtras: () => void;
+  showAdvancedOptical: boolean;
+  setShowAdvancedOptical: (value: boolean) => void;
   companionScenarios: BundleScenario[];
   companionPlan: VaultBundlePlan | null;
+  planningCompanion: boolean;
+  companionProgress: TaskProgressPayload | null;
   onApplyScenario: (scenario: BundleScenario, targetMount?: string) => void;
   activeJobId: string | null;
+  cancelling?: boolean;
   onStartSingle: (e: React.FormEvent) => void;
   onCancelJob: (jobId: string) => void;
+}
+
+function tierCardClasses(tier: MediaFeasibilityTier, isSelected: boolean): string {
+  const ring = isSelected ? "ring-2 ring-amber-400/80" : "";
+  switch (tier) {
+    case "optimal":
+      return `border-emerald-400/70 bg-emerald-500/15 text-emerald-100 hover:bg-emerald-500/25 ${ring}`;
+    case "ideal":
+      return `border-teal-500/50 bg-teal-500/10 text-teal-100 hover:bg-teal-500/20 ${ring}`;
+    case "acceptable":
+      return `border-lime-500/40 bg-lime-500/10 text-lime-100 hover:bg-lime-500/20 ${ring}`;
+    case "caution":
+      return `border-amber-500/50 bg-amber-500/10 text-amber-100 hover:bg-amber-500/20 ${ring}`;
+    case "impractical":
+      return "border-rose-500/30 bg-rose-950/30 text-rose-300/75 opacity-75 cursor-not-allowed";
+  }
+}
+
+function tierBadgeClasses(tier: MediaFeasibilityTier): string {
+  switch (tier) {
+    case "optimal":
+      return "bg-emerald-500 text-zinc-950";
+    case "ideal":
+      return "border border-teal-400/40 bg-teal-500/20 text-teal-200";
+    case "acceptable":
+      return "border border-lime-400/35 bg-lime-500/20 text-lime-200";
+    case "caution":
+      return "border border-amber-400/40 bg-amber-500/20 text-amber-200";
+    case "impractical":
+      return "border border-rose-500/35 bg-rose-500/20 text-rose-300";
+  }
 }
 
 export function DriveAndIsoSelector({
@@ -52,31 +123,89 @@ export function DriveAndIsoSelector({
   selectedGame,
   onSelectGame,
   advising,
+  advisingProgress,
   onRunAdvisor,
   bestFit,
+  effectiveSizing,
   emitIso,
-  setEmitIso,
+  onChangeOutputMode,
   preset,
   setPreset,
   customMb,
   setCustomMb,
   outputDir,
   setOutputDir,
+  onBrowseOutputDir,
   enableParity,
-  setEnableParity,
+  onToggleParity,
   parityPct,
   setParityPct,
-  extraFiles,
-  onAddExtra,
+  parityAutoReason,
+  stagedExtras,
+  onAddExtras,
   onRemoveExtra,
+  onClearExtras,
+  showAdvancedOptical,
+  setShowAdvancedOptical,
   companionScenarios,
   companionPlan,
+  planningCompanion,
+  companionProgress,
   onApplyScenario,
   activeJobId,
+  cancelling = false,
   onStartSingle,
   onCancelJob,
 }: DriveAndIsoSelectorProps) {
   const { t } = useTranslation();
+  const [editingOutputDir, setEditingOutputDir] = useState(false);
+
+  const displayCandidates = effectiveSizing?.candidates ?? bestFit?.candidates ?? [];
+  const displayTotalBytes =
+    effectiveSizing?.totalEstimatedBytes ?? bestFit?.advisor.estimatedCompressedBytes ?? 0;
+  const displayRequiredMarginBytes =
+    effectiveSizing?.requiredBytesWithMargin ?? bestFit?.requiredBytesWithMargin ?? 0;
+  const displayEffectiveRatio =
+    effectiveSizing?.effectiveRatio ?? bestFit?.advisor.estimatedRatio ?? 1;
+  const displayRecMount = effectiveSizing
+    ? effectiveSizing.recommendedMountPath
+    : (bestFit?.recommendedMountPath ?? null);
+  const displayRecLabel = effectiveSizing
+    ? effectiveSizing.recommendedLabel
+    : (bestFit?.recommendedLabel ?? null);
+
+  const normalizedOut = outputDir.trim().toLowerCase();
+  const selectedDriveCandidate = normalizedOut
+    ? displayCandidates.find((c) => {
+        const m = c.volume.mountPath.toLowerCase();
+        return normalizedOut.startsWith(m);
+      })
+    : undefined;
+  const isDriveInsufficient =
+    !emitIso &&
+    selectedDriveCandidate !== undefined &&
+    selectedDriveCandidate.volume.eligibility === "eligible_removable" &&
+    !selectedDriveCandidate.fitsSingleMedium;
+  const selectedDriveOverflow = enableParity && isDriveInsufficient;
+  const driveDeficitBytes =
+    isDriveInsufficient && selectedDriveCandidate
+      ? Math.max(1, displayRequiredMarginBytes - selectedDriveCandidate.volume.freeBytes)
+      : 0;
+  const safeMaxParityPct =
+    !emitIso && selectedDriveCandidate && bestFit
+      ? maxFittingParityPct(
+          bestFit.advisor.estimatedCompressedBytes,
+          effectiveSizing?.extrasBytes ?? 0,
+          selectedDriveCandidate.volume.freeBytes,
+        )
+      : null;
+
+  const estimatedParityOverheadBytes =
+    effectiveSizing && effectiveSizing.parityBytes > 0
+      ? effectiveSizing.parityBytes
+      : bestFit
+        ? estimateParityBytes(bestFit.advisor.estimatedCompressedBytes, parityPct)
+        : 0;
 
   return (
     <>
@@ -157,6 +286,18 @@ export function DriveAndIsoSelector({
         </section>
       )}
 
+      {advising && (
+        <div className="rounded-md border border-amber-500/30 bg-[#111318] p-3.5">
+          <MiniProgressBar
+            {...formatTaskProgressText(
+              t,
+              advisingProgress,
+              t("progress.actions.advisingMedia"),
+            )}
+          />
+        </div>
+      )}
+
       {bestFit && (
         <section className="space-y-4 rounded-md border border-white/[0.08] bg-[#111318] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -166,7 +307,7 @@ export function DriveAndIsoSelector({
             <span className="font-mono text-xs text-zinc-400">
               {t("views.archive.fileCount", { count: bestFit.advisor.fileCount })} ·{" "}
               {t("views.archive.requiredMargin", {
-                bytes: formatBytes(bestFit.requiredBytesWithMargin),
+                bytes: formatBytes(displayRequiredMarginBytes),
               })}
             </span>
           </div>
@@ -181,12 +322,22 @@ export function DriveAndIsoSelector({
             <div className="rounded-sm border border-white/10 bg-[#090A0D] p-3">
               <p className="text-xs text-zinc-400">
                 {t("views.archive.estimatedSize", {
-                  ratio: (bestFit.advisor.estimatedRatio * 100).toFixed(1),
+                  ratio: (displayEffectiveRatio * 100).toFixed(1),
                 })}
               </p>
-              <p className="text-base font-bold text-emerald-400">
-                {formatBytes(bestFit.advisor.estimatedCompressedBytes)}
+              <p className="text-base font-bold text-emerald-400" data-testid="estimated-total-size">
+                {formatBytes(displayTotalBytes)}
               </p>
+              {effectiveSizing &&
+                (effectiveSizing.extrasBytes > 0 || effectiveSizing.parityBytes > 0) && (
+                  <p className="mt-1 text-[11px] text-zinc-400">
+                    {t("views.archive.estimatedBreakdown", {
+                      game: formatBytes(effectiveSizing.baseCompressedBytes),
+                      extras: formatBytes(effectiveSizing.extrasBytes),
+                      parity: formatBytes(effectiveSizing.parityBytes),
+                    })}
+                  </p>
+                )}
             </div>
           </div>
 
@@ -196,28 +347,44 @@ export function DriveAndIsoSelector({
             </div>
           )}
 
-          {bestFit.recommendedMountPath && bestFit.recommendedLabel ? (
+          {displayRecMount && displayRecLabel ? (
             <div className="flex items-center gap-2 rounded-sm border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs font-medium text-emerald-200">
               <Sparkles className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
               <span>
                 {t("views.archive.recommendedBanner", {
-                  label: bestFit.recommendedLabel,
-                  mount: bestFit.recommendedMountPath,
+                  label: displayRecLabel,
+                  mount: displayRecMount,
                 })}
               </span>
             </div>
           ) : (
-            bestFit.fallbackReason && (
-              <div className="rounded-sm border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
-                {localizeBestFitFallback(t, bestFit)}
-              </div>
-            )
+            <div className="rounded-sm border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+              {localizeBestFitFallback(t, {
+                candidates: displayCandidates,
+                fallbackReason: bestFit.fallbackReason ?? "fallback",
+              })}
+            </div>
+          )}
+
+          {!emitIso && planningCompanion && !companionScenarios.length && (
+            <div className="rounded-sm border border-amber-500/30 bg-amber-500/5 p-3">
+              <MiniProgressBar
+                {...formatTaskProgressText(
+                  t,
+                  companionProgress,
+                  t("progress.actions.planningBundles"),
+                )}
+                size="xs"
+              />
+            </div>
           )}
 
           {!emitIso && companionScenarios.length > 0 && companionPlan && (
             <CompanionBundleSuggestions
               companionScenarios={companionScenarios}
               companionPlan={companionPlan}
+              enableParity={enableParity}
+              parityPct={parityPct}
               onApplyScenario={onApplyScenario}
             />
           )}
@@ -227,7 +394,7 @@ export function DriveAndIsoSelector({
               {t("views.archive.connectedDrivesTitle")}
             </p>
             <div className="grid gap-2 sm:grid-cols-2">
-              {bestFit.candidates.map((cand) => {
+              {displayCandidates.map((cand) => {
                 const eligible = cand.volume.eligibility === "eligible_removable";
                 return (
                   <div
@@ -275,8 +442,7 @@ export function DriveAndIsoSelector({
                       <button
                         type="button"
                         onClick={() => {
-                          setEmitIso(false);
-                          setPreset("single_drive");
+                          onChangeOutputMode(false);
                           setOutputDir(
                             joinArchiveSubdir(cand.volume.mountPath, selectedGame.title),
                           );
@@ -292,25 +458,66 @@ export function DriveAndIsoSelector({
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            {bestFit.advisor.recommendations.map((rec, idx) => (
-              <button
-                key={`${rec.preset}-${idx}`}
-                type="button"
-                onClick={() => {
-                  setPreset(rec.preset);
-                  setEmitIso(rec.isOptical);
-                }}
-                className={`rounded-sm border px-3 py-1.5 font-mono text-xs ${
-                  rec.fitsComfortably
-                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
-                    : "border-white/15 bg-[#090A0D] text-zinc-300"
-                }`}
-              >
-                {rec.unitsRequired}x {localizeMediaRecommendationLabel(t, rec)}
-              </button>
-            ))}
-          </div>
+          {effectiveSizing && effectiveSizing.recommendations.length > 0 && (
+            <div className="space-y-2">
+              <div>
+                <p className="text-xs font-medium text-zinc-200">
+                  {t("views.archive.advisorSizesTitle")}
+                </p>
+                <p className="text-[11px] text-zinc-400">
+                  {t("views.archive.advisorSizesSubtitle")}
+                </p>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {effectiveSizing.recommendations.map((rec, idx) => {
+                  const isSelected =
+                    (!rec.isOptical && !emitIso) ||
+                    (rec.isOptical && emitIso && preset === rec.preset);
+                  const hint = t(`views.archive.tierHints.${rec.tier}`, {
+                    count: rec.unitsRequired,
+                  });
+                  return (
+                    <button
+                      key={`${rec.preset}-${idx}`}
+                      type="button"
+                      disabled={rec.disabled}
+                      aria-disabled={rec.disabled}
+                      title={hint}
+                      onClick={() => {
+                        if (rec.disabled) return;
+                        if (rec.isOptical) {
+                          onChangeOutputMode(true);
+                          setPreset(rec.preset);
+                          setShowAdvancedOptical(true);
+                        } else {
+                          onChangeOutputMode(false);
+                        }
+                      }}
+                      className={`flex flex-col items-start gap-1 rounded-sm border px-3 py-2 text-left transition-colors ${tierCardClasses(
+                        rec.tier,
+                        isSelected,
+                      )}`}
+                    >
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold">
+                          {rec.disabled && <Ban className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                          {rec.unitsRequired}x {localizeMediaRecommendationLabel(t, rec)}
+                        </span>
+                        <span
+                          className={`shrink-0 rounded-sm px-1.5 py-0.5 font-mono text-[10px] font-bold ${tierBadgeClasses(
+                            rec.tier,
+                          )}`}
+                        >
+                          {t(`views.archive.tierBadges.${rec.tier}`)}
+                        </span>
+                      </div>
+                      <span className="text-[11px] opacity-85">{hint}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </section>
       )}
 
@@ -319,136 +526,315 @@ export function DriveAndIsoSelector({
           onSubmit={onStartSingle}
           className="space-y-4 rounded-md border border-white/[0.08] bg-[#111318] p-5"
         >
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-2">
+          {/* Destination Folder — always visible on main form */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-zinc-300">
-                {t("views.archive.outputMode")}
+                {t("views.archive.outputDirLabel")}
               </span>
-              <div className="grid gap-2">
-                <button
-                  type="button"
-                  onClick={() => setEmitIso(false)}
-                  className={`flex items-center gap-2 rounded-sm border px-3 py-2 text-left text-xs ${
-                    !emitIso
-                      ? "border-amber-500 bg-amber-500/15 text-amber-200"
-                      : "border-white/10 bg-[#090A0D] text-zinc-300"
-                  }`}
-                >
-                  <Archive className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>{t("views.archive.modeDrive")}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEmitIso(true);
-                    if (preset === "single_drive") setPreset("dvd5");
-                  }}
-                  className={`flex items-center gap-2 rounded-sm border px-3 py-2 text-left text-xs ${
-                    emitIso
-                      ? "border-amber-500 bg-amber-500/15 text-amber-200"
-                      : "border-white/10 bg-[#090A0D] text-zinc-300"
-                  }`}
-                >
-                  <Disc className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>{t("views.archive.modeIso")}</span>
-                </button>
-              </div>
+              <span className="text-[11px] text-zinc-400">
+                {t("views.archive.automaticCompression")}
+              </span>
             </div>
 
-            <div className="space-y-3">
-              <label className="block space-y-1 text-xs text-zinc-300">
-                <span>{t("views.archive.presetLabel")}</span>
-                <select
-                  value={preset}
-                  onChange={(e) => setPreset(e.target.value as MediaPreset)}
-                  className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 text-sm text-white"
-                >
-                  {PRESET_ORDER.map((p) => (
-                    <option key={p} value={p}>
-                      {t(`views.archive.presets.${p}`)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              {preset === "custom" && (
-                <label className="block space-y-1 text-xs text-zinc-300">
-                  <span>{t("views.archive.customMbLabel")}</span>
-                  <input
-                    type="number"
-                    min={1}
-                    value={customMb}
-                    onChange={(e) => setCustomMb(Number(e.target.value) || 1)}
-                    className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 font-mono text-sm text-white"
-                  />
-                </label>
-              )}
-            </div>
-          </div>
-
-          <div className="grid gap-4 md:grid-cols-2">
-            <label className="space-y-1 text-xs text-zinc-300">
-              <span>{t("views.archive.outputDirLabel")}</span>
-              <input
-                required
-                value={outputDir}
-                onChange={(e) => setOutputDir(e.target.value)}
-                placeholder={t("views.archive.outputDirPlaceholder")}
-                className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 font-mono text-sm text-white placeholder:text-zinc-500"
-              />
-            </label>
-
-            <p className="text-xs text-zinc-300">{t("views.archive.automaticCompression")}</p>
-          </div>
-
-          <div className="space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-3">
-            <label className="flex items-center gap-2 text-xs text-zinc-200">
-              <input
-                type="checkbox"
-                checked={enableParity}
-                onChange={(e) => setEnableParity(e.target.checked)}
-                className="accent-amber-500"
-              />
-              <span>{t("views.archive.parityEnable")}</span>
-            </label>
-            {enableParity && (
-              <label className="block space-y-1 text-xs text-zinc-300">
-                <span>{t("views.archive.parityPct", { pct: parityPct })}</span>
+            {editingOutputDir || !outputDir.trim() ? (
+              <div className="flex flex-wrap items-center gap-2">
                 <input
-                  type="range"
-                  min={5}
-                  max={50}
-                  step={5}
-                  value={parityPct}
-                  onChange={(e) => setParityPct(Number(e.target.value))}
-                  className="w-full accent-amber-500"
+                  required
+                  value={outputDir}
+                  onChange={(e) => setOutputDir(e.target.value)}
+                  placeholder={t("views.archive.outputDirPlaceholder")}
+                  className="min-w-60 flex-1 rounded-sm border border-white/15 bg-[#090A0D] px-3 py-2 font-mono text-xs text-white placeholder:text-zinc-500"
                 />
-              </label>
+                <button
+                  type="button"
+                  onClick={() => void onBrowseOutputDir()}
+                  className="inline-flex items-center gap-1.5 rounded-sm border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500 hover:text-zinc-950"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t("views.archive.changeOutputDirButton")}
+                </button>
+                {outputDir.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingOutputDir(false)}
+                    className="rounded-sm border border-white/15 bg-[#181B22] px-3 py-2 text-xs font-medium text-zinc-200 hover:border-amber-400"
+                  >
+                    {t("views.archive.doneEditOutputDirButton")}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2">
+                <span className="min-w-0 flex-1 truncate font-mono text-xs text-zinc-200" title={outputDir}>
+                  {outputDir}
+                </span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void onBrowseOutputDir()}
+                    className="inline-flex items-center gap-1.5 rounded-sm border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-200 hover:bg-amber-500 hover:text-zinc-950"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                    {t("views.archive.changeOutputDirButton")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingOutputDir(true)}
+                    className="inline-flex items-center gap-1 rounded-sm border border-white/15 bg-[#181B22] px-2.5 py-1 text-xs font-medium text-zinc-300 hover:border-amber-400 hover:text-white"
+                  >
+                    <Pencil className="h-3 w-3" aria-hidden="true" />
+                    {t("views.archive.editOutputDirInlineButton")}
+                  </button>
+                </div>
+              </div>
             )}
           </div>
 
+          {/* Smart Bit-Rot Recovery Protection */}
+          <div
+            className={`space-y-2.5 rounded-sm border p-3.5 transition-colors ${
+              selectedDriveOverflow
+                ? "border-rose-500/60 bg-rose-950/25"
+                : "border-white/10 bg-[#090A0D]"
+            }`}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <label className="flex cursor-pointer items-start gap-2.5 text-xs">
+                <input
+                  type="checkbox"
+                  checked={enableParity}
+                  onChange={(e) => onToggleParity(e.target.checked)}
+                  className={`mt-0.5 ${selectedDriveOverflow ? "accent-rose-500" : "accent-emerald-500"}`}
+                />
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ShieldCheck
+                      className={`h-3.5 w-3.5 ${selectedDriveOverflow ? "text-rose-400" : "text-emerald-400"}`}
+                      aria-hidden="true"
+                    />
+                    <span className="font-semibold text-zinc-100">
+                      {t("views.archive.parityTitle")}
+                    </span>
+                    <span className="rounded-sm border border-white/10 bg-[#111318] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                      {t("views.archive.parityTechTag")}
+                    </span>
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-zinc-400">
+                    {t("views.archive.parityDescription", {
+                      overhead: `+${effectiveParityPct(parityPct).toFixed(1)}%`,
+                    })}
+                  </p>
+                </div>
+              </label>
+
+              {parityAutoReason && (
+                <span
+                  className={`shrink-0 rounded-sm px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                    parityAutoReason === "auto_enabled"
+                      ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
+                      : parityAutoReason === "tight_space"
+                        ? "border border-amber-500/40 bg-amber-500/15 text-amber-200"
+                        : "border border-white/10 bg-[#111318] text-zinc-400"
+                  }`}
+                >
+                  {parityAutoReason === "auto_enabled"
+                    ? t("views.archive.parityAutoEnabledBadge", {
+                        size: formatBytes(estimatedParityOverheadBytes),
+                      })
+                    : parityAutoReason === "tight_space"
+                      ? t("views.archive.parityTightSpaceBadge", {
+                          size: formatBytes(estimatedParityOverheadBytes),
+                        })
+                      : t("views.archive.parityNoDriveBadge", {
+                          size: formatBytes(estimatedParityOverheadBytes),
+                        })}
+                </span>
+              )}
+            </div>
+
+            {enableParity && (
+              <label className="block space-y-1.5 pl-6 text-xs text-zinc-300">
+                <span
+                  className={`font-mono text-[11px] ${
+                    selectedDriveOverflow ? "font-semibold text-rose-300" : "text-emerald-300"
+                  }`}
+                >
+                  {t("views.archive.parityOverheadDetail", {
+                    shards: computeParityShards(parityPct),
+                    effectivePct: effectiveParityPct(parityPct).toFixed(1),
+                    size: formatBytes(estimatedParityOverheadBytes),
+                  })}
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={PARITY_SLIDER_STOPS.length - 1}
+                  step={1}
+                  value={parityPctToStopIndex(parityPct)}
+                  onChange={(e) => setParityPct(stopIndexToParityPct(Number(e.target.value)))}
+                  data-overflow={selectedDriveOverflow ? "true" : "false"}
+                  className={`h-2 w-full cursor-pointer rounded-lg ${
+                    selectedDriveOverflow
+                      ? "bg-rose-500/30 accent-rose-500"
+                      : "bg-emerald-500/20 accent-emerald-500"
+                  }`}
+                />
+              </label>
+            )}
+
+            {selectedDriveOverflow && (
+              <div className="space-y-1 rounded-sm border border-rose-500/50 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-200">
+                <p className="font-semibold">{t("views.archive.parityOverflowWarning")}</p>
+                <p>
+                  {safeMaxParityPct !== null
+                    ? t("views.archive.paritySafeMaxHint", {
+                        pct: effectiveParityPct(safeMaxParityPct).toFixed(1),
+                        shards: computeParityShards(safeMaxParityPct),
+                      })
+                    : t("views.archive.parityCannotFitDriveHint")}
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Extras Selector */}
           <ExtrasSelector
-            extraFiles={extraFiles}
-            onAddExtra={onAddExtra}
+            extras={stagedExtras}
+            onAddExtras={onAddExtras}
             onRemoveExtra={onRemoveExtra}
+            onClearExtras={onClearExtras}
           />
+
+          {/* Collapsible Advanced Options: Optical Disc / Split ISO */}
+          <div className="rounded-sm border border-white/10 bg-[#090A0D]">
+            <button
+              type="button"
+              aria-expanded={showAdvancedOptical}
+              onClick={() => setShowAdvancedOptical(!showAdvancedOptical)}
+              className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-white/[0.03]"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <Disc className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
+                <span className="text-xs font-semibold text-zinc-200">
+                  {t("views.archive.advancedOpticalTitle")}
+                </span>
+                {emitIso && (
+                  <span className="rounded-sm border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
+                    {t("views.archive.advancedOpticalActiveBadge")}
+                  </span>
+                )}
+              </div>
+              {showAdvancedOptical ? (
+                <ChevronUp className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
+              )}
+            </button>
+
+            {showAdvancedOptical && (
+              <div className="space-y-4 border-t border-white/[0.08] p-3.5">
+                <p className="text-[11px] text-zinc-400">
+                  {t("views.archive.advancedOpticalSubtitle")}
+                </p>
+
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="space-y-2">
+                    <span className="text-xs font-medium text-zinc-300">
+                      {t("views.archive.outputMode")}
+                    </span>
+                    <div className="grid gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onChangeOutputMode(false)}
+                        className={`flex items-center gap-2 rounded-sm border px-3 py-2 text-left text-xs ${
+                          !emitIso
+                            ? "border-amber-500 bg-amber-500/15 text-amber-200"
+                            : "border-white/10 bg-[#111318] text-zinc-300"
+                        }`}
+                      >
+                        <Archive className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>{t("views.archive.modeDrive")}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onChangeOutputMode(true)}
+                        className={`flex items-center gap-2 rounded-sm border px-3 py-2 text-left text-xs ${
+                          emitIso
+                            ? "border-amber-500 bg-amber-500/15 text-amber-200"
+                            : "border-white/10 bg-[#111318] text-zinc-300"
+                        }`}
+                      >
+                        <Disc className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>{t("views.archive.modeIso")}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {emitIso && (
+                    <div className="space-y-3">
+                      <label className="block space-y-1 text-xs text-zinc-300">
+                        <span>{t("views.archive.presetLabel")}</span>
+                        <select
+                          value={preset === "single_drive" ? "dvd5" : preset}
+                          onChange={(e) => setPreset(e.target.value as MediaPreset)}
+                          className="w-full rounded-sm border border-white/10 bg-[#111318] px-3 py-2 text-sm text-white"
+                        >
+                          {OPTICAL_PRESET_ORDER.map((p) => (
+                            <option key={p} value={p}>
+                              {t(`views.archive.presets.${p}`)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      {preset === "custom" && (
+                        <label className="block space-y-1 text-xs text-zinc-300">
+                          <span>{t("views.archive.customMbLabel")}</span>
+                          <input
+                            type="number"
+                            min={1}
+                            value={customMb}
+                            onChange={(e) => setCustomMb(Number(e.target.value) || 1)}
+                            className="w-full rounded-sm border border-white/10 bg-[#111318] px-3 py-2 font-mono text-sm text-white"
+                          />
+                        </label>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {isDriveInsufficient && (
+            <div
+              role="alert"
+              className="rounded-sm border border-rose-500/60 bg-rose-950/35 px-3.5 py-2.5 text-xs font-medium text-rose-200"
+            >
+              {t("views.archive.startBlockedInsufficientSpace", {
+                deficit: formatBytes(driveDeficitBytes),
+              })}
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="submit"
-              disabled={Boolean(activeJobId)}
-              className="rounded-sm bg-amber-500 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
+              disabled={Boolean(activeJobId) || isDriveInsufficient}
+              className="rounded-sm bg-amber-500 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-zinc-950 hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {t("views.archive.startButton")}
             </button>
             {activeJobId && (
               <button
                 type="button"
+                disabled={cancelling}
                 onClick={() => onCancelJob(activeJobId)}
-                className="inline-flex items-center gap-1.5 rounded-sm border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs text-rose-200"
+                className="inline-flex items-center gap-1.5 rounded-sm border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs text-rose-200 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                {t("common.cancel")}
+                {cancelling ? t("common.cancelling") : t("common.cancel")}
               </button>
             )}
           </div>

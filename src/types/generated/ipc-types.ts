@@ -127,6 +127,8 @@ export type VolumeSwapRequiredPayload = { jobId: string, archiveId: string, game
 
 export type ArchiveJobRequest = { game: GameEntry, outputDir: string, mediaPreset: MediaPreset, customVolumeBytes?: number, compressionLevel: number, emitIso: boolean, parityRedundancyPct?: number, extraFiles?: Array<string>, };
 
+export type StagedExtraItemDto = { path: string, fileName: string, sizeBytes: number, isDir: boolean, fileCount: number, category: string, };
+
 export type RestoreJobRequest = { volumeOnePath: string, destinationDir: string, verifyExtractedFiles: boolean, registerWithStore: boolean, };
 
 export type ArtworkBundle = { gameTitle: string, source: string, coverPath: string | null, gridPath: string | null, heroPath: string | null, logoPath: string | null, notes: Array<string>, };
@@ -240,6 +242,8 @@ export type JobStartedDto = { jobId: string, };
 export type JobFinishedPayload<T> = { jobId: string, result: T, };
 
 export type JobErrorPayload = { jobId: string, error: string, };
+
+export type TaskProgressPayload = { task: string, stage: string, currentItem: string, current: number, total: number, done: boolean, };
 
 export type MediaRemovedPayload = { mountPath: string, };
 

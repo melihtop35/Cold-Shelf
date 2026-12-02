@@ -7,6 +7,7 @@ use super::artwork_io::{
     try_set_cover_from_candidate, update_cover_aspect_from_path,
 };
 use super::matcher::{normalize_for_matching, MIN_MATCH_CONFIDENCE};
+use super::query_filter::{parse_search_query, ProviderMask, SearchQueryFilters};
 use super::providers::epic::{search_epic_store_catalog, search_epic_store_catalog_scored};
 use super::providers::gog::{fetch_gog_product_by_id, parse_gog_catalog_candidates};
 use super::providers::load_steamgriddb_api_key;
@@ -657,11 +658,13 @@ fn apply_cross_provider_consensus(cands: &mut [MetadataSearchCandidate]) {
 fn enrich_steam_search_candidates(
     client: &reqwest::blocking::Client,
     cands: &mut [MetadataSearchCandidate],
+    max_items: usize,
+    min_confidence: f64,
 ) {
     let steam_ids: Vec<String> = cands
         .iter()
-        .filter(|c| c.provider == "steam" && c.confidence >= 0.45)
-        .take(6)
+        .filter(|c| c.provider == "steam" && c.confidence >= min_confidence)
+        .take(max_items)
         .map(|c| c.provider_id.clone())
         .collect();
     if steam_ids.is_empty() {
@@ -721,17 +724,19 @@ fn enrich_steam_search_candidates(
     }
 }
 
-fn collect_provider_candidates_scored(
+fn collect_provider_candidates_with_providers(
     client: &reqwest::blocking::Client,
     search_query: &str,
     score_target: &str,
-    include_steam: bool,
+    mask: ProviderMask,
     skip_ms_when_exact_found: bool,
+    steam_enrich_limit: usize,
+    steam_enrich_min_conf: f64,
 ) -> Vec<MetadataSearchCandidate> {
     let (mut steam_cands, epic_cands, gog_cands, lutris_cands, pcgw_cands) =
         std::thread::scope(|s| {
             let steam_h = s.spawn(|| {
-                if !include_steam {
+                if !mask.steam {
                     return Vec::new();
                 }
                 let steam_url = format!(
@@ -747,9 +752,15 @@ fn collect_provider_candidates_scored(
                     .unwrap_or_default()
             });
             let epic_h = s.spawn(|| {
+                if !mask.epic {
+                    return Vec::new();
+                }
                 search_epic_store_catalog_scored(client, search_query, score_target, None)
             });
             let gog_h = s.spawn(|| {
+                if !mask.gog {
+                    return Vec::new();
+                }
                 let gog_url = format!(
                     "https://catalog.gog.com/v1/catalog?query=like:{}",
                     percent_encode(search_query)
@@ -762,8 +773,18 @@ fn collect_provider_candidates_scored(
                     .map(|body| parse_gog_catalog_candidates(&body, score_target))
                     .unwrap_or_default()
             });
-            let lutris_h = s.spawn(|| search_lutris_scored(client, search_query, score_target));
-            let pcgw_h = s.spawn(|| search_pcgamingwiki_scored(client, search_query, score_target));
+            let lutris_h = s.spawn(|| {
+                if !mask.lutris {
+                    return Vec::new();
+                }
+                search_lutris_scored(client, search_query, score_target)
+            });
+            let pcgw_h = s.spawn(|| {
+                if !mask.pcgamingwiki {
+                    return Vec::new();
+                }
+                search_pcgamingwiki_scored(client, search_query, score_target)
+            });
 
             (
                 steam_h.join().unwrap_or_default(),
@@ -774,8 +795,13 @@ fn collect_provider_candidates_scored(
             )
         });
 
-    if include_steam && !steam_cands.is_empty() {
-        enrich_steam_search_candidates(client, &mut steam_cands);
+    if mask.steam && !steam_cands.is_empty() {
+        enrich_steam_search_candidates(
+            client,
+            &mut steam_cands,
+            steam_enrich_limit,
+            steam_enrich_min_conf,
+        );
     }
 
     let mut all = Vec::new();
@@ -789,7 +815,7 @@ fn collect_provider_candidates_scored(
         && all
             .iter()
             .any(|c| c.confidence >= 0.92 && (c.cover_url.is_some() || c.logo_url.is_some()));
-    if !has_exact_already {
+    if mask.microsoft_store && !has_exact_already {
         all.extend(search_microsoft_store_scored(
             client,
             search_query,
@@ -799,6 +825,27 @@ fn collect_provider_candidates_scored(
 
     apply_cross_provider_consensus(&mut all);
     all
+}
+
+fn collect_provider_candidates_scored(
+    client: &reqwest::blocking::Client,
+    search_query: &str,
+    score_target: &str,
+    include_steam: bool,
+    skip_ms_when_exact_found: bool,
+) -> Vec<MetadataSearchCandidate> {
+    collect_provider_candidates_with_providers(
+        client,
+        search_query,
+        score_target,
+        ProviderMask {
+            steam: include_steam,
+            ..ProviderMask::all()
+        },
+        skip_ms_when_exact_found,
+        6,
+        0.45,
+    )
 }
 
 fn collect_provider_candidates(
@@ -1094,10 +1141,11 @@ fn enrich_missing_fields_cross_library(
     best_source
 }
 
-/// Filters, deduplicates, and ranks interactive Fix Match candidates.
-/// Hides low-confidence noise (< 25%) whenever at least one candidate scores >= 25%.
-pub fn filter_search_candidates(
+/// Filters, deduplicates, applies optional `#key:value` query filters, and ranks interactive
+/// Fix Match candidates. Hides low-confidence noise (< 25%) whenever at least one candidate scores >= 25%.
+pub fn filter_search_candidates_with_filters(
     mut cands: Vec<MetadataSearchCandidate>,
+    filters: &SearchQueryFilters,
 ) -> Vec<MetadataSearchCandidate> {
     cands.sort_by(|a, b| {
         b.confidence
@@ -1108,6 +1156,10 @@ pub fn filter_search_candidates(
     let mut seen = HashSet::new();
     cands.retain(|c| seen.insert((c.provider.clone(), c.provider_id.clone())));
 
+    if !filters.is_empty() {
+        cands.retain(|c| filters.matches_candidate(c));
+    }
+
     if cands.iter().any(|c| c.confidence >= 0.25) {
         cands.retain(|c| c.confidence >= 0.25);
         cands.truncate(15);
@@ -1117,12 +1169,20 @@ pub fn filter_search_candidates(
     cands
 }
 
+/// Filters, deduplicates, and ranks interactive Fix Match candidates.
+/// Hides low-confidence noise (< 25%) whenever at least one candidate scores >= 25%.
+pub fn filter_search_candidates(cands: Vec<MetadataSearchCandidate>) -> Vec<MetadataSearchCandidate> {
+    filter_search_candidates_with_filters(cands, &SearchQueryFilters::default())
+}
+
 /// Interactive Playnite-style search across all keyless metadata providers for Fix Match UI.
+/// Supports inline `#year:`, `#tag:`, `#provider:`, `#dev:`, `#pub:`, and `#id:` filters.
 pub fn search_metadata_candidates(
     query: &str,
     _store_hint: Option<StoreKind>,
 ) -> Result<Vec<MetadataSearchCandidate>> {
-    let trimmed = query.trim();
+    let parsed = parse_search_query(query);
+    let trimmed = parsed.text_query.trim();
     if trimmed.is_empty() {
         return Ok(Vec::new());
     }
@@ -1136,17 +1196,40 @@ pub fn search_metadata_candidates(
         clean.as_str()
     };
 
-    let mut cands = collect_provider_candidates(&client, search_q, true, false);
+    let mask = parsed.filters.provider_mask();
+    let (steam_enrich_limit, steam_enrich_min_conf) = if parsed.filters.is_empty() {
+        (6, 0.45)
+    } else {
+        (12, 0.25)
+    };
+
+    let mut cands = collect_provider_candidates_with_providers(
+        &client,
+        search_q,
+        trimmed,
+        mask,
+        false,
+        steam_enrich_limit,
+        steam_enrich_min_conf,
+    );
     if !cands
         .iter()
-        .any(|candidate| candidate.confidence >= MIN_MATCH_CONFIDENCE)
+        .any(|candidate| candidate.confidence >= MIN_MATCH_CONFIDENCE && parsed.filters.matches_candidate(candidate))
     {
         for fallback_query in generate_fuzzy_fallback_queries(trimmed).into_iter().take(3) {
-            let mut fallback_candidates =
-                collect_provider_candidates_scored(&client, &fallback_query, trimmed, true, false);
-            let found_confident_match = fallback_candidates
-                .iter()
-                .any(|candidate| candidate.confidence >= MIN_MATCH_CONFIDENCE);
+            let mut fallback_candidates = collect_provider_candidates_with_providers(
+                &client,
+                &fallback_query,
+                trimmed,
+                mask,
+                false,
+                steam_enrich_limit,
+                steam_enrich_min_conf,
+            );
+            let found_confident_match = fallback_candidates.iter().any(|candidate| {
+                candidate.confidence >= MIN_MATCH_CONFIDENCE
+                    && parsed.filters.matches_candidate(candidate)
+            });
             cands.append(&mut fallback_candidates);
             if found_confident_match {
                 break;
@@ -1154,7 +1237,23 @@ pub fn search_metadata_candidates(
         }
     }
 
-    Ok(filter_search_candidates(cands))
+    if let Some(year) = parsed.filters.exact_year() {
+        if !cands.iter().any(|c| parsed.filters.matches_candidate(c)) {
+            let year_query = format!("{search_q} {year}");
+            let mut year_candidates = collect_provider_candidates_with_providers(
+                &client,
+                &year_query,
+                trimmed,
+                mask,
+                false,
+                steam_enrich_limit,
+                steam_enrich_min_conf,
+            );
+            cands.append(&mut year_candidates);
+        }
+    }
+
+    Ok(filter_search_candidates_with_filters(cands, &parsed.filters))
 }
 
 /// Applies and locks a user-chosen `MetadataSearchCandidate` for `game_key` (`user_locked = true`).

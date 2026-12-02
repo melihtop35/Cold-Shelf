@@ -12,8 +12,11 @@ import {
   getLibraryHeroRotationMode,
   type LibraryHeroRotationMode,
 } from "../../utils/libraryHero";
+import { useTaskProgress } from "../../hooks/useTaskProgress";
+import { matchesLibraryGameFilters, parseSearchQuery } from "../../utils/searchFilters";
 import { FixMetadataModal } from "../FixMetadataModal";
 import { GameDetailModal } from "../GameDetailModal";
+import { formatTaskProgressText, MiniProgressBar } from "../MiniProgressBar";
 import { StatsHeroStrip } from "../StatsHeroStrip";
 import { CloudConnectBanner } from "./CloudConnectBanner";
 import { GamePosterCard } from "./GamePosterCard";
@@ -69,9 +72,10 @@ export function LibraryView({
   const [manualExe, setManualExe] = useState("");
   const [manualVersion, setManualVersion] = useState("");
   const [manualError, setManualError] = useState<string | null>(null);
+  const libraryScanProgress = useTaskProgress("scan_library", loading);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const parsedSearch = parseSearchQuery(search);
     const items: DisplayGroupItem[] = [];
     for (const group of groupedGames) {
       const displayCopy =
@@ -101,13 +105,7 @@ export function LibraryView({
         }
       }
 
-      if (
-        q &&
-        !group.copies.some(
-          (c) =>
-            c.title.toLowerCase().includes(q) || c.storeAppId.toLowerCase().includes(q),
-        )
-      ) {
+      if (!matchesLibraryGameFilters(group.copies, parsedSearch)) {
         continue;
       }
 
@@ -483,10 +481,20 @@ export function LibraryView({
       {filtered.length === 0 && loading && groupedGames.length === 0 ? (
         <div
           role="status"
-          className="flex items-center justify-center gap-2 rounded-md border border-dashed border-white/15 bg-[#111318] p-10 text-center text-sm text-zinc-300"
+          className="mx-auto flex max-w-xl flex-col items-center justify-center gap-3 rounded-md border border-dashed border-white/15 bg-[#111318] p-10 text-center text-sm text-zinc-300"
         >
-          <LoaderCircle className="h-4 w-4 animate-spin text-amber-400" aria-hidden="true" />
-          <span>{t("views.library.loadingLibrary")}</span>
+          <div className="flex items-center gap-2">
+            <LoaderCircle className="h-4 w-4 animate-spin text-amber-400" aria-hidden="true" />
+            <span>{t("views.library.loadingLibrary")}</span>
+          </div>
+          <MiniProgressBar
+            {...formatTaskProgressText(
+              t,
+              libraryScanProgress,
+              t("progress.stages.scanning_stores"),
+            )}
+            className="w-full max-w-md text-left"
+          />
         </div>
       ) : filtered.length === 0 ? (
         <div className="rounded-md border border-dashed border-white/15 bg-[#111318] p-10 text-center">

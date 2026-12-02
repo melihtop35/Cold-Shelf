@@ -33,6 +33,8 @@ uuid.workspace = true
 chrono.workspace = true
 tokio = { version = "1", features = ["sync"] }
 ts-rs = { workspace = true, optional = true }
+rfd = "0.15"
+walkdir.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 sysinfo.workspace = true

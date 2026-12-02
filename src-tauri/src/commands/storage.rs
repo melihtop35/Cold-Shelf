@@ -1,14 +1,16 @@
+use super::TauriTaskProgressReporter;
 use crate::state::AppState;
 use crate::watcher::collect_storage_devices;
 use coldshelf_core::{
-    advise_media, delete_archive_from_storage_with_volumes, delete_shelf_archive_with_volumes,
-    inspect_volume, list_classified_storage_volumes, recommend_best_fit_device,
-    reconcile_shelf_with_mounted_volumes, repair_shelf_volume, scan_shelf_health, ArchiveManifest,
+    advise_media, advise_media_with_progress, delete_archive_from_storage_with_volumes,
+    delete_shelf_archive_with_volumes, inspect_volume, list_classified_storage_volumes,
+    recommend_best_fit_device, reconcile_shelf_with_mounted_volumes,
+    repair_shelf_volume_with_progress, scan_shelf_health_with_progress, ArchiveManifest,
     BestFitRecommendation, ClassifiedStorageVolume, ColdShelfCatalog, DeleteShelfArchiveResult,
     MediaAdvisorReport, ShelfHealthReport, ShelfRepairReport,
 };
 use std::path::PathBuf;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 #[tauri::command]
 pub async fn advise_media_cmd(
@@ -23,11 +25,14 @@ pub async fn advise_media_cmd(
 
 #[tauri::command]
 pub async fn recommend_best_fit_cmd(
+    app: AppHandle,
     game_path: PathBuf,
     compression_level: i32,
 ) -> Result<BestFitRecommendation, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let advisor = advise_media(&game_path, compression_level).map_err(|e| e.to_string())?;
+        let reporter = TauriTaskProgressReporter::new(app, "advise_media");
+        let advisor = advise_media_with_progress(&game_path, compression_level, Some(&reporter))
+            .map_err(|e| e.to_string())?;
         let volumes = list_classified_storage_volumes();
         Ok(recommend_best_fit_device(advisor, &volumes))
     })
@@ -103,17 +108,29 @@ pub async fn inspect_coldshelf_media(path: PathBuf) -> Result<ArchiveManifest, S
 }
 
 #[tauri::command]
-pub async fn scan_shelf_health_cmd(volume_dir: PathBuf) -> Result<ShelfHealthReport, String> {
-    tauri::async_runtime::spawn_blocking(move || scan_shelf_health(&volume_dir))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())
+pub async fn scan_shelf_health_cmd(
+    app: AppHandle,
+    volume_dir: PathBuf,
+) -> Result<ShelfHealthReport, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let reporter = TauriTaskProgressReporter::new(app, "scan_health");
+        scan_shelf_health_with_progress(&volume_dir, Some(&reporter))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub async fn repair_shelf_volume_cmd(volume_dir: PathBuf) -> Result<ShelfRepairReport, String> {
-    tauri::async_runtime::spawn_blocking(move || repair_shelf_volume(&volume_dir))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())
+pub async fn repair_shelf_volume_cmd(
+    app: AppHandle,
+    volume_dir: PathBuf,
+) -> Result<ShelfRepairReport, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let reporter = TauriTaskProgressReporter::new(app, "repair_volume");
+        repair_shelf_volume_with_progress(&volume_dir, Some(&reporter))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
 }

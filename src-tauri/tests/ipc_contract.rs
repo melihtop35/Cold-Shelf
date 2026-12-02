@@ -1,6 +1,6 @@
 use chrono::Utc;
 use coldshelf_app_lib::auth_webview::AccountAuthEventPayload;
-use coldshelf_app_lib::commands::archive::ArchiveJobRequest;
+use coldshelf_app_lib::commands::archive::{ArchiveJobRequest, StagedExtraItemDto};
 use coldshelf_app_lib::commands::launcher::StoreHandoff;
 use coldshelf_app_lib::commands::library::{ClearMetadataCacheResult, MetadataUpdatedPayload};
 use coldshelf_app_lib::commands::media::{ArtworkSlot, CachedMediaAssetDto};
@@ -8,7 +8,7 @@ use coldshelf_app_lib::commands::restore::{ExtraPreviewDto, RestoreJobRequest};
 use coldshelf_app_lib::commands::vault::VaultArchiveJobRequest;
 use coldshelf_app_lib::commands::{
     AppInfo, JobErrorPayload, JobFinishedPayload, JobProgressPayload, JobStartedDto,
-    VolumeSwapRequiredPayload,
+    TaskProgressPayload, VolumeSwapRequiredPayload,
 };
 use coldshelf_app_lib::state::AppSettings;
 use coldshelf_app_lib::watcher::MediaRemovedPayload;
@@ -104,6 +104,7 @@ fn render_ipc_ts_file() -> String {
         JobProgressPayload::decl(),
         VolumeSwapRequiredPayload::decl(),
         ArchiveJobRequest::decl(),
+        StagedExtraItemDto::decl(),
         RestoreJobRequest::decl(),
         ArtworkBundle::decl(),
         PrintCaseRequest::decl(),
@@ -161,6 +162,7 @@ fn render_ipc_ts_file() -> String {
         JobStartedDto::decl(),
         JobFinishedPayload::<ts_rs::Dummy>::decl(),
         JobErrorPayload::decl(),
+        TaskProgressPayload::decl(),
         MediaRemovedPayload::decl(),
         StoreHandoff::decl(),
     ];

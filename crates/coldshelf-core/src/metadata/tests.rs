@@ -733,3 +733,56 @@ fn parses_epic_lowercase_media_lutris_provider_games_and_pcgw_infobox() {
     assert_eq!(pcgw.release_year.as_deref(), Some("2025"));
     assert_eq!(pcgw.genres, vec!["Action", "First-person shooter"]);
 }
+
+#[test]
+fn filter_search_candidates_with_filters_retains_year_and_tags_beyond_top_15() {
+    let mut cands = Vec::new();
+    for idx in 0..18 {
+        cands.push(crate::model::MetadataSearchCandidate {
+            provider: "steam".to_owned(),
+            provider_id: format!("100{idx}"),
+            title: "Sonic the Hedgehog".to_owned(),
+            release_year: Some("1991".to_owned()),
+            developer: Some("Sonic Team".to_owned()),
+            publisher: Some("SEGA".to_owned()),
+            description: None,
+            genres: vec!["Action".to_owned(), "2D Platformer".to_owned()],
+            cover_url: None,
+            preview_url: None,
+            hero_url: None,
+            logo_url: None,
+            extra_assets: Vec::new(),
+            confidence: 0.99 - (idx as f64) * 0.01,
+        });
+    }
+    // Lower confidence 2006 entry placed past position 15 before filtering
+    cands.push(crate::model::MetadataSearchCandidate {
+        provider: "lutris".to_owned(),
+        provider_id: "190927".to_owned(),
+        title: "Sonic the Hedgehog".to_owned(),
+        release_year: Some("2006".to_owned()),
+        developer: Some("Sonic Team".to_owned()),
+        publisher: Some("SEGA".to_owned()),
+        description: None,
+        genres: vec!["Action".to_owned(), "Platformer".to_owned()],
+        cover_url: None,
+        preview_url: None,
+        hero_url: None,
+        logo_url: None,
+        extra_assets: Vec::new(),
+        confidence: 0.72,
+    });
+
+    let parsed_year = parse_search_query("Sonic the Hedgehog #year:2006");
+    let year_hits = filter_search_candidates_with_filters(cands.clone(), &parsed_year.filters);
+    assert_eq!(year_hits.len(), 1);
+    assert_eq!(year_hits[0].provider, "lutris");
+    assert_eq!(year_hits[0].provider_id, "190927");
+
+    let parsed_combo = parse_search_query(
+        r#"Sonic #tag:platformer #provider:lutris #dev:"Sonic Team" #pub:sega #id:190927"#,
+    );
+    let combo_hits = filter_search_candidates_with_filters(cands, &parsed_combo.filters);
+    assert_eq!(combo_hits.len(), 1);
+    assert_eq!(combo_hits[0].release_year.as_deref(), Some("2006"));
+}

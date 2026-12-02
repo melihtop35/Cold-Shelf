@@ -13,8 +13,14 @@ pub mod scenarios;
 use crate::model::GameEntry;
 use serde::{Deserialize, Serialize};
 
-pub use affinity::{extract_series_info, game_key, prepare_sized_candidates};
-pub use scenarios::{plan_vault_bundles, plan_vault_bundles_from_candidates};
+pub use affinity::{
+    extract_series_info, game_key, parity_overhead_bytes, prepare_sized_candidates,
+    prepare_sized_candidates_with_parity, prepare_sized_candidates_with_progress,
+};
+pub use scenarios::{
+    plan_vault_bundles, plan_vault_bundles_from_candidates, plan_vault_bundles_with_parity,
+    plan_vault_bundles_with_progress,
+};
 
 /// Scenario family identifier emitted by the Smart Bundle Planner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -364,5 +370,43 @@ mod tests {
         assert!(titles.contains(&"Steam Library Vault"));
         assert!(titles.contains(&"Epic Games Library Vault"));
         assert!(titles.contains(&"GOG Library Vault"));
+    }
+
+    #[test]
+    fn parity_overhead_scales_vault_candidate_budgets_accurately() {
+        assert_eq!(parity_overhead_bytes(1_600, None), 0);
+        assert_eq!(parity_overhead_bytes(1_600, Some(0)), 0);
+        assert_eq!(parity_overhead_bytes(1_600, Some(10)), 200);
+        assert_eq!(parity_overhead_bytes(1_600, Some(15)), 300);
+
+        let tmp = tempfile::tempdir().unwrap();
+        let game_dir = tmp.path().join("VaultParityGame");
+        std::fs::create_dir_all(&game_dir).unwrap();
+        std::fs::write(game_dir.join("data.bin"), vec![0xABu8; 1024 * 1024]).unwrap();
+
+        let game = GameEntry {
+            title: "Vault Parity Game".to_owned(),
+            store: StoreKind::Manual,
+            store_app_id: "vp1".to_owned(),
+            build_version: "1.0".to_owned(),
+            install_path: game_dir,
+            install_dir_name: "VaultParityGame".to_owned(),
+            executable_rel_path: None,
+            size_bytes: 1024 * 1024,
+            platform: Platform::current(),
+        };
+
+        let meta = std::collections::HashMap::new();
+        let without_parity = prepare_sized_candidates_with_parity(&[game.clone()], &meta, 6, None);
+        let with_parity = prepare_sized_candidates_with_parity(&[game], &meta, 6, Some(10));
+
+        assert_eq!(
+            without_parity[0].estimated_compressed_bytes,
+            with_parity[0].estimated_compressed_bytes
+        );
+        assert!(
+            with_parity[0].required_bytes_with_margin
+                > without_parity[0].required_bytes_with_margin
+        );
     }
 }

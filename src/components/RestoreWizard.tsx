@@ -29,8 +29,9 @@ import {
   type RestoreTargetSuggestion,
   type VolumeSwapEvent,
 } from "../types/ipc";
-import { localizeJobPhase, localizeRestorePostAction } from "../utils/i18nFormat";
+import { formatDuration, localizeJobPhase, localizeRestorePostAction } from "../utils/i18nFormat";
 import { ExtrasViewer } from "./ExtrasViewer";
+import { MiniProgressBar } from "./MiniProgressBar";
 
 interface RestoreWizardProps {
   initialSourcePath: string;
@@ -46,10 +47,12 @@ export function RestoreWizard({ initialSourcePath, onRestoreCompleted }: Restore
   const [manifest, setManifest] = useState<ArchiveManifest | null>(null);
   const [targetSuggestion, setTargetSuggestion] = useState<RestoreTargetSuggestion | null>(null);
   const [resolvingTarget, setResolvingTarget] = useState(false);
+  const [loadingManifest, setLoadingManifest] = useState(false);
   const [extras, setExtras] = useState<ExtraFileEntry[]>([]);
   const [showExtras, setShowExtras] = useState(false);
 
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
   const [progress, setProgress] = useState<JobProgressEvent | null>(null);
   const [swapPrompt, setSwapPrompt] = useState<VolumeSwapEvent | null>(null);
   const [swapPathInput, setSwapPathInput] = useState("");
@@ -88,6 +91,7 @@ export function RestoreWizard({ initialSourcePath, onRestoreCompleted }: Restore
       const trimmed = pathToLoad.trim();
       if (!trimmed) return;
       if (!silentOnError) setError(null);
+      setLoadingManifest(true);
       try {
         const [m, extraList] = await Promise.all([
           inspectColdShelfMedia(trimmed),
@@ -103,6 +107,8 @@ export function RestoreWizard({ initialSourcePath, onRestoreCompleted }: Restore
         if (!silentOnError) {
           setError(err instanceof Error ? err.message : String(err));
         }
+      } finally {
+        setLoadingManifest(false);
       }
     },
     [detectStoreTargetForManifest],
@@ -145,6 +151,7 @@ export function RestoreWizard({ initialSourcePath, onRestoreCompleted }: Restore
       if (ev.jobId === activeJobId) {
         setResult(ev.result);
         setSwapPrompt(null);
+        setCancelling(false);
         setActiveJobId(null);
         onRestoreCompletedRef.current?.();
       }
@@ -153,6 +160,7 @@ export function RestoreWizard({ initialSourcePath, onRestoreCompleted }: Restore
       if (ev.jobId === activeJobId) {
         setError(ev.error);
         setSwapPrompt(null);
+        setCancelling(false);
         setActiveJobId(null);
       }
     });
@@ -175,6 +183,7 @@ export function RestoreWizard({ initialSourcePath, onRestoreCompleted }: Restore
     setError(null);
     setResult(null);
     setProgress(null);
+    setCancelling(false);
     try {
       const started = await startRestoreJob({
         volumeOnePath: sourcePath.trim(),
@@ -375,6 +384,17 @@ export function RestoreWizard({ initialSourcePath, onRestoreCompleted }: Restore
           </label>
         </div>
 
+        {(loadingManifest || resolvingTarget) && (
+          <MiniProgressBar
+            label={
+              loadingManifest
+                ? t("progress.actions.loadingArchiveInfo")
+                : t("progress.actions.resolvingRestoreTarget")
+            }
+            size="xs"
+          />
+        )}
+
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="submit"
@@ -387,17 +407,35 @@ export function RestoreWizard({ initialSourcePath, onRestoreCompleted }: Restore
           {activeJobId && (
             <button
               type="button"
-              onClick={() => void cancelJob(activeJobId)}
-              className="inline-flex items-center gap-1.5 rounded-sm border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs text-rose-200"
+              disabled={cancelling}
+              onClick={() => {
+                setCancelling(true);
+                void cancelJob(activeJobId);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-sm border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs text-rose-200 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
-              {t("common.cancel")}
+              {cancelling ? t("common.cancelling") : t("common.cancel")}
             </button>
           )}
         </div>
       </form>
 
-      {progress && activeJobId && (
+      {activeJobId && (!progress || progress.totalBytes === 0) && (
+        <div className="rounded-md border border-white/10 bg-[#111318] p-4 font-mono">
+          <MiniProgressBar
+            tone="emerald"
+            label={
+              progress
+                ? t("views.archive.progressPhase", { phase: localizeJobPhase(t, progress.phase) })
+                : t("progress.actions.preparingJob")
+            }
+            detail={progress?.currentFile || null}
+          />
+        </div>
+      )}
+
+      {progress && activeJobId && progress.totalBytes > 0 && (
         <div className="space-y-2 rounded-md border border-white/10 bg-[#111318] p-4 font-mono">
           <div className="flex justify-between text-xs text-zinc-300">
             <span>
@@ -406,11 +444,21 @@ export function RestoreWizard({ initialSourcePath, onRestoreCompleted }: Restore
             <span>{pct}%</span>
           </div>
           <div className="h-2 w-full overflow-hidden rounded-sm bg-[#181B22]">
-            <div className="h-full bg-emerald-500 transition-all" style={{ width: `${pct}%` }} />
+            <div
+              className="h-full bg-emerald-500 transition-[width] duration-200 cold-progress-shimmer"
+              style={{ width: `${pct}%` }}
+            />
           </div>
           <p className="truncate text-xs text-zinc-400">
-            {formatBytes(progress.bytesProcessed)} / {formatBytes(progress.totalBytes)} ·{" "}
-            {progress.currentFile}
+            {progress.bytesPerSec > 0
+              ? t("views.archive.progressStats", {
+                  processed: formatBytes(progress.bytesProcessed),
+                  total: formatBytes(progress.totalBytes),
+                  speed: formatBytes(progress.bytesPerSec),
+                  eta: formatDuration(t, progress.etaSeconds),
+                })
+              : `${formatBytes(progress.bytesProcessed)} / ${formatBytes(progress.totalBytes)}`}{" "}
+            · {progress.currentFile}
           </p>
         </div>
       )}

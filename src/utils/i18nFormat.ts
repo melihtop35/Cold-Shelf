@@ -195,6 +195,31 @@ export function localizeJobPhase(t: TFunction, phase: string): string {
   return t(`views.archive.phases.${phase}`, { defaultValue: phase });
 }
 
+export function formatDuration(
+  t: TFunction,
+  totalSeconds: number | null | undefined,
+): string {
+  if (totalSeconds === null || totalSeconds === undefined || !Number.isFinite(totalSeconds) || totalSeconds < 0) {
+    return t("common.calculating");
+  }
+  const rounded = Math.max(0, Math.round(totalSeconds));
+  const hours = Math.floor(rounded / 3600);
+  const minutes = Math.floor((rounded % 3600) / 60);
+  const seconds = rounded % 60;
+
+  const parts: string[] = [];
+  if (hours > 0) {
+    parts.push(t("common.duration.hours", { count: hours }));
+  }
+  if (minutes > 0) {
+    parts.push(t("common.duration.minutes", { count: minutes }));
+  }
+  if (seconds > 0 || parts.length === 0) {
+    parts.push(t("common.duration.seconds", { count: seconds }));
+  }
+  return parts.join(" ");
+}
+
 export function localizeAuthMode(t: TFunction, mode: string): string {
   return t(`views.settings.accounts.authModes.${mode}`, { defaultValue: mode });
 }

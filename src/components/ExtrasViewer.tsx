@@ -7,6 +7,7 @@ import {
   type ExtraFileEntry,
   type ExtraPreviewDto,
 } from "../types/ipc";
+import { MiniProgressBar } from "./MiniProgressBar";
 
 interface ExtrasViewerProps {
   volumeOnePath: string;
@@ -96,7 +97,7 @@ export function ExtrasViewer({ volumeOnePath, extras }: ExtrasViewerProps) {
       )}
 
       {loading ? (
-        <p className="text-xs text-zinc-400">{t("common.loading")}</p>
+        <MiniProgressBar label={t("progress.actions.loadingExtraPreview")} size="xs" />
       ) : preview?.mimeType.startsWith("image/") && preview.dataUrl ? (
         <img
           src={preview.dataUrl}

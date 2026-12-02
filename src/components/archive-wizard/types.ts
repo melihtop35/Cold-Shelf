@@ -26,6 +26,15 @@ export const PRESET_ORDER: MediaPreset[] = [
   "custom",
 ];
 
+export const OPTICAL_PRESET_ORDER: MediaPreset[] = [
+  "cd_700",
+  "dvd5",
+  "dvd9",
+  "bd25",
+  "bd50",
+  "custom",
+];
+
 export function joinArchiveSubdir(mountPath: string, title: string): string {
   const slug = title
     .toLowerCase()

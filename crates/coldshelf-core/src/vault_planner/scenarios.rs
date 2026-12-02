@@ -1,11 +1,13 @@
 //! Multi-layered Vault bundle scenario builder and planner entrypoints.
 
-use super::affinity::{affinity_match, best_auto_cluster, game_key, prepare_sized_candidates};
+use super::affinity::{
+    affinity_match, best_auto_cluster, game_key, prepare_sized_candidates_with_progress,
+};
 use super::knapsack::{greedy_max_count, knapsack_maximize_bytes};
 use super::{
     BundleScenario, BundleScenarioKind, PlannedGameItem, SizedGameCandidate, VaultBundlePlan,
 };
-use crate::model::{GameEntry, GameRichMetadata, StoreKind};
+use crate::model::{GameEntry, GameRichMetadata, ProgressReporter, StoreKind};
 use crate::storage::ClassifiedStorageVolume;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -410,12 +412,63 @@ pub fn plan_vault_bundles(
     anchor_game_key: Option<&str>,
     compression_level: i32,
 ) -> VaultBundlePlan {
+    plan_vault_bundles_with_parity(
+        target_volume,
+        installed_games,
+        metadata_map,
+        anchor_game_key,
+        compression_level,
+        None,
+    )
+}
+
+/// High-level planner entrypoint that includes optional Reed-Solomon parity overhead for every
+/// game in the vault bundle calculations.
+pub fn plan_vault_bundles_with_parity(
+    target_volume: &ClassifiedStorageVolume,
+    installed_games: &[GameEntry],
+    metadata_map: &HashMap<String, GameRichMetadata>,
+    anchor_game_key: Option<&str>,
+    compression_level: i32,
+    parity_redundancy_pct: Option<u8>,
+) -> VaultBundlePlan {
+    plan_vault_bundles_with_progress(
+        target_volume,
+        installed_games,
+        metadata_map,
+        anchor_game_key,
+        compression_level,
+        parity_redundancy_pct,
+        None,
+    )
+}
+
+/// High-level planner entrypoint with optional Reed-Solomon parity and live progress reporting.
+pub fn plan_vault_bundles_with_progress(
+    target_volume: &ClassifiedStorageVolume,
+    installed_games: &[GameEntry],
+    metadata_map: &HashMap<String, GameRichMetadata>,
+    anchor_game_key: Option<&str>,
+    compression_level: i32,
+    parity_redundancy_pct: Option<u8>,
+    progress: Option<&dyn ProgressReporter>,
+) -> VaultBundlePlan {
     let archivable: Vec<GameEntry> = installed_games
         .iter()
         .filter(|g| g.is_archivable())
         .cloned()
         .collect();
-    let sized = prepare_sized_candidates(&archivable, metadata_map, compression_level);
+    let total = archivable.len() as u64;
+    let sized = prepare_sized_candidates_with_progress(
+        &archivable,
+        metadata_map,
+        compression_level,
+        parity_redundancy_pct,
+        progress,
+    );
+    if let Some(cb) = progress {
+        cb.on_progress("building_scenarios", total, total, "");
+    }
     plan_vault_bundles_from_candidates(
         &target_volume.mount_path,
         &target_volume.label,

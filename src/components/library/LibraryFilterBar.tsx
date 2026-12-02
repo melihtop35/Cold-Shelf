@@ -1,7 +1,13 @@
-import { Archive, FolderPlus, RefreshCw, Search, Sparkles } from "lucide-react";
-import { memo, type RefObject } from "react";
+import { Archive, FolderPlus, HelpCircle, RefreshCw, Search, Sparkles, X } from "lucide-react";
+import { memo, useMemo, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import type { StoreKind } from "../../types/ipc";
+import {
+  clearFilterTokens,
+  insertFilterToken,
+  parseSearchQuery,
+  removeFilterToken,
+} from "../../utils/searchFilters";
 import type { StatusFilter } from "./types";
 
 const STORE_TABS: Array<"all" | StoreKind> = [
@@ -18,6 +24,15 @@ const STORE_TABS: Array<"all" | StoreKind> = [
 ];
 
 const STATUS_TABS: StatusFilter[] = ["all", "installed", "shelf", "cloud"];
+
+const LIBRARY_FILTER_CHIPS = [
+  { prefix: "#year:", hintKey: "searchFilters.items.year" },
+  { prefix: "#tag:", hintKey: "searchFilters.items.tag" },
+  { prefix: "#store:", hintKey: "searchFilters.items.store" },
+  { prefix: "#dev:", hintKey: "searchFilters.items.dev" },
+  { prefix: "#pub:", hintKey: "searchFilters.items.pub" },
+  { prefix: "#id:", hintKey: "searchFilters.items.id" },
+] as const;
 
 interface LibraryFilterBarProps {
   statusFilter: StatusFilter;
@@ -55,111 +70,207 @@ export const LibraryFilterBar = memo(function LibraryFilterBar({
   onRefresh,
 }: LibraryFilterBarProps) {
   const { t } = useTranslation();
+  const [showFilterHelp, setShowFilterHelp] = useState(false);
+  const parsedSearch = useMemo(() => parseSearchQuery(search), [search]);
+
+  function handleInsertChip(prefix: string) {
+    onChangeSearch(insertFilterToken(search, prefix));
+    requestAnimationFrame(() => {
+      const el = searchInputRef.current;
+      if (!el) return;
+      el.focus();
+      const len = el.value.length;
+      el.setSelectionRange(len, len);
+    });
+  }
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-white/[0.08] bg-[#111318] p-3">
-      <div className="flex flex-wrap items-center gap-1.5">
-        {STATUS_TABS.map((tab) => {
-          const active = statusFilter === tab;
-          return (
+    <div className="space-y-2.5 rounded-md border border-white/[0.08] bg-[#111318] p-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {STATUS_TABS.map((tab) => {
+            const active = statusFilter === tab;
+            return (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => onChangeStatusFilter(tab)}
+                className={`rounded-sm px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                  active
+                    ? "bg-amber-500 text-zinc-950"
+                    : "border border-white/10 bg-[#181B22] text-zinc-300 hover:text-white"
+                }`}
+              >
+                {t(`views.library.statusTabs.${tab}`)}
+              </button>
+            );
+          })}
+          <span className="mx-1 hidden h-4 w-px bg-white/10 sm:inline-block" />
+          {STORE_TABS.map((tab) => {
+            const active = storeFilter === tab;
+            return (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => onChangeStoreFilter(tab)}
+                className={`rounded-sm px-2 py-1 font-mono text-[11px] font-medium transition-colors ${
+                  active
+                    ? "border border-amber-500/60 bg-amber-500/15 text-amber-300"
+                    : "border border-white/[0.06] bg-[#0D0F14] text-zinc-400 hover:text-zinc-100"
+                }`}
+              >
+                {t(`stores.${tab}`)}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-56">
+            <Search
+              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500"
+              aria-hidden="true"
+            />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={search}
+              onChange={(e) => onChangeSearch(e.target.value)}
+              placeholder={t("views.library.searchPlaceholder")}
+              className="w-full rounded-sm border border-white/10 bg-[#090A0D] py-1.5 pl-8 pr-7 text-xs text-white placeholder:text-zinc-500"
+            />
             <button
-              key={tab}
               type="button"
-              onClick={() => onChangeStatusFilter(tab)}
-              className={`rounded-sm px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                active
-                  ? "bg-amber-500 text-zinc-950"
-                  : "border border-white/10 bg-[#181B22] text-zinc-300 hover:text-white"
+              aria-label={t("searchFilters.helpToggle")}
+              aria-expanded={showFilterHelp}
+              title={t("searchFilters.helpToggle")}
+              onClick={() => setShowFilterHelp((prev) => !prev)}
+              className={`absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 transition-colors ${
+                showFilterHelp || parsedSearch.filters.length > 0
+                  ? "text-amber-300 hover:text-amber-200"
+                  : "text-zinc-500 hover:text-zinc-200"
               }`}
             >
-              {t(`views.library.statusTabs.${tab}`)}
+              <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
-          );
-        })}
-        <span className="mx-1 hidden h-4 w-px bg-white/10 sm:inline-block" />
-        {STORE_TABS.map((tab) => {
-          const active = storeFilter === tab;
-          return (
-            <button
-              key={tab}
-              type="button"
-              onClick={() => onChangeStoreFilter(tab)}
-              className={`rounded-sm px-2 py-1 font-mono text-[11px] font-medium transition-colors ${
-                active
-                  ? "border border-amber-500/60 bg-amber-500/15 text-amber-300"
-                  : "border border-white/[0.06] bg-[#0D0F14] text-zinc-400 hover:text-zinc-100"
-              }`}
-            >
-              {t(`stores.${tab}`)}
-            </button>
-          );
-        })}
+          </div>
+          <button
+            type="button"
+            onClick={onToggleSort}
+            className="rounded-sm border border-white/10 bg-[#181B22] px-2.5 py-1.5 font-mono text-[11px] text-zinc-300 hover:text-white"
+          >
+            {sortBy === "title"
+              ? t("views.library.sortByTitle")
+              : t("views.library.sortBySize")}
+          </button>
+          <button
+            type="button"
+            onClick={onToggleManualForm}
+            className="inline-flex items-center gap-1 rounded-sm border border-white/10 bg-[#181B22] px-2.5 py-1.5 text-xs text-zinc-200 hover:border-amber-500/40"
+          >
+            <FolderPlus className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+            {t("views.library.addManualButton")}
+          </button>
+          <button
+            type="button"
+            onClick={onOpenArchiveDrawer}
+            className="inline-flex items-center gap-1 rounded-sm border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-500 hover:text-zinc-950"
+          >
+            <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+            {t("views.library.openArchiveWizard")}
+          </button>
+          <button
+            type="button"
+            disabled={metadataSyncing}
+            onClick={onSyncMetadata}
+            className="inline-flex items-center gap-1 rounded-sm border border-white/10 bg-[#181B22] px-2.5 py-1.5 text-xs text-zinc-200 hover:border-emerald-500/40 disabled:opacity-50"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+            {t("views.library.syncMetadataButton")}
+          </button>
+          <button
+            type="button"
+            disabled={loading}
+            aria-busy={loading}
+            title={loading ? t("views.library.loadingLibrary") : t("common.refresh")}
+            onClick={onRefresh}
+            className="inline-flex items-center gap-1 rounded-sm border border-white/10 bg-[#181B22] px-2.5 py-1.5 text-xs text-zinc-200 hover:text-white disabled:cursor-wait disabled:opacity-60"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
+              aria-hidden="true"
+            />
+            {t("common.refresh")}
+          </button>
+        </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-52">
-          <Search
-            className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500"
-            aria-hidden="true"
-          />
-          <input
-            ref={searchInputRef}
-            type="text"
-            value={search}
-            onChange={(e) => onChangeSearch(e.target.value)}
-            placeholder={t("views.library.searchPlaceholder")}
-            className="w-full rounded-sm border border-white/10 bg-[#090A0D] py-1.5 pl-8 pr-3 text-xs text-white placeholder:text-zinc-500"
-          />
+      {parsedSearch.filters.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-white/[0.06] pt-2">
+          <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+            {t("searchFilters.label")}
+          </span>
+          {parsedSearch.filters.map((token, idx) => (
+            <button
+              key={`${token.rawToken}-${idx}`}
+              type="button"
+              aria-label={t("searchFilters.removeFilter", { token: token.rawToken })}
+              onClick={() => onChangeSearch(removeFilterToken(search, token))}
+              className="inline-flex items-center gap-1 rounded-sm border border-amber-500/45 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-200 hover:border-amber-400 hover:bg-amber-500/25"
+            >
+              <span>{token.rawToken}</span>
+              <X className="h-2.5 w-2.5" aria-hidden="true" />
+            </button>
+          ))}
+          {parsedSearch.filters.length > 1 && (
+            <button
+              type="button"
+              onClick={() => onChangeSearch(clearFilterTokens(search))}
+              className="font-mono text-[10px] text-zinc-400 underline-offset-2 hover:text-white hover:underline"
+            >
+              {t("searchFilters.clearAll")}
+            </button>
+          )}
         </div>
-        <button
-          type="button"
-          onClick={onToggleSort}
-          className="rounded-sm border border-white/10 bg-[#181B22] px-2.5 py-1.5 font-mono text-[11px] text-zinc-300 hover:text-white"
+      )}
+
+      {showFilterHelp && (
+        <div
+          data-testid="library-filter-help"
+          className="space-y-2 rounded-sm border border-amber-500/25 bg-[#090A0D] p-2.5 text-[11px] text-zinc-300"
         >
-          {sortBy === "title"
-            ? t("views.library.sortByTitle")
-            : t("views.library.sortBySize")}
-        </button>
-        <button
-          type="button"
-          onClick={onToggleManualForm}
-          className="inline-flex items-center gap-1 rounded-sm border border-white/10 bg-[#181B22] px-2.5 py-1.5 text-xs text-zinc-200 hover:border-amber-500/40"
-        >
-          <FolderPlus className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-          {t("views.library.addManualButton")}
-        </button>
-        <button
-          type="button"
-          onClick={onOpenArchiveDrawer}
-          className="inline-flex items-center gap-1 rounded-sm border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-500 hover:text-zinc-950"
-        >
-          <Archive className="h-3.5 w-3.5" aria-hidden="true" />
-          {t("views.library.openArchiveWizard")}
-        </button>
-        <button
-          type="button"
-          disabled={metadataSyncing}
-          onClick={onSyncMetadata}
-          className="inline-flex items-center gap-1 rounded-sm border border-white/10 bg-[#181B22] px-2.5 py-1.5 text-xs text-zinc-200 hover:border-emerald-500/40 disabled:opacity-50"
-        >
-          <Sparkles className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-          {t("views.library.syncMetadataButton")}
-        </button>
-        <button
-          type="button"
-          disabled={loading}
-          aria-busy={loading}
-          title={loading ? t("views.library.loadingLibrary") : t("common.refresh")}
-          onClick={onRefresh}
-          className="inline-flex items-center gap-1 rounded-sm border border-white/10 bg-[#181B22] px-2.5 py-1.5 text-xs text-zinc-200 hover:text-white disabled:cursor-wait disabled:opacity-60"
-        >
-          <RefreshCw
-            className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
-            aria-hidden="true"
-          />
-          {t("common.refresh")}
-        </button>
-      </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+              {t("searchFilters.label")}
+            </span>
+            {LIBRARY_FILTER_CHIPS.map((chip) => (
+              <button
+                key={chip.prefix}
+                type="button"
+                title={t(chip.hintKey)}
+                onClick={() => handleInsertChip(chip.prefix)}
+                className="rounded-sm border border-white/10 bg-[#141720] px-1.5 py-0.5 font-mono text-[10px] text-amber-300/90 transition-colors hover:border-amber-400/60 hover:bg-amber-500/15 hover:text-amber-200"
+              >
+                {chip.prefix}
+              </button>
+            ))}
+          </div>
+          <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 lg:grid-cols-3">
+            {LIBRARY_FILTER_CHIPS.map((chip) => (
+              <div key={chip.prefix} className="flex items-baseline gap-1.5">
+                <code className="shrink-0 rounded bg-amber-500/10 px-1 py-0.5 font-mono text-[10px] text-amber-300">
+                  {chip.prefix}
+                </code>
+                <span className="text-[10px] text-zinc-400">{t(chip.hintKey)}</span>
+              </div>
+            ))}
+          </div>
+          <p className="border-t border-white/[0.06] pt-1.5 font-mono text-[10px] text-zinc-400">
+            <span className="text-zinc-500">{t("searchFilters.exampleLabel")} </span>
+            <span className="text-amber-200">{t("searchFilters.exampleLibrary")}</span>
+          </p>
+        </div>
+      )}
     </div>
   );
 });

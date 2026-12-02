@@ -1,38 +1,61 @@
-import { Layers, XCircle } from "lucide-react";
+import { Layers, ShieldCheck, XCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   formatBytes,
   type BundleScenario,
   type GameEntry,
   type StorageDeviceDto,
+  type TaskProgressPayload,
   type VaultBundlePlan,
 } from "../../types/ipc";
 import { StoreIcon } from "../StoreIcon";
+import { formatTaskProgressText, MiniProgressBar } from "../MiniProgressBar";
 import { localizeBundleScenario } from "../../utils/i18nFormat";
+import {
+  computeParityShards,
+  effectiveParityPct,
+  PARITY_SLIDER_STOPS,
+  parityPctToStopIndex,
+  stopIndexToParityPct,
+} from "./archiveSizing";
 import { gameKeyStr } from "./types";
 
 interface CompanionBundleSuggestionsProps {
   companionScenarios: BundleScenario[];
   companionPlan: VaultBundlePlan;
+  enableParity: boolean;
+  parityPct: number;
   onApplyScenario: (scenario: BundleScenario, targetMount?: string) => void;
 }
 
 export function CompanionBundleSuggestions({
   companionScenarios,
   companionPlan,
+  enableParity,
+  parityPct,
   onApplyScenario,
 }: CompanionBundleSuggestionsProps) {
   const { t } = useTranslation();
 
   return (
     <div className="space-y-3 rounded-sm border border-amber-500/35 bg-amber-500/10 p-4">
-      <div>
-        <h4 className="font-mono text-xs font-bold uppercase tracking-wider text-amber-300">
-          {t("views.archive.bundleSuggestionsTitle")}
-        </h4>
-        <p className="mt-0.5 text-[11px] text-zinc-300">
-          {t("views.archive.bundleSuggestionsSubtitle")}
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h4 className="font-mono text-xs font-bold uppercase tracking-wider text-amber-300">
+            {t("views.archive.bundleSuggestionsTitle")}
+          </h4>
+          <p className="mt-0.5 text-[11px] text-zinc-300">
+            {t("views.archive.bundleSuggestionsSubtitle")}
+          </p>
+        </div>
+        {enableParity && (
+          <span className="inline-flex items-center gap-1 rounded-sm border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-200">
+            <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+            {t("views.archive.bundleIncludesParityBadge", {
+              pct: effectiveParityPct(parityPct).toFixed(1),
+            })}
+          </span>
+        )}
       </div>
       <div className="grid gap-2.5 md:grid-cols-2">
         {companionScenarios.map((sc) => {
@@ -88,6 +111,7 @@ interface VaultPlannerPanelProps {
   vaultLabel: string;
   onChangeVaultLabel: (label: string) => void;
   planningBundles: boolean;
+  planningProgress: TaskProgressPayload | null;
   vaultPlan: VaultBundlePlan | null;
   selectedVaultKeys: string[];
   onToggleVaultKey: (key: string) => void;
@@ -97,7 +121,12 @@ interface VaultPlannerPanelProps {
   selectedVaultEstBytes: number;
   vaultUtilPct: number;
   selectedVaultGamesCount: number;
+  enableParity: boolean;
+  onToggleParity: (enabled: boolean) => void;
+  parityPct: number;
+  setParityPct: (value: number) => void;
   activeJobId: string | null;
+  cancelling?: boolean;
   onStartVault: (e: React.FormEvent) => void;
   onCancelJob: (jobId: string) => void;
 }
@@ -110,6 +139,7 @@ export function VaultPlannerPanel({
   vaultLabel,
   onChangeVaultLabel,
   planningBundles,
+  planningProgress,
   vaultPlan,
   selectedVaultKeys,
   onToggleVaultKey,
@@ -119,11 +149,21 @@ export function VaultPlannerPanel({
   selectedVaultEstBytes,
   vaultUtilPct,
   selectedVaultGamesCount,
+  enableParity,
+  onToggleParity,
+  parityPct,
+  setParityPct,
   activeJobId,
+  cancelling = false,
   onStartVault,
   onCancelJob,
 }: VaultPlannerPanelProps) {
   const { t } = useTranslation();
+  const isVaultOverflow = Boolean(
+    activeVaultDrive && selectedVaultEstBytes > activeVaultDrive.freeBytes,
+  );
+  const vaultDeficitBytes =
+    isVaultOverflow && activeVaultDrive ? selectedVaultEstBytes - activeVaultDrive.freeBytes : 0;
 
   return (
     <div className="space-y-5">
@@ -160,7 +200,15 @@ export function VaultPlannerPanel({
         </div>
 
         {planningBundles && (
-          <p className="font-mono text-xs text-amber-300">{t("views.archive.planningBusy")}</p>
+          <div className="rounded-sm border border-amber-500/30 bg-[#090A0D] p-3">
+            <MiniProgressBar
+              {...formatTaskProgressText(
+                t,
+                planningProgress,
+                t("views.archive.planningBusy"),
+              )}
+            />
+          </div>
         )}
 
         {vaultPlan && vaultPlan.scenarios.length > 0 ? (
@@ -214,13 +262,85 @@ export function VaultPlannerPanel({
           )
         )}
 
+        <div
+          className={`space-y-2 rounded-sm border p-3 transition-colors ${
+            enableParity && isVaultOverflow
+              ? "border-rose-500/60 bg-rose-950/25"
+              : "border-white/10 bg-[#090A0D]"
+          }`}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <label className="flex cursor-pointer items-start gap-2.5 text-xs">
+              <input
+                type="checkbox"
+                checked={enableParity}
+                onChange={(e) => onToggleParity(e.target.checked)}
+                className={`mt-0.5 ${enableParity && isVaultOverflow ? "accent-rose-500" : "accent-emerald-500"}`}
+              />
+              <div className="space-y-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <ShieldCheck
+                    className={`h-3.5 w-3.5 ${enableParity && isVaultOverflow ? "text-rose-400" : "text-emerald-400"}`}
+                    aria-hidden="true"
+                  />
+                  <span className="font-semibold text-zinc-100">
+                    {t("views.archive.parityTitle")}
+                  </span>
+                  <span className="rounded-sm border border-white/10 bg-[#111318] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                    {t("views.archive.parityTechTag")}
+                  </span>
+                </div>
+                <p className="text-[11px] text-zinc-400">
+                  {t("views.archive.vaultParityDescription")}
+                </p>
+              </div>
+            </label>
+          </div>
+          {enableParity && (
+            <label className="block space-y-1.5 pl-6 text-xs text-zinc-300">
+              <span
+                className={`font-mono text-[11px] ${
+                  isVaultOverflow ? "font-semibold text-rose-300" : "text-emerald-300"
+                }`}
+              >
+                {t("views.archive.parityOverheadDetail", {
+                  shards: computeParityShards(parityPct),
+                  effectivePct: effectiveParityPct(parityPct).toFixed(1),
+                  size: formatBytes(
+                    Math.ceil(
+                      (selectedVaultEstBytes * computeParityShards(parityPct)) /
+                        (16 + computeParityShards(parityPct)),
+                    ),
+                  ),
+                })}
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={PARITY_SLIDER_STOPS.length - 1}
+                step={1}
+                value={parityPctToStopIndex(parityPct)}
+                onChange={(e) => setParityPct(stopIndexToParityPct(Number(e.target.value)))}
+                data-overflow={isVaultOverflow ? "true" : "false"}
+                className={`h-2 w-full cursor-pointer rounded-lg ${
+                  isVaultOverflow
+                    ? "bg-rose-500/30 accent-rose-500"
+                    : "bg-emerald-500/20 accent-emerald-500"
+                }`}
+              />
+            </label>
+          )}
+        </div>
+
         <div className="space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-3">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-semibold text-white">
               {t("views.archive.customizeSelectionTitle")}
             </span>
             {activeVaultDrive && (
-              <span className="font-mono text-emerald-400">
+              <span
+                className={`font-mono ${isVaultOverflow ? "font-semibold text-rose-400" : "text-emerald-400"}`}
+              >
                 {t("views.archive.utilizationLabel", {
                   pct: vaultUtilPct,
                   used: formatBytes(selectedVaultEstBytes),
@@ -235,6 +355,16 @@ export function VaultPlannerPanel({
               </span>
             )}
           </div>
+          {isVaultOverflow && (
+            <p
+              role="alert"
+              className="rounded-sm border border-rose-500/60 bg-rose-950/35 px-2.5 py-2 text-[11px] font-medium text-rose-200"
+            >
+              {t("views.archive.vaultOverflowWarning", {
+                deficit: formatBytes(vaultDeficitBytes),
+              })}
+            </p>
+          )}
           <div className="grid gap-1.5 sm:grid-cols-2">
             {games.map((g) => {
               const k = gameKeyStr(g);
@@ -270,8 +400,13 @@ export function VaultPlannerPanel({
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="submit"
-            disabled={Boolean(activeJobId) || selectedVaultGamesCount === 0 || !vaultDriveMount}
-            className="inline-flex items-center gap-2 rounded-sm bg-amber-500 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
+            disabled={
+              Boolean(activeJobId) ||
+              selectedVaultGamesCount === 0 ||
+              !vaultDriveMount ||
+              isVaultOverflow
+            }
+            className="inline-flex items-center gap-2 rounded-sm bg-amber-500 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-zinc-950 hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Layers className="h-4 w-4" aria-hidden="true" />
             {t("views.archive.vaultStartButton", { count: selectedVaultGamesCount })}
@@ -279,11 +414,12 @@ export function VaultPlannerPanel({
           {activeJobId && (
             <button
               type="button"
+              disabled={cancelling}
               onClick={() => onCancelJob(activeJobId)}
-              className="inline-flex items-center gap-1.5 rounded-sm border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs text-rose-200"
+              className="inline-flex items-center gap-1.5 rounded-sm border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs text-rose-200 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
-              {t("common.cancel")}
+              {cancelling ? t("common.cancelling") : t("common.cancel")}
             </button>
           )}
         </div>

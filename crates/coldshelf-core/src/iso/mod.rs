@@ -6,10 +6,11 @@
 pub mod reader;
 pub mod writer;
 
-use crate::error::Result;
+use crate::error::{ColdShelfError, Result};
 use crate::model::MediaPreset;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Target optical disc layout parameters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,12 +46,29 @@ pub fn build_split_isos(
     output_dir: &Path,
     game_title: &str,
 ) -> Result<Vec<PathBuf>> {
+    build_split_isos_with_cancel(volume_dirs, output_dir, game_title, None)
+}
+
+/// Builds sequential `Disk1.iso`, `Disk2.iso`, ... with cooperative cancellation.
+pub fn build_split_isos_with_cancel(
+    volume_dirs: &[PathBuf],
+    output_dir: &Path,
+    game_title: &str,
+    cancel: Option<&AtomicBool>,
+) -> Result<Vec<PathBuf>> {
     let slug = sanitize_slug(game_title);
     let iso_folder = output_dir.join(slug);
     fs::create_dir_all(&iso_folder)?;
 
     let mut generated = Vec::with_capacity(volume_dirs.len());
     for (idx, vol_dir) in volume_dirs.iter().enumerate() {
+        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+            for p in &generated {
+                let _ = fs::remove_file(p);
+            }
+            let _ = fs::remove_dir(&iso_folder);
+            return Err(ColdShelfError::Cancelled);
+        }
         let disk_num = idx + 1;
         let iso_path = iso_folder.join(format!("Disk{disk_num}.iso"));
         let volume_id = format!("COLDSHELF_D{disk_num:02}");
