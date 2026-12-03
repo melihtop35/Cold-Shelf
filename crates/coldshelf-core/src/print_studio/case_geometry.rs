@@ -31,7 +31,7 @@ const CASES: [CaseAsset; 3] = [
         lid: include_bytes!("../../../../assets/print-studio/cases/BluRay_Ust_Kapak.stl"),
         width_mm: 135.0,
         height_mm: 170.0,
-        total_depth_mm: 12.0,
+        total_depth_mm: 14.0,
         hub_center_mm: [68.5, 85.0],
     },
 ];
@@ -260,26 +260,23 @@ fn convert_module(solid: &Manifold) -> Result<PrintableCasePart> {
 }
 
 fn snap_clip() -> Manifold {
-    let parts = [
-        block(-4.7, -8.3, 0.0, 1.0, 16.6, 2.9),
-        block(3.7, -8.3, 0.0, 1.0, 16.6, 2.9),
-        block(-12.0, -12.0, 2.7, 24.0, 24.0, 0.5),
-    ];
-    Manifold::batch_union(&parts)
+    block(-12.0, -12.0, 0.0, 24.0, 24.0, 3.2)
 }
 
 fn add_receiver_channel(holder: Manifold) -> Manifold {
-    let channel = block(-3.7, -8.3, -0.5, 7.4, 16.6, 3.2);
+    let pocket = block(-6.0, -8.5, -0.5, 12.0, 17.0, 3.2);
     Manifold::batch_union(&[
-        holder.difference(&channel),
+        holder.difference(&pocket),
+        block(-4.7, -8.3, 0.0, 1.0, 16.6, 2.9),
+        block(3.7, -8.3, 0.0, 1.0, 16.6, 2.9),
         block(-3.75, -8.3, 1.35, 0.75, 16.6, 0.4),
         block(3.0, -8.3, 1.35, 0.75, 16.6, 0.4),
     ])
 }
 
 fn optical_holder() -> Manifold {
-    let support = cylinder_z(0.0, 0.0, 3.2, 16.0, 1.2)
-        .difference(&cylinder_z(0.0, 0.0, 3.2, 7.6, 1.2));
+    let base_and_support = cylinder_z(0.0, 0.0, 0.0, 16.0, 4.4)
+        .difference(&cylinder_z(0.0, 0.0, 3.2, 7.6, 1.3));
     let neck = cylinder_z(0.0, 0.0, 3.2, 7.35, 2.6);
     let barb = Manifold::cylinder(0.25, 7.35, 7.62, 96, false).translate(0.0, 0.0, 5.8);
     let lead_in = Manifold::cylinder(0.5, 7.62, 6.8, 96, false).translate(0.0, 0.0, 6.05);
@@ -293,7 +290,7 @@ fn optical_holder() -> Manifold {
         let slit = block(-9.0, -0.6, 3.2, 18.0, 1.2, 3.5).rotate(0.0, 0.0, angle);
         hub = hub.difference(&slit);
     }
-    Manifold::batch_union(&[add_receiver_channel(snap_clip()), support, hub])
+    Manifold::batch_union(&[add_receiver_channel(base_and_support), hub])
 }
 
 fn card_holder(width: f64, length: f64, thickness: f64, lip: f64) -> Manifold {
@@ -304,7 +301,7 @@ fn card_holder(width: f64, length: f64, thickness: f64, lip: f64) -> Manifold {
     let front = -inside_l * 0.5;
     let lip_z = 3.2 + thickness + 0.3;
     let top = lip_z + 0.8;
-    let shell = block(left - wall, front, 3.0, inside_w + 2.0 * wall, inside_l + wall, top - 3.0)
+    let shell = block(left - wall, front, 0.0, inside_w + 2.0 * wall, inside_l + wall, top)
         .difference(&block(left, front - 0.1, 3.2, inside_w, inside_l + 0.1, lip_z - 3.2))
         .difference(&block(left + lip, front - 0.1, lip_z, inside_w - 2.0 * lip, inside_l + 0.1, 0.8))
         .difference(&cylinder_z(0.0, front - 2.0, 2.9, 3.0, 0.4));
@@ -322,12 +319,11 @@ fn full_sd_holder(width: f64, length: f64, thickness: f64) -> Manifold {
     let front = -inside_l * 0.5;
     let lip = 1.65;
     let lip_z = 3.2 + thickness + 0.5;
-    let shell = block(left - wall, front, 3.0, inside_w + 2.0 * wall, inside_l + wall, lip_z + 0.7 - 3.0)
+    let shell = block(left - wall, front, 0.0, inside_w + 2.0 * wall, inside_l + wall, lip_z + 0.7)
         .difference(&block(left, front - 0.1, 3.2, inside_w, inside_l + 0.1, lip_z - 3.2))
         .difference(&block(left + lip, front - 0.1, lip_z, inside_w - 2.0 * lip, inside_l + 0.1, 0.7))
         .difference(&block(left, front - 0.1, lip_z, inside_w, 3.6, 0.7));
     let holder = Manifold::batch_union(&[
-        snap_clip(),
         shell,
         block(-3.0, front + 7.0, 3.19, 6.0, 0.6, 0.16),
     ]);
@@ -350,9 +346,9 @@ fn usb_holder(
     let lip_z = (thickness + lift).max(connector_thickness) + 0.3;
     let top = lip_z + 0.8;
     Manifold::batch_union(&[
-        add_receiver_channel(snap_clip()).difference(&block(
-            left, front, 2.7, inside_w, inside_l, 0.5,
-        )),
+        add_receiver_channel(snap_clip().difference(&block(
+            left, front, -0.5, inside_w, inside_l, 3.8,
+        ))),
         block(left - 1.6, front, 0.0, 1.6, inside_l + 1.6, top),
         block(right, front, 0.0, 1.6, inside_l + 1.6, top),
         block(left - 1.6, inside_l * 0.5, 0.0, inside_w + 3.2, 1.6, top),
@@ -517,6 +513,12 @@ mod tests {
     fn all_holders_clear_the_common_receiver_including_double_micro_sd() {
         let stem = block(-2.4, -8.0, 0.0, 4.8, 16.0, 1.8);
         let cap = block(-3.4, -8.0, 1.8, 6.8, 16.0, 0.6);
+        let receiver_core = add_receiver_channel(block(-6.0, -8.5, 2.7, 12.0, 17.0, 0.5));
+        let locking_tabs = Manifold::batch_union(&[
+            block(-3.75, -8.3, 1.35, 0.75, 16.6, 0.4),
+            block(3.0, -8.3, 1.35, 0.75, 16.6, 0.4),
+        ]);
+        let t_rail_channel = block(-3.7, -8.5, 0.0, 7.4, 17.0, 2.7).difference(&locking_tabs);
         for kind in [
             MediaHolderKind::OpticalDisc,
             MediaHolderKind::FullSd,
@@ -528,32 +530,28 @@ mod tests {
                 design.micro_sd_backup_slot = backup;
                 let holder = make_holder(&design);
                 assert_eq!(holder.decompose().len(), 1, "{kind:?}, backup={backup}");
-                let base = add_receiver_channel(snap_clip());
-                let missing = base.difference(&holder);
-                let missing = if kind == MediaHolderKind::ModularUsb {
-                    missing.difference(&block(7.6, -60.0, 2.7, 45.0, 120.0, 0.5))
-                } else if kind == MediaHolderKind::FullSd {
-                    missing.difference(&cylinder_z(0.0, -16.2, 2.6, 6.5, 0.7))
-                } else {
-                    missing
-                };
                 assert!(
-                    missing.volume().abs() < 1e-5,
-                    "{kind:?}: missing common bridge or clip"
+                    receiver_core.difference(&holder).volume().abs() < 1e-5,
+                    "{kind:?}, backup={backup}: missing common receiver bridge or legs"
                 );
-                let below_bridge = block(-50.0, -60.0, 0.0, 100.0, 120.0, 2.7);
-                assert!(
-                    base.difference(&holder).intersection(&below_bridge).volume().abs() < 1e-5,
-                    "{kind:?}: missing common clip"
-                );
-                let additional = holder.difference(&base);
                 for x in [-6.0, 4.7] {
-                    let flex = block(x, -8.3, 0.0, 1.3, 16.6, 3.0);
+                    let flex = block(x, -8.5, 0.0, 1.3, 17.0, 2.7);
                     assert!(
-                        additional.intersection(&flex).volume().abs() < 1e-5,
-                        "{kind:?}, backup={backup}: obstructed flex clearance at {x}"
+                        holder.intersection(&flex).volume().abs() < 1e-5,
+                        "{kind:?}, backup={backup}: obstructed 1.30 mm flex clearance at {x}"
                     );
                 }
+                for y in [-8.5, 8.3] {
+                    let leg_end_clearance = block(-6.0, y, 0.0, 12.0, 0.2, 2.7);
+                    assert!(
+                        holder.intersection(&leg_end_clearance).volume().abs() < 1e-5,
+                        "{kind:?}, backup={backup}: obstructed leg end clearance at y={y}"
+                    );
+                }
+                assert!(
+                    holder.intersection(&t_rail_channel).volume().abs() < 1e-5,
+                    "{kind:?}, backup={backup}: obstructed T-rail channel"
+                );
                 let bottom_channel = block(-3.7, -8.0, 0.0, 7.4, 16.0, 0.1);
                 assert!(
                     holder.intersection(&bottom_channel).volume().abs() < 1e-5,
@@ -591,8 +589,15 @@ mod tests {
         let disc = cylinder_z(0.0, 0.0, 4.4, 60.0, 1.2)
             .difference(&cylinder_z(0.0, 0.0, 4.4, 7.5, 1.2));
         assert!(holder.intersection(&disc).volume().abs() < 1e-5);
-        let base = add_receiver_channel(snap_clip());
+        let base = add_receiver_channel(cylinder_z(0.0, 0.0, 0.0, 16.0, 3.2));
         assert!(base.difference(&holder).volume().abs() < 1e-5);
+        assert!(
+            holder
+                .difference(&cylinder_z(0.0, 0.0, -0.5, 16.001, 10.0))
+                .volume()
+                .abs()
+                < 1e-5
+        );
     }
 
     #[test]
@@ -730,7 +735,6 @@ mod tests {
             design.usb_cradle.body_length_mm = 75.0;
             design.usb_cradle.body_thickness_mm = match asset.template {
                 BoxArtTemplate::CdJewel => 6.1,
-                BoxArtTemplate::BlurayCase => 8.1,
                 _ => 10.1,
             };
             let holder = make_holder(&design).translate(
@@ -1060,6 +1064,223 @@ mod tests {
             for offset in offsets {
                 let notch = block(offset - 0.2, front, 3.05, 0.4, 0.8, 0.1);
                 assert!(make_holder(&design).intersection(&notch).volume().abs() < 1e-5, "{kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn all_four_holders_rest_flat_on_z_zero_with_grounded_outer_skirts() {
+        let filled = |holder: &Manifold, probe: &Manifold, label: &str| {
+            assert!(
+                (holder.intersection(probe).volume() - probe.volume()).abs() < 1e-5,
+                "{label}: expected solid skirt down to Z = 0"
+            );
+        };
+
+        for (kind, backup) in [
+            (MediaHolderKind::OpticalDisc, false),
+            (MediaHolderKind::MicroSd, false),
+            (MediaHolderKind::MicroSd, true),
+            (MediaHolderKind::FullSd, false),
+            (MediaHolderKind::ModularUsb, false),
+        ] {
+            let mut design = sample_design(BoxArtTemplate::BlurayCase, kind);
+            design.micro_sd_backup_slot = backup;
+            let holder = make_holder(&design);
+            assert_eq!(holder.decompose().len(), 1, "{kind:?}, backup={backup}");
+            let part = convert_module(&holder).unwrap();
+            let min_z = part
+                .vertices_mm
+                .iter()
+                .map(|point| point[2])
+                .fold(f32::INFINITY, f32::min);
+            assert!(min_z.abs() < 1e-5, "{kind:?}, backup={backup}: min_z={min_z}");
+
+            match kind {
+                MediaHolderKind::OpticalDisc => {
+                    for probe in [
+                        block(-13.5, -1.0, 0.0, 7.0, 2.0, 2.7),
+                        block(6.5, -1.0, 0.0, 7.0, 2.0, 2.7),
+                        block(-1.0, 9.0, 0.0, 2.0, 5.0, 2.7),
+                        block(-1.0, -14.0, 0.0, 2.0, 5.0, 2.7),
+                    ] {
+                        filled(&holder, &probe, "OpticalDisc");
+                    }
+                }
+                MediaHolderKind::FullSd => {
+                    for probe in [
+                        block(-13.8, -15.0, 0.0, 7.0, 30.0, 2.7),
+                        block(6.8, -15.0, 0.0, 7.0, 30.0, 2.7),
+                        block(-6.0, 9.0, 0.0, 12.0, 8.5, 2.7),
+                        block(-12.0, -16.0, 0.0, 5.0, 7.0, 2.6),
+                    ] {
+                        filled(&holder, &probe, "FullSd");
+                    }
+                }
+                MediaHolderKind::MicroSd => {
+                    for probe in [
+                        block(-11.8, -11.8, 0.0, 5.5, 23.6, 2.7),
+                        block(6.3, -11.8, 0.0, 5.5, 23.6, 2.7),
+                        block(-5.5, 8.7, 0.0, 11.0, 3.1, 2.7),
+                        block(-5.5, -11.8, 0.0, 11.0, 3.1, 2.7),
+                    ] {
+                        filled(&holder, &probe, "MicroSd");
+                    }
+                    if backup {
+                        for probe in [
+                            block(-16.5, -12.8, 0.0, 4.0, 16.5, 2.7),
+                            block(12.5, -12.8, 0.0, 4.0, 16.5, 2.7),
+                        ] {
+                            filled(&holder, &probe, "MicroSd dual wing");
+                        }
+                    }
+                }
+                MediaHolderKind::ModularUsb => {
+                    for probe in [
+                        block(-11.8, -11.8, 0.0, 5.5, 23.6, 2.7),
+                        block(6.1, -11.8, 0.0, 1.4, 23.6, 2.7),
+                        block(-5.5, 8.7, 0.0, 11.0, 3.1, 2.7),
+                        block(-5.5, -11.8, 0.0, 11.0, 3.1, 2.7),
+                    ] {
+                        filled(&holder, &probe, "ModularUsb");
+                    }
+                    let usb_floor_cut = block(7.6, -20.0, 0.2, 18.4, 40.0, 2.5);
+                    assert!(
+                        holder.intersection(&usb_floor_cut).volume().abs() < 1e-5,
+                        "ModularUsb: cavity at X >= 7.6 must stay open"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn all_four_holders_have_zero_intersection_with_supplied_case_bodies() {
+        for asset in &CASES {
+            let center = asset.hub_center_mm;
+            let body_parts = source_solids(&parse_stl(asset.body, "case body").unwrap());
+            let rail_stem = block(
+                (center[0] - 2.4) as f64,
+                (center[1] - 8.0) as f64,
+                (CASE_FLOOR_Z - 0.1) as f64,
+                4.8,
+                16.0,
+                2.1,
+            );
+            let rail_cap = block(
+                (center[0] - 3.4) as f64,
+                (center[1] - 8.0) as f64,
+                (CASE_FLOOR_Z + 1.8) as f64,
+                6.8,
+                16.0,
+                0.6,
+            );
+            for (kind, backup) in [
+                (MediaHolderKind::OpticalDisc, false),
+                (MediaHolderKind::MicroSd, false),
+                (MediaHolderKind::MicroSd, true),
+                (MediaHolderKind::FullSd, false),
+                (MediaHolderKind::ModularUsb, false),
+            ] {
+                let mut design = sample_design(asset.template, kind);
+                design.micro_sd_backup_slot = backup;
+                if kind == MediaHolderKind::ModularUsb {
+                    design.usb_cradle.body_thickness_mm = 5.0;
+                }
+                let holder = make_holder(&design).translate(
+                    center[0] as f64,
+                    center[1] as f64,
+                    CASE_FLOOR_Z as f64,
+                );
+                for body_part in &body_parts {
+                    let overlap = holder.intersection(body_part).volume().abs();
+                    assert!(
+                        overlap < 1e-4,
+                        "{:?}, {kind:?}, backup={backup}: body overlap {overlap} mm³",
+                        asset.template
+                    );
+                }
+                assert!(
+                    holder.intersection(&rail_stem).volume().abs() < 1e-5,
+                    "{:?}, {kind:?}, backup={backup}: rail stem overlap",
+                    asset.template
+                );
+                assert!(
+                    holder.intersection(&rail_cap).volume().abs() < 1e-5,
+                    "{:?}, {kind:?}, backup={backup}: rail cap overlap",
+                    asset.template
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn bluray_14mm_hinge_and_ten_mm_usb_fit_closed_lid() {
+        let asset = CASES
+            .iter()
+            .find(|case| case.template == BoxArtTemplate::BlurayCase)
+            .unwrap();
+        let mh = media_holder_spec();
+        let body_parts = source_solids(&parse_stl(asset.body, "case body").unwrap());
+        let lid_parts = source_solids(&parse_stl(asset.lid, "case lid").unwrap());
+
+        for connector in [UsbConnectorKind::UsbA, UsbConnectorKind::UsbC] {
+            let mut design = sample_design(BoxArtTemplate::BlurayCase, MediaHolderKind::ModularUsb);
+            design.usb_cradle.connector = connector;
+            design.usb_cradle.body_width_mm = 20.0;
+            design.usb_cradle.body_thickness_mm = 10.0;
+            design.usb_cradle.body_length_mm = 54.5;
+
+            let case = build_printable_case(&design).unwrap();
+            assert_eq!(case.outer_depth_mm, 14.0);
+            assert_eq!(case.hinge_origin_mm, [2.6, 0.0, 11.8]);
+
+            let holder = make_holder(&design).translate(
+                asset.hub_center_mm[0] as f64,
+                asset.hub_center_mm[1] as f64,
+                CASE_FLOOR_Z as f64,
+            );
+            let connector_length = match connector {
+                UsbConnectorKind::UsbA => mh.usb_a_socket_d_mm as f64,
+                UsbConnectorKind::UsbC => mh.usb_c_socket_d_mm as f64,
+            };
+            let total_length = 54.5 + connector_length;
+            let drive = block(
+                asset.hub_center_mm[0] as f64 + 7.8,
+                asset.hub_center_mm[1] as f64 - total_length * 0.5,
+                CASE_FLOOR_Z as f64 + 0.2,
+                20.0,
+                total_length,
+                10.0,
+            );
+            assert!(
+                holder.intersection(&drive).volume().abs() < 1e-4,
+                "{connector:?}: holder intersects 20x10x54.5 mm USB drive"
+            );
+            for body_part in &body_parts {
+                assert!(
+                    holder.intersection(body_part).volume().abs() < 1e-4,
+                    "{connector:?}: holder intersects BluRay_Alt_Govde"
+                );
+                assert!(
+                    drive.intersection(body_part).volume().abs() < 1e-4,
+                    "{connector:?}: drive intersects BluRay_Alt_Govde"
+                );
+            }
+            for lid_part in &lid_parts {
+                let lid = lid_part.rotate(180.0, 0.0, 0.0).translate(
+                    0.0,
+                    asset.height_mm as f64,
+                    asset.total_depth_mm as f64,
+                );
+                assert!(
+                    holder.intersection(&lid).volume().abs() < 1e-4,
+                    "{connector:?}: holder intersects closed BluRay_Ust_Kapak"
+                );
+                assert!(
+                    drive.intersection(&lid).volume().abs() < 1e-4,
+                    "{connector:?}: 10 mm USB drive intersects closed BluRay_Ust_Kapak"
+                );
             }
         }
     }

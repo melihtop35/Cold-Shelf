@@ -19,6 +19,10 @@ use tauri::{AppHandle, Emitter, State};
 const SCAN_CACHE_TTL: Duration = Duration::from_secs(15);
 const ENRICHMENT_SCAN_CACHE_TTL: Duration = Duration::from_secs(30);
 const ENRICHMENT_STAGGER_DELAY_MS: u64 = 1200;
+/// Cooldown before automatically re-querying games already attempted on the current
+/// schema version that still lack fields (e.g., no transparent logo on any provider
+/// or `no_confident_match`). Manual/force refreshes (`force = true`) bypass this.
+const INCOMPLETE_METADATA_RETRY_COOLDOWN_SECS: i64 = 7 * 24 * 60 * 60;
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -406,29 +410,50 @@ pub async fn clear_metadata_cache_cmd(
 }
 
 fn metadata_needs_enrichment(meta: Option<&GameRichMetadata>) -> bool {
+    metadata_needs_enrichment_at(meta, Utc::now())
+}
+
+fn metadata_needs_enrichment_at(
+    meta: Option<&GameRichMetadata>,
+    now: chrono::DateTime<Utc>,
+) -> bool {
     let Some(m) = meta else {
         return true;
     };
-    let missing_cover = m.cover_path.as_ref().is_none_or(|p| !p.is_file())
-        || m.cover_aspect != Some(CoverAspect::Portrait);
-    let missing_hero = m.hero_path.as_ref().is_none_or(|p| !p.is_file());
-    let missing_logo = m.logo_path.as_ref().is_none_or(|p| !p.is_file());
-    let missing_info = m.description.is_none()
+
+    // Always re-resolve rows from older schema versions or previous hard errors.
+    if m.schema_version < CURRENT_METADATA_SCHEMA_VERSION || m.source == "error" {
+        return true;
+    }
+
+    // Always repair cached artwork paths that were previously downloaded but deleted from disk.
+    let broken_cached_file = m.cover_path.as_ref().is_some_and(|p| !p.is_file())
+        || m.hero_path.as_ref().is_some_and(|p| !p.is_file())
+        || m.logo_path.as_ref().is_some_and(|p| !p.is_file());
+    if broken_cached_file {
+        return true;
+    }
+
+    // Only check the 8 core metadata/artwork pillars plus unresolved status.
+    // `gallery_assets` is intentionally excluded because `resolve_via_unified_pipeline`
+    // only queries online providers when `!is_metadata_complete(&meta)`.
+    let missing_core_data = m.cover_path.is_none()
+        || m.cover_aspect != Some(CoverAspect::Portrait)
+        || m.hero_path.is_none()
+        || m.logo_path.is_none()
+        || m.description.is_none()
         || m.developer.is_none()
         || m.publisher.is_none()
         || m.release_year.is_none()
-        || m.genres.is_empty();
-    let missing_gallery = m.gallery_assets.is_empty();
-    let stale_schema = m.schema_version < CURRENT_METADATA_SCHEMA_VERSION;
-    let unresolved = m.source == "no_confident_match";
+        || m.genres.is_empty()
+        || m.source == "no_confident_match";
 
-    missing_cover
-        || missing_hero
-        || missing_logo
-        || missing_info
-        || missing_gallery
-        || stale_schema
-        || unresolved
+    if !missing_core_data {
+        return false;
+    }
+
+    now.signed_duration_since(m.updated_at).num_seconds()
+        >= INCOMPLETE_METADATA_RETRY_COOLDOWN_SECS
 }
 
 type EnrichmentTarget = (MetadataResolveInput, Option<GameRichMetadata>);
@@ -747,4 +772,103 @@ pub async fn start_metadata_enrichment_cmd(
         initial_delay_ms,
     );
     Ok(total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    struct TempDirGuard(PathBuf);
+
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn make_temp_artwork_dir() -> TempDirGuard {
+        let dir = std::env::temp_dir().join(format!("coldshelf_lib_test_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("cover.jpg"), b"cover").unwrap();
+        std::fs::write(dir.join("hero.jpg"), b"hero").unwrap();
+        std::fs::write(dir.join("logo.png"), b"logo").unwrap();
+        TempDirGuard(dir)
+    }
+
+    fn complete_meta(dir: &std::path::Path, now: chrono::DateTime<Utc>) -> GameRichMetadata {
+        GameRichMetadata {
+            game_key: "steam:400".to_owned(),
+            title: "Portal".to_owned(),
+            description: Some("A puzzle game.".to_owned()),
+            developer: Some("Valve".to_owned()),
+            publisher: Some("Valve".to_owned()),
+            franchise: Some("Portal".to_owned()),
+            canonical_id: Some("steam:400".to_owned()),
+            release_year: Some("2007".to_owned()),
+            genres: vec!["Puzzle".to_owned()],
+            cover_path: Some(dir.join("cover.jpg")),
+            cover_aspect: Some(CoverAspect::Portrait),
+            cover_width: Some(600),
+            cover_height: Some(900),
+            hero_path: Some(dir.join("hero.jpg")),
+            logo_path: Some(dir.join("logo.png")),
+            icon_path: None,
+            gallery_assets: Vec::new(),
+            source: "steam_exact_id".to_owned(),
+            match_confidence: Some(1.0),
+            user_locked: false,
+            schema_version: CURRENT_METADATA_SCHEMA_VERSION,
+            updated_at: now,
+        }
+    }
+
+    #[test]
+    fn none_metadata_always_needs_enrichment() {
+        assert!(metadata_needs_enrichment_at(None, Utc::now()));
+    }
+
+    #[test]
+    fn complete_on_disk_metadata_with_empty_gallery_does_not_retrigger() {
+        let dir = make_temp_artwork_dir();
+        let now = Utc::now();
+        let meta = complete_meta(&dir.0, now - chrono::TimeDelta::days(30));
+        assert!(!metadata_needs_enrichment_at(Some(&meta), now));
+    }
+
+    #[test]
+    fn recently_attempted_incomplete_or_unresolved_metadata_respects_cooldown() {
+        let dir = make_temp_artwork_dir();
+        let now = Utc::now();
+
+        let mut missing_logo = complete_meta(&dir.0, now - chrono::TimeDelta::hours(1));
+        missing_logo.logo_path = None;
+        assert!(!metadata_needs_enrichment_at(Some(&missing_logo), now));
+
+        let mut unresolved = complete_meta(&dir.0, now - chrono::TimeDelta::days(1));
+        unresolved.source = "no_confident_match".to_owned();
+        assert!(!metadata_needs_enrichment_at(Some(&unresolved), now));
+
+        missing_logo.updated_at = now - chrono::TimeDelta::days(8);
+        assert!(metadata_needs_enrichment_at(Some(&missing_logo), now));
+    }
+
+    #[test]
+    fn broken_cached_files_stale_schema_and_errors_always_repair() {
+        let dir = make_temp_artwork_dir();
+        let now = Utc::now();
+        let recent = now - chrono::TimeDelta::minutes(1);
+
+        let mut broken_file = complete_meta(&dir.0, recent);
+        broken_file.cover_path = Some(dir.0.join("deleted_cover.jpg"));
+        assert!(metadata_needs_enrichment_at(Some(&broken_file), now));
+
+        let mut stale_schema = complete_meta(&dir.0, recent);
+        stale_schema.schema_version = CURRENT_METADATA_SCHEMA_VERSION - 1;
+        assert!(metadata_needs_enrichment_at(Some(&stale_schema), now));
+
+        let mut errored = complete_meta(&dir.0, recent);
+        errored.source = "error".to_owned();
+        assert!(metadata_needs_enrichment_at(Some(&errored), now));
+    }
 }

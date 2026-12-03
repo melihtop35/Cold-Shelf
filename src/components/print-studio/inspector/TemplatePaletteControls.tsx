@@ -51,9 +51,8 @@ export function TemplatePaletteControls({
     design.template === "papercraft_insert";
   const usbThicknessLimit =
     design.template === "cd_jewel" ? 6.1
-      : design.template === "bluray_case" ? 8.1
-        : design.template === "dvd_case" ? 10.1
-          : mh.usbThicknessMaxMm;
+      : design.template === "bluray_case" || design.template === "dvd_case" ? 10.1
+        : mh.usbThicknessMaxMm;
 
   return (
     <>

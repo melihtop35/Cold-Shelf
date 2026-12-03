@@ -914,7 +914,7 @@ export const mockIpc = {
       outputStlPaths: fullCase
         ? [outputStlPath, `${stem}_lid.stl`, `${stem}_holder.stl`]
         : [outputStlPath],
-      outerDepthMm: fullCase ? 12 : null,
+      outerDepthMm: fullCase ? (request.design.template === "cd_jewel" ? 10 : 14) : null,
       template: request.design.template,
       mode: request.mode,
       mediaHolder: request.design.mediaHolder,

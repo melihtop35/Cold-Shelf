@@ -68,5 +68,5 @@ fn cli_export_stl_writes_three_binary_parts_in_tempdir() {
         assert_binary_stl(&fs::read(path).unwrap());
     }
     assert!(!out_stl.with_extension("3mf").exists());
-    assert_eq!(parsed.outer_depth_mm, Some(12.0));
+    assert_eq!(parsed.outer_depth_mm, Some(14.0));
 }

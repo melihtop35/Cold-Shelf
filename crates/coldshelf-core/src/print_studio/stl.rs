@@ -438,7 +438,7 @@ pub(super) mod tests {
         let cases = [
             (BoxArtTemplate::CdJewel, 142.0_f32, 125.0_f32, 10.0_f32, 1.25_f32),
             (BoxArtTemplate::DvdCase, 135.0_f32, 190.0_f32, 14.0_f32, 1.65_f32),
-            (BoxArtTemplate::BlurayCase, 135.0_f32, 170.0_f32, 12.0_f32, 1.65_f32),
+            (BoxArtTemplate::BlurayCase, 135.0_f32, 170.0_f32, 14.0_f32, 1.65_f32),
         ];
         let holders = [
             MediaHolderKind::OpticalDisc,
@@ -596,7 +596,7 @@ pub(super) mod tests {
         let dir = tempdir().unwrap();
         for (template, limit) in [
             (BoxArtTemplate::CdJewel, 6.1),
-            (BoxArtTemplate::BlurayCase, 8.1),
+            (BoxArtTemplate::BlurayCase, 10.1),
             (BoxArtTemplate::DvdCase, 10.1),
         ] {
             for connector in [UsbConnectorKind::UsbA, UsbConnectorKind::UsbC] {

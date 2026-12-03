@@ -207,21 +207,23 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
       printParts: [],
       outerWidthMm: 135,
       outerHeightMm: 170,
-      outerDepthMm: 12,
-      hingeOriginMm: [2.6, 0, 9.8],
+      outerDepthMm: 14,
+      hingeOriginMm: [2.6, 0, 11.8],
     };
     design.mediaHolder = "optical_disc";
     const discView = buildPrintableCaseModel(design, printable, textures, true);
     expect(discView.group.getObjectByName("optical-disc")!.position.x).toBe(68.5);
     design.mediaHolder = "modular_usb";
-    design.usbCradle = { connector: "usb_a", bodyWidthMm: 18, bodyThicknessMm: 8, bodyLengthMm: 45 };
+    design.usbCradle = { connector: "usb_a", bodyWidthMm: 20, bodyThicknessMm: 10, bodyLengthMm: 54.5 };
     const usbView = buildPrintableCaseModel(design, printable, textures, true);
     const usb = usbView.group.getObjectByName("printable-modular_usb-media")!;
-    expect(usb.position.x).toBeCloseTo(83.1);
+    expect(usb.position.x).toBeCloseTo(84.1);
     expect(usb.position.y).toBeCloseTo(85);
-    expect(usb.position.z - 8 / 2).toBeCloseTo(1.4);
+    expect(usb.position.z - 10 / 2).toBeCloseTo(1.4);
+    expect(usb.position.z + 10 / 2).toBeLessThan(14 - 1.4);
     usbView.updateAnimation(1, { openAngleDeg: 0, discPopped: false, isFlipped: false, foldProgress: 0, appliedStickers: false });
-    expect(usb.position.z - 8 / 2).toBeCloseTo(1.4);
+    expect(usb.position.z - 10 / 2).toBeCloseTo(1.4);
+    expect(usb.position.z + 10 / 2).toBeCloseTo(11.4);
     discView.dispose();
     usbView.dispose();
     Object.values(textures).forEach((texture) => texture.dispose());
@@ -229,7 +231,7 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
 
   it.each([
     ["cd_jewel", 142, 125, 10, 1.25],
-    ["bluray_case", 135, 170, 12, 1.65],
+    ["bluray_case", 135, 170, 14, 1.65],
     ["dvd_case", 135, 190, 14, 1.65],
   ] as const)("fits artwork to the %s lid and body and opens to 180 degrees", (template, w, h, depth, inset) => {
     const makeTex = () => new THREE.CanvasTexture(document.createElement("canvas"));
@@ -297,7 +299,7 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
 
   it.each([
     ["cd_jewel", "6.1"],
-    ["bluray_case", "8.1"],
+    ["bluray_case", "10.1"],
     ["dvd_case", "10.1"],
   ] as const)("limits the %s USB thickness without silently changing saved values", (template, limit) => {
     const design = buildAutoDesign(SAMPLE_GAME, "#005", template);
@@ -477,7 +479,7 @@ describe("Phase 2.14: 3D Lighting, PNG Snapshot, Modular Media Holders & 1:1 STL
           return {
             outputStlPath: "C:\\Users\\Test\\Documents\\ColdShelf\\PrintStudio\\Models3D\\ColdShelf_004_Bluray_ModularUSB_24x8x45mm.stl",
             outputStlPaths: ["C:\\Models\\case.stl", "C:\\Models\\case_lid.stl", "C:\\Models\\case_holder.stl"],
-            outerDepthMm: 12.0,
+            outerDepthMm: 14.0,
             template: "bluray_case",
             mode: req.mode,
             mediaHolder: req.design.mediaHolder,
