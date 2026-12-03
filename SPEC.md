@@ -72,7 +72,7 @@ A writable external medium may hold multiple independent game archives side-by-s
 ```
 
 **`coldshelf-vault.toml` Schema (`snake_case` TOML):**
-- Root keys: `spec_version` (`"1.2"`), `vault_id` (UUID), `vault_label` (`string`), `created_at` (RFC 3339 UTC), `updated_at` (RFC 3339 UTC), `created_by` (`string`, e.g. `"coldshelf-core/0.2.1"`).
+- Root keys: `spec_version` (`"1.2"`), `vault_id` (UUID), `vault_label` (`string`), `created_at` (RFC 3339 UTC), `updated_at` (RFC 3339 UTC), `created_by` (`string`, e.g. `"coldshelf-core/0.28.0"`).
 - `[[games]]` (`VaultGameRecord`): `archive_id`, `title`, `store` (`StoreKind`), `store_app_id`, `build_version`, `rel_dir` (e.g. `"games/<slug>"`), `original_size_bytes` (`u64`), `compressed_size_bytes` (`u64`), `archived_at` (RFC 3339 UTC).
 - **Append / Update / Removal Semantics:**
   - Appending games packs each title directly into `games/<slug>/` (resolving slug collisions with numeric suffixes or reusing an existing `(store, store_app_id)` directory cleanly via `resolve_game_rel_dir`), then atomically updates `coldshelf-vault.toml`.
@@ -92,7 +92,7 @@ A writable external medium may hold multiple independent game archives side-by-s
 | `spec_version` | `string` | Yes | `"1.0"` on emit; readers accept `"1.0"` or `"1.1"`. |
 | `archive_id` | `string` | Yes | UUID v4 shared by all volumes of the same archive run. |
 | `created_at` | `string` | Yes | UTC RFC 3339 timestamp. |
-| `created_by` | `string` | Yes | Producer identifier (e.g. `"coldshelf-core/0.2.1"`). |
+| `created_by` | `string` | Yes | Producer identifier (e.g. `"coldshelf-core/0.28.0"`). |
 | **`[game]`** | | | |
 | `game.title` | `string` | Yes | Human-readable game title. |
 | `game.store` | `string` | Yes | Exact `StoreKind` slug: `"steam"`, `"gog"`, `"epic"`, `"amazon"`, `"ea"`, `"ubisoft"`, `"xbox"`, `"playstation"`, or `"manual"`. *(Note: `"playstation"` is cloud catalog-only and blocked from archival; `"xbox"` is blocked for protected UWP/`WindowsApps` packages.)* |
