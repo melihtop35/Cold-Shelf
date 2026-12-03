@@ -3,8 +3,16 @@ name: Signed stable release
 on:
   workflow_dispatch:
     inputs:
+      release_mode:
+        description: Publish an existing stable tag or promote a beta to stable
+        required: true
+        type: choice
+        options:
+          - stable
+          - promote-beta
+        default: stable
       tag:
-        description: Existing stable tag (leave empty to use package.json version)
+        description: Stable tag, or published beta tag when promote-beta is selected
         required: false
         type: string
 
@@ -15,7 +23,9 @@ jobs:
   resolve-tag:
     runs-on: ubuntu-latest
     outputs:
-      tag: ${{ steps.tag.outputs.tag }}
+      release_tag: ${{ steps.tag.outputs.release_tag }}
+      source_tag: ${{ steps.tag.outputs.source_tag }}
+      create_release_tag: ${{ steps.tag.outputs.create_release_tag }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,21 +36,63 @@ jobs:
         shell: bash
         env:
           INPUT_TAG: ${{ inputs.tag }}
+          RELEASE_MODE: ${{ inputs.release_mode }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          RELEASE_TAG="$INPUT_TAG"
-          if [[ -z "$RELEASE_TAG" ]]; then
-            RELEASE_TAG="v$(node -p "require('./package.json').version")"
+          SOURCE_TAG="$INPUT_TAG"
+          CREATE_RELEASE_TAG=false
+
+          if [[ "$RELEASE_MODE" == "promote-beta" ]]; then
+            [[ "$SOURCE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-beta\.(0|[1-9][0-9]*)$ ]] || {
+              echo "Provide a beta tag such as v1.2.3-beta.4 to promote"
+              exit 1
+            }
+            RELEASE_TAG="${SOURCE_TAG%-beta.*}"
+            git ls-remote --exit-code origin "refs/tags/$SOURCE_TAG" > /dev/null || {
+              echo "Cannot find beta tag $SOURCE_TAG"
+              exit 1
+            }
+            gh release view "$SOURCE_TAG" --json isDraft,isPrerelease | node -e '
+            let s = "";
+            process.stdin.on("data", chunk => s += chunk);
+            process.stdin.on("end", () => {
+              const release = JSON.parse(s);
+              if (release.isDraft || !release.isPrerelease) {
+                console.error("The selected beta tag must have a published prerelease.");
+                process.exit(1);
+              }
+            });
+            '
+            CREATE_RELEASE_TAG=true
+          elif [[ "$RELEASE_MODE" == "stable" ]]; then
+            RELEASE_TAG="$SOURCE_TAG"
+            if [[ -z "$RELEASE_TAG" ]]; then
+              RELEASE_TAG="v$(node -p "require('./package.json').version")"
+            fi
+            [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
+              echo "Provide a stable tag such as v1.2.3"
+              exit 1
+            }
+            SOURCE_TAG="$RELEASE_TAG"
+            git ls-remote --exit-code origin "refs/tags/$RELEASE_TAG" > /dev/null || {
+              echo "Cannot find stable tag $RELEASE_TAG; create and push it, or select promote-beta to promote a beta release"
+              exit 1
+            }
+          else
+            echo "Unsupported release mode: $RELEASE_MODE"
+            exit 1
           fi
-          [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "Provide a stable tag such as v1.2.3"; exit 1; }
-          git ls-remote --exit-code origin "refs/tags/$RELEASE_TAG" > /dev/null || { echo "Cannot find or access tag $RELEASE_TAG; create and push it before releasing"; exit 1; }
-          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+
+          echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "source_tag=$SOURCE_TAG" >> "$GITHUB_OUTPUT"
+          echo "create_release_tag=$CREATE_RELEASE_TAG" >> "$GITHUB_OUTPUT"
 
   build:
     name: Validate and sign (${{ matrix.platform }})
     needs: resolve-tag
     env:
-      RELEASE_TAG: ${{ needs.resolve-tag.outputs.tag }}
+      RELEASE_TAG: ${{ needs.resolve-tag.outputs.release_tag }}
     strategy:
       fail-fast: false
       matrix:
@@ -55,7 +107,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ needs.resolve-tag.outputs.tag }}
+          ref: refs/tags/${{ needs.resolve-tag.outputs.source_tag }}
       - name: Validate stable tag
         shell: bash
         run: |
@@ -160,13 +212,15 @@ jobs:
       pages: write
       id-token: write
     env:
-      RELEASE_TAG: ${{ needs.resolve-tag.outputs.tag }}
+      RELEASE_TAG: ${{ needs.resolve-tag.outputs.release_tag }}
+      SOURCE_TAG: ${{ needs.resolve-tag.outputs.source_tag }}
+      CREATE_RELEASE_TAG: ${{ needs.resolve-tag.outputs.create_release_tag }}
       APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
       APT_GPG_PASSPHRASE: ${{ secrets.APT_GPG_PASSPHRASE }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ needs.resolve-tag.outputs.tag }}
+          ref: refs/tags/${{ needs.resolve-tag.outputs.source_tag }}
       - uses: actions/download-artifact@v4
         with:
           pattern: signed-*
@@ -232,6 +286,26 @@ jobs:
             --local-user "$KEY_ID" --clearsign --output dists/stable/InRelease dists/stable/Release 3<<<"$APT_GPG_PASSPHRASE"
           gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
             --local-user "$KEY_ID" --output dists/stable/Release.gpg --detach-sign dists/stable/Release 3<<<"$APT_GPG_PASSPHRASE"
+      - name: Create stable tag for promoted beta
+        if: env.CREATE_RELEASE_TAG == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          SOURCE_COMMIT=$(git rev-parse "refs/tags/$SOURCE_TAG^{commit}")
+          if git ls-remote --exit-code origin "refs/tags/$RELEASE_TAG" > /dev/null; then
+            git fetch --no-tags origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
+            EXISTING_COMMIT=$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")
+            [[ "$EXISTING_COMMIT" == "$SOURCE_COMMIT" ]] || {
+              echo "Stable tag $RELEASE_TAG already points to a different commit"
+              exit 1
+            }
+            echo "Stable tag $RELEASE_TAG already points to the selected beta commit"
+          else
+            git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              tag -a "$RELEASE_TAG" "$SOURCE_COMMIT" -m "ColdShelf $RELEASE_TAG"
+            git push origin "refs/tags/$RELEASE_TAG"
+          fi
       - name: Publish APT repository to gh-pages branch
         uses: peaceiris/actions-gh-pages@v4
         with:
