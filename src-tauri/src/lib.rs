@@ -252,6 +252,7 @@ pub fn run() {
             commands::library::list_dedup_exclusions_cmd,
             commands::library::add_manual_game,
             commands::launcher::open_game_in_store_cmd,
+            commands::launcher::open_restore_launch_uri_cmd,
             commands::library::get_catalog_stats_cmd,
             commands::library::start_metadata_enrichment_cmd,
             commands::library::clear_metadata_cache_cmd,

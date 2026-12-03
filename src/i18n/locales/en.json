@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "ColdShelf",
-    "phaseBadge": "Phase 2.7",
+    "studioSubtitle": "Cold Storage Studio",
     "runtimeTauri": "Tauri Desktop",
     "runtimeBrowser": "Browser Preview",
     "specLabel": "Archive Spec v{{version}}",
@@ -160,6 +160,7 @@
     "installSteam": "Install with Steam",
     "playEpic": "Play with Epic Games",
     "installEpic": "Install with Epic Games",
+    "epicInstallNotice": "Epic Games Launcher installation dialog was opened for this game. Confirm the install location and click Install in Epic Games Launcher; ColdShelf does not start downloads automatically.",
     "epicLibraryNotice": "Epic Games library was requested because the game-specific installation details are unavailable. Select the game in Epic Games Launcher to install it.",
     "xboxAppNotice": "The Xbox app was requested because the game could not be matched reliably. Refresh your linked Xbox account and try again, or search for the game in the Xbox app.",
     "xboxProductNotice": "The Xbox product page was requested. Select Install in the Xbox app; installation has not started automatically.",
@@ -585,7 +586,9 @@
       "swapConfirmButton": "Continue Restore",
       "completedTitle": "Restore Completed & Verified",
       "completedBody": "Restored {{files}} verified files to {{dest}}.",
+      "openInstallFolder": "Open Install Folder",
       "launchValidate": "Open Steam Verification URI",
+      "launchUbisoft": "Open in Ubisoft Connect",
       "extrasTitle": "In-Box Manual & Extras Viewer",
       "browseExtrasToggle": "Browse Box Manual & Extras ({{count}})",
       "extrasEmpty": "No manuals, maps, or artwork found inside this volume.",

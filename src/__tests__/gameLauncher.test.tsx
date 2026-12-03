@@ -97,12 +97,24 @@ describe("Windows store handoff", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
-  it("explains when Epic opens the library instead of starting installation", async () => {
-    invoke.mockResolvedValueOnce("epicLibrary");
+  it("explains when Epic opens the install dialog vs library fallback", async () => {
+    invoke.mockResolvedValueOnce("epicInstall");
     const user = userEvent.setup();
-    show([entry("epic", false, "epic-id")]);
+    const rendered = show([entry("epic", false, "epic-id")]);
     await user.click(screen.getByRole("button", { name: "Install with Epic Games" }));
     expect(invoke).toHaveBeenCalledWith("open_game_in_store_cmd", {
+      store: "epic", appId: "epic-id", installed: false, installPath: null, executableRelPath: null,
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Confirm the install location and click Install in Epic Games Launcher",
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    rendered.unmount();
+
+    invoke.mockResolvedValueOnce("epicLibrary");
+    show([entry("epic", false, "epic-id")]);
+    await user.click(screen.getByRole("button", { name: "Install with Epic Games" }));
+    expect(invoke).toHaveBeenLastCalledWith("open_game_in_store_cmd", {
       store: "epic", appId: "epic-id", installed: false, installPath: null, executableRelPath: null,
     });
     expect(await screen.findByRole("status")).toHaveTextContent("Select the game in Epic Games Launcher");

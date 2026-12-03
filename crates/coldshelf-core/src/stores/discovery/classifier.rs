@@ -691,7 +691,7 @@ fn collect_survey(root: &Path) -> Option<DirSurvey> {
         if meta.is_dir() {
             if matches!(
                 lower.as_str(),
-                ".git" | ".hg" | ".svn" | "node_modules" | ".vs" | ".cargo"
+                ".git" | ".hg" | ".svn" | "node_modules" | ".vs" | ".cargo" | ".egstore"
             ) {
                 survey.has_disqualifier_file = true;
                 return Some(survey);
@@ -2334,4 +2334,24 @@ pub fn classify_directory(dir: &Path, min_score: i32) -> Option<ClassificationRe
         detected_engine,
         signals,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stores::discovery::pe::tests::build_synthetic_pe;
+    use tempfile::tempdir;
+
+    #[test]
+    fn disqualifies_directory_containing_egstore_metadata() {
+        let tmp = tempdir().unwrap();
+        let game_dir = tmp.path().join("EpicManagedGame");
+        fs::create_dir_all(game_dir.join(".egstore")).unwrap();
+        let mut pe = build_synthetic_pe(true, 2, &["d3d11.dll"], false);
+        pe.resize(300 * 1024, 0);
+        fs::write(game_dir.join("Game.exe"), &pe).unwrap();
+        fs::write(game_dir.join("UnityPlayer.dll"), b"MZ").unwrap();
+
+        assert!(classify_directory(&game_dir, 60).is_none());
+    }
 }

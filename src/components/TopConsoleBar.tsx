@@ -1,7 +1,7 @@
 import { Disc3, HardDrive, Layers, Library, Printer, RefreshCw, Settings } from "lucide-react";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
-import type { AccountSyncProgress } from "../types/ipc";
+import type { AccountSyncProgress, AppInfo } from "../types/ipc";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 
 export type NavSection = "library" | "shelf" | "media" | "print" | "settings";
@@ -14,6 +14,7 @@ interface TopConsoleBarProps {
   eligibleDriveCount: number;
   metadataSync: { syncing: boolean; completed: number; total: number };
   accountSync?: AccountSyncProgress | null;
+  appInfo?: AppInfo | null;
 }
 
 const ITEMS: Array<{ id: NavSection; labelKey: string; Icon: typeof Library }> = [
@@ -30,8 +31,11 @@ export const TopConsoleBar = memo(function TopConsoleBar({
   eligibleDriveCount,
   metadataSync,
   accountSync,
+  appInfo,
 }: TopConsoleBarProps) {
   const { t } = useTranslation();
+  const versionText = appInfo?.version?.trim();
+  const badgeText = versionText ? `v${versionText}` : t("app.studioSubtitle");
 
   function stepTab(delta: number) {
     const idx = NAV_ORDER.indexOf(activeSection);
@@ -50,8 +54,12 @@ export const TopConsoleBar = memo(function TopConsoleBar({
           <span className="block font-mono text-xs font-bold uppercase tracking-[0.22em] text-white">
             {t("app.name")}
           </span>
-          <span className="mt-0.5 block font-mono text-[10px] uppercase tracking-wider text-zinc-500">
-            {t("app.phaseBadge")}
+          <span
+            className={`mt-0.5 block font-mono text-[10px] tracking-wider text-zinc-500 ${
+              versionText ? "" : "uppercase"
+            }`}
+          >
+            {badgeText}
           </span>
         </div>
       </div>

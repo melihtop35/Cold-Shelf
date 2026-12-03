@@ -12,6 +12,7 @@ enum Target {
 #[serde(rename_all = "camelCase")]
 pub enum StoreHandoff {
     Requested,
+    EpicInstall,
     EpicLibrary,
     XboxApp,
     XboxProduct,
@@ -260,18 +261,43 @@ fn manual_installed_executable(
 }
 
 #[cfg(any(target_os = "windows", test))]
-fn epic_install_uri(target: &coldshelf_core::accounts::epic::EpicLaunchTarget) -> Result<String, String> {
+fn validate_epic_launch_target(
+    target: &coldshelf_core::accounts::epic::EpicLaunchTarget,
+) -> Result<(), String> {
     let valid = |value: &str| {
         !value.is_empty()
-            && value.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))
+            && value
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))
     };
     if !valid(&target.namespace) || !valid(&target.catalog_item_id) || !valid(&target.artifact_id) {
         return Err("Invalid Epic launcher identifiers".to_owned());
     }
+    Ok(())
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn epic_app_action_uri(
+    target: &coldshelf_core::accounts::epic::EpicLaunchTarget,
+    action_query: &str,
+) -> Result<String, String> {
+    validate_epic_launch_target(target)?;
     Ok(format!(
-        "com.epicgames.launcher://apps/{}%3A{}%3A{}?action=install",
-        target.namespace, target.catalog_item_id, target.artifact_id
+        "com.epicgames.launcher://apps/{}%3A{}%3A{}?{}",
+        target.namespace, target.catalog_item_id, target.artifact_id, action_query
     ))
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn epic_install_uri(target: &coldshelf_core::accounts::epic::EpicLaunchTarget) -> Result<String, String> {
+    epic_app_action_uri(target, "action=install")
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn epic_launch_uri_for_target(
+    target: &coldshelf_core::accounts::epic::EpicLaunchTarget,
+) -> Result<String, String> {
+    epic_app_action_uri(target, "action=launch&silent=true")
 }
 
 #[cfg(any(target_os = "windows", test))]
@@ -279,12 +305,54 @@ fn epic_install_target(
     target: Option<&coldshelf_core::accounts::epic::EpicLaunchTarget>,
 ) -> Result<(String, StoreHandoff), String> {
     match target {
-        Some(target) => Ok((epic_install_uri(target)?, StoreHandoff::Requested)),
+        Some(target) => Ok((epic_install_uri(target)?, StoreHandoff::EpicInstall)),
         None => Ok((
             "com.epicgames.launcher://store/library".to_owned(),
             StoreHandoff::EpicLibrary,
         )),
     }
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn extract_command_executable(command: &str) -> Option<std::path::PathBuf> {
+    let trimmed = command.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let raw_path = if let Some(rest) = trimmed.strip_prefix('"') {
+        let end = rest.find('"')?;
+        rest[..end].trim()
+    } else {
+        let lower = trimmed.to_ascii_lowercase();
+        let mut split_at = None;
+        let mut search_from = 0usize;
+        while let Some(rel) = lower[search_from..].find(".exe") {
+            let end = search_from + rel + 4;
+            let next = trimmed[end..].chars().next();
+            if next.is_none_or(char::is_whitespace) {
+                split_at = Some(end);
+                break;
+            }
+            search_from = end;
+        }
+        match split_at {
+            Some(end) => trimmed[..end].trim(),
+            None => trimmed.split_whitespace().next()?.trim(),
+        }
+    };
+    if raw_path.is_empty() || !raw_path.to_ascii_lowercase().ends_with(".exe") {
+        return None;
+    }
+    let bytes = raw_path.as_bytes();
+    let is_windows_abs = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/');
+    let is_unc = raw_path.starts_with(r"\\");
+    if !is_windows_abs && !is_unc && !std::path::Path::new(raw_path).is_absolute() {
+        return None;
+    }
+    Some(std::path::PathBuf::from(raw_path))
 }
 
 #[cfg(any(target_os = "windows", test))]
@@ -522,6 +590,67 @@ fn open_web_fallback(store: StoreKind, app_id: &str) -> Result<StoreHandoff, Str
     Ok(StoreHandoff::StoreWebFallback)
 }
 
+fn validate_restore_launch_uri(uri: &str) -> Result<String, String> {
+    if uri.bytes().any(|b| b < 0x20 || b == 0x7F) {
+        return Err("Unsupported or invalid store launch URI".to_owned());
+    }
+    let trimmed = uri.trim();
+    if trimmed.is_empty()
+        || trimmed
+            .bytes()
+            .any(|b| b <= 0x20 || b == 0x7F)
+    {
+        return Err("Unsupported or invalid store launch URI".to_owned());
+    }
+
+    if let Some(app_id) = trimmed.strip_prefix("steam://validate/") {
+        if app_id.is_empty() || !app_id.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("Unsupported or invalid store launch URI".to_owned());
+        }
+        let parsed = app_id
+            .parse::<u64>()
+            .map_err(|_| "Unsupported or invalid store launch URI".to_owned())?;
+        if parsed == 0 {
+            return Err("Unsupported or invalid store launch URI".to_owned());
+        }
+        return Ok(format!("steam://validate/{app_id}"));
+    }
+
+    if let Some(rest) = trimmed.strip_prefix("uplay://launch/") {
+        let parts: Vec<&str> = rest.split('/').collect();
+        let (app_id, launch_suffix) = match parts.as_slice() {
+            [id] => (*id, None),
+            [id, "0"] => (*id, Some("0")),
+            _ => return Err("Unsupported or invalid store launch URI".to_owned()),
+        };
+        if app_id.is_empty() || !app_id.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("Unsupported or invalid store launch URI".to_owned());
+        }
+        let parsed = app_id
+            .parse::<u32>()
+            .map_err(|_| "Unsupported or invalid store launch URI".to_owned())?;
+        if parsed == 0 {
+            return Err("Unsupported or invalid store launch URI".to_owned());
+        }
+        return Ok(match launch_suffix {
+            Some(suffix) => format!("uplay://launch/{parsed}/{suffix}"),
+            None => format!("uplay://launch/{parsed}"),
+        });
+    }
+
+    Err("Unsupported or invalid store launch URI".to_owned())
+}
+
+#[tauri::command]
+pub async fn open_restore_launch_uri_cmd(uri: String) -> Result<(), String> {
+    let validated = validate_restore_launch_uri(&uri)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        open_target_safely(std::ffi::OsStr::new(&validated))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 #[tauri::command]
 pub async fn open_game_in_store_cmd(
     state: tauri::State<'_, crate::state::AppState>,
@@ -644,15 +773,33 @@ fn open_game_in_store(
         if windows::find_client(StoreKind::Epic).is_err() {
             return open_web_fallback(store, app_id);
         }
+        use coldshelf_core::stores::{epic::EpicAdapter, StoreAdapter};
         if installed {
-            use coldshelf_core::stores::{epic::EpicAdapter, StoreAdapter};
             let games = EpicAdapter.scan_games(epic_paths).map_err(|e| e.to_string())?;
-            let game = games.iter().find(|game| game.store_app_id == app_id)
+            let game = games
+                .iter()
+                .find(|game| game.store_app_id == app_id)
                 .ok_or("Epic installation not found; refresh the library and try again")?;
-            (epic_launch_uri(&game.install_path)?.into(), StoreHandoff::Requested)
+            let resolved_target = EpicAdapter
+                .resolve_installed_launch_target(app_id, Some(&game.install_path), epic_paths)
+                .or_else(|| {
+                    coldshelf_core::ColdShelfCatalog::open(catalog_path)
+                        .ok()
+                        .and_then(|catalog| catalog.get_epic_launch_target(app_id).ok().flatten())
+                })
+                .or_else(|| EpicAdapter::read_v2_library_cache_target(app_id));
+            let uri = match resolved_target {
+                Some(ref target) => epic_launch_uri_for_target(target)?,
+                None => epic_launch_uri(&game.install_path)?,
+            };
+            (uri.into(), StoreHandoff::Requested)
         } else {
-            let catalog = coldshelf_core::ColdShelfCatalog::open(catalog_path).map_err(|e| e.to_string())?;
-            let target = catalog.get_epic_launch_target(app_id).map_err(|e| e.to_string())?;
+            let catalog = coldshelf_core::ColdShelfCatalog::open(catalog_path)
+                .map_err(|e| e.to_string())?;
+            let target = catalog
+                .get_epic_launch_target(app_id)
+                .map_err(|e| e.to_string())?
+                .or_else(|| EpicAdapter::read_v2_library_cache_target(app_id));
             let (uri, outcome) = epic_install_target(target.as_ref())?;
             (uri.into(), outcome)
         }
@@ -896,12 +1043,12 @@ mod windows {
         }
         let roots: &[(&str, &[&str])] = match store {
             StoreKind::Epic => &[
+                ("LOCALAPPDATA", &[r"Epic Games\Launcher"]),
                 ("ProgramFiles", &[r"Epic Games", r"Epic Games\Launcher"]),
                 (
                     "ProgramFiles(x86)",
                     &[r"Epic Games", r"Epic Games\Launcher"],
                 ),
-                ("LOCALAPPDATA", &[r"Epic Games\Launcher"]),
             ],
             StoreKind::Gog => &[
                 ("ProgramFiles(x86)", &[r"GOG Galaxy"]),
@@ -931,6 +1078,21 @@ mod windows {
                         executable_in(&PathBuf::from(&base).join(directory), executables)
                     {
                         return Ok(path);
+                    }
+                }
+            }
+        }
+        if store == StoreKind::Epic {
+            for hive in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+                if let Ok(key) = RegKey::predef(hive)
+                    .open_subkey(r"Software\Classes\com.epicgames.launcher\shell\open\command")
+                {
+                    if let Ok(command) = key.get_value::<String, _>("") {
+                        if let Some(exe) = extract_command_executable(&command) {
+                            if exe.is_file() {
+                                return Ok(exe);
+                            }
+                        }
                     }
                 }
             }
@@ -1176,8 +1338,47 @@ mod tests {
         };
         assert_eq!(
             epic_install_target(Some(&target)).unwrap(),
-            ("com.epicgames.launcher://apps/ns%3Aitem%3Aartifact?action=install".into(), StoreHandoff::Requested)
+            ("com.epicgames.launcher://apps/ns%3Aitem%3Aartifact?action=install".into(), StoreHandoff::EpicInstall)
         );
+    }
+
+    #[test]
+    fn epic_launch_target_uses_encoded_triple_and_silent_flag() {
+        let mut target = coldshelf_core::accounts::epic::EpicLaunchTarget {
+            store_app_id: "Quail".into(),
+            namespace: "4c7117cadb714722950338f02850fd8d".into(),
+            catalog_item_id: "017e3132e017486bbb3a9a641c984b3a".into(),
+            artifact_id: "Quail".into(),
+        };
+        assert_eq!(
+            epic_launch_uri_for_target(&target).unwrap(),
+            "com.epicgames.launcher://apps/4c7117cadb714722950338f02850fd8d%3A017e3132e017486bbb3a9a641c984b3a%3AQuail?action=launch&silent=true"
+        );
+        target.namespace = "ns/bad".into();
+        assert!(epic_launch_uri_for_target(&target).is_err());
+    }
+
+    #[test]
+    fn extract_command_executable_parses_quoted_and_unquoted_paths() {
+        assert_eq!(
+            extract_command_executable(
+                r#""C:\Users\Melih\AppData\Local\Epic Games\Launcher\EpicGamesLauncher.exe" "%1""#
+            ),
+            Some(std::path::PathBuf::from(
+                r"C:\Users\Melih\AppData\Local\Epic Games\Launcher\EpicGamesLauncher.exe"
+            ))
+        );
+        assert_eq!(
+            extract_command_executable(
+                r"C:\Program Files\Epic Games\Launcher\EpicGamesLauncher.exe %1"
+            ),
+            Some(std::path::PathBuf::from(
+                r"C:\Program Files\Epic Games\Launcher\EpicGamesLauncher.exe"
+            ))
+        );
+        assert_eq!(extract_command_executable(""), None);
+        assert_eq!(extract_command_executable(r"relative\EpicGamesLauncher.exe"), None);
+        assert_eq!(extract_command_executable(r#""C:\Temp\not_exe.bat" "%1""#), None);
     }
 
     #[test]
@@ -1383,6 +1584,10 @@ mod tests {
     #[test]
     fn store_handoff_serializes_new_variants_camel_case() {
         assert_eq!(
+            serde_json::to_string(&StoreHandoff::EpicInstall).unwrap(),
+            r#""epicInstall""#
+        );
+        assert_eq!(
             serde_json::to_string(&StoreHandoff::ManualLaunch).unwrap(),
             r#""manualLaunch""#
         );
@@ -1414,5 +1619,56 @@ mod tests {
         )
         .expect("Amazon Games handoff failed");
         assert_eq!(result, if installed { StoreHandoff::Requested } else { StoreHandoff::AmazonInstall });
+    }
+
+    #[test]
+    fn restore_launch_uri_allows_only_validated_steam_and_ubisoft_schemes() {
+        assert_eq!(
+            validate_restore_launch_uri("steam://validate/620").unwrap(),
+            "steam://validate/620"
+        );
+        assert_eq!(
+            validate_restore_launch_uri("  steam://validate/1091500  ").unwrap(),
+            "steam://validate/1091500"
+        );
+        assert_eq!(
+            validate_restore_launch_uri("uplay://launch/609/0").unwrap(),
+            "uplay://launch/609/0"
+        );
+        assert_eq!(
+            validate_restore_launch_uri("uplay://launch/609").unwrap(),
+            "uplay://launch/609"
+        );
+
+        for invalid in [
+            "",
+            "   ",
+            "https://example.com",
+            "http://evil.test",
+            "file:///C:/Windows/System32/cmd.exe",
+            "javascript:alert(1)",
+            "cmd:/c calc",
+            "steam://run/620",
+            "steam://validate/",
+            "steam://validate/0",
+            "steam://validate/abc",
+            "steam://validate/620?extra=1",
+            "steam://validate/620#frag",
+            "steam://validate/620/extra",
+            "steam://validate/620\n",
+            "steam://validate/620\0",
+            "uplay://install/609",
+            "uplay://launch/",
+            "uplay://launch/0/0",
+            "uplay://launch/609/1",
+            "uplay://launch/609/0/extra",
+            "uplay://launch/609/0?x=1",
+            "uplay://launch/abc/0",
+        ] {
+            assert!(
+                validate_restore_launch_uri(invalid).is_err(),
+                "expected URI '{invalid}' to be rejected"
+            );
+        }
     }
 }

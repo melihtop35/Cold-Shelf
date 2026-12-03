@@ -32,6 +32,7 @@ import { localizeBuildVersion, localizeMediaLabel } from "../utils/i18nFormat";
 import { getStoreButtonTheme, StoreIcon } from "./StoreIcon";
 
 const STORE_NOTICE_KEYS: Record<Exclude<StoreHandoff, "requested">, string> = {
+  epicInstall: "gameDetail.epicInstallNotice",
   epicLibrary: "gameDetail.epicLibraryNotice",
   xboxApp: "gameDetail.xboxAppNotice",
   xboxProduct: "gameDetail.xboxProductNotice",

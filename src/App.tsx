@@ -668,6 +668,7 @@ export function App() {
         eligibleDriveCount={eligibleDriveCount}
         metadataSync={metadataSync}
         accountSync={activeAccountSync}
+        appInfo={appInfo}
       />
 
       <main className="relative z-10 mx-auto w-full max-w-7xl flex-1 space-y-5 px-5 pb-16 pt-5">
@@ -867,7 +868,10 @@ export function App() {
                 ) : (
                   <RestoreWizard
                     initialSourcePath={selectedSourceForRestore}
-                    onRestoreCompleted={() => void refreshLibrary()}
+                    onRestoreCompleted={() => {
+                      void getSettings().then(setSettings).catch(() => {});
+                      void refreshLibrary(true);
+                    }}
                   />
                 )}
               </ErrorBoundary>

@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "ColdShelf",
-    "phaseBadge": "Faz 2.7",
+    "studioSubtitle": "Soğuk Depolama Stüdyosu",
     "runtimeTauri": "Tauri Masaüstü",
     "runtimeBrowser": "Tarayıcı Önizleme",
     "specLabel": "Arşiv Şeması v{{version}}",
@@ -160,6 +160,7 @@
     "installSteam": "Steam ile Yükle",
     "playEpic": "Epic Games ile Oyna",
     "installEpic": "Epic Games ile Yükle",
+    "epicInstallNotice": "Bu oyun için Epic Games Launcher kurulum onay penceresi açıldı. Kurulum konumunu doğrulayıp Epic Games Launcher'da Yükle'ye tıklayın; ColdShelf indirmeyi otomatik başlatmaz.",
     "epicLibraryNotice": "Oyuna özel kurulum bilgileri bulunamadığı için Epic Games kütüphanesi açılması istendi. Yüklemek için oyunu Epic Games Launcher'da seçin.",
     "xboxAppNotice": "Oyun güvenilir biçimde eşleştirilemediği için Xbox uygulamasının açılması istendi. Bağlı Xbox hesabınızı eşitleyip tekrar deneyin veya oyunu Xbox uygulamasında arayın.",
     "xboxProductNotice": "Xbox ürün sayfasının açılması istendi. Yüklemek için Xbox uygulamasında Yükle'yi seçin; kurulum otomatik olarak başlatılmadı.",
@@ -585,7 +586,9 @@
       "swapConfirmButton": "Geri Yüklemeye Devam Et",
       "completedTitle": "Geri Yükleme Tamamlandı ve Doğrulandı",
       "completedBody": "{{files}} doğrulanmış dosya {{dest}} konumuna geri yüklendi.",
+      "openInstallFolder": "Kurulum Klasörünü Aç",
       "launchValidate": "Steam Doğrulama Bağlantısını Aç",
+      "launchUbisoft": "Ubisoft Connect'te Aç",
       "extrasTitle": "Kutu İçi Kılavuz ve Ekstralar Görüntüleyici",
       "browseExtrasToggle": "Kutu Kılavuzu ve Ekstralara Göz At ({{count}})",
       "extrasEmpty": "Bu birimin içinde kılavuz, harita veya kapak görseli bulunamadı.",

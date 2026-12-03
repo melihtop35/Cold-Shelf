@@ -217,6 +217,8 @@ fn is_pruned_appdata_vendor_dir(lower: &str) -> bool {
             | "locallow"
             | "steam"
             | "epicgameslauncher"
+            | "com.epicgames.eglv2"
+            | "epic games"
             | "gog.com"
             | "origin"
             | "ea"

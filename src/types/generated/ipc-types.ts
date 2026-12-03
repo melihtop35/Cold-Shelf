@@ -255,7 +255,7 @@ export type TaskProgressPayload = { task: string, stage: string, currentItem: st
 
 export type MediaRemovedPayload = { mountPath: string, };
 
-export type StoreHandoff = "requested" | "epicLibrary" | "xboxApp" | "xboxProduct" | "gogGame" | "gogInstall" | "eaClient" | "amazonInstall" | "ubisoftClient" | "ubisoftLaunch" | "ubisoftInstall" | "manualLaunch" | "storeWebFallback";
+export type StoreHandoff = "requested" | "epicInstall" | "epicLibrary" | "xboxApp" | "xboxProduct" | "gogGame" | "gogInstall" | "eaClient" | "amazonInstall" | "ubisoftClient" | "ubisoftLaunch" | "ubisoftInstall" | "manualLaunch" | "storeWebFallback";
 
 export type JobProgressEvent = JobProgressPayload;
 export type VolumeSwapEvent = VolumeSwapRequiredPayload;

@@ -2,6 +2,8 @@ import {
   BookOpen,
   CheckCircle2,
   Disc3,
+  ExternalLink,
+  FolderOpen,
   FolderSearch,
   HardDrive,
   HardDriveDownload,
@@ -17,6 +19,8 @@ import {
   inspectColdShelfMedia,
   IPC_EVENTS,
   listArchiveExtras,
+  openPathInOs,
+  openRestoreLaunchUri,
   resolveRestoreTarget,
   startRestoreJob,
   subscribeEvent,
@@ -58,6 +62,8 @@ export function RestoreWizard({ initialSourcePath, onRestoreCompleted }: Restore
   const [swapPathInput, setSwapPathInput] = useState("");
   const [result, setResult] = useState<RestoreResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [postActionError, setPostActionError] = useState<string | null>(null);
+  const [openingAction, setOpeningAction] = useState<"folder" | "uri" | null>(null);
 
   const userEditedTargetRef = useRef(false);
   const onRestoreCompletedRef = useRef(onRestoreCompleted);
@@ -181,6 +187,7 @@ export function RestoreWizard({ initialSourcePath, onRestoreCompleted }: Restore
   async function handleStart(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setPostActionError(null);
     setResult(null);
     setProgress(null);
     setCancelling(false);
@@ -194,6 +201,30 @@ export function RestoreWizard({ initialSourcePath, onRestoreCompleted }: Restore
       setActiveJobId(started.jobId);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handleOpenInstallFolder(dir: string) {
+    setPostActionError(null);
+    setOpeningAction("folder");
+    try {
+      await openPathInOs(dir);
+    } catch (err) {
+      setPostActionError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setOpeningAction(null);
+    }
+  }
+
+  async function handleOpenLaunchUri(uri: string) {
+    setPostActionError(null);
+    setOpeningAction("uri");
+    try {
+      await openRestoreLaunchUri(uri);
+    } catch (err) {
+      setPostActionError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setOpeningAction(null);
     }
   }
 
@@ -524,13 +555,39 @@ export function RestoreWizard({ initialSourcePath, onRestoreCompleted }: Restore
               {localizeRestorePostAction(t, result, manifest?.game.store)}
             </p>
           )}
-          {result.postAction?.launchUri && (
-            <a
-              href={result.postAction.launchUri}
-              className="inline-block rounded-sm bg-emerald-500 px-3 py-1.5 font-semibold text-zinc-950"
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <button
+              type="button"
+              disabled={openingAction !== null}
+              onClick={() => void handleOpenInstallFolder(result.destinationDir)}
+              className="inline-flex items-center gap-1.5 rounded-sm border border-emerald-400/40 bg-[#090A0D]/70 px-3 py-1.5 font-semibold text-emerald-200 hover:border-emerald-300 hover:text-white disabled:opacity-50"
             >
-              {t("views.restore.launchValidate")}
-            </a>
+              <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t("views.restore.openInstallFolder")}</span>
+            </button>
+            {result.postAction?.launchUri && (
+              <button
+                type="button"
+                disabled={openingAction !== null}
+                onClick={() => void handleOpenLaunchUri(result.postAction!.launchUri!)}
+                className="inline-flex items-center gap-1.5 rounded-sm bg-emerald-500 px-3 py-1.5 font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
+              >
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  {result.postAction.launchUri.startsWith("uplay://")
+                    ? t("views.restore.launchUbisoft")
+                    : t("views.restore.launchValidate")}
+                </span>
+              </button>
+            )}
+          </div>
+          {postActionError && (
+            <div
+              role="alert"
+              className="rounded-sm border border-rose-500/40 bg-rose-500/10 p-2 text-xs text-rose-200"
+            >
+              {t("common.errorPrefix")}: {postActionError}
+            </div>
           )}
         </div>
       )}

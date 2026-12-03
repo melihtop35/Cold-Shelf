@@ -497,6 +497,11 @@ export async function openGameInStore(
   });
 }
 
+export async function openRestoreLaunchUri(uri: string): Promise<void> {
+  if (!isTauriRuntime()) throw new IpcBridgeUnavailableError("open_restore_launch_uri_cmd");
+  return invoke<void>("open_restore_launch_uri_cmd", { uri });
+}
+
 export async function revealPathInFolder(path: string): Promise<void> {
   return invokeOrDevMock("reveal_path_in_folder_cmd", { path }, () => undefined);
 }

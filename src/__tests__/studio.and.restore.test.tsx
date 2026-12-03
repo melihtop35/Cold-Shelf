@@ -27,6 +27,7 @@ import { App } from "../App";
 import { MediaView } from "../components/MediaView";
 import { RestoreWizard } from "../components/RestoreWizard";
 import { ShelfView } from "../components/ShelfView";
+import { TopConsoleBar } from "../components/TopConsoleBar";
 import { PrintStudioView } from "../components/print-studio/PrintStudioView";
 import { SavedDesignsGallery } from "../components/print-studio/SavedDesignsGallery";
 import { MediaGalleryControls } from "../components/print-studio/inspector/ArtworkFramingControls";
@@ -1073,5 +1074,175 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
       });
     });
     expect(await screen.findByText(/Imported "HL2 From Csbox" \(3 artwork assets loaded\)/i)).toBeTruthy();
+  });
+
+  it("RestoreWizard opens install folder and validated launch URI via IPC buttons with UI error reporting", async () => {
+    const onRestoreCompleted = vi.fn();
+    let rejectUri = false;
+
+    mockInvoke.mockImplementation(async (cmd: string) => {
+      switch (cmd) {
+        case "inspect_coldshelf_media":
+          return {
+            format: "ColdShelf-v1",
+            created_at: "2026-11-26T12:00:00Z",
+            game: {
+              store: "steam",
+              store_app_id: "620",
+              title: "Portal 2",
+              build_version: "14289103",
+              platform: "windows",
+              original_install_dir: "Portal 2",
+              executable_rel_path: "portal2.exe",
+              custom_launch_args: [],
+            },
+            archive: {
+              archive_id: "arch-p2",
+              codec: "zstd",
+              compression_level: 10,
+              original_size_bytes: 12_000_000_000,
+              compressed_size_bytes: 6_500_000_000,
+              solid_block_size: 67108864,
+              chunk_size: 16777216,
+              chunks: [],
+              files: [],
+            },
+            redundancy: {
+              scheme: "rs-shard",
+              data_shards: 10,
+              parity_shards: 2,
+              parity_files: [],
+            },
+            volume: {
+              index: 1,
+              total: 1,
+              label: "USB_32GB",
+              max_volume_bytes: 32000000000,
+            },
+          };
+        case "list_archive_extras":
+        case "list_archive_extras_cmd":
+          return [];
+        case "resolve_restore_target_cmd":
+          return {
+            store: "steam",
+            gameFolderName: "Portal 2",
+            recommendedDir: "D:\\SteamLibrary\\steamapps\\common\\Portal 2",
+            reason: "store_library_found",
+            candidates: [],
+          };
+        case "start_restore_job":
+          return { jobId: "restore-job-1" };
+        case "open_path_in_os_cmd":
+          return null;
+        case "open_restore_launch_uri_cmd":
+          if (rejectUri) {
+            throw new Error("Unsupported or invalid store launch URI");
+          }
+          return null;
+        default:
+          return null;
+      }
+    });
+
+    render(
+      <RestoreWizard
+        initialSourcePath="G:\\ColdShelf\\portal-2"
+        onRestoreCompleted={onRestoreCompleted}
+      />,
+    );
+
+    const targetInput = await screen.findByPlaceholderText("/path/to/library/GameFolder");
+    await waitFor(() => {
+      expect((targetInput as HTMLInputElement).value).toBe(
+        "D:\\SteamLibrary\\steamapps\\common\\Portal 2",
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Verify & Restore to SSD/i }));
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("start_restore_job", expect.anything());
+      expect(eventHandlers.has("coldshelf://job-finished")).toBe(true);
+    });
+
+    await act(async () => {
+      eventHandlers.get("coldshelf://job-finished")?.({
+        payload: {
+          jobId: "restore-job-1",
+          result: {
+            archiveId: "arch-p2",
+            gameTitle: "Portal 2",
+            destinationDir: "D:\\SteamLibrary\\steamapps\\common\\Portal 2",
+            restoredFiles: 42,
+            postAction: {
+              message: "Restored Steam manifest.",
+              launchUri: "steam://validate/620",
+            },
+          },
+        },
+      });
+    });
+
+    expect(onRestoreCompleted).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/Restore Completed & Verified/i)).toBeTruthy();
+
+    // No <a> element should be rendered for launchUri
+    expect(document.querySelector('a[href^="steam://"]')).toBeNull();
+
+    const openFolderBtn = screen.getByRole("button", { name: /Open Install Folder/i });
+    fireEvent.click(openFolderBtn);
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("open_path_in_os_cmd", {
+        path: "D:\\SteamLibrary\\steamapps\\common\\Portal 2",
+      });
+    });
+
+    const launchBtn = screen.getByRole("button", { name: /Open Steam Verification URI/i });
+    fireEvent.click(launchBtn);
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("open_restore_launch_uri_cmd", {
+        uri: "steam://validate/620",
+      });
+    });
+
+    rejectUri = true;
+    fireEvent.click(launchBtn);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Unsupported or invalid store launch URI");
+  });
+
+  it("TopConsoleBar shows dynamic app version and localized studio subtitle fallback instead of static phase badge", async () => {
+    const baseProps = {
+      activeSection: "library" as const,
+      onSelect: vi.fn(),
+      eligibleDriveCount: 0,
+      metadataSync: { syncing: false, completed: 0, total: 0 },
+    };
+
+    const { rerender } = render(<TopConsoleBar {...baseProps} appInfo={null} />);
+    expect(screen.getByText("Cold Storage Studio")).toBeTruthy();
+    expect(screen.queryByText(/Phase 2\.7/i)).toBeNull();
+
+    await act(async () => {
+      await i18n.changeLanguage("tr");
+    });
+    expect(screen.getByText("Soğuk Depolama Stüdyosu")).toBeTruthy();
+    expect(screen.queryByText(/Faz 2\.7/i)).toBeNull();
+
+    rerender(
+      <TopConsoleBar
+        {...baseProps}
+        appInfo={{
+          name: "ColdShelf",
+          version: "0.30.1",
+          coreVersion: "0.30.1",
+          specVersion: "1.0",
+          platform: "windows",
+        }}
+      />,
+    );
+    expect(screen.getByText("v0.30.1")).toBeTruthy();
+    expect(screen.queryByText("Soğuk Depolama Stüdyosu")).toBeNull();
   });
 });

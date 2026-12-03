@@ -159,6 +159,8 @@ fn is_metadata_only_dir(store: StoreKind, dir: &Path) -> bool {
         StoreKind::Epic => {
             lower.ends_with("/manifests")
                 || lower.ends_with("/launcherinstalled.dat")
+                || lower.ends_with("/installations.jsonl")
+                || lower.contains("com.epicgames.eglv2")
                 || lower.contains("epicgameslauncher/data/manifests")
                 || lower.contains(".config/epic/manifests")
         }
@@ -346,6 +348,28 @@ fn collect_store_candidates(
                 }
             }
             if include_host_discovery {
+                if let Some(default_dir) = EpicAdapter::read_v2_default_install_dir() {
+                    if !is_metadata_only_dir(StoreKind::Epic, &default_dir) {
+                        push_candidate(
+                            &mut raw,
+                            &mut seen,
+                            default_dir,
+                            "epic_v2_settings",
+                            95,
+                        );
+                    }
+                }
+                if let Some(home_epic) = dirs::home_dir().map(|h| h.join("Epic Games")) {
+                    if home_epic.is_dir() && !is_metadata_only_dir(StoreKind::Epic, &home_epic) {
+                        push_candidate(
+                            &mut raw,
+                            &mut seen,
+                            home_epic,
+                            "fixed_drive_scan",
+                            85,
+                        );
+                    }
+                }
                 if let Some(pf) = std::env::var_os("ProgramFiles") {
                     let cand = PathBuf::from(pf).join("Epic Games");
                     if cand.is_dir() {
@@ -811,5 +835,50 @@ mod tests {
         );
         assert_eq!(sugg.game_folder_name, "Silksong Special");
         assert_eq!(sugg.recommended_dir, gog_lib.join("Silksong Special"));
+    }
+
+    #[test]
+    fn epic_excludes_v2_eglv2_installations_jsonl_metadata_dir() {
+        let dir = tempdir().unwrap();
+        let eglv2_dir = dir.path().join("com.epicgames.eglv2");
+        let epic_lib = dir.path().join("EpicLibrary");
+        let epic_game = epic_lib.join("TwentyXX");
+        fs::create_dir_all(&eglv2_dir).unwrap();
+        fs::create_dir_all(&epic_game).unwrap();
+        fs::write(epic_game.join("20XX.exe"), b"MZ").unwrap();
+        let jsonl = eglv2_dir.join("installations.jsonl");
+        fs::write(
+            &jsonl,
+            serde_json::json!({
+                "installationId": "inst-1",
+                "complete": true,
+                "dir": epic_game,
+                "namespace": "ns-1",
+                "itemId": "item-1",
+                "artifactId": "Quail",
+                "version": "1.42",
+                "launchExecutable": "20XX.exe"
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let cfg = ScanConfig {
+            epic_paths: vec![eglv2_dir.clone(), jsonl.clone()],
+            ..Default::default()
+        };
+        let sugg = resolve_store_restore_targets_internal(
+            StoreKind::Epic,
+            "AstroDuel2",
+            "Astro Duel 2",
+            None,
+            &cfg,
+            false,
+        );
+        assert_eq!(sugg.recommended_dir, epic_lib.join("AstroDuel2"));
+        assert!(!sugg
+            .candidates
+            .iter()
+            .any(|c| c.library_root == eglv2_dir || c.library_root == jsonl));
     }
 }
