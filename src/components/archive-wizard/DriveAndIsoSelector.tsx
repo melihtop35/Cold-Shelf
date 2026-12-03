@@ -72,6 +72,8 @@ interface DriveAndIsoSelectorProps {
   setParityPct: (value: number) => void;
   parityAutoReason: SmartParityReason | null;
   stagedExtras: StagedExtraItemDto[];
+  extraNotes: Record<string, string>;
+  onChangeExtraNote: (path: string, note: string) => void;
   onAddExtras: (items: StagedExtraItemDto[]) => void;
   onRemoveExtra: (path: string) => void;
   onClearExtras: () => void;
@@ -145,6 +147,8 @@ export function DriveAndIsoSelector({
   setParityPct,
   parityAutoReason,
   stagedExtras,
+  extraNotes,
+  onChangeExtraNote,
   onAddExtras,
   onRemoveExtra,
   onClearExtras,
@@ -732,6 +736,8 @@ export function DriveAndIsoSelector({
           {/* Extras Selector */}
           <ExtrasSelector
             extras={stagedExtras}
+            notes={extraNotes}
+            onChangeNote={onChangeExtraNote}
             onAddExtras={onAddExtras}
             onRemoveExtra={onRemoveExtra}
             onClearExtras={onClearExtras}

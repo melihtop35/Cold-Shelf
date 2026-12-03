@@ -20,6 +20,8 @@ import {
   isGameArchivable,
   isStoreArchivable,
   mergeGroupMetadata,
+  listArchiveExtras,
+  type ExtraFileEntry,
   type GroupedGameEntry,
   openPathInOs,
   openGameInStore,
@@ -30,6 +32,7 @@ import {
 import { useCachedImageDataUrl } from "../utils/artworkCache";
 import { localizeBuildVersion, localizeMediaLabel } from "../utils/i18nFormat";
 import { getStoreButtonTheme, StoreIcon } from "./StoreIcon";
+import { ExtrasViewer } from "./ExtrasViewer";
 
 const STORE_NOTICE_KEYS: Record<Exclude<StoreHandoff, "requested">, string> = {
   epicInstall: "gameDetail.epicInstallNotice",
@@ -103,6 +106,30 @@ export function GameDetailModal({
     () => initialCopyKey || makeCopyKey(group.primary),
   );
   const [splitting, setSplitting] = useState(false);
+  const [extrasPath, setExtrasPath] = useState("");
+  const [extras, setExtras] = useState<ExtraFileEntry[]>([]);
+  const [extrasError, setExtrasError] = useState<string | null>(null);
+  const [extrasLoading, setExtrasLoading] = useState(false);
+
+  const archives = group.copies.flatMap((copy) => copy.shelfArchives)
+    .filter((archive, index, all) => all.findIndex((other) => other.archivePath === archive.archivePath) === index);
+
+  useEffect(() => {
+    setExtrasPath("");
+  }, [group.groupId]);
+
+  useEffect(() => {
+    if (!extrasPath) return;
+    let cancelled = false;
+    setExtras([]);
+    setExtrasError(null);
+    setExtrasLoading(true);
+    void listArchiveExtras(extrasPath)
+      .then((items) => { if (!cancelled) setExtras(items); })
+      .catch((error) => { if (!cancelled) setExtrasError(error instanceof Error ? error.message : String(error)); })
+      .finally(() => { if (!cancelled) setExtrasLoading(false); });
+    return () => { cancelled = true; };
+  }, [extrasPath]);
 
   useEffect(() => {
     setSelectedCopyKey(initialCopyKey || makeCopyKey(group.primary));
@@ -518,6 +545,38 @@ export function GameDetailModal({
               </div>
             )}
           </div>
+
+          {archives.length > 0 && (
+            <section className="space-y-3">
+              <button
+                type="button"
+                aria-expanded={Boolean(extrasPath)}
+                onClick={() => setExtrasPath((path) => path ? "" : (firstShelf?.archivePath ?? archives[0].archivePath))}
+                className="rounded-sm border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/20"
+              >
+                {t("gameDetail.extrasToggle")}
+              </button>
+              {extrasPath && (
+                <>
+                  {archives.length > 1 && (
+                    <label className="block text-xs text-zinc-300">
+                      {t("gameDetail.extrasArchive")}
+                      <select value={extrasPath} onChange={(event) => setExtrasPath(event.target.value)} className="mt-1 block w-full rounded-sm border border-white/15 bg-[#111318] p-2 text-zinc-200">
+                        {archives.map((archive) => (
+                          <option key={archive.archivePath} value={archive.archivePath}>
+                            {archive.vaultLabel ?? archive.shelfId ?? localizeMediaLabel(t, archive.mediaLabel)} — {archive.archivePath}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {extrasLoading ? <p className="text-xs text-zinc-400">{t("gameDetail.extrasLoading")}</p>
+                    : extrasError ? <p role="alert" className="text-xs text-rose-300">{t("gameDetail.extrasError", { error: extrasError })}</p>
+                    : <ExtrasViewer volumeOnePath={extrasPath} extras={extras} />}
+                </>
+              )}
+            </section>
+          )}
 
           {!isStoreArchivable(game.store) && (
             <div

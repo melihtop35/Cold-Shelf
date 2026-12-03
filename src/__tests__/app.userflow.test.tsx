@@ -441,6 +441,39 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
     delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
   });
 
+  it("preserves library filters and sorting across tabs while resetting other library content", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await screen.findByRole("button", { name: /Archive to Cold Storage: Portal 2/i });
+    await user.click(screen.getByRole("button", { name: "On Physical Shelf" }));
+    await user.click(screen.getByRole("button", { name: "Amazon Games" }));
+    const search = screen.getByPlaceholderText(/Search title, AppID/i);
+    await user.type(search, "Ninja #store:amazon");
+    await user.click(screen.getByRole("button", { name: "Sort: Title" }));
+    await user.click(screen.getByRole("button", { name: "Add Manual Folder" }));
+    expect(screen.getByText("Register Local DRM-Free Game Folder")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Archive to Cold Storage: Portal 2/i })).not.toBeInTheDocument();
+
+    const nav = screen.getByRole("navigation");
+    await user.click(within(nav).getByRole("button", { name: /Physical Shelf/i }));
+    await user.click(within(nav).getByRole("button", { name: /Unified Library/i }));
+
+    expect(screen.getByPlaceholderText(/Search title, AppID/i)).toHaveValue("Ninja #store:amazon");
+    expect(screen.getByRole("button", { name: "On Physical Shelf" })).toHaveClass("bg-amber-500");
+    expect(screen.getByRole("button", { name: "Amazon Games" })).toHaveClass("text-amber-300");
+    expect(screen.getByRole("button", { name: "Sort: Size" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Remove filter #store:amazon/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Archive to Cold Storage: Portal 2/i })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /10 Second Ninja X/i }).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Register Local DRM-Free Game Folder")).not.toBeInTheDocument();
+
+    await user.clear(screen.getByPlaceholderText(/Search title, AppID/i));
+    await user.click(screen.getByRole("button", { name: "All Games" }));
+    await user.click(screen.getByRole("button", { name: "All Stores" }));
+    expect(screen.getByRole("button", { name: /Archive to Cold Storage: Portal 2/i })).toBeInTheDocument();
+  });
+
   it("coalesces StrictMode library loads and shows progress before the first result", async () => {
     const user = userEvent.setup();
     const baseImpl = mockInvoke.getMockImplementation()!;

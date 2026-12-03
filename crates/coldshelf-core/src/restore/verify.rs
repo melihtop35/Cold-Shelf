@@ -591,6 +591,7 @@ mod tests {
                 emit_iso: false,
                 parity_redundancy_pct: None,
                 extra_files: Vec::new(),
+                extra_notes: Default::default(),
             },
             None,
             None,

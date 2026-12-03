@@ -614,10 +614,10 @@ impl EpicAdapter {
         let dirs = Self::default_manifest_dirs();
         for jsonl_path in Self::v2_jsonl_candidates_in_sources(&dirs) {
             for entry in Self::parse_v2_installations_entries(&jsonl_path) {
-                if entry.artifact_id == app_name || entry.item_id.as_deref() == Some(app_name) {
-                    if entry.namespace.is_some() || entry.item_id.is_some() {
-                        return Some((entry.namespace, entry.item_id));
-                    }
+                if (entry.artifact_id == app_name || entry.item_id.as_deref() == Some(app_name))
+                    && (entry.namespace.is_some() || entry.item_id.is_some())
+                {
+                    return Some((entry.namespace, entry.item_id));
                 }
             }
         }
@@ -1067,7 +1067,7 @@ mod tests {
         let jsonl_path = v2_root.join("installations.jsonl");
         fs::write(&jsonl_path, lines.join("\n")).unwrap();
 
-        let games = EpicAdapter.scan_paths_only(&[jsonl_path.clone()]);
+        let games = EpicAdapter.scan_paths_only(std::slice::from_ref(&jsonl_path));
         assert_eq!(games.len(), 3);
 
         let twentyxx = games.iter().find(|g| g.store_app_id == "Quail").unwrap();

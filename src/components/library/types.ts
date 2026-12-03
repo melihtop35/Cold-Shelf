@@ -1,3 +1,4 @@
+import type { Dispatch, SetStateAction } from "react";
 import type {
   CatalogStats,
   GameEntry,
@@ -9,7 +10,23 @@ import type {
 
 export type StatusFilter = "all" | "installed" | "shelf" | "cloud";
 
+export interface LibraryFilters {
+  store: "all" | StoreKind;
+  status: StatusFilter;
+  search: string;
+  sortBy: "title" | "size";
+}
+
+export const DEFAULT_LIBRARY_FILTERS: LibraryFilters = {
+  store: "all",
+  status: "all",
+  search: "",
+  sortBy: "title",
+};
+
 export interface LibraryViewProps {
+  filters: LibraryFilters;
+  setFilters: Dispatch<SetStateAction<LibraryFilters>>;
   groupedGames: GroupedGameEntry[];
   platform?: "windows" | "linux";
   stats: CatalogStats;

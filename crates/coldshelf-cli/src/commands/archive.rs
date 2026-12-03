@@ -69,6 +69,7 @@ pub fn handle_pack(args: PackArgs) -> coldshelf_core::Result<()> {
             emit_iso: args.iso,
             parity_redundancy_pct: args.parity,
             extra_files: args.extra_files,
+            extra_notes: Default::default(),
         },
         Some(&progress),
         None,

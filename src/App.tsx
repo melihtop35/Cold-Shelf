@@ -5,6 +5,7 @@ import { ArchiveWizard } from "./components/archive-wizard";
 import { ConsoleHudFooter } from "./components/ConsoleHudFooter";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { LibraryView } from "./components/LibraryView";
+import { DEFAULT_LIBRARY_FILTERS } from "./components/library/types";
 import { MediaRitualOverlay } from "./components/MediaRitualOverlay";
 import { MediaView } from "./components/MediaView";
 import { PrintStudioView } from "./components/PrintStudioView";
@@ -110,6 +111,7 @@ interface FocusGameTarget {
 export function App() {
   const { t } = useTranslation();
   const [activeSection, setActiveSection] = useState<NavSection>("library");
+  const [libraryFilters, setLibraryFilters] = useState(DEFAULT_LIBRARY_FILTERS);
   const [drawerMode, setDrawerMode] = useState<DrawerMode>(null);
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
@@ -701,6 +703,8 @@ export function App() {
         {activeSection === "library" && (
           <ErrorBoundary key="library" viewName={t("nav.library")}>
             <LibraryView
+              filters={libraryFilters}
+              setFilters={setLibraryFilters}
               groupedGames={groupedGames}
               platform={appInfo?.platform}
               stats={catalogStats}

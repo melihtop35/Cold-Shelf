@@ -274,6 +274,8 @@ describe("ArchiveWizard redesigned UX", () => {
     });
     expect(await screen.findByText("Profile1")).toBeInTheDocument();
     expect(screen.getByText(/12 files/i)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Note for Profile1"), { target: { value: "Copy to Documents" } });
+    fireEvent.change(screen.getByLabelText("Note for manual.pdf"), { target: { value: "Original manual" } });
     expect(screen.getByTestId("estimated-total-size").textContent).toBe("108 GiB");
 
     // Requirement 1 & 2: Clicking acceptable 3x BD-R DL selects ISO mode & reveals optical presets
@@ -297,6 +299,7 @@ describe("ArchiveWizard redesigned UX", () => {
       mediaPreset: "single_drive",
       emitIso: false,
       extraFiles: ["C:\\Docs\\manual.pdf", "C:\\Saves\\Profile1"],
+      extraNotes: { "C:\\Docs\\manual.pdf": "Original manual", "C:\\Saves\\Profile1": "Copy to Documents" },
     });
   });
 

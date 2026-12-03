@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState, type ComponentProps } from "react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
@@ -11,7 +12,8 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 
 import { FixMetadataModal } from "../components/FixMetadataModal";
-import { LibraryView } from "../components/LibraryView";
+import { LibraryView as ControlledLibraryView } from "../components/LibraryView";
+import { DEFAULT_LIBRARY_FILTERS } from "../components/library/types";
 import type {
   GroupedGameEntry,
   MetadataSearchCandidate,
@@ -25,6 +27,11 @@ import {
   parseSearchQuery,
   removeFilterToken,
 } from "../utils/searchFilters";
+
+function LibraryView(props: Omit<ComponentProps<typeof ControlledLibraryView>, "filters" | "setFilters">) {
+  const [filters, setFilters] = useState(DEFAULT_LIBRARY_FILTERS);
+  return <ControlledLibraryView {...props} filters={filters} setFilters={setFilters} />;
+}
 
 const SONIC_BASE_GAME: UnifiedGameEntry = {
   title: "Sonic06",

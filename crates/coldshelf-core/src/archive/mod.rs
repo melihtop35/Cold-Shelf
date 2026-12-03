@@ -39,6 +39,8 @@ pub struct ArchiveJobOptions {
     pub parity_redundancy_pct: Option<u8>,
     #[serde(default)]
     pub extra_files: Vec<PathBuf>,
+    #[serde(default)]
+    pub extra_notes: BTreeMap<PathBuf, String>,
 }
 
 pub(crate) fn detect_mime_type(path: &Path) -> &'static str {
@@ -154,6 +156,7 @@ fn copy_and_hash_extra_file(
         size_bytes,
         mime_type: detect_mime_type(src).to_owned(),
         blake3,
+        note: None,
     })
 }
 
@@ -186,6 +189,7 @@ fn estimate_extra_files_bytes(
 fn pack_extras(
     vol1_dir: &Path,
     extra_files: &[PathBuf],
+    extra_notes: &BTreeMap<PathBuf, String>,
     cancel: Option<&AtomicBool>,
 ) -> Result<Vec<ExtraFileEntry>> {
     if extra_files.is_empty() {
@@ -221,16 +225,36 @@ fn pack_extras(
             }
             dir_files.sort_by(|a, b| a.0.cmp(&b.0));
 
+            let note = extra_notes.get(src).filter(|note| !note.trim().is_empty());
+            if dir_files.is_empty() {
+                if let Some(note) = note {
+                    let name = allocate_unique_extra_name(
+                        &sanitize_extra_filename(&format!("{dir_label}__note.txt")),
+                        &mut used_names,
+                    );
+                    fs::write(extras_dir.join(&name), note)?;
+                    entries.push(ExtraFileEntry {
+                        relative_path: format!(".coldshelf/extras/{name}"),
+                        file_name: name,
+                        size_bytes: note.len() as u64,
+                        mime_type: "text/plain; charset=utf-8".to_owned(),
+                        blake3: blake3::hash(note.as_bytes()).to_hex().to_string(),
+                        note: Some(note.clone()),
+                    });
+                }
+            }
             for (rel, file_path) in dir_files {
                 let flattened_rel = rel.replace('/', "__");
                 let base = sanitize_extra_filename(&format!("{dir_label}__{flattened_rel}"));
-                entries.push(copy_and_hash_extra_file(
+                let mut entry = copy_and_hash_extra_file(
                     &file_path,
                     &extras_dir,
                     &base,
                     &mut used_names,
                     cancel,
-                )?);
+                )?;
+                entry.note = note.cloned();
+                entries.push(entry);
             }
         } else if src.is_file() {
             let raw_name = src
@@ -238,13 +262,15 @@ fn pack_extras(
                 .and_then(|n| n.to_str())
                 .unwrap_or("extra.bin");
             let base = sanitize_extra_filename(raw_name);
-            entries.push(copy_and_hash_extra_file(
+            let mut entry = copy_and_hash_extra_file(
                 src,
                 &extras_dir,
                 &base,
                 &mut used_names,
                 cancel,
-            )?);
+            )?;
+            entry.note = extra_notes.get(src).filter(|note| !note.trim().is_empty()).cloned();
+            entries.push(entry);
         } else {
             return Err(ColdShelfError::InvalidPath(format!(
                 "Extra file or directory does not exist: {}",
@@ -1121,7 +1147,8 @@ pub fn pack_archive(
         }
     }
     let extra_entries =
-        pack_extras(&volumes[0].dir, &options.extra_files, cancel).map_err(&cleanup_staging)?;
+        pack_extras(&volumes[0].dir, &options.extra_files, &options.extra_notes, cancel)
+            .map_err(&cleanup_staging)?;
 
     let mut first_manifest: Option<ArchiveManifest> = None;
     for (idx, vol) in volumes.iter().enumerate() {
@@ -1223,6 +1250,25 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
+    fn folder_notes_survive_flattening_and_empty_folders() {
+        let tmp = tempdir().unwrap();
+        let saves = tmp.path().join("saves");
+        let empty = tmp.path().join("empty");
+        fs::create_dir_all(&saves).unwrap();
+        fs::create_dir_all(&empty).unwrap();
+        fs::write(saves.join("slot.sav"), b"save").unwrap();
+        let notes = [
+            (saves.clone(), "Documents saves".to_owned()),
+            (empty.clone(), "Empty configuration folder".to_owned()),
+        ].into_iter().collect();
+        let entries = pack_extras(tmp.path(), &[saves, empty], &notes, None).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].note.as_deref(), Some("Documents saves"));
+        assert_eq!(entries[1].note.as_deref(), Some("Empty configuration folder"));
+        assert!(tmp.path().join(&entries[1].relative_path).is_file());
+    }
+
+    #[test]
     fn blocks_archiving_protected_xbox_and_playstation_titles() {
         let tmp = tempdir().unwrap();
         let src = tmp.path().join("Game");
@@ -1261,6 +1307,7 @@ mod tests {
                     emit_iso: false,
                     parity_redundancy_pct: None,
                     extra_files: Vec::new(),
+                    extra_notes: Default::default(),
                 },
                 None,
                 None,
@@ -1331,6 +1378,7 @@ mod tests {
                 emit_iso: false,
                 parity_redundancy_pct: Some(10),
                 extra_files: vec![saves_dir, empty_dir],
+                extra_notes: Default::default(),
             },
             None,
             None,
@@ -1403,6 +1451,7 @@ mod tests {
                 emit_iso: false,
                 parity_redundancy_pct: None,
                 extra_files: Vec::new(),
+                extra_notes: Default::default(),
             },
             Some(&reporter),
             Some(&cancel),
@@ -1457,6 +1506,7 @@ mod tests {
                 emit_iso: false,
                 parity_redundancy_pct: None,
                 extra_files: Vec::new(),
+                extra_notes: Default::default(),
             },
             None,
             None,
@@ -1534,6 +1584,7 @@ mod tests {
                 emit_iso: false,
                 parity_redundancy_pct: Some(10),
                 extra_files: Vec::new(),
+                extra_notes: Default::default(),
             },
             None,
             None,
@@ -1614,6 +1665,7 @@ mod tests {
                 emit_iso: false,
                 parity_redundancy_pct: None,
                 extra_files: Vec::new(),
+                extra_notes: Default::default(),
             },
             None,
             None,

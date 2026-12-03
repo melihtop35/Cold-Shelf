@@ -68,6 +68,7 @@ fn pack_restore_fixture(root: &Path) -> PathBuf {
             emit_iso: false,
             parity_redundancy_pct: None,
             extra_files: Vec::new(),
+            extra_notes: Default::default(),
         },
         None,
         None,
@@ -102,6 +103,7 @@ fn adaptive_level_is_recorded_and_incompressible_data_roundtrips() {
             emit_iso: false,
             parity_redundancy_pct: None,
             extra_files: Vec::new(),
+            extra_notes: Default::default(),
         },
         None,
         None,
@@ -331,6 +333,7 @@ fn single_volume_steam_roundtrip_writes_acf_and_matches_bytes() {
             emit_iso: false,
             parity_redundancy_pct: None,
             extra_files: Vec::new(),
+            extra_notes: Default::default(),
         },
         None,
         None,
@@ -422,6 +425,7 @@ fn multi_volume_and_split_iso_roundtrip_and_corruption_detection() {
             emit_iso: true,
             parity_redundancy_pct: None,
             extra_files: Vec::new(),
+            extra_notes: Default::default(),
         },
         None,
         None,
@@ -484,6 +488,7 @@ fn multi_volume_and_split_iso_roundtrip_and_corruption_detection() {
             emit_iso: false,
             parity_redundancy_pct: None,
             extra_files: Vec::new(),
+            extra_notes: Default::default(),
         },
         None,
         None,
@@ -536,6 +541,7 @@ fn parity_pack_bitrot_repair_and_syncback_roundtrip() {
             emit_iso: false,
             parity_redundancy_pct: Some(20),
             extra_files: Vec::new(),
+            extra_notes: Default::default(),
         },
         None,
         None,
@@ -649,6 +655,7 @@ fn extras_pack_list_preview_and_iso_roundtrip() {
             emit_iso: false,
             parity_redundancy_pct: None,
             extra_files: vec![pdf_path.clone(), png_path.clone(), txt_path.clone()],
+            extra_notes: [(txt_path.clone(), "Save location: Documents".to_owned())].into_iter().collect(),
         },
         None,
         None,
@@ -657,6 +664,8 @@ fn extras_pack_list_preview_and_iso_roundtrip() {
     let vol1 = &loose.output_paths[0];
     let extras = list_archive_extras(vol1).unwrap();
     assert_eq!(extras.len(), 3);
+    assert_eq!(extras.iter().find(|e| e.file_name == "hints.txt").unwrap().note.as_deref(), Some("Save location: Documents"));
+    assert!(extras.iter().find(|e| e.file_name == "world_map.png").unwrap().note.is_none());
     let (mime_pdf, pdf_bytes) =
         read_archive_extra_bytes(vol1, ".coldshelf/extras/manual.pdf").unwrap();
     assert_eq!(mime_pdf, "application/pdf");
@@ -682,7 +691,8 @@ fn extras_pack_list_preview_and_iso_roundtrip() {
             compression_level: 1,
             emit_iso: true,
             parity_redundancy_pct: None,
-            extra_files: vec![pdf_path, png_path, txt_path],
+            extra_files: vec![pdf_path, png_path, txt_path.clone()],
+            extra_notes: [(txt_path, "Save location: Documents".to_owned())].into_iter().collect(),
         },
         None,
         None,
@@ -691,6 +701,7 @@ fn extras_pack_list_preview_and_iso_roundtrip() {
     let iso1 = &iso_pack.output_paths[0];
     let iso_extras = list_archive_extras(iso1).unwrap();
     assert_eq!(iso_extras.len(), 3);
+    assert_eq!(iso_extras.iter().find(|e| e.file_name == "hints.txt").unwrap().note.as_deref(), Some("Save location: Documents"));
     let (_mime, iso_png) =
         read_archive_extra_bytes(iso1, ".coldshelf/extras/world_map.png").unwrap();
     assert_eq!(iso_png, b"\x89PNG\r\n\x1a\nFAKEPNG");

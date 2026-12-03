@@ -37,7 +37,7 @@ export type OAuthConfigUrls = { gogAuthUrl: string, epicAuthUrl: string, };
 
 export type AppSettings = { language: string, steamPaths: Array<string>, gogPaths: Array<string>, epicPaths: Array<string>, amazonPaths: Array<string>, eaPaths: Array<string>, ubisoftPaths: Array<string>, manualGames: Array<ManualGameSpec>, tempDir: string, defaultCompressionLevel: number, linkedAccounts: Array<LinkedAccountInfo>, dynamicAmbientLighting: boolean, uiSoundEffects: boolean, printOutputDir: string | null, hideDuplicates: boolean, fuzzyDuplicateMatching: boolean, storePriorityOrder: Array<StoreKind>, includeXboxGamePass: boolean, runInBackground: boolean, };
 
-export type ExtraFileEntry = { relativePath: string, fileName: string, sizeBytes: number, mimeType: string, blake3: string, };
+export type ExtraFileEntry = { relativePath: string, fileName: string, sizeBytes: number, mimeType: string, blake3: string, note?: string, };
 
 export type ExtraPreviewDto = { relativePath: string, mimeType: string, sizeBytes: number, textContent: string | null, dataUrl: string | null, };
 
@@ -125,7 +125,7 @@ export type JobProgressPayload = { jobId: string, phase: string, currentFile: st
 
 export type VolumeSwapRequiredPayload = { jobId: string, archiveId: string, gameTitle: string, expectedVolumeIndex: number, totalVolumes: number, };
 
-export type ArchiveJobRequest = { game: GameEntry, outputDir: string, mediaPreset: MediaPreset, customVolumeBytes?: number, compressionLevel: number, emitIso: boolean, parityRedundancyPct?: number, extraFiles?: Array<string>, };
+export type ArchiveJobRequest = { game: GameEntry, outputDir: string, mediaPreset: MediaPreset, customVolumeBytes?: number, compressionLevel: number, emitIso: boolean, parityRedundancyPct?: number, extraFiles?: Array<string>, extraNotes?: { [key in string]?: string }, };
 
 export type StagedExtraItemDto = { path: string, fileName: string, sizeBytes: number, isDir: boolean, fileCount: number, category: string, };
 

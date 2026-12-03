@@ -66,6 +66,74 @@ describe("Windows store handoff", () => {
     delete window.__TAURI_INTERNALS__;
   });
 
+  it("shows archived extras from another copy, including notes and preview errors", async () => {
+    const installed = entry("manual", true, "installed");
+    const archived = entry("manual", false, "archived");
+    archived.status.archivedOnShelf = true;
+    archived.shelfArchives = [{
+      archiveId: "archive", store: "manual", storeAppId: "archived", title: "Test game",
+      buildVersion: "1", mediaLabel: "USB", shelfId: null, volumeCount: 1,
+      originalSizeBytes: 1, compressedSizeBytes: 1, archivePath: "F:\\archive",
+      archivedAt: "2026-01-01",
+    }];
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "list_archive_extras_cmd") return [{
+        relativePath: ".coldshelf/extras/config.ini", fileName: "config.ini",
+        sizeBytes: 3, mimeType: "text/plain", blake3: "", note: "Game settings",
+      }];
+      if (cmd === "read_archive_extra_preview_cmd") throw new Error("Media unavailable");
+      return "requested";
+    });
+    const user = userEvent.setup();
+    show([installed, archived]);
+    await user.click(screen.getByRole("button", { name: "Browse archived extras" }));
+    expect(await screen.findByText("config.ini")).toBeInTheDocument();
+    expect(screen.getByText(/Game settings/)).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Media unavailable");
+    expect(invoke).toHaveBeenCalledWith("list_archive_extras_cmd", { volumeOnePath: "F:\\archive" });
+  });
+
+  it("reports unavailable archive media", async () => {
+    const archived = entry("manual", false, "archive");
+    archived.shelfArchives = [{
+      archiveId: "archive", store: "manual", storeAppId: "archive", title: "Test game",
+      buildVersion: "1", mediaLabel: "USB", shelfId: null, volumeCount: 1,
+      originalSizeBytes: 1, compressedSizeBytes: 1, archivePath: "F:\\archive",
+      archivedAt: "2026-01-01",
+    }];
+    invoke.mockRejectedValueOnce("Drive missing");
+    show([archived]);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Browse archived extras" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Drive missing");
+  });
+
+  it("previews archived images and PDFs", async () => {
+    const archived = entry("manual", false, "archive");
+    archived.shelfArchives = [{
+      archiveId: "archive", store: "manual", storeAppId: "archive", title: "Test game",
+      buildVersion: "1", mediaLabel: "USB", shelfId: null, volumeCount: 1,
+      originalSizeBytes: 1, compressedSizeBytes: 1, archivePath: "F:\\archive",
+      archivedAt: "2026-01-01",
+    }];
+    invoke.mockImplementation(async (cmd: string, args: { relativePath?: string }) => {
+      if (cmd === "list_archive_extras_cmd") return [
+        { relativePath: ".coldshelf/extras/map.png", fileName: "map.png", sizeBytes: 1, mimeType: "image/png", blake3: "" },
+        { relativePath: ".coldshelf/extras/map.pdf", fileName: "map.pdf", sizeBytes: 1, mimeType: "application/pdf", blake3: "" },
+      ];
+      if (cmd === "read_archive_extra_preview_cmd") {
+        const pdf = args.relativePath?.endsWith(".pdf");
+        return { relativePath: args.relativePath, sizeBytes: 1, mimeType: pdf ? "application/pdf" : "image/png", dataUrl: pdf ? "data:application/pdf;base64,AA==" : "data:image/png;base64,AA==", textContent: null };
+      }
+      return "requested";
+    });
+    const user = userEvent.setup();
+    show([archived]);
+    await user.click(screen.getByRole("button", { name: "Browse archived extras" }));
+    expect(await screen.findByRole("img", { name: "map.png" })).toHaveAttribute("src", "data:image/png;base64,AA==");
+    await user.click(screen.getByRole("button", { name: /next extra/i }));
+    expect(await screen.findByTitle("map.pdf")).toHaveAttribute("src", "data:application/pdf;base64,AA==");
+  });
+
   it("requests Steam installation and then opens the selected store copy", async () => {
     const user = userEvent.setup();
     show([entry("steam", false, "620"), entry("epic", true, "epic-id")]);

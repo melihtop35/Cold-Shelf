@@ -189,6 +189,9 @@ pub struct ArchiveJobRequest {
     #[serde(default)]
     #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub extra_files: Option<Vec<PathBuf>>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    pub extra_notes: Option<std::collections::BTreeMap<PathBuf, String>>,
 }
 
 #[tauri::command]
@@ -253,6 +256,7 @@ pub async fn start_archive_job(
             emit_iso: request.emit_iso,
             parity_redundancy_pct: request.parity_redundancy_pct,
             extra_files: request.extra_files.unwrap_or_default(),
+            extra_notes: request.extra_notes.unwrap_or_default(),
         };
         let outcome = pack_archive(&request.game, &opts, Some(&reporter), Some(&cancel));
         remove_cancel_token(&app, &jid);

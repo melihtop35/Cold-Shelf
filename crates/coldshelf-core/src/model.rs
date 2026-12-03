@@ -547,6 +547,9 @@ pub struct ExtraFileEntry {
     pub size_bytes: u64,
     pub mime_type: String,
     pub blake3: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    pub note: Option<String>,
 }
 
 /// Aggregated physical preservation telemetry displayed on the Library/Shelf Hero Strip.

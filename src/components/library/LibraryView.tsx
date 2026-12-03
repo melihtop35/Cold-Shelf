@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import {
   addManualGame,
   mergeGroupMetadata,
-  type StoreKind,
   type UnifiedGameEntry,
 } from "../../types/ipc";
 import { playConsoleSelectSound } from "../../utils/soundFx";
@@ -26,13 +25,14 @@ import {
   gameKey,
   type DisplayGroupItem,
   type LibraryViewProps,
-  type StatusFilter,
 } from "./types";
 
 const INITIAL_VISIBLE_CARDS = 60;
 const VISIBLE_CARDS_STEP = 48;
 
 export function LibraryView({
+  filters,
+  setFilters,
   groupedGames,
   platform,
   stats,
@@ -56,10 +56,7 @@ export function LibraryView({
   onDetailOpenChange,
 }: LibraryViewProps) {
   const { t, i18n } = useTranslation();
-  const [storeFilter, setStoreFilter] = useState<"all" | StoreKind>("all");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [search, setSearch] = useState("");
-  const [sortBy, setSortBy] = useState<"title" | "size">("title");
+  const { store: storeFilter, status: statusFilter, search, sortBy } = filters;
   const [showManualForm, setShowManualForm] = useState(false);
   const [focusedKey, setFocusedKey] = useState<string>("");
   const [heroRotationMode] = useState(getLibraryHeroRotationMode);
@@ -393,14 +390,16 @@ export function LibraryView({
       {/* Filter & Console Controls Strip */}
       <LibraryFilterBar
         statusFilter={statusFilter}
-        onChangeStatusFilter={setStatusFilter}
+        onChangeStatusFilter={(status) => setFilters((prev) => ({ ...prev, status }))}
         storeFilter={storeFilter}
-        onChangeStoreFilter={setStoreFilter}
+        onChangeStoreFilter={(store) => setFilters((prev) => ({ ...prev, store }))}
         search={search}
-        onChangeSearch={setSearch}
+        onChangeSearch={(search) => setFilters((prev) => ({ ...prev, search }))}
         searchInputRef={searchInputRef}
         sortBy={sortBy}
-        onToggleSort={() => setSortBy((s) => (s === "title" ? "size" : "title"))}
+        onToggleSort={() =>
+          setFilters((prev) => ({ ...prev, sortBy: prev.sortBy === "title" ? "size" : "title" }))
+        }
         onToggleManualForm={() => setShowManualForm((v) => !v)}
         onOpenArchiveDrawer={onOpenArchiveDrawer}
         metadataSyncing={metadataSyncing}

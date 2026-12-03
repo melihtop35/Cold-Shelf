@@ -19,6 +19,7 @@ export function ExtrasViewer({ volumeOnePath, extras }: ExtrasViewerProps) {
   const [index, setIndex] = useState(0);
   const [preview, setPreview] = useState<ExtraPreviewDto | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const active = extras[index] ?? null;
 
@@ -32,13 +33,15 @@ export function ExtrasViewer({ volumeOnePath, extras }: ExtrasViewerProps) {
       return;
     }
     let cancelled = false;
+    setPreview(null);
+    setError(null);
     setLoading(true);
     void readArchiveExtraPreview(volumeOnePath, active.relativePath)
       .then((res) => {
         if (!cancelled) setPreview(res);
       })
-      .catch(() => {
-        if (!cancelled) setPreview(null);
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -95,9 +98,18 @@ export function ExtrasViewer({ volumeOnePath, extras }: ExtrasViewerProps) {
           <span className="shrink-0 text-zinc-400">{formatBytes(active.sizeBytes)}</span>
         </div>
       )}
+      {active?.note && (
+        <div className="rounded-sm border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100 whitespace-pre-wrap">
+          <strong>{t("views.restore.extraNote")}:</strong> {active.note}
+        </div>
+      )}
 
       {loading ? (
         <MiniProgressBar label={t("progress.actions.loadingExtraPreview")} size="xs" />
+      ) : error ? (
+        <p role="alert" className="rounded-sm border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
+          {t("views.restore.extraPreviewError", { error })}
+        </p>
       ) : preview?.mimeType.startsWith("image/") && preview.dataUrl ? (
         <img
           src={preview.dataUrl}

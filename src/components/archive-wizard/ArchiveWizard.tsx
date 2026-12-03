@@ -66,6 +66,7 @@ export function ArchiveWizard({
   const [parityTouchedByUser, setParityTouchedByUser] = useState(false);
   const [parityAutoReason, setParityAutoReason] = useState<SmartParityReason | null>(null);
   const [stagedExtras, setStagedExtras] = useState<StagedExtraItemDto[]>([]);
+  const [extraNotes, setExtraNotes] = useState<Record<string, string>>({});
   const [showAdvancedOptical, setShowAdvancedOptical] = useState(false);
   const [bestFit, setBestFit] = useState<BestFitRecommendation | null>(null);
   const [advising, setAdvising] = useState(false);
@@ -131,6 +132,7 @@ export function ArchiveWizard({
     setParityTouchedByUser(false);
     setParityAutoReason(null);
     setStagedExtras([]);
+    setExtraNotes({});
     setEmitIso(false);
     setPreset("single_drive");
     setShowAdvancedOptical(false);
@@ -419,10 +421,16 @@ export function ArchiveWizard({
 
   function handleRemoveExtra(path: string) {
     setStagedExtras((prev) => prev.filter((item) => item.path !== path));
+    setExtraNotes((prev) => {
+      const next = { ...prev };
+      delete next[path];
+      return next;
+    });
   }
 
   function handleClearExtras() {
     setStagedExtras([]);
+    setExtraNotes({});
   }
 
   async function handleStartSingle(e: React.FormEvent) {
@@ -461,6 +469,9 @@ export function ArchiveWizard({
         parityRedundancyPct: enableParity ? parityPct : undefined,
         extraFiles:
           stagedExtras.length > 0 ? stagedExtras.map((item) => item.path) : undefined,
+        extraNotes: Object.fromEntries(
+          stagedExtras.filter((item) => extraNotes[item.path]?.trim()).map((item) => [item.path, extraNotes[item.path]]),
+        ),
       });
       setActiveJobId(started.jobId);
     } catch (err) {
@@ -642,6 +653,8 @@ export function ArchiveWizard({
           setParityPct={setParityPct}
           parityAutoReason={parityAutoReason}
           stagedExtras={stagedExtras}
+          extraNotes={extraNotes}
+          onChangeExtraNote={(path, note) => setExtraNotes((prev) => ({ ...prev, [path]: note }))}
           onAddExtras={handleAddExtras}
           onRemoveExtra={handleRemoveExtra}
           onClearExtras={handleClearExtras}

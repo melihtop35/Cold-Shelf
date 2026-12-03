@@ -128,6 +128,7 @@ A writable external medium may hold multiple independent game archives side-by-s
 | `extensions.extras[].sizeBytes` | `u64` | No | Byte size of the extra file. |
 | `extensions.extras[].mimeType` | `string` | No | Detected MIME type (e.g. `"application/pdf"`, `"image/png"`, `"text/plain; charset=utf-8"`). |
 | `extensions.extras[].blake3` | `string` | No | 64-char lowercase hex BLAKE3 digest of the extra file. |
+| `extensions.extras[].note` | `string` | No | User-supplied note stored with an extra; absent in older archives. A folder note is attached to each flattened file. |
 
 ---
 
@@ -142,6 +143,7 @@ Both use UTF-8 with `\n` line endings, sorted lexicographically by relative path
 ### 4.2 `.coldshelf/artwork/` & `.coldshelf/extras/`
 - `.coldshelf/artwork/` stores embedded cover/hero/logo artwork assets associated with the archived game (automatically preserved across writable Sync-Back runs).
 - `.coldshelf/extras/` holds optional user-attached manuals, maps, screenshots, or save archives whose filenames are sanitized against path traversal (`sanitize_extra_filename`), deduplicated on collision, and indexed in `[extensions].extras`.
+- Notes are entered before archiving and stored in Volume 1's manifest, including in ISO archives. A noted empty folder is represented by a text extra containing its note. Existing archives are readable but cannot be edited in place.
 
 ### 4.3 `.coldshelf/parity/` — Systematic Reed-Solomon Bit-Rot Protection
 

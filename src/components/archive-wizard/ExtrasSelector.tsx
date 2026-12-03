@@ -27,6 +27,8 @@ import { MiniProgressBar } from "../MiniProgressBar";
 
 interface ExtrasSelectorProps {
   extras: StagedExtraItemDto[];
+  notes: Record<string, string>;
+  onChangeNote: (path: string, note: string) => void;
   onAddExtras: (items: StagedExtraItemDto[]) => void;
   onRemoveExtra: (path: string) => void;
   onClearExtras: () => void;
@@ -54,6 +56,8 @@ function CategoryIcon({ category }: { category: string }) {
 
 export function ExtrasSelector({
   extras,
+  notes,
+  onChangeNote,
   onAddExtras,
   onRemoveExtra,
   onClearExtras,
@@ -249,37 +253,50 @@ export function ExtrasSelector({
               {extras.map((item) => (
                 <div
                   key={item.path}
-                  className="flex items-center justify-between gap-2 rounded-sm border border-white/10 bg-[#111318] px-2.5 py-1.5 text-xs"
+                  className="rounded-sm border border-white/10 bg-[#111318] px-2.5 py-1.5 text-xs"
                 >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <CategoryIcon category={item.category} />
-                    <span className="shrink-0 rounded-sm border border-white/10 bg-[#090A0D] px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
-                      {t(`views.archive.extrasCategories.${item.category}`, {
-                        defaultValue: item.category,
-                      })}
-                    </span>
-                    <span className="truncate font-medium text-white" title={item.path}>
-                      {item.fileName}
-                    </span>
-                    {item.isDir && (
-                      <span className="shrink-0 font-mono text-[10px] text-zinc-400">
-                        · {t("views.archive.extrasFolderFileCount", { count: item.fileCount })}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <CategoryIcon category={item.category} />
+                      <span className="shrink-0 rounded-sm border border-white/10 bg-[#090A0D] px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                        {t(`views.archive.extrasCategories.${item.category}`, {
+                          defaultValue: item.category,
+                        })}
                       </span>
-                    )}
+                      <span className="truncate font-medium text-white" title={item.path}>
+                        {item.fileName}
+                      </span>
+                      {item.isDir && (
+                        <span className="shrink-0 font-mono text-[10px] text-zinc-400">
+                          · {t("views.archive.extrasFolderFileCount", { count: item.fileCount })}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className="font-mono text-[11px] text-amber-200">
+                        {formatBytes(item.sizeBytes)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveExtra(item.path)}
+                        aria-label={t("views.archive.removeExtraAria", { file: item.fileName })}
+                        className="rounded-sm p-0.5 text-zinc-400 hover:bg-white/10 hover:text-white"
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <span className="font-mono text-[11px] text-amber-200">
-                      {formatBytes(item.sizeBytes)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onRemoveExtra(item.path)}
-                      aria-label={t("views.archive.removeExtraAria", { file: item.fileName })}
-                      className="rounded-sm p-0.5 text-zinc-400 hover:bg-white/10 hover:text-white"
-                    >
-                      <X className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
+                  {item.category !== "image" && (
+                    <textarea
+                      aria-label={t("views.archive.extraNoteLabel", { file: item.fileName })}
+                      placeholder={t("views.archive.extraNotePlaceholder")}
+                      value={notes[item.path] ?? ""}
+                      onChange={(event) => onChangeNote(item.path, event.target.value)}
+                      maxLength={2000}
+                      rows={2}
+                      className="mt-2 w-full resize-y rounded-sm border border-white/10 bg-[#090A0D] p-2 text-xs text-zinc-200 placeholder:text-zinc-500"
+                    />
+                  )}
                 </div>
               ))}
               <p className="pt-1 text-right font-mono text-[11px] text-amber-300">

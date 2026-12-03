@@ -305,6 +305,7 @@ pub fn list_archive_extras(volume_one_path: &Path) -> Result<Vec<ExtraFileEntry>
                             size_bytes: bytes.len() as u64,
                             mime_type: detect_mime_type(&path).to_owned(),
                             blake3: blake3::hash(&bytes).to_hex().to_string(),
+                            note: None,
                         });
                     }
                 }
@@ -326,6 +327,7 @@ pub fn list_archive_extras(volume_one_path: &Path) -> Result<Vec<ExtraFileEntry>
                         size_bytes: bytes.len() as u64,
                         mime_type: detect_mime_type(Path::new(&fname)).to_owned(),
                         blake3: blake3::hash(&bytes).to_hex().to_string(),
+                        note: None,
                     });
                     seen.insert(candidate.to_owned());
                 }

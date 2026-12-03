@@ -327,6 +327,7 @@ pub fn pack_games_into_vault(
                 emit_iso: false,
                 parity_redundancy_pct,
                 extra_files: Vec::new(),
+                extra_notes: Default::default(),
             },
             progress,
             cancel,
