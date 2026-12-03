@@ -314,6 +314,26 @@ fn card_holder(width: f64, length: f64, thickness: f64, lip: f64) -> Manifold {
     ])
 }
 
+fn full_sd_holder(width: f64, length: f64, thickness: f64) -> Manifold {
+    let inside_w = width + 0.65;
+    let inside_l = length + 0.4;
+    let wall = 1.6;
+    let left = -inside_w * 0.5;
+    let front = -inside_l * 0.5;
+    let lip = 1.65;
+    let lip_z = 3.2 + thickness + 0.5;
+    let shell = block(left - wall, front, 3.0, inside_w + 2.0 * wall, inside_l + wall, lip_z + 0.7 - 3.0)
+        .difference(&block(left, front - 0.1, 3.2, inside_w, inside_l + 0.1, lip_z - 3.2))
+        .difference(&block(left + lip, front - 0.1, lip_z, inside_w - 2.0 * lip, inside_l + 0.1, 0.7))
+        .difference(&block(left, front - 0.1, lip_z, inside_w, 3.6, 0.7));
+    let holder = Manifold::batch_union(&[
+        snap_clip(),
+        shell,
+        block(-3.0, front + 7.0, 3.19, 6.0, 0.6, 0.16),
+    ]);
+    add_receiver_channel(holder.difference(&cylinder_z(0.0, front, 2.6, 6.5, 0.7)))
+}
+
 fn usb_holder(
     width: f64,
     length: f64,
@@ -369,15 +389,11 @@ fn make_holder(design: &BoxArtDesign) -> Manifold {
             parts.extend(holders);
             add_receiver_channel(Manifold::batch_union(&parts))
         }
-        MediaHolderKind::FullSd => add_receiver_channel(Manifold::batch_union(&[
-            snap_clip(),
-            card_holder(
-                mh.full_sd_card_w_mm as f64,
-                mh.full_sd_card_h_mm as f64,
-                mh.full_sd_card_t_mm as f64,
-                1.6,
-            ),
-        ])),
+        MediaHolderKind::FullSd => full_sd_holder(
+            mh.full_sd_card_w_mm as f64,
+            mh.full_sd_card_h_mm as f64,
+            mh.full_sd_card_t_mm as f64,
+        ),
         MediaHolderKind::ModularUsb => {
             let (connector_width, connector_thickness) = match usb.connector {
                 UsbConnectorKind::UsbA => (mh.usb_a_socket_w_mm as f64, mh.usb_a_socket_t_mm as f64),
@@ -516,6 +532,8 @@ mod tests {
                 let missing = base.difference(&holder);
                 let missing = if kind == MediaHolderKind::ModularUsb {
                     missing.difference(&block(7.6, -60.0, 2.7, 45.0, 120.0, 0.5))
+                } else if kind == MediaHolderKind::FullSd {
+                    missing.difference(&cylinder_z(0.0, -16.2, 2.6, 6.5, 0.7))
                 } else {
                     missing
                 };
@@ -941,7 +959,8 @@ mod tests {
 
     #[test]
     fn sliding_rails_retain_media_at_both_sides() {
-        for (width, length, thickness, lip) in [(24.0, 32.0, 2.1, 1.6), (11.0, 15.0, 1.0, 1.3)] {
+        {
+            let (width, length, thickness, lip) = (11.0, 15.0, 1.0, 1.3);
             let holder = card_holder(width, length, thickness, lip);
             let gap = width + 0.35 - 2.0 * lip;
             assert!(width - gap >= 1.8);
@@ -973,6 +992,45 @@ mod tests {
             let overlap_width = holder.intersection(&media).volume() / (86.0 * 0.5);
             assert!((overlap_width - (width - gap)).abs() < 1e-4);
         }
+    }
+
+    #[test]
+    fn full_sd_pocket_clearance_retention_and_finger_access() {
+        let holder = make_holder(&sample_design(BoxArtTemplate::CdJewel, MediaHolderKind::FullSd));
+        let front = -16.2;
+        let empty = |probe: &Manifold| assert!(holder.intersection(probe).volume().abs() < 1e-5);
+        let filled = |probe: &Manifold| {
+            assert!((holder.intersection(probe).volume() - probe.volume()).abs() < 1e-5);
+        };
+
+        // The narrow raised stop is the only obstruction inside the nominal pocket.
+        let pocket = block(-12.325, front, 3.2, 24.65, 32.4, 2.6)
+            .difference(&block(-3.0, front + 7.0, 3.2, 6.0, 0.6, 0.15));
+        empty(&pocket);
+        for x in [-12.425, 12.325] {
+            filled(&block(x, 0.0, 3.3, 0.1, 1.0, 2.4));
+        }
+        filled(&block(-3.0, front + 7.0, 3.2, 6.0, 0.6, 0.15));
+        empty(&block(-4.0, front + 7.0, 3.2, 1.0, 0.6, 0.15));
+        empty(&block(3.0, front + 7.0, 3.2, 1.0, 0.6, 0.15));
+        empty(&block(-3.0, front + 7.0, 3.35, 6.0, 0.6, 0.1));
+
+        empty(&cylinder_z(0.0, front, 2.7, 6.5, 0.6));
+        filled(&block(-0.2, front + 6.6, 3.0, 0.4, 0.2, 0.2));
+        for x in [-12.325, 10.675] {
+            empty(&block(x, front, 5.8, 1.65, 3.5, 0.7));
+            filled(&block(x, front + 3.5, 5.8, 1.65, 28.9, 0.7));
+        }
+        empty(&block(-10.675, front, 5.8, 21.35, 32.4, 0.7));
+        for shift in [-0.325, 0.325] {
+            let media = block(shift - 12.0, front + 3.5, 5.8, 24.0, 28.9, 0.7);
+            let overlap = holder.intersection(&media).volume() / (28.9 * 0.7);
+            assert!((overlap - 2.65).abs() < 1e-4);
+            let opposite_edge = if shift < 0.0 { 10.675 } else { shift - 12.0 };
+            filled(&block(opposite_edge, front + 3.5, 5.8, 1.0, 28.9, 0.7));
+        }
+        empty(&block(-20.0, -20.0, 6.5, 40.0, 40.0, 0.1));
+        assert!((10.0 - 2.0 * CASE_FLOOR_Z as f64 - 6.5 - 0.7).abs() < 1e-5);
     }
 
     #[test]

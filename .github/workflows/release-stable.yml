@@ -4,15 +4,15 @@ on:
   workflow_dispatch:
     inputs:
       release_mode:
-        description: Publish an existing stable tag or promote a beta to stable
+        description: Promote a beta to stable, or publish an existing stable tag
         required: true
         type: choice
         options:
-          - stable
           - promote-beta
-        default: stable
+          - stable
+        default: promote-beta
       tag:
-        description: Stable tag, or published beta tag when promote-beta is selected
+        description: Optional tag (empty selects the latest beta for the package.json version)
         required: false
         type: string
 
@@ -25,6 +25,7 @@ jobs:
     outputs:
       release_tag: ${{ steps.tag.outputs.release_tag }}
       source_tag: ${{ steps.tag.outputs.source_tag }}
+      source_commit: ${{ steps.tag.outputs.source_commit }}
       create_release_tag: ${{ steps.tag.outputs.create_release_tag }}
     steps:
       - uses: actions/checkout@v4
@@ -44,6 +45,12 @@ jobs:
           CREATE_RELEASE_TAG=false
 
           if [[ "$RELEASE_MODE" == "promote-beta" ]]; then
+            if [[ -z "$SOURCE_TAG" ]]; then
+              VERSION=$(node -p "require('./package.json').version")
+              SOURCE_TAG=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+                | node scripts/select-release-beta.mjs "$VERSION")
+              echo "Selected latest published beta for $VERSION: $SOURCE_TAG"
+            fi
             [[ "$SOURCE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-beta\.(0|[1-9][0-9]*)$ ]] || {
               echo "Provide a beta tag such as v1.2.3-beta.4 to promote"
               exit 1
@@ -71,7 +78,7 @@ jobs:
               RELEASE_TAG="v$(node -p "require('./package.json').version")"
             fi
             [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
-              echo "Provide a stable tag such as v1.2.3"
+              echo "Provide a stable tag such as v1.2.3, or select promote-beta to promote a beta tag"
               exit 1
             }
             SOURCE_TAG="$RELEASE_TAG"
@@ -84,8 +91,11 @@ jobs:
             exit 1
           fi
 
+          git fetch --no-tags --depth=1 origin "refs/tags/$SOURCE_TAG"
+          SOURCE_COMMIT=$(git rev-parse "FETCH_HEAD^{commit}")
           echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
           echo "source_tag=$SOURCE_TAG" >> "$GITHUB_OUTPUT"
+          echo "source_commit=$SOURCE_COMMIT" >> "$GITHUB_OUTPUT"
           echo "create_release_tag=$CREATE_RELEASE_TAG" >> "$GITHUB_OUTPUT"
 
   build:
@@ -107,7 +117,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ needs.resolve-tag.outputs.source_tag }}
+          ref: ${{ needs.resolve-tag.outputs.source_commit }}
       - name: Validate stable tag
         shell: bash
         run: |
@@ -214,13 +224,14 @@ jobs:
     env:
       RELEASE_TAG: ${{ needs.resolve-tag.outputs.release_tag }}
       SOURCE_TAG: ${{ needs.resolve-tag.outputs.source_tag }}
+      SOURCE_COMMIT: ${{ needs.resolve-tag.outputs.source_commit }}
       CREATE_RELEASE_TAG: ${{ needs.resolve-tag.outputs.create_release_tag }}
       APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
       APT_GPG_PASSPHRASE: ${{ secrets.APT_GPG_PASSPHRASE }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ needs.resolve-tag.outputs.source_tag }}
+          ref: ${{ needs.resolve-tag.outputs.source_commit }}
       - uses: actions/download-artifact@v4
         with:
           pattern: signed-*
@@ -291,7 +302,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SOURCE_COMMIT=$(git rev-parse "refs/tags/$SOURCE_TAG^{commit}")
+          git fetch --no-tags --depth=1 origin "refs/tags/$SOURCE_TAG"
+          [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" == "$SOURCE_COMMIT" ]] || {
+            echo "Source tag $SOURCE_TAG no longer points to the commit that was built"
+            exit 1
+          }
           if git ls-remote --exit-code origin "refs/tags/$RELEASE_TAG" > /dev/null; then
             git fetch --no-tags origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
             EXISTING_COMMIT=$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")

@@ -232,9 +232,11 @@ npm run version:minor  # 0.2.0 -> 0.3.0: new functionality
 npm run version:major  # 0.2.0 -> 1.0.0: major release
 ```
 
-These commands do not create commits or tags. They refuse to proceed when existing versions disagree; resolve any mismatch first. Review and commit the changes, create and push a matching stable tag such as `v1.2.3`, then manually run **Signed stable release** in `stable` mode. Leave the `tag` input empty to use the selected workflow ref's `package.json` version, or provide an existing stable tag explicitly. Select a branch as the workflow ref to use its workflow definition; the build and publish jobs check out the resolved tag.
+These commands do not create commits or tags. They refuse to proceed when existing versions disagree; resolve any mismatch first. Review and commit the changes. Select a branch as the workflow ref to use its workflow definition.
 
-To promote a published beta, run **Signed stable release** in `promote-beta` mode and provide its beta tag, such as `v0.32.0-beta.27`. After validating the selected prerelease, the workflow rebuilds and signs the Windows and Linux installers from that beta's commit. If all checks pass, it creates the corresponding stable tag (for example, `v0.32.0`), publishes the signed assets and `latest.json`, and marks the release as latest. The beta release itself remains a prerelease and is not changed. Beta builds are prereleases and do not become latest; until a signed stable release exists, update checks may report an error.
+To promote a published beta, run **Signed stable release** in the default `promote-beta` mode. Leave `tag` empty to select the published beta with the highest beta number for the selected workflow ref's `package.json` version, or provide a beta tag such as `v0.32.0-beta.27` explicitly. The workflow rebuilds and signs the Windows and Linux installers from that beta's commit. If all checks pass, it creates the corresponding stable tag (for example, `v0.32.0`), publishes the signed assets and `latest.json`, and marks the release as latest. The beta release itself remains unchanged. If no matching beta is published, the workflow fails without releasing.
+
+Alternatively, create and push a matching stable tag such as `v1.2.3`, then run **Signed stable release** in `stable` mode. Leave `tag` empty to use the selected workflow ref's `package.json` version, or provide the existing stable tag explicitly. Beta builds remain prereleases and do not become latest; until a signed stable release exists, update checks may report an error.
 
 ---
 
