@@ -368,6 +368,7 @@ fn aspect_classifier_prefers_portrait_and_flags_landscape_fallback() {
         ext: "png",
         dims: Some((160, 90)),
         aspect: Some(CoverAspect::Landscape),
+        source_url: None,
     };
     assert!(!try_set_cover_from_candidate(
         &mut meta,
@@ -384,6 +385,7 @@ fn aspect_classifier_prefers_portrait_and_flags_landscape_fallback() {
         ext: "png",
         dims: Some((60, 90)),
         aspect: Some(CoverAspect::Portrait),
+        source_url: None,
     };
     assert!(try_set_cover_from_candidate(
         &mut meta,

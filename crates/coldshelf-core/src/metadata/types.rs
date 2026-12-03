@@ -111,12 +111,16 @@ pub(crate) struct DownloadedCoverCandidate {
     pub ext: &'static str,
     pub dims: Option<(u32, u32)>,
     pub aspect: Option<CoverAspect>,
+    pub source_url: Option<String>,
 }
 
 impl DownloadedCoverCandidate {
     pub fn write_to(&self, dest_dir: &Path, base_name: &str) -> Option<PathBuf> {
         let dest = dest_dir.join(format!("{base_name}.{}", self.ext));
         fs::write(&dest, &self.bytes).ok()?;
+        if let Some(ref url) = self.source_url {
+            super::artwork_io::record_cached_artwork_url(&dest, url);
+        }
         Some(dest)
     }
 }

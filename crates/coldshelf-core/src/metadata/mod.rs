@@ -28,7 +28,7 @@ pub use providers as providers_extended;
 pub use artwork_io::{
     cache_remote_media_asset, classify_cover_aspect, embed_artwork_into_archive,
     inspect_image_dimensions_bytes, inspect_image_dimensions_path, is_preferred_portrait,
-    save_uploaded_media_asset,
+    lookup_cached_artwork_url, record_cached_artwork_url, save_uploaded_media_asset,
 };
 pub use matcher::{score_candidate, MIN_MATCH_CONFIDENCE};
 pub use pipeline::{

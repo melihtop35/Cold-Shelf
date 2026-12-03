@@ -3,6 +3,7 @@
 use super::types::{sanitize_cache_dir_name, ArtworkBundle, DownloadedCoverCandidate};
 use crate::error::{ColdShelfError, Result};
 use crate::model::{CoverAspect, GameRichMetadata, MediaAssetOption};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -108,7 +109,49 @@ pub(crate) fn fetch_cover_candidate(
         ext,
         dims,
         aspect,
+        source_url: Some(trimmed_url(url)),
     })
+}
+
+fn trimmed_url(url: &str) -> String {
+    url.trim().to_owned()
+}
+
+/// Persists the originating remote HTTP(S) URL for a cached artwork file in `<dir>/.source_urls.json`.
+pub fn record_cached_artwork_url(saved_path: &Path, url: &str) {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
+        return;
+    }
+    let Some(parent) = saved_path.parent() else {
+        return;
+    };
+    let Some(file_name) = saved_path.file_name().and_then(|s| s.to_str()) else {
+        return;
+    };
+    let index_path = parent.join(".source_urls.json");
+    let mut map: BTreeMap<String, String> = fs::read_to_string(&index_path)
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+    if map.get(file_name).map(String::as_str) == Some(trimmed) {
+        return;
+    }
+    map.insert(file_name.to_owned(), trimmed.to_owned());
+    if let Ok(json) = serde_json::to_string_pretty(&map) {
+        let _ = fs::write(&index_path, json);
+    }
+}
+
+/// Looks up the originating remote HTTP(S) URL recorded for a cached artwork file.
+pub fn lookup_cached_artwork_url(path: &Path) -> Option<String> {
+    let parent = path.parent()?;
+    let file_name = path.file_name()?.to_str()?;
+    let index_path = parent.join(".source_urls.json");
+    let raw = fs::read_to_string(index_path).ok()?;
+    let map: BTreeMap<String, String> = serde_json::from_str(&raw).ok()?;
+    let url = map.get(file_name)?.trim().to_owned();
+    (url.starts_with("http://") || url.starts_with("https://")).then_some(url)
 }
 
 pub(crate) fn download_image_if_valid(
@@ -283,6 +326,7 @@ pub fn cache_remote_media_asset(
     for ext in ["jpg", "png", "webp"] {
         let existing = asset_dir.join(format!("{safe_slot}_{short_hash}.{ext}"));
         if existing.is_file() {
+            record_cached_artwork_url(&existing, trimmed);
             return Ok(existing);
         }
     }

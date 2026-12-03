@@ -8,8 +8,8 @@ use super::model::{
 };
 use super::palette::preset_palette;
 use crate::error::{ColdShelfError, Result};
-use crate::metadata::cache_remote_media_asset;
-use crate::model::StoreKind;
+use crate::metadata::{cache_remote_media_asset, lookup_cached_artwork_url};
+use crate::model::{GameRichMetadata, MediaAssetKind, StoreKind};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -43,6 +43,8 @@ pub struct ShareAssetRef {
     pub blake3: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub embedded_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta_slot: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -619,10 +621,174 @@ fn sanitize_dir_segment(raw: &str) -> String {
     }
 }
 
+fn is_http_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    trimmed.starts_with("http://") || trimmed.starts_with("https://")
+}
+
+fn normalized_paths_match(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    let sa = a.to_string_lossy().replace('\\', "/");
+    let sb = b.to_string_lossy().replace('\\', "/");
+    #[cfg(windows)]
+    {
+        sa.eq_ignore_ascii_case(&sb)
+    }
+    #[cfg(not(windows))]
+    {
+        sa == sb
+    }
+}
+
+fn extract_12char_hash_suffix(path: &Path) -> Option<String> {
+    let stem = path.file_stem()?.to_str()?;
+    let (_, suffix) = stem.rsplit_once('_')?;
+    if suffix.len() == 12 && suffix.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some(suffix.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
+fn kind_for_meta_slot(meta_slot: &str) -> Option<MediaAssetKind> {
+    match meta_slot {
+        "cover" => Some(MediaAssetKind::Cover),
+        "hero" => Some(MediaAssetKind::Hero),
+        "logo" => Some(MediaAssetKind::Logo),
+        "icon" => Some(MediaAssetKind::Icon),
+        _ => None,
+    }
+}
+
+/// Resolves remote URLs and `meta_slot` references for all populated slots in `design`
+/// across explicit caller URLs, `.source_urls.json`, `gallery_assets` hashes, primary
+/// metadata paths, and Steam `librarycache` filenames.
+pub fn resolve_slot_sources_from_metadata(
+    design: &BoxArtDesign,
+    meta: Option<&GameRichMetadata>,
+    base_urls: &BTreeMap<String, String>,
+) -> (BTreeMap<String, String>, BTreeMap<String, String>) {
+    let mut resolved_urls = BTreeMap::new();
+    let mut resolved_meta_slots = BTreeMap::new();
+
+    for slot in ALL_SHARE_SLOTS {
+        if let Some(u) = base_urls
+            .get(slot)
+            .map(|s| s.trim().to_owned())
+            .filter(|s| is_http_url(s))
+        {
+            resolved_urls.insert(slot.to_owned(), u);
+        }
+
+        let Some(path) = slot_path(design, slot).filter(|p| !p.as_os_str().is_empty()) else {
+            continue;
+        };
+
+        let file_name_lower = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let is_user_upload = file_name_lower.starts_with("upload_");
+        let path_lower = path.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
+        let is_in_artwork_cache = path_lower.contains("artwork_cache");
+
+        // Layer 2: sidecar `.source_urls.json` next to cached artwork file
+        if !resolved_urls.contains_key(slot) {
+            if let Some(cached_url) = lookup_cached_artwork_url(path) {
+                resolved_urls.insert(slot.to_owned(), cached_url);
+            }
+        }
+
+        // Layer 3: match `gallery_assets` by `local_path` or `{slot}_{blake3(url)[..12]}.{ext}`
+        if !resolved_urls.contains_key(slot) {
+            if let Some(m) = meta {
+                let hash_suffix = extract_12char_hash_suffix(path);
+                let matched_gallery_url = m.gallery_assets.iter().find_map(|asset| {
+                    let asset_url = asset.url.as_deref().map(str::trim).filter(|u| is_http_url(u))?;
+                    if asset.local_path.as_deref().is_some_and(|lp| normalized_paths_match(lp, path)) {
+                        return Some(asset_url.to_owned());
+                    }
+                    if let Some(ref suffix) = hash_suffix {
+                        let url_hash = blake3::hash(asset_url.as_bytes()).to_hex().to_string();
+                        if url_hash.starts_with(suffix) {
+                            return Some(asset_url.to_owned());
+                        }
+                    }
+                    None
+                });
+                if let Some(u) = matched_gallery_url {
+                    resolved_urls.insert(slot.to_owned(), u);
+                }
+            }
+        }
+
+        // Layer 4: primary metadata slot / Steam librarycache fallback
+        let skip_primary_fallback =
+            is_user_upload || meta.is_some_and(|m| m.user_locked && !is_in_artwork_cache);
+        if !skip_primary_fallback {
+            let mut detected_meta_slot: Option<&'static str> = None;
+            if let Some(m) = meta {
+                if m.cover_path.as_ref().is_some_and(|p| normalized_paths_match(p, path)) {
+                    detected_meta_slot = Some("cover");
+                } else if m.hero_path.as_ref().is_some_and(|p| normalized_paths_match(p, path)) {
+                    detected_meta_slot = Some("hero");
+                } else if m.logo_path.as_ref().is_some_and(|p| normalized_paths_match(p, path)) {
+                    detected_meta_slot = Some("logo");
+                } else if m.icon_path.as_ref().is_some_and(|p| normalized_paths_match(p, path)) {
+                    detected_meta_slot = Some("icon");
+                }
+            }
+
+            if detected_meta_slot.is_none() && path_lower.contains("librarycache") {
+                if file_name_lower.contains("library_hero") {
+                    detected_meta_slot = Some("hero");
+                } else if file_name_lower.contains("logo") {
+                    detected_meta_slot = Some("logo");
+                } else if file_name_lower.contains("library_600x900")
+                    || file_name_lower.contains("header")
+                {
+                    detected_meta_slot = Some("cover");
+                }
+            }
+
+            if let Some(ms) = detected_meta_slot {
+                resolved_meta_slots.insert(slot.to_owned(), ms.to_owned());
+                if !resolved_urls.contains_key(slot) {
+                    if let (Some(m), Some(target_kind)) = (meta, kind_for_meta_slot(ms)) {
+                        if let Some(url) = m.gallery_assets.iter().find_map(|asset| {
+                            (asset.kind == target_kind)
+                                .then(|| asset.url.as_deref().map(str::trim))
+                                .flatten()
+                                .filter(|u| is_http_url(u))
+                                .map(ToOwned::to_owned)
+                        }) {
+                            resolved_urls.insert(slot.to_owned(), url);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    (resolved_urls, resolved_meta_slots)
+}
+
 /// Encodes a `BoxArtDesign` + known slot URLs into a compact, checksummed `CS1-...` share code.
 pub fn encode_design_share_code(
     design: &BoxArtDesign,
     slot_urls: &BTreeMap<String, String>,
+) -> Result<ShareCodeExportResult> {
+    encode_design_share_code_with_meta(design, slot_urls, &BTreeMap::new())
+}
+
+/// Encodes a `BoxArtDesign` + known slot URLs and metadata slot fallbacks into a `CS1-...` code.
+pub fn encode_design_share_code_with_meta(
+    design: &BoxArtDesign,
+    slot_urls: &BTreeMap<String, String>,
+    slot_meta_refs: &BTreeMap<String, String>,
 ) -> Result<ShareCodeExportResult> {
     let mut assets = BTreeMap::new();
     let mut local_only_slots = Vec::new();
@@ -633,9 +799,13 @@ pub fn encode_design_share_code(
         let remote_url = slot_urls
             .get(slot)
             .map(|u| u.trim().to_owned())
-            .filter(|u| u.starts_with("http://") || u.starts_with("https://"));
+            .filter(|u| is_http_url(u));
+        let meta_slot = slot_meta_refs
+            .get(slot)
+            .map(|s| s.trim().to_owned())
+            .filter(|s| matches!(s.as_str(), "cover" | "hero" | "logo" | "icon"));
 
-        if !has_local && remote_url.is_none() {
+        if !has_local && remote_url.is_none() && meta_slot.is_none() {
             continue;
         }
 
@@ -643,14 +813,15 @@ pub fn encode_design_share_code(
             .filter(|p| p.is_file())
             .and_then(|p| file_blake3_short(p));
 
-        if let Some(url) = remote_url {
+        if remote_url.is_some() || meta_slot.is_some() {
             remote_asset_count += 1;
             assets.insert(
                 slot.to_owned(),
                 ShareAssetRef {
-                    url: Some(url),
+                    url: remote_url,
                     blake3: hash,
                     embedded_name: None,
+                    meta_slot,
                 },
             );
         } else if has_local {
@@ -661,6 +832,7 @@ pub fn encode_design_share_code(
                     url: None,
                     blake3: hash,
                     embedded_name: None,
+                    meta_slot: None,
                 },
             );
         }
@@ -722,7 +894,20 @@ pub fn import_design_share_code(
     cache_root: &Path,
     target_game_key: Option<&str>,
 ) -> Result<ImportedDesignResult> {
+    import_design_share_code_with_metadata(code, cache_root, target_game_key, |_, _, _| None)
+}
+
+/// Imports a `CS1-...` share code with an optional metadata resolver fallback for `meta_slot` entries.
+pub fn import_design_share_code_with_metadata(
+    code: &str,
+    cache_root: &Path,
+    target_game_key: Option<&str>,
+    resolve_meta: impl FnOnce(&str, &str, StoreKind) -> Option<GameRichMetadata>,
+) -> Result<ImportedDesignResult> {
     let payload = decode_design_share_code_payload(code)?;
+    let original_game_key = payload.gk.clone();
+    let original_title = payload.title.clone();
+    let original_store = payload.store;
     let asset_refs = payload.assets.clone();
     let mut design = payload.into_design(target_game_key);
     let game_key = design.game_key.clone();
@@ -730,21 +915,47 @@ pub fn import_design_share_code(
     let mut downloaded_asset_count = 0usize;
     let mut missing_slots = Vec::new();
     let mut warnings = Vec::new();
+    let mut resolver_opt = Some(resolve_meta);
+    let mut cached_meta: Option<GameRichMetadata> = None;
 
     for (slot, asset_ref) in asset_refs {
+        let mut download_err: Option<String> = None;
         if let Some(url) = asset_ref.url {
             match cache_remote_media_asset(&game_key, &url, &slot, cache_root) {
                 Ok(local_path) => {
                     set_slot_path(&mut design, &slot, local_path);
                     downloaded_asset_count += 1;
+                    continue;
                 }
                 Err(err) => {
-                    missing_slots.push(slot.clone());
-                    warnings.push(format!("{slot}: {err}"));
+                    download_err = Some(format!("{slot}: {err}"));
                 }
             }
-        } else {
-            missing_slots.push(slot);
+        }
+
+        if let Some(ref ms) = asset_ref.meta_slot {
+            if cached_meta.is_none() {
+                if let Some(resolver) = resolver_opt.take() {
+                    cached_meta = resolver(&original_game_key, &original_title, original_store);
+                }
+            }
+            let fallback_path = cached_meta.as_ref().and_then(|meta| match ms.as_str() {
+                "cover" => meta.cover_path.clone(),
+                "hero" => meta.hero_path.clone(),
+                "logo" => meta.logo_path.clone(),
+                "icon" => meta.icon_path.clone(),
+                _ => None,
+            });
+            if let Some(p) = fallback_path.filter(|p| p.is_file()) {
+                set_slot_path(&mut design, &slot, p);
+                downloaded_asset_count += 1;
+                continue;
+            }
+        }
+
+        missing_slots.push(slot);
+        if let Some(err) = download_err {
+            warnings.push(err);
         }
     }
 
@@ -808,6 +1019,7 @@ pub fn export_design_csbox(
                     url: remote_url,
                     blake3: Some(short_hash),
                     embedded_name: Some(archive_name),
+                    meta_slot: None,
                 },
             );
         } else if let Some(url) = remote_url {
@@ -817,6 +1029,7 @@ pub fn export_design_csbox(
                     url: Some(url),
                     blake3: None,
                     embedded_name: None,
+                    meta_slot: None,
                 },
             );
         }
@@ -1174,5 +1387,198 @@ mod tests {
             fs::read(imported.design.back_bg_image_path.unwrap()).unwrap(),
             fs::read(&bg_file).unwrap()
         );
+    }
+
+    #[test]
+    fn records_and_looks_up_cached_artwork_source_url() {
+        use crate::metadata::{lookup_cached_artwork_url, record_cached_artwork_url};
+
+        let tmp = tempdir().unwrap();
+        let file = tmp.path().join("cover.jpg");
+        fs::write(&file, b"img").unwrap();
+        let url = "https://cdn.example.com/game/cover.jpg";
+
+        assert_eq!(lookup_cached_artwork_url(&file), None);
+        record_cached_artwork_url(&file, url);
+        assert_eq!(lookup_cached_artwork_url(&file).as_deref(), Some(url));
+    }
+
+    #[test]
+    fn resolves_already_cached_gallery_hash_and_primary_metadata_slots_for_share_code() {
+        use crate::model::{CoverAspect, MediaAssetOption};
+        use chrono::Utc;
+
+        let tmp = tempdir().unwrap();
+        let asset_dir = tmp.path().join("artwork_cache").join("steam_220");
+        fs::create_dir_all(&asset_dir).unwrap();
+
+        let cover_file = asset_dir.join("cover.jpg");
+        let hero_file = asset_dir.join("hero.jpg");
+        let logo_file = asset_dir.join("logo.png");
+        let bg_url = "https://cdn.example.com/steam/220/bg_raw.jpg";
+        let bg_hash12 = &blake3::hash(bg_url.as_bytes()).to_hex().to_string()[..12];
+        let bg_file = asset_dir.join(format!("back_bg_{bg_hash12}.jpg"));
+
+        for p in [&cover_file, &hero_file, &logo_file, &bg_file] {
+            fs::write(p, b"fake-image-bytes").unwrap();
+        }
+
+        let cover_url = "https://cdn.example.com/steam/220/library_600x900.jpg";
+        let hero_url = "https://cdn.example.com/steam/220/library_hero.jpg";
+        let logo_url = "https://cdn.example.com/steam/220/logo.png";
+
+        let meta = GameRichMetadata {
+            game_key: "steam:220".to_owned(),
+            title: "Half-Life 2".to_owned(),
+            description: None,
+            developer: None,
+            publisher: None,
+            franchise: None,
+            canonical_id: None,
+            release_year: None,
+            genres: Vec::new(),
+            cover_path: Some(cover_file.clone()),
+            cover_aspect: Some(CoverAspect::Portrait),
+            cover_width: Some(600),
+            cover_height: Some(900),
+            hero_path: Some(hero_file.clone()),
+            logo_path: Some(logo_file.clone()),
+            icon_path: None,
+            gallery_assets: vec![
+                MediaAssetOption {
+                    id: "c1".to_owned(),
+                    kind: MediaAssetKind::Cover,
+                    provider: "steam".to_owned(),
+                    label: "Cover".to_owned(),
+                    url: Some(cover_url.to_owned()),
+                    local_path: None,
+                    width: Some(600),
+                    height: Some(900),
+                },
+                MediaAssetOption {
+                    id: "h1".to_owned(),
+                    kind: MediaAssetKind::Hero,
+                    provider: "steam".to_owned(),
+                    label: "Hero".to_owned(),
+                    url: Some(hero_url.to_owned()),
+                    local_path: None,
+                    width: Some(1920),
+                    height: Some(620),
+                },
+                MediaAssetOption {
+                    id: "l1".to_owned(),
+                    kind: MediaAssetKind::Logo,
+                    provider: "steam".to_owned(),
+                    label: "Logo".to_owned(),
+                    url: Some(logo_url.to_owned()),
+                    local_path: None,
+                    width: Some(640),
+                    height: Some(360),
+                },
+                MediaAssetOption {
+                    id: "b1".to_owned(),
+                    kind: MediaAssetKind::Background,
+                    provider: "steam".to_owned(),
+                    label: "BG".to_owned(),
+                    url: Some(bg_url.to_owned()),
+                    local_path: None,
+                    width: Some(1920),
+                    height: Some(1080),
+                },
+            ],
+            source: "steam".to_owned(),
+            match_confidence: Some(1.0),
+            user_locked: false,
+            schema_version: 2,
+            updated_at: Utc::now(),
+        };
+
+        let mut d = sample_design();
+        d.cover_image_path = Some(cover_file);
+        d.hero_image_path = Some(hero_file);
+        d.logo_image_path = Some(logo_file);
+        d.back_bg_image_path = Some(bg_file);
+
+        let (urls, meta_slots) = resolve_slot_sources_from_metadata(&d, Some(&meta), &BTreeMap::new());
+        assert_eq!(urls.get("cover").map(String::as_str), Some(cover_url));
+        assert_eq!(urls.get("hero").map(String::as_str), Some(hero_url));
+        assert_eq!(urls.get("logo").map(String::as_str), Some(logo_url));
+        assert_eq!(urls.get("back_bg").map(String::as_str), Some(bg_url));
+        assert_eq!(meta_slots.get("cover").map(String::as_str), Some("cover"));
+        assert_eq!(meta_slots.get("hero").map(String::as_str), Some("hero"));
+        assert_eq!(meta_slots.get("logo").map(String::as_str), Some("logo"));
+
+        let exported = encode_design_share_code_with_meta(&d, &urls, &meta_slots).unwrap();
+        assert!(!exported.has_local_only_assets);
+        assert!(exported.local_only_slots.is_empty());
+        assert_eq!(exported.remote_asset_count, 4);
+    }
+
+    #[test]
+    fn import_share_code_restores_meta_slot_artwork_via_resolver() {
+        use chrono::Utc;
+
+        let tmp = tempdir().unwrap();
+        let src_cover = tmp.path().join("librarycache").join("220").join("library_600x900.jpg");
+        let src_hero = tmp.path().join("librarycache").join("220").join("library_hero.jpg");
+        fs::create_dir_all(src_cover.parent().unwrap()).unwrap();
+        fs::write(&src_cover, b"steam-cover").unwrap();
+        fs::write(&src_hero, b"steam-hero").unwrap();
+
+        let mut d = sample_design();
+        d.cover_image_path = Some(src_cover.clone());
+        d.hero_image_path = Some(src_hero.clone());
+
+        let (_urls, meta_slots) = resolve_slot_sources_from_metadata(&d, None, &BTreeMap::new());
+        assert_eq!(meta_slots.get("cover").map(String::as_str), Some("cover"));
+        assert_eq!(meta_slots.get("hero").map(String::as_str), Some("hero"));
+
+        let exported = encode_design_share_code_with_meta(&d, &BTreeMap::new(), &meta_slots).unwrap();
+        assert!(!exported.has_local_only_assets);
+        assert_eq!(exported.remote_asset_count, 2);
+
+        let receiver_cover = tmp.path().join("receiver").join("cover.jpg");
+        let receiver_hero = tmp.path().join("receiver").join("hero.jpg");
+        fs::create_dir_all(receiver_cover.parent().unwrap()).unwrap();
+        fs::write(&receiver_cover, b"receiver-cover").unwrap();
+        fs::write(&receiver_hero, b"receiver-hero").unwrap();
+
+        let imported = import_design_share_code_with_metadata(
+            &exported.code,
+            tmp.path(),
+            Some("steam:220"),
+            |_gk, _title, _store| {
+                Some(GameRichMetadata {
+                    game_key: "steam:220".to_owned(),
+                    title: "Half-Life 2".to_owned(),
+                    description: None,
+                    developer: None,
+                    publisher: None,
+                    franchise: None,
+                    canonical_id: None,
+                    release_year: None,
+                    genres: Vec::new(),
+                    cover_path: Some(receiver_cover.clone()),
+                    cover_aspect: None,
+                    cover_width: None,
+                    cover_height: None,
+                    hero_path: Some(receiver_hero.clone()),
+                    logo_path: None,
+                    icon_path: None,
+                    gallery_assets: Vec::new(),
+                    source: "test".to_owned(),
+                    match_confidence: Some(1.0),
+                    user_locked: false,
+                    schema_version: 2,
+                    updated_at: Utc::now(),
+                })
+            },
+        )
+        .unwrap();
+
+        assert!(imported.missing_slots.is_empty());
+        assert_eq!(imported.downloaded_asset_count, 2);
+        assert_eq!(imported.design.cover_image_path.as_ref(), Some(&receiver_cover));
+        assert_eq!(imported.design.hero_image_path.as_ref(), Some(&receiver_hero));
     }
 }

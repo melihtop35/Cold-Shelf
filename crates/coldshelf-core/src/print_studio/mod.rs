@@ -41,8 +41,10 @@ pub use scene::{
     SceneTextAlign,
 };
 pub use share::{
-    encode_design_share_code, export_design_csbox, import_design_csbox, import_design_share_code,
-    CsboxExportResult, ImportedDesignResult, ShareAssetRef, ShareCodeExportResult,
+    encode_design_share_code, encode_design_share_code_with_meta, export_design_csbox,
+    import_design_csbox, import_design_share_code, import_design_share_code_with_metadata,
+    resolve_slot_sources_from_metadata, CsboxExportResult, ImportedDesignResult, ShareAssetRef,
+    ShareCodeExportResult,
 };
 pub use stl::export_case_stl;
 pub use templates::{

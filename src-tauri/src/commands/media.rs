@@ -2,16 +2,16 @@ use crate::state::AppState;
 use chrono::Utc;
 use coldshelf_core::{
     build_box_art_scene, cache_remote_media_asset, decode_base64, default_physical_specs_catalog,
-    default_print_output_dir, encode_base64, encode_design_share_code, export_case_stl,
+    default_print_output_dir, encode_base64, encode_design_share_code_with_meta, export_case_stl,
     export_design_csbox, extract_palette_from_image, fetch_game_artwork, format_box_art_filename,
     format_stl_filename, generate_box_art_pdf, generate_case_pdf, generate_qr_matrix,
     harvest_game_media_gallery_for_kind, has_steamgriddb_api_key, import_design_csbox,
-    import_design_share_code, inspect_image_dimensions_path, metadata_game_key,
-    models_3d_output_dir, resolve_game_metadata, save_steamgriddb_api_key,
-    save_uploaded_media_asset, snapshots_output_dir, ArtworkBundle, BoxArtDesign,
-    BoxArtExportRequest, BoxArtExportResult, BoxArtPalette, BoxArtScene, ColdShelfCatalog,
-    CoverAspect, CsboxExportResult, GameRichMetadata, ImportedDesignResult, MediaAssetKind,
-    MediaAssetOption, MetadataResolveInput, PhysicalSpecsCatalog, PrintCaseRequest,
+    import_design_share_code_with_metadata, inspect_image_dimensions_path, metadata_game_key,
+    models_3d_output_dir, resolve_game_metadata, resolve_slot_sources_from_metadata,
+    save_steamgriddb_api_key, save_uploaded_media_asset, snapshots_output_dir, ArtworkBundle,
+    BoxArtDesign, BoxArtExportRequest, BoxArtExportResult, BoxArtPalette, BoxArtScene,
+    ColdShelfCatalog, CoverAspect, CsboxExportResult, GameRichMetadata, ImportedDesignResult,
+    MediaAssetKind, MediaAssetOption, MetadataResolveInput, PhysicalSpecsCatalog, PrintCaseRequest,
     PrintCaseResult, QrMatrixDto, SavedPrintDesign, SceneBuildOptions, ShareCodeExportResult,
     StlExportRequest, StlExportResult, StoreKind, StudioSnapshotResult,
 };
@@ -730,17 +730,19 @@ pub async fn open_external_url_cmd(url: String) -> Result<(), String> {
     .map_err(|e| e.to_string())?
 }
 
-fn enrich_slot_urls_from_catalog(
+fn resolve_share_slot_sources(
     catalog_path: &std::path::Path,
+    cache_dir: &std::path::Path,
     design: &BoxArtDesign,
-    mut slot_urls: BTreeMap<String, String>,
-) -> BTreeMap<String, String> {
-    let Ok(catalog) = ColdShelfCatalog::open(catalog_path) else {
-        return slot_urls;
-    };
-    let Ok(Some(meta)) = catalog.get_game_metadata(&design.game_key) else {
-        return slot_urls;
-    };
+    slot_urls: BTreeMap<String, String>,
+) -> (BTreeMap<String, String>, BTreeMap<String, String>) {
+    let catalog = ColdShelfCatalog::open(catalog_path).ok();
+    let meta = catalog
+        .as_ref()
+        .and_then(|c| c.get_game_metadata(&design.game_key).ok().flatten());
+
+    let (mut resolved_urls, mut resolved_meta_slots) =
+        resolve_slot_sources_from_metadata(design, meta.as_ref(), &slot_urls);
 
     let slots: [(&str, Option<&PathBuf>); 9] = [
         ("cover", design.cover_image_path.as_ref()),
@@ -754,25 +756,65 @@ fn enrich_slot_urls_from_catalog(
         ("screenshot_2", design.screenshot_paths.get(2)),
     ];
 
-    for (slot_name, maybe_path) in slots {
-        if slot_urls.contains_key(slot_name) {
-            continue;
-        }
-        let Some(path) = maybe_path else {
-            continue;
+    let needs_gallery_harvest = slots.iter().any(|(slot, maybe_path)| {
+        let Some(path) = maybe_path.filter(|p| !p.as_os_str().is_empty()) else {
+            return false;
         };
-        if let Some(url) = meta.gallery_assets.iter().find_map(|asset| {
-            let asset_url = asset.url.as_deref()?;
-            if asset.local_path.as_deref() == Some(path.as_path()) {
-                return Some(asset_url.to_owned());
+        let is_upload = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .is_some_and(|s| s.to_ascii_lowercase().starts_with("upload_"));
+        !is_upload && !resolved_urls.contains_key(*slot)
+    });
+
+    if needs_gallery_harvest {
+        let (store, app_id) = design
+            .game_key
+            .split_once(':')
+            .map(|(s, id)| (StoreKind::from_str_lossy(s), id.to_owned()))
+            .unwrap_or((design.store, design.game_key.clone()));
+        let input = MetadataResolveInput {
+            title: design.title.clone(),
+            store,
+            store_app_id: app_id,
+            install_path: None,
+        };
+        if let Ok(harvested) =
+            harvest_game_media_gallery_for_kind(&input, cache_dir, meta.as_ref(), None)
+        {
+            if !harvested.is_empty() {
+                let mut augmented = meta.clone().unwrap_or_else(|| GameRichMetadata {
+                    game_key: design.game_key.clone(),
+                    title: design.title.clone(),
+                    description: design.description.clone(),
+                    developer: design.developer.clone(),
+                    publisher: design.publisher.clone(),
+                    franchise: None,
+                    canonical_id: None,
+                    release_year: design.release_year.clone(),
+                    genres: design.genres.clone(),
+                    cover_path: design.cover_image_path.clone(),
+                    cover_aspect: None,
+                    cover_width: None,
+                    cover_height: None,
+                    hero_path: design.hero_image_path.clone(),
+                    logo_path: design.logo_image_path.clone(),
+                    icon_path: None,
+                    gallery_assets: Vec::new(),
+                    source: "share_harvest".to_owned(),
+                    match_confidence: None,
+                    user_locked: false,
+                    schema_version: coldshelf_core::CURRENT_METADATA_SCHEMA_VERSION,
+                    updated_at: Utc::now(),
+                });
+                augmented.gallery_assets = harvested;
+                (resolved_urls, resolved_meta_slots) =
+                    resolve_slot_sources_from_metadata(design, Some(&augmented), &resolved_urls);
             }
-            None
-        }) {
-            slot_urls.insert(slot_name.to_owned(), url);
         }
     }
 
-    slot_urls
+    (resolved_urls, resolved_meta_slots)
 }
 
 #[tauri::command]
@@ -782,10 +824,16 @@ pub async fn export_design_share_code_cmd(
     slot_urls: Option<BTreeMap<String, String>>,
 ) -> Result<ShareCodeExportResult, String> {
     let catalog_path = state.catalog_path.clone();
+    let cache_dir = state.cache_dir.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let resolved_urls =
-            enrich_slot_urls_from_catalog(&catalog_path, &design, slot_urls.unwrap_or_default());
-        encode_design_share_code(&design, &resolved_urls).map_err(|e| e.to_string())
+        let (resolved_urls, resolved_meta_slots) = resolve_share_slot_sources(
+            &catalog_path,
+            &cache_dir,
+            &design,
+            slot_urls.unwrap_or_default(),
+        );
+        encode_design_share_code_with_meta(&design, &resolved_urls, &resolved_meta_slots)
+            .map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -797,10 +845,56 @@ pub async fn import_design_share_code_cmd(
     code: String,
     target_game_key: Option<String>,
 ) -> Result<ImportedDesignResult, String> {
+    let catalog_path = state.catalog_path.clone();
     let cache_dir = state.cache_dir.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        import_design_share_code(&code, &cache_dir, target_game_key.as_deref())
-            .map_err(|e| e.to_string())
+        let target_clone = target_game_key.clone();
+        import_design_share_code_with_metadata(
+            &code,
+            &cache_dir,
+            target_game_key.as_deref(),
+            |orig_gk, orig_title, orig_store| {
+                let catalog = ColdShelfCatalog::open(&catalog_path).ok();
+                let existing = catalog.as_ref().and_then(|c| {
+                    c.get_game_metadata(orig_gk).ok().flatten().or_else(|| {
+                        target_clone
+                            .as_deref()
+                            .and_then(|tk| c.get_game_metadata(tk).ok().flatten())
+                    })
+                });
+                if let Some(ref m) = existing {
+                    let has_any_art = [
+                        m.cover_path.as_ref(),
+                        m.hero_path.as_ref(),
+                        m.logo_path.as_ref(),
+                        m.icon_path.as_ref(),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .any(|p| p.is_file());
+                    if has_any_art {
+                        return Some(m.clone());
+                    }
+                }
+                let app_id = orig_gk
+                    .split_once(':')
+                    .map(|(_, id)| id)
+                    .unwrap_or(orig_gk)
+                    .to_owned();
+                let input = MetadataResolveInput {
+                    title: orig_title.to_owned(),
+                    store: orig_store,
+                    store_app_id: app_id,
+                    install_path: None,
+                };
+                let resolved = resolve_game_metadata(&input, &cache_dir, existing.as_ref()).ok()?;
+                if let Some(ref cat) = catalog {
+                    let _ = cat.upsert_game_metadata(&resolved);
+                }
+                Some(resolved)
+            },
+        )
+        .map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -830,9 +924,14 @@ pub async fn export_design_csbox_cmd(
     };
 
     let catalog_path = state.catalog_path.clone();
+    let cache_dir = state.cache_dir.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        let resolved_urls =
-            enrich_slot_urls_from_catalog(&catalog_path, &design, slot_urls.unwrap_or_default());
+        let (resolved_urls, _) = resolve_share_slot_sources(
+            &catalog_path,
+            &cache_dir,
+            &design,
+            slot_urls.unwrap_or_default(),
+        );
         export_design_csbox(&design, &resolved_urls, &resolved_path).map_err(|e| e.to_string())
     })
     .await

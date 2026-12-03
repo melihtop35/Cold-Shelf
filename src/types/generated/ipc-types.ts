@@ -219,7 +219,7 @@ export type SavedPrintDesign = { designId: string, gameKey: string, gameTitle: s
 
 export type QrMatrixDto = { side: number, modules: Array<boolean>, };
 
-export type ShareAssetRef = { url: string | null, blake3: string | null, embeddedName: string | null, };
+export type ShareAssetRef = { url: string | null, blake3: string | null, embeddedName: string | null, metaSlot: string | null, };
 
 export type ShareCodeExportResult = { code: string, codeLength: number, hasLocalOnlyAssets: boolean, localOnlySlots: Array<string>, remoteAssetCount: number, };
 

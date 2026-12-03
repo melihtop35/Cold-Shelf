@@ -199,6 +199,7 @@ export function PrintStudioView({
       const key = `${game.store}:${game.storeAppId}`;
       const preferSaved = options?.preferSaved ?? true;
       const preserveHistory = options?.preserveHistory ?? false;
+      const gameChanged = selectedGameKeyRef.current !== key;
       selectedGameKeyRef.current = key;
       harvestedGameRef.current = "";
       setSelectedGame(game);
@@ -207,6 +208,9 @@ export function PrintStudioView({
       setHydrating(false);
       setError(null);
       setStatusMessage(null);
+      if (gameChanged) {
+        setSlotSourceUrls({});
+      }
       if (!preserveHistory) {
         setHistoryPast([]);
         setHistoryFuture([]);
@@ -647,6 +651,7 @@ export function PrintStudioView({
         setSelectedGame(matchedGame);
         setGalleryAssets(matchedGame.metadata?.galleryAssets ?? []);
       }
+      setSlotSourceUrls({});
 
       if (pushHistory) {
         setHistoryPast((past) => [...past.slice(-(MAX_HISTORY - 1)), designRef.current]);
