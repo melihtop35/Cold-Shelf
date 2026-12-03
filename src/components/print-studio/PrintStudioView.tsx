@@ -1,4 +1,4 @@
-import { ArrowLeft, Box, CheckCircle2, ExternalLink, FolderOpen, Layers, Printer, Save, Sparkles } from "lucide-react";
+import { ArrowLeft, Box, CheckCircle2, ExternalLink, FilePlus2, FolderOpen, Layers, Plus, Printer, Save, Share2, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MiniProgressBar } from "../MiniProgressBar";
@@ -22,6 +22,7 @@ import {
   type BoxArtDesign,
   type BoxArtExportResult,
   type GameRichMetadata,
+  type ImportedDesignResult,
   type MediaAssetKind,
   type MediaAssetOption,
   type PaletteMode,
@@ -36,11 +37,14 @@ import { BoxArtSvgCanvas } from "./BoxArtSvgCanvas";
 import { CustomizationInspector, type InspectorTab } from "./CustomizationInspector";
 import { GamePickerSidebar } from "./GamePickerSidebar";
 import { SavedDesignsGallery } from "./SavedDesignsGallery";
+import { ShareDesignModal } from "./ShareDesignModal";
 import { galleryKindForSlot } from "./inspector/ArtworkFramingControls";
 import {
   buildAutoDesign,
+  extractDesignStylePatch,
   normalizeBoxArtDesign,
   patchSlotImagePath,
+  pickBestBackTextureCandidate,
   presetPaletteForMode,
   type ImageSlotId,
 } from "./templates";
@@ -100,6 +104,8 @@ export function PrintStudioView({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lastExport, setLastExport] = useState<BoxArtExportResult | null>(null);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [slotSourceUrls, setSlotSourceUrls] = useState<Record<string, string>>({});
 
   const designRef = useRef(design);
   designRef.current = design;
@@ -188,10 +194,11 @@ export function PrintStudioView({
     async (
       game: UnifiedGameEntry,
       keepTemplate = true,
-      options?: { preferredDesignId?: string | null; preferSaved?: boolean },
+      options?: { preferredDesignId?: string | null; preferSaved?: boolean; preserveHistory?: boolean },
     ) => {
       const key = `${game.store}:${game.storeAppId}`;
       const preferSaved = options?.preferSaved ?? true;
+      const preserveHistory = options?.preserveHistory ?? false;
       selectedGameKeyRef.current = key;
       harvestedGameRef.current = "";
       setSelectedGame(game);
@@ -200,8 +207,10 @@ export function PrintStudioView({
       setHydrating(false);
       setError(null);
       setStatusMessage(null);
-      setHistoryPast([]);
-      setHistoryFuture([]);
+      if (!preserveHistory) {
+        setHistoryPast([]);
+        setHistoryFuture([]);
+      }
 
       let enrichedMeta = game.metadata ?? null;
       const missingCoreInfo =
@@ -259,6 +268,8 @@ export function PrintStudioView({
                 embeddedHeroImage: Boolean(parsed.heroImagePath),
                 embeddedLogoImage: Boolean(parsed.logoImagePath),
               });
+            } else {
+              setLastExport(null);
             }
             return;
           } catch {
@@ -280,6 +291,68 @@ export function PrintStudioView({
       if (selectedGameKeyRef.current !== key) return;
       const freshDesign = buildAutoDesign(hydratedGame, catalogNumber, nextTemplate, autoPal);
       freshDesign.paletteMode = enrichedMeta?.coverPath ? "auto_artwork" : "tactile_obsidian";
+
+      if (!freshDesign.backBgImagePath) {
+        const bgOptions = {
+          existingCoverPath: freshDesign.coverImagePath,
+          existingHeroPath: freshDesign.heroImagePath,
+        };
+        let bgCandidate = pickBestBackTextureCandidate(
+          enrichedMeta?.galleryAssets ?? [],
+          nextTemplate,
+          bgOptions,
+        );
+
+        if (!bgCandidate) {
+          try {
+            const harvestedBg = await fetchGameMediaGallery(
+              hydratedGame.title,
+              hydratedGame.store,
+              hydratedGame.storeAppId,
+              hydratedGame.installPath,
+              "background",
+            );
+            if (selectedGameKeyRef.current !== key) return;
+            if (harvestedBg.length > 0) {
+              setGalleryAssets((prev) => {
+                const seen = new Set(prev.map((item) => item.url ?? item.localPath ?? item.id));
+                const additions = harvestedBg.filter(
+                  (item) => !seen.has(item.url ?? item.localPath ?? item.id),
+                );
+                return additions.length > 0 ? [...prev, ...additions] : prev;
+              });
+              bgCandidate = pickBestBackTextureCandidate(harvestedBg, nextTemplate, bgOptions);
+            }
+          } catch {
+            // background texture is optional
+          }
+        }
+
+        if (bgCandidate) {
+          let bgLocalPath = bgCandidate.localPath ?? null;
+          if (!bgLocalPath && bgCandidate.url) {
+            try {
+              const cached = await cacheRemoteMediaAsset(key, bgCandidate.url, "back_bg");
+              bgLocalPath = cached.localPath;
+            } catch {
+              // ignore download failures for optional background texture
+            }
+          }
+          if (selectedGameKeyRef.current !== key) return;
+          if (bgLocalPath) {
+            freshDesign.backBgImagePath = bgLocalPath;
+            if (bgCandidate.url) {
+              setSlotSourceUrls((prev) => ({ ...prev, back_bg: bgCandidate.url! }));
+            }
+          }
+        }
+      }
+
+      if (preserveHistory) {
+        setHistoryPast((past) => [...past.slice(-(MAX_HISTORY - 1)), designRef.current]);
+        setHistoryFuture([]);
+      }
+      setLastExport(null);
       setDesign(freshDesign);
     },
     [catalogNumber, onGameMetadataResolved, refreshSavedDesigns],
@@ -453,6 +526,9 @@ export function PrintStudioView({
         }
         if (localPath) {
           applyDesignChange(patchSlotImagePath(designRef.current, targetSlot, localPath));
+          if (asset.url) {
+            setSlotSourceUrls((prev) => ({ ...prev, [targetSlot]: asset.url! }));
+          }
           setStatusMessage(
             t("views.print.status.slotUpdated", { slot: t(`views.print.slots.${targetSlot}`) }),
           );
@@ -470,6 +546,7 @@ export function PrintStudioView({
       try {
         const cached = await cacheRemoteMediaAsset(design.gameKey, url, targetSlot);
         applyDesignChange(patchSlotImagePath(designRef.current, targetSlot, cached.localPath));
+        setSlotSourceUrls((prev) => ({ ...prev, [targetSlot]: url }));
         setStatusMessage(
           t("views.print.status.slotUpdated", { slot: t(`views.print.slots.${targetSlot}`) }),
         );
@@ -489,6 +566,11 @@ export function PrintStudioView({
           const dataUrl = typeof reader.result === "string" ? reader.result : "";
           const saved = await saveUploadedMediaAsset(design.gameKey, file.name, dataUrl);
           applyDesignChange(patchSlotImagePath(designRef.current, slot, saved.localPath));
+          setSlotSourceUrls((prev) => {
+            const next = { ...prev };
+            delete next[slot];
+            return next;
+          });
           setStatusMessage(
             t("views.print.status.slotUpdated", { slot: t(`views.print.slots.${slot}`) }),
           );
@@ -537,6 +619,111 @@ export function PrintStudioView({
       setBusy(false);
     }
   }
+
+  async function handleSaveAsNewDesign() {
+    setBusy(true);
+    setError(null);
+    try {
+      const saved = await savePrintDesign({ ...design, designId: null }, null);
+      setDesign((prev) => ({ ...prev, designId: saved.designId }));
+      setLastExport(null);
+      setStatusMessage(t("views.print.designSavedAsNewOk"));
+      await refreshSavedDesigns();
+      onDesignsChanged?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const loadSavedDesignIntoStudio = useCallback(
+    (saved: SavedPrintDesign, parsed: BoxArtDesign, pushHistory = false) => {
+      const normalized = normalizeBoxArtDesign({ ...parsed, designId: saved.designId });
+      const matchedGame = games.find((g) => `${g.store}:${g.storeAppId}` === saved.gameKey);
+      if (matchedGame && selectedGameKeyRef.current !== saved.gameKey) {
+        selectedGameKeyRef.current = saved.gameKey;
+        harvestedGameRef.current = "";
+        setSelectedGame(matchedGame);
+        setGalleryAssets(matchedGame.metadata?.galleryAssets ?? []);
+      }
+
+      if (pushHistory) {
+        setHistoryPast((past) => [...past.slice(-(MAX_HISTORY - 1)), designRef.current]);
+        setHistoryFuture([]);
+      } else {
+        setHistoryPast([]);
+        setHistoryFuture([]);
+      }
+
+      setDesign(normalized);
+      if (saved.pdfPath) {
+        setLastExport({
+          designId: saved.designId,
+          outputPdfPath: saved.pdfPath,
+          template: normalized.template,
+          pageWidthMm: 297,
+          pageHeightMm: 210,
+          bytesWritten: 0,
+          embeddedCoverImage: Boolean(normalized.coverImagePath),
+          embeddedHeroImage: Boolean(normalized.heroImagePath),
+          embeddedLogoImage: Boolean(normalized.logoImagePath),
+        });
+      } else {
+        setLastExport(null);
+      }
+      return normalized;
+    },
+    [games],
+  );
+
+  const handleStartNewDesignForGame = useCallback(() => {
+    setError(null);
+    if (selectedGame) {
+      void hydrateForGame(selectedGame, true, {
+        preferSaved: false,
+        preserveHistory: true,
+      }).then(() => {
+        setStatusMessage(t("views.print.status.newDesignStarted"));
+      });
+    } else {
+      setHistoryPast((past) => [...past.slice(-(MAX_HISTORY - 1)), designRef.current]);
+      setHistoryFuture([]);
+      setLastExport(null);
+      setDesign(buildAutoDesign(null, catalogNumber, designRef.current.template));
+      setStatusMessage(t("views.print.status.newDesignStarted"));
+    }
+  }, [selectedGame, hydrateForGame, catalogNumber, t]);
+
+  const handleApplySavedDesign = useCallback(
+    async (saved: SavedPrintDesign, parsed: BoxArtDesign | null) => {
+      if (!parsed) return;
+      setError(null);
+      const normalized = normalizeBoxArtDesign({ ...parsed, designId: saved.designId });
+      if (saved.gameKey === designRef.current.gameKey) {
+        loadSavedDesignIntoStudio(saved, normalized, true);
+        try {
+          await savePrintDesign(normalized, saved.pdfPath ?? null);
+          await refreshSavedDesigns();
+          onDesignsChanged?.();
+        } catch {
+          // keep loaded even if catalog touch fails
+        }
+        setStatusMessage(
+          t("views.print.status.designApplied", { title: normalized.title }),
+        );
+      } else {
+        applyDesignChange(extractDesignStylePatch(normalized), true);
+        setStatusMessage(
+          t("views.print.status.styleApplied", {
+            source: normalized.title || saved.gameTitle,
+            target: designRef.current.title,
+          }),
+        );
+      }
+    },
+    [loadSavedDesignIntoStudio, refreshSavedDesigns, onDesignsChanged, applyDesignChange, t],
+  );
 
   async function handleSaveAndApplyToShelf() {
     setBusy(true);
@@ -628,6 +815,42 @@ export function PrintStudioView({
     }
   }
 
+  const selectedGameKey = selectedGame
+    ? `${selectedGame.store}:${selectedGame.storeAppId}`
+    : design.gameKey;
+  const gameSavedDesigns = useMemo(
+    () => savedDesigns.filter((d) => d.gameKey === selectedGameKey),
+    [savedDesigns, selectedGameKey],
+  );
+
+  const handleImportedSharedDesign = useCallback(
+    (result: ImportedDesignResult) => {
+      setError(null);
+      setHistoryPast((past) => [...past.slice(-(MAX_HISTORY - 1)), designRef.current]);
+      setHistoryFuture([]);
+      setLastExport(null);
+      setDesign(normalizeBoxArtDesign({ ...result.design, designId: null }));
+      const totalAssets = result.embeddedAssetCount + result.downloadedAssetCount;
+      if (result.missingSlots.length > 0) {
+        setStatusMessage(
+          t("views.print.share.importedWithMissing", {
+            title: result.design.title,
+            assets: totalAssets,
+            missing: result.missingSlots.map((s) => t(`views.print.slots.${s}`)).join(", "),
+          }),
+        );
+      } else {
+        setStatusMessage(
+          t("views.print.share.importedOk", {
+            title: result.design.title,
+            assets: totalAssets,
+          }),
+        );
+      }
+    },
+    [t],
+  );
+
   return (
     <div className="space-y-4">
       {onReturnToShelf && (
@@ -683,43 +906,22 @@ export function PrintStudioView({
           childrenSavedSlot={
             <SavedDesignsGallery
               designs={savedDesigns}
+              activeDesignId={design.designId}
+              selectedGameKey={selectedGameKey}
               onOpenPdf={(p) => void handleOpenPath(p)}
               onRevealFolder={(p) => void handleRevealFolder(p)}
               onEditDesign={(saved, parsed) => {
                 if (parsed) {
-                  setDesign(normalizeBoxArtDesign({ ...parsed, designId: saved.designId }));
-                  setHistoryPast([]);
-                  setHistoryFuture([]);
-                  if (saved.pdfPath) {
-                    setLastExport({
-                      designId: saved.designId,
-                      outputPdfPath: saved.pdfPath,
-                      template: parsed.template,
-                      pageWidthMm: 297,
-                      pageHeightMm: 210,
-                      bytesWritten: 0,
-                      embeddedCoverImage: Boolean(parsed.coverImagePath),
-                      embeddedHeroImage: Boolean(parsed.heroImagePath),
-                      embeddedLogoImage: Boolean(parsed.logoImagePath),
-                    });
-                  }
+                  loadSavedDesignIntoStudio(saved, parsed, false);
                 }
               }}
-              onDuplicateDesign={(_saved, parsed) => {
-                if (parsed) {
-                  setDesign(
-                    normalizeBoxArtDesign({
-                      ...parsed,
-                      designId: null,
-                      title: t("views.print.copyTitleFormat", { title: parsed.title }),
-                    }),
-                  );
-                  setHistoryPast([]);
-                  setHistoryFuture([]);
-                }
-              }}
+              onApplyDesign={(saved, parsed) => void handleApplySavedDesign(saved, parsed)}
               onDeleteDesign={(id) =>
                 void deletePrintDesign(id).then(() => {
+                  if (id === designRef.current.designId) {
+                    setDesign((prev) => ({ ...prev, designId: null }));
+                    setLastExport(null);
+                  }
                   void refreshSavedDesigns();
                   onDesignsChanged?.();
                 })
@@ -728,33 +930,106 @@ export function PrintStudioView({
           }
         />
 
-        <BoxArtSvgCanvas
-          design={design}
-          activeSlot={activeSlot}
-          onSelectSlot={setActiveSlot}
-          coverUrl={coverUrl}
-          heroUrl={heroUrl}
-          logoUrl={logoUrl}
-          backBgUrl={slotUrls.back_bg ?? null}
-          spineUrl={slotUrls.spine ?? null}
-          discUrl={slotUrls.disc ?? null}
-          screenshotUrls={screenshotUrls}
-          isLandscapeCover={isLandscapeCover}
-          qrMatrix={qrMatrix}
-          canUndo={historyPast.length > 0}
-          canRedo={historyFuture.length > 0}
-          onUndo={handleUndo}
-          onRedo={handleRedo}
-          onChangeDesign={applyDesignChange}
-          onOpenGalleryForSlot={(slot) => {
-            setActiveSlot(slot);
-            setInspectorTab("gallery");
-          }}
-          onUploadImageToSlot={handleUploadImageToSlot}
-          outputDir={outputDir}
-          onOpenPath={(p) => void handleOpenPath(p)}
-          onRevealFolder={(p) => void handleRevealFolder(p)}
-        />
+        <div className="min-w-0 space-y-2.5">
+          {(selectedGame || gameSavedDesigns.length > 0) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-white/[0.08] bg-[#111318] px-3 py-2 text-xs">
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                  {t("views.print.variantsBar.label", { count: gameSavedDesigns.length })}
+                </span>
+                {gameSavedDesigns.map((variant) => {
+                  let parsedVariant: BoxArtDesign | null = null;
+                  try {
+                    parsedVariant = JSON.parse(variant.designJson) as BoxArtDesign;
+                  } catch {
+                    parsedVariant = null;
+                  }
+                  const isActive = variant.designId === design.designId;
+                  const chipLabel =
+                    parsedVariant?.subtitle ||
+                    parsedVariant?.title ||
+                    t(`views.shelf.templateShort.${variant.templateKind}`, {
+                      defaultValue: variant.templateKind,
+                    });
+                  return (
+                    <button
+                      key={variant.designId}
+                      type="button"
+                      onClick={() => {
+                        if (parsedVariant) {
+                          loadSavedDesignIntoStudio(variant, parsedVariant, true);
+                        }
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-sm border px-2 py-1 text-[11px] font-medium transition-colors ${
+                        isActive
+                          ? "border-amber-400 bg-amber-500/20 text-amber-200"
+                          : "border-white/10 bg-[#090A0D] text-zinc-300 hover:border-white/25 hover:text-white"
+                      }`}
+                    >
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: parsedVariant?.palette?.accent ?? "#F59E0B" }}
+                      />
+                      <span className="max-w-[140px] truncate">{chipLabel}</span>
+                    </button>
+                  );
+                })}
+                {design.designId === null && (
+                  <span className="rounded-sm border border-dashed border-amber-400/50 bg-amber-500/10 px-2 py-1 font-mono text-[10px] text-amber-200">
+                    {t("views.print.variantsBar.unsavedDraft")}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShareModalOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-sm border border-white/15 bg-[#090A0D] px-2.5 py-1 text-[11px] font-semibold text-zinc-200 hover:border-amber-400 hover:text-amber-300"
+                >
+                  <Share2 className="h-3 w-3" aria-hidden="true" />
+                  {t("views.print.actions.shareOrImport")}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleStartNewDesignForGame}
+                  className="inline-flex items-center gap-1 rounded-sm border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-300 hover:bg-amber-500 hover:text-zinc-950"
+                >
+                  <Plus className="h-3 w-3" aria-hidden="true" />
+                  {t("views.print.actions.newDesignForGame")}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <BoxArtSvgCanvas
+            design={design}
+            activeSlot={activeSlot}
+            onSelectSlot={setActiveSlot}
+            coverUrl={coverUrl}
+            heroUrl={heroUrl}
+            logoUrl={logoUrl}
+            backBgUrl={slotUrls.back_bg ?? null}
+            spineUrl={slotUrls.spine ?? null}
+            discUrl={slotUrls.disc ?? null}
+            screenshotUrls={screenshotUrls}
+            isLandscapeCover={isLandscapeCover}
+            qrMatrix={qrMatrix}
+            canUndo={historyPast.length > 0}
+            canRedo={historyFuture.length > 0}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            onChangeDesign={applyDesignChange}
+            onOpenGalleryForSlot={(slot) => {
+              setActiveSlot(slot);
+              setInspectorTab("gallery");
+            }}
+            onUploadImageToSlot={handleUploadImageToSlot}
+            outputDir={outputDir}
+            onOpenPath={(p) => void handleOpenPath(p)}
+            onRevealFolder={(p) => void handleRevealFolder(p)}
+          />
+        </div>
 
         <CustomizationInspector
           key={selectedGame ? `${selectedGame.store}:${selectedGame.storeAppId}` : "none"}
@@ -775,7 +1050,10 @@ export function PrintStudioView({
           onSelectPaletteMode={(mode, acc) => void handleSelectPaletteMode(mode, acc)}
           onAutoDesignReset={() => {
             if (selectedGame) {
-              void hydrateForGame(selectedGame, true, { preferSaved: false });
+              void hydrateForGame(selectedGame, true, {
+                preferSaved: false,
+                preserveHistory: true,
+              });
             } else {
               setDesign(buildAutoDesign(null, catalogNumber, design.template));
             }
@@ -807,6 +1085,18 @@ export function PrintStudioView({
             <Save className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
             {t("views.print.actions.saveDraft")}
           </button>
+
+          {design.designId && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleSaveAsNewDesign()}
+              className="inline-flex items-center gap-1.5 rounded-sm border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500 hover:text-zinc-950 disabled:opacity-50"
+            >
+              <FilePlus2 className="h-3.5 w-3.5" aria-hidden="true" />
+              {t("views.print.actions.saveAsNew")}
+            </button>
+          )}
 
           <button
             type="submit"
@@ -943,6 +1233,15 @@ export function PrintStudioView({
           <span>{statusMessage}</span>
         </div>
       )}
+
+      <ShareDesignModal
+        open={shareModalOpen}
+        onClose={() => setShareModalOpen(false)}
+        design={design}
+        slotSourceUrls={slotSourceUrls}
+        selectedGameKey={selectedGameKey}
+        onImportedDesign={handleImportedSharedDesign}
+      />
     </div>
   );
 }

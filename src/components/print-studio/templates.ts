@@ -5,6 +5,7 @@ import {
   type BoxArtPalette,
   type BoxArtTemplate,
   type ImageSlotTransform,
+  type MediaAssetOption,
   type PaletteMode,
   type TemplateGeometry,
   type UnifiedGameEntry,
@@ -421,6 +422,113 @@ export function patchSlotImagePath(
   }
 }
 
+export function extractDesignStylePatch(source: BoxArtDesign): Partial<BoxArtDesign> {
+  return {
+    template: source.template,
+    paletteMode: source.paletteMode,
+    palette: { ...source.palette },
+    frontStyle: source.frontStyle,
+    frontOverlayStyle: source.frontOverlayStyle,
+    frontOverlayOpacity: source.frontOverlayOpacity,
+    finishStyle: source.finishStyle,
+    casePlasticColor: source.casePlasticColor,
+    borderFrame: source.borderFrame,
+    backPattern: source.backPattern,
+    fontFamily: source.fontFamily,
+    spineAlignment: source.spineAlignment,
+    spineTitleBold: source.spineTitleBold,
+    mediaHolder: source.mediaHolder,
+    usbCradle: { ...source.usbCradle },
+    microSdBackupSlot: source.microSdBackupSlot,
+    cardstockThicknessMm: source.cardstockThicknessMm,
+    showCatalogNumber: source.showCatalogNumber,
+    showStoreBadge: source.showStoreBadge,
+    showHeroStrip: source.showHeroStrip,
+    showDescription: source.showDescription,
+    showSpecsTable: source.showSpecsTable,
+    showQrCode: source.showQrCode,
+    showLogo: source.showLogo,
+    showScreenshots: source.showScreenshots,
+    showBleedAndCropMarks: source.showBleedAndCropMarks,
+    showFoldGuides: source.showFoldGuides,
+    showCalibrationRuler: source.showCalibrationRuler,
+  };
+}
+
+export function pickBestBackTextureCandidate(
+  assets: MediaAssetOption[],
+  template: BoxArtTemplate,
+  options?: {
+    existingCoverPath?: string | null;
+    existingHeroPath?: string | null;
+  },
+): MediaAssetOption | null {
+  const geom = getTemplateGeometry(template);
+  const targetRatio = geom.backWidthMm / geom.trimHeightMm;
+
+  const eligible = assets.filter((asset) => {
+    if (!asset.localPath && !asset.url) return false;
+    if (asset.kind !== "background" && asset.kind !== "hero") return false;
+    if (asset.width && asset.height) {
+      if (asset.width < 400 || asset.height < 250 || asset.width * asset.height < 180_000) {
+        return false;
+      }
+      const ratio = asset.width / asset.height;
+      if (ratio > 3.2 || ratio < 0.45) return false;
+    }
+    const metaText = `${asset.id} ${asset.label} ${asset.url ?? ""}`;
+    if (asset.kind !== "background" && /\b(capsule|icon|logo)\b/i.test(metaText)) {
+      return false;
+    }
+    return true;
+  });
+
+  const scoreCandidate = (asset: MediaAssetOption, baseScore: number): number => {
+    const ratio = asset.width && asset.height ? asset.width / asset.height : null;
+    const fit = ratio ? Math.min(ratio / targetRatio, targetRatio / ratio) : 0.65;
+    const pixels = asset.width && asset.height ? asset.width * asset.height : 0;
+    return (
+      baseScore +
+      40 * fit +
+      Math.min(30, pixels / 100_000) +
+      (asset.localPath ? 5 : 0)
+    );
+  };
+
+  const backgroundCandidates = eligible
+    .filter((asset) => asset.kind === "background")
+    .map((asset) => {
+      const rawBonus = /\b(bgraw|key art|raw)\b/i.test(`${asset.id} ${asset.label}`) ? 80 : 0;
+      return { asset, score: scoreCandidate(asset, 1000 + rawBonus) };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  if (backgroundCandidates.length > 0) {
+    return backgroundCandidates[0].asset;
+  }
+
+  const heroFallbackCandidates = eligible
+    .filter((asset) => {
+      if (asset.kind !== "hero") return false;
+      if (asset.localPath) {
+        if (options?.existingCoverPath && asset.localPath === options.existingCoverPath) {
+          return false;
+        }
+        if (options?.existingHeroPath && asset.localPath === options.existingHeroPath) {
+          return false;
+        }
+      }
+      if (asset.width && asset.height && asset.width / asset.height > 2.6) {
+        return false;
+      }
+      return true;
+    })
+    .map((asset) => ({ asset, score: scoreCandidate(asset, 400) }))
+    .sort((a, b) => b.score - a.score);
+
+  return heroFallbackCandidates[0]?.asset ?? null;
+}
+
 export function buildAutoDesign(
   game: UnifiedGameEntry | null,
   catalogNumber: string,
@@ -433,9 +541,17 @@ export function buildAutoDesign(
   const resolvedCatalog = firstShelf?.shelfId?.trim() || catalogNumber || "#001";
 
   const localGalleryScreenshots = (meta?.galleryAssets ?? [])
-    .filter((a) => (a.kind === "screenshot" || a.kind === "background") && Boolean(a.localPath))
+    .filter((a) => a.kind === "screenshot" && Boolean(a.localPath))
     .map((a) => a.localPath as string)
     .slice(0, 3);
+
+  const autoCoverPath = meta?.coverPath ?? null;
+  const autoHeroPath = meta?.heroPath ?? meta?.coverPath ?? null;
+  const localBgAssets = (meta?.galleryAssets ?? []).filter((a) => Boolean(a.localPath));
+  const autoBackBg = pickBestBackTextureCandidate(localBgAssets, template, {
+    existingCoverPath: autoCoverPath,
+    existingHeroPath: autoHeroPath,
+  });
 
   return {
     schemaVersion: 2,
@@ -445,8 +561,8 @@ export function buildAutoDesign(
     paletteMode: palette ? "auto_artwork" : "tactile_obsidian",
     palette: palette ?? presetPaletteForMode("tactile_obsidian"),
     frontStyle: "full_bleed",
-    coverImagePath: meta?.coverPath ?? null,
-    heroImagePath: meta?.heroPath ?? meta?.coverPath ?? null,
+    coverImagePath: autoCoverPath,
+    heroImagePath: autoHeroPath,
     logoImagePath: meta?.logoPath ?? null,
     coverZoom: 1.0,
     coverOffsetX: 0,
@@ -488,7 +604,7 @@ export function buildAutoDesign(
     heroTransform: { ...DEFAULT_IMAGE_TRANSFORM },
     logoTransform: { ...DEFAULT_IMAGE_TRANSFORM, fitMode: "contain" },
     showLogo: true,
-    backBgImagePath: null,
+    backBgImagePath: autoBackBg?.localPath ?? null,
     backBgTransform: { ...DEFAULT_IMAGE_TRANSFORM },
     screenshotPaths: localGalleryScreenshots,
     screenshotTransforms: localGalleryScreenshots.map(() => ({ ...DEFAULT_IMAGE_TRANSFORM })),

@@ -36,6 +36,14 @@ export function GamePickerSidebar({
     );
   }, [games, search]);
 
+  const savedCountByGameKey = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const d of savedDesigns) {
+      counts[d.gameKey] = (counts[d.gameKey] ?? 0) + 1;
+    }
+    return counts;
+  }, [savedDesigns]);
+
   return (
     <aside className="flex flex-col rounded-md border border-white/[0.08] bg-[#111318] lg:max-h-[780px]">
       <div className="grid grid-cols-2 border-b border-white/[0.08] p-1.5">
@@ -86,6 +94,7 @@ export function GamePickerSidebar({
             {filteredGames.map((g) => {
               const key = `${g.store}:${g.storeAppId}`;
               const active = key === selectedGameKey;
+              const designCount = savedCountByGameKey[key] ?? 0;
               return (
                 <button
                   key={`${key}:${g.installPath ?? "cloud"}`}
@@ -104,7 +113,16 @@ export function GamePickerSidebar({
                       {g.metadata?.releaseYear && <span>· {g.metadata.releaseYear}</span>}
                     </div>
                   </div>
-                  <span className="shrink-0">
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    {designCount > 0 && (
+                      <span
+                        title={t("views.print.gameSavedDesignsCount", { count: designCount })}
+                        className="inline-flex items-center gap-0.5 rounded-xs border border-amber-500/40 bg-amber-500/15 px-1 py-0.5 font-mono text-[9px] font-bold text-amber-300"
+                      >
+                        <Layers className="h-2.5 w-2.5" aria-hidden="true" />
+                        {designCount}
+                      </span>
+                    )}
                     {g.status.archivedOnShelf ? (
                       <Disc3 className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
                     ) : g.status.installed ? (
@@ -119,7 +137,7 @@ export function GamePickerSidebar({
           </div>
         </div>
       ) : (
-        <div className="flex-1 overflow-y-auto overscroll-contain p-2">{childrenSavedSlot}</div>
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{childrenSavedSlot}</div>
       )}
     </aside>
   );

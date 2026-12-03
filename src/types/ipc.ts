@@ -16,12 +16,14 @@ import type {
   CachedMediaAssetDto,
   CatalogStats,
   ClearMetadataCacheResult,
+  CsboxExportResult,
   DeleteShelfArchiveResult,
   ExtraFileEntry,
   ExtraPreviewDto,
   GameEntry,
   GameRichMetadata,
   GroupedGameEntry,
+  ImportedDesignResult,
   JobStartedDto,
   LinkedAccountInfo,
   ManualGameSpec,
@@ -38,6 +40,7 @@ import type {
   RestoreTargetSuggestion,
   SavedPrintDesign,
   SceneBuildOptions,
+  ShareCodeExportResult,
   ShelfHealthReport,
   ShelfRepairReport,
   StagedExtraItemDto,
@@ -803,6 +806,59 @@ export async function deleteArchiveFromStorage(
       archiveId: archiveId ?? null,
     },
     (m) => m.deleteArchiveFromStorage(archivePath, archiveId),
+  );
+}
+
+export async function exportDesignShareCode(
+  design: BoxArtDesign,
+  slotUrls?: Record<string, string>,
+): Promise<ShareCodeExportResult> {
+  return invokeOrDevMock(
+    "export_design_share_code_cmd",
+    { design, slotUrls: slotUrls ?? null },
+    () => ({
+      code: "CS1-MOCK",
+      codeLength: 8,
+      hasLocalOnlyAssets: false,
+      localOnlySlots: [],
+      remoteAssetCount: 0,
+    }),
+  );
+}
+
+export async function importDesignShareCode(
+  code: string,
+  targetGameKey?: string | null,
+): Promise<ImportedDesignResult> {
+  return invokeOrDevMock(
+    "import_design_share_code_cmd",
+    { code, targetGameKey: targetGameKey ?? null },
+    () => {
+      throw new Error("Share code import requires Tauri backend");
+    },
+  );
+}
+
+export async function exportDesignCsbox(
+  design: BoxArtDesign,
+  slotUrls?: Record<string, string>,
+  outputPath?: string | null,
+): Promise<CsboxExportResult | null> {
+  return invokeOrDevMock(
+    "export_design_csbox_cmd",
+    { design, slotUrls: slotUrls ?? null, outputPath: outputPath ?? null },
+    () => null,
+  );
+}
+
+export async function importDesignCsbox(
+  packagePath?: string | null,
+  targetGameKey?: string | null,
+): Promise<ImportedDesignResult | null> {
+  return invokeOrDevMock(
+    "import_design_csbox_cmd",
+    { packagePath: packagePath ?? null, targetGameKey: targetGameKey ?? null },
+    () => null,
   );
 }
 

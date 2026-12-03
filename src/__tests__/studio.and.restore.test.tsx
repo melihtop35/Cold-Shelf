@@ -28,9 +28,10 @@ import { MediaView } from "../components/MediaView";
 import { RestoreWizard } from "../components/RestoreWizard";
 import { ShelfView } from "../components/ShelfView";
 import { PrintStudioView } from "../components/print-studio/PrintStudioView";
+import { SavedDesignsGallery } from "../components/print-studio/SavedDesignsGallery";
 import { MediaGalleryControls } from "../components/print-studio/inspector/ArtworkFramingControls";
-import { buildAutoDesign } from "../components/print-studio/templates";
-import type { BoxArtTemplate, StorageDeviceDto, UnifiedGameEntry } from "../types/ipc";
+import { buildAutoDesign, pickBestBackTextureCandidate } from "../components/print-studio/templates";
+import type { BoxArtDesign, BoxArtTemplate, SavedPrintDesign, StorageDeviceDto, UnifiedGameEntry } from "../types/ipc";
 
 const SAMPLE_GAMES: UnifiedGameEntry[] = [
   {
@@ -697,5 +698,380 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
     });
 
     expect(await screen.findByText(/Physical Shelf is Empty/i)).toBeTruthy();
+  });
+
+  it("pickBestBackTextureCandidate prefers quality backgrounds, rejects icons/covers/small images, and only falls back to distinct non-banner hero", () => {
+    const picked = pickBestBackTextureCandidate(
+      [
+        { id: "cover-1", kind: "cover", provider: "steam", label: "Cover", url: "https://ex/cover.jpg", width: 600, height: 900 },
+        { id: "tiny-bg", kind: "background", provider: "steam", label: "Tiny", url: "https://ex/tiny.jpg", width: 200, height: 150 },
+        { id: "hero-1", kind: "hero", provider: "steam", label: "Hero", url: "https://ex/hero.jpg", width: 1920, height: 1080 },
+        { id: "bg-1", kind: "background", provider: "steam", label: "Steam Key Art Background", url: "https://ex/bg.jpg", width: 1920, height: 1080 },
+      ],
+      "bluray_case",
+    );
+    expect(picked?.id).toBe("bg-1");
+
+    const heroFallback = pickBestBackTextureCandidate(
+      [
+        { id: "hero-dup", kind: "hero", provider: "steam", label: "Used Hero", localPath: "C:\\art\\hero.jpg", width: 1200, height: 900 },
+        { id: "hero-banner", kind: "hero", provider: "steam", label: "Ultra Wide Banner", url: "https://ex/banner.jpg", width: 1920, height: 620 },
+        { id: "hero-alt", kind: "hero", provider: "steamgriddb", label: "Alt Hero", url: "https://ex/alt-hero.jpg", width: 1200, height: 900 },
+      ],
+      "bluray_case",
+      { existingHeroPath: "C:\\art\\hero.jpg" },
+    );
+    expect(heroFallback?.id).toBe("hero-alt");
+
+    const none = pickBestBackTextureCandidate(
+      [
+        { id: "logo-1", kind: "logo", provider: "steam", label: "Logo", url: "https://ex/logo.png", width: 800, height: 400 },
+        { id: "shot-1", kind: "screenshot", provider: "steam", label: "Shot", url: "https://ex/shot.jpg", width: 1920, height: 1080 },
+      ],
+      "bluray_case",
+    );
+    expect(none).toBeNull();
+  });
+
+  it("supports multiple saved designs per game, Apply action (no Duplicate), and auto-design background texture caching", async () => {
+    const savedStore: SavedPrintDesign[] = [
+      {
+        designId: "d-other",
+        gameKey: "gog:999",
+        gameTitle: "Portal 2",
+        templateKind: "dvd_case",
+        designJson: JSON.stringify({
+          ...buildAutoDesign(null, "#099", "dvd_case"),
+          designId: "d-other",
+          gameKey: "gog:999",
+          title: "Portal 2",
+          subtitle: "Collector Steel",
+          finishStyle: "metallic",
+          backPattern: "scanlines",
+          palette: {
+            surface: "#181B22",
+            surfaceAlt: "#232834",
+            accent: "#38BDF8",
+            textPrimary: "#F8FAFC",
+            textMuted: "#94A3B8",
+            badgeBg: "#38BDF8",
+            badgeText: "#0F172A",
+          },
+        }),
+        pdfPath: null,
+        previewThumbPath: null,
+        createdAt: "2026-12-01T10:00:00Z",
+        updatedAt: "2026-12-01T10:00:00Z",
+      },
+    ];
+
+    const gameWithBg: UnifiedGameEntry = {
+      ...SAMPLE_GAMES[0],
+      metadata: {
+        ...SAMPLE_GAMES[0].metadata!,
+        galleryAssets: [
+          ...SAMPLE_GAMES[0].metadata!.galleryAssets,
+          {
+            id: "steam-220-bgraw",
+            kind: "background",
+            provider: "steam",
+            label: "Steam Key Art Background",
+            url: "https://cdn.example/hl2-bgraw.jpg",
+            localPath: null,
+            width: 1920,
+            height: 1080,
+          },
+        ],
+      },
+    };
+
+    mockInvoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      switch (cmd) {
+        case "list_saved_print_designs_cmd":
+          return [...savedStore].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        case "default_print_output_dir_cmd":
+        case "get_print_output_dir_cmd":
+          return "C:\\ColdShelf\\PrintOut";
+        case "next_catalog_number_cmd":
+          return "#002";
+        case "resolve_single_game_metadata_cmd":
+          return gameWithBg.metadata;
+        case "generate_qr_matrix_cmd":
+          return { size: 5, darkCount: 12, modules: Array(25).fill(false) };
+        case "cache_remote_media_asset_cmd":
+          return {
+            localPath: `C:\\ColdShelf\\cache\\${String(args?.slotHint ?? "asset")}.png`,
+            dataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+          };
+        case "read_cached_artwork_data_url_cmd":
+          return "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+        case "save_print_design_cmd": {
+          const incoming = args?.design as BoxArtDesign;
+          const id = incoming.designId ?? `d-hl2-${savedStore.length}`;
+          const next: SavedPrintDesign = {
+            designId: id,
+            gameKey: incoming.gameKey,
+            gameTitle: incoming.title,
+            templateKind: incoming.template,
+            designJson: JSON.stringify({ ...incoming, designId: id }),
+            pdfPath: (args?.pdfPath as string | null) ?? null,
+            previewThumbPath: incoming.coverImagePath ?? null,
+            createdAt: "2026-12-03T12:00:00Z",
+            updatedAt: new Date(Date.UTC(2026, 11, 3, 12, 0, savedStore.length)).toISOString(),
+          };
+          const existingIdx = savedStore.findIndex((s) => s.designId === id);
+          if (existingIdx >= 0) savedStore[existingIdx] = next;
+          else savedStore.unshift(next);
+          return next;
+        }
+        default:
+          return null;
+      }
+    });
+
+    render(<PrintStudioView games={[gameWithBg]} initialGame={gameWithBg} />);
+
+    // Auto-design caches the background texture for back_bg
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "cache_remote_media_asset_cmd",
+        expect.objectContaining({
+          gameKey: "steam:220",
+          url: "https://cdn.example/hl2-bgraw.jpg",
+          slotHint: "back_bg",
+        }),
+      );
+    });
+
+    // Save first design for Half-Life 2
+    fireEvent.click(screen.getByRole("button", { name: /^Save Design$/i }));
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "save_print_design_cmd",
+        expect.objectContaining({
+          design: expect.objectContaining({
+            gameKey: "steam:220",
+            backBgImagePath: "C:\\ColdShelf\\cache\\back_bg.png",
+          }),
+        }),
+      );
+    });
+
+    // Save as New Design creates a second variant for the same game (designId: null, pdfPath: null)
+    const saveAsNewBtn = await screen.findByRole("button", { name: /Save as New Design/i });
+    fireEvent.click(saveAsNewBtn);
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "save_print_design_cmd",
+        expect.objectContaining({
+          design: expect.objectContaining({ designId: null, gameKey: "steam:220" }),
+          pdfPath: null,
+        }),
+      );
+    });
+    expect(await screen.findByText(/Game Designs \(2\)/i)).toBeTruthy();
+
+    // Open Saved Designs tab: verify "Duplicate" is gone and "Apply" is present
+    fireEvent.click(screen.getByRole("button", { name: /Saved Designs \(3\)/i }));
+    expect(screen.queryByRole("button", { name: /Duplicate/i })).toBeNull();
+    const applyBtns = screen.getAllByRole("button", { name: /^Apply$/i });
+    expect(applyBtns.length).toBe(3);
+
+    // Apply Portal 2's style (another game's design) onto Half-Life 2 without overwriting Half-Life 2's title
+    const portalApplyBtn = applyBtns[applyBtns.length - 1];
+    fireEvent.click(portalApplyBtn);
+    expect(await screen.findByText(/Applied "Portal 2" style to "Half-Life 2"/i)).toBeTruthy();
+
+    // Apply the first Half-Life 2 variant directly (same game -> activates without "(Copy)")
+    const hl2ApplyBtn = screen.getAllByRole("button", { name: /^Apply$/i })[0];
+    fireEvent.click(hl2ApplyBtn);
+    expect(await screen.findByText(/Applied "Half-Life 2" as the active design/i)).toBeTruthy();
+    expect(screen.queryByText(/\(Copy\)/i)).toBeNull();
+
+    // Start a fresh design variant for the same game
+    fireEvent.click(screen.getByRole("button", { name: /^New Design$/i }));
+    expect(await screen.findByText("New Draft")).toBeTruthy();
+  });
+
+  it("SavedDesignsGallery filters by search, template, current game, PDF presence, and switches display modes", () => {
+    const makeSaved = (
+      designId: string,
+      gameKey: string,
+      title: string,
+      template: BoxArtTemplate,
+      updatedAt: string,
+      pdfPath: string | null,
+    ): SavedPrintDesign => ({
+      designId,
+      gameKey,
+      gameTitle: title,
+      templateKind: template,
+      designJson: JSON.stringify({
+        ...buildAutoDesign(null, `#${designId}`, template),
+        designId,
+        gameKey,
+        title,
+      }),
+      pdfPath,
+      previewThumbPath: null,
+      createdAt: updatedAt,
+      updatedAt,
+    });
+
+    const designs = [
+      makeSaved("001", "steam:220", "Half-Life 2", "bluray_case", "2026-12-03T12:00:00Z", "C:\\out\\hl2.pdf"),
+      makeSaved("002", "steam:220", "Half-Life 2 Alt", "dvd_case", "2026-12-02T12:00:00Z", null),
+      makeSaved("003", "gog:620", "Portal 2", "cd_jewel", "2026-12-01T12:00:00Z", null),
+    ];
+
+    const onApplyDesign = vi.fn();
+    render(
+      <SavedDesignsGallery
+        designs={designs}
+        activeDesignId="001"
+        selectedGameKey="steam:220"
+        onOpenPdf={vi.fn()}
+        onRevealFolder={vi.fn()}
+        onEditDesign={vi.fn()}
+        onApplyDesign={onApplyDesign}
+        onDeleteDesign={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("3 / 3")).toBeTruthy();
+
+    // Filter to This Game
+    fireEvent.click(screen.getByRole("button", { name: "This Game" }));
+    expect(screen.getByText("2 / 3")).toBeTruthy();
+    expect(screen.queryByText("Portal 2")).toBeNull();
+
+    // Filter to Has PDF
+    fireEvent.click(screen.getByRole("button", { name: "Has PDF" }));
+    expect(screen.getByText("1 / 3")).toBeTruthy();
+
+    // Reset filters
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(screen.getByText("3 / 3")).toBeTruthy();
+
+    // Template filter
+    fireEvent.change(screen.getByLabelText("All Templates"), { target: { value: "cd_jewel" } });
+    expect(screen.getByText("1 / 3")).toBeTruthy();
+    expect(screen.getByText("Portal 2")).toBeTruthy();
+
+    // Search + Reset
+    fireEvent.change(screen.getByLabelText("All Templates"), { target: { value: "all" } });
+    fireEvent.change(screen.getByPlaceholderText("Search saved designs..."), { target: { value: "Alt" } });
+    expect(screen.getByText("1 / 3")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+
+    // Switch to Compact view & By Game grouped view
+    fireEvent.click(screen.getByRole("button", { name: "Compact" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply Half-Life 2" }));
+    expect(onApplyDesign).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "By Game" }));
+    expect(screen.getByText("2")).toBeTruthy();
+  });
+
+  it("PrintStudioView supports hybrid community sharing (CS1-... short code + .csbox package export/import)", async () => {
+    const importedDesign: BoxArtDesign = {
+      ...buildAutoDesign(SAMPLE_GAMES[0], "#088", "dvd_case"),
+      title: "Community Collector HL2",
+      finishStyle: "holographic",
+      backPattern: "dots",
+    };
+
+    mockInvoke.mockImplementation(async (cmd: string) => {
+      switch (cmd) {
+        case "list_saved_print_designs_cmd":
+          return [];
+        case "default_print_output_dir_cmd":
+        case "get_print_output_dir_cmd":
+          return "C:\\ColdShelf\\PrintOut";
+        case "next_catalog_number_cmd":
+          return "#003";
+        case "resolve_single_game_metadata_cmd":
+          return SAMPLE_GAMES[0].metadata;
+        case "generate_qr_matrix_cmd":
+          return { size: 5, darkCount: 12, modules: Array(25).fill(false) };
+        case "fetch_game_media_gallery_cmd":
+          return [];
+        case "export_design_share_code_cmd":
+          return {
+            code: "CS1-TESTCODE123",
+            codeLength: 15,
+            hasLocalOnlyAssets: true,
+            localOnlySlots: ["cover"],
+            remoteAssetCount: 1,
+          };
+        case "export_design_csbox_cmd":
+          return {
+            outputPath: "C:\\ColdShelf\\PrintOut\\hl2.csbox",
+            bytesWritten: 2048,
+            embeddedAssetCount: 2,
+          };
+        case "import_design_share_code_cmd":
+          return {
+            design: importedDesign,
+            embeddedAssetCount: 0,
+            downloadedAssetCount: 2,
+            missingSlots: [],
+            warnings: [],
+          };
+        case "import_design_csbox_cmd":
+          return {
+            design: { ...importedDesign, title: "HL2 From Csbox" },
+            embeddedAssetCount: 3,
+            downloadedAssetCount: 0,
+            missingSlots: [],
+            warnings: [],
+          };
+        default:
+          return null;
+      }
+    });
+
+    render(<PrintStudioView games={SAMPLE_GAMES} initialGame={SAMPLE_GAMES[0]} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /Share \/ Import/i }));
+    expect(await screen.findByRole("dialog", { name: /Community Share & Import/i })).toBeTruthy();
+
+    // Generate CS1-... short code & see local-only warning
+    fireEvent.click(screen.getByRole("button", { name: /Generate Code/i }));
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("export_design_share_code_cmd", expect.anything());
+    });
+    expect((screen.getByLabelText(/Compact Share Code/i) as HTMLTextAreaElement).value).toBe("CS1-TESTCODE123");
+    expect(screen.getByText(/Custom local images were found/i)).toBeTruthy();
+
+    // Export .csbox package
+    fireEvent.click(screen.getByRole("button", { name: /Export \.csbox/i }));
+    expect(await screen.findByText(/Saved \.csbox package \(2 embedded images\)/i)).toBeTruthy();
+
+    // Switch to Import tab & import CS1-... code
+    fireEvent.click(screen.getByRole("button", { name: /^Import$/i }));
+    fireEvent.change(screen.getByPlaceholderText("CS1-..."), { target: { value: "CS1-TESTCODE123" } });
+    fireEvent.click(screen.getByRole("button", { name: /Import Code/i }));
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("import_design_share_code_cmd", {
+        code: "CS1-TESTCODE123",
+        targetGameKey: "steam:220",
+      });
+    });
+    expect(await screen.findByText(/Imported "Community Collector HL2" \(2 artwork assets loaded\)/i)).toBeTruthy();
+
+    // Re-open modal and import .csbox package
+    fireEvent.click(screen.getByRole("button", { name: /Share \/ Import/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Import$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Choose \.csbox File/i }));
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("import_design_csbox_cmd", {
+        packagePath: null,
+        targetGameKey: "steam:220",
+      });
+    });
+    expect(await screen.findByText(/Imported "HL2 From Csbox" \(3 artwork assets loaded\)/i)).toBeTruthy();
   });
 });

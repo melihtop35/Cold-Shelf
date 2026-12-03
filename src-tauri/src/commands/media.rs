@@ -2,17 +2,21 @@ use crate::state::AppState;
 use chrono::Utc;
 use coldshelf_core::{
     build_box_art_scene, cache_remote_media_asset, decode_base64, default_physical_specs_catalog,
-    default_print_output_dir, encode_base64, export_case_stl, extract_palette_from_image,
-    fetch_game_artwork, format_box_art_filename, format_stl_filename, generate_box_art_pdf,
-    generate_case_pdf, generate_qr_matrix, harvest_game_media_gallery_for_kind, has_steamgriddb_api_key,
-    inspect_image_dimensions_path, metadata_game_key, models_3d_output_dir, resolve_game_metadata,
-    save_steamgriddb_api_key, save_uploaded_media_asset, snapshots_output_dir, ArtworkBundle,
-    BoxArtDesign, BoxArtExportRequest, BoxArtExportResult, BoxArtPalette, BoxArtScene,
-    ColdShelfCatalog, CoverAspect, GameRichMetadata, MediaAssetKind, MediaAssetOption, MetadataResolveInput,
-    PhysicalSpecsCatalog, PrintCaseRequest, PrintCaseResult, QrMatrixDto, SavedPrintDesign,
-    SceneBuildOptions, StlExportRequest, StlExportResult, StoreKind, StudioSnapshotResult,
+    default_print_output_dir, encode_base64, encode_design_share_code, export_case_stl,
+    export_design_csbox, extract_palette_from_image, fetch_game_artwork, format_box_art_filename,
+    format_stl_filename, generate_box_art_pdf, generate_case_pdf, generate_qr_matrix,
+    harvest_game_media_gallery_for_kind, has_steamgriddb_api_key, import_design_csbox,
+    import_design_share_code, inspect_image_dimensions_path, metadata_game_key,
+    models_3d_output_dir, resolve_game_metadata, save_steamgriddb_api_key,
+    save_uploaded_media_asset, snapshots_output_dir, ArtworkBundle, BoxArtDesign,
+    BoxArtExportRequest, BoxArtExportResult, BoxArtPalette, BoxArtScene, ColdShelfCatalog,
+    CoverAspect, CsboxExportResult, GameRichMetadata, ImportedDesignResult, MediaAssetKind,
+    MediaAssetOption, MetadataResolveInput, PhysicalSpecsCatalog, PrintCaseRequest,
+    PrintCaseResult, QrMatrixDto, SavedPrintDesign, SceneBuildOptions, ShareCodeExportResult,
+    StlExportRequest, StlExportResult, StoreKind, StudioSnapshotResult,
 };
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use tauri::State;
 use uuid::Uuid;
@@ -724,4 +728,146 @@ pub async fn open_external_url_cmd(url: String) -> Result<(), String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+fn enrich_slot_urls_from_catalog(
+    catalog_path: &std::path::Path,
+    design: &BoxArtDesign,
+    mut slot_urls: BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let Ok(catalog) = ColdShelfCatalog::open(catalog_path) else {
+        return slot_urls;
+    };
+    let Ok(Some(meta)) = catalog.get_game_metadata(&design.game_key) else {
+        return slot_urls;
+    };
+
+    let slots: [(&str, Option<&PathBuf>); 9] = [
+        ("cover", design.cover_image_path.as_ref()),
+        ("logo", design.logo_image_path.as_ref()),
+        ("hero", design.hero_image_path.as_ref()),
+        ("back_bg", design.back_bg_image_path.as_ref()),
+        ("spine", design.spine_image_path.as_ref()),
+        ("disc", design.disc_image_path.as_ref()),
+        ("screenshot_0", design.screenshot_paths.first()),
+        ("screenshot_1", design.screenshot_paths.get(1)),
+        ("screenshot_2", design.screenshot_paths.get(2)),
+    ];
+
+    for (slot_name, maybe_path) in slots {
+        if slot_urls.contains_key(slot_name) {
+            continue;
+        }
+        let Some(path) = maybe_path else {
+            continue;
+        };
+        if let Some(url) = meta.gallery_assets.iter().find_map(|asset| {
+            let asset_url = asset.url.as_deref()?;
+            if asset.local_path.as_deref() == Some(path.as_path()) {
+                return Some(asset_url.to_owned());
+            }
+            None
+        }) {
+            slot_urls.insert(slot_name.to_owned(), url);
+        }
+    }
+
+    slot_urls
+}
+
+#[tauri::command]
+pub async fn export_design_share_code_cmd(
+    state: State<'_, AppState>,
+    design: BoxArtDesign,
+    slot_urls: Option<BTreeMap<String, String>>,
+) -> Result<ShareCodeExportResult, String> {
+    let catalog_path = state.catalog_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let resolved_urls =
+            enrich_slot_urls_from_catalog(&catalog_path, &design, slot_urls.unwrap_or_default());
+        encode_design_share_code(&design, &resolved_urls).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn import_design_share_code_cmd(
+    state: State<'_, AppState>,
+    code: String,
+    target_game_key: Option<String>,
+) -> Result<ImportedDesignResult, String> {
+    let cache_dir = state.cache_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        import_design_share_code(&code, &cache_dir, target_game_key.as_deref())
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn export_design_csbox_cmd(
+    state: State<'_, AppState>,
+    design: BoxArtDesign,
+    slot_urls: Option<BTreeMap<String, String>>,
+    output_path: Option<PathBuf>,
+) -> Result<Option<CsboxExportResult>, String> {
+    let resolved_path = match output_path.filter(|p| !p.as_os_str().is_empty()) {
+        Some(p) => p,
+        None => {
+            let stem = sanitize_snapshot_stem(&design.title);
+            let Some(file) = rfd::AsyncFileDialog::new()
+                .set_file_name(format!("{stem}.csbox"))
+                .add_filter("ColdShelf Box Package", &["csbox"])
+                .save_file()
+                .await
+            else {
+                return Ok(None);
+            };
+            file.path().to_path_buf()
+        }
+    };
+
+    let catalog_path = state.catalog_path.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let resolved_urls =
+            enrich_slot_urls_from_catalog(&catalog_path, &design, slot_urls.unwrap_or_default());
+        export_design_csbox(&design, &resolved_urls, &resolved_path).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    Ok(Some(result))
+}
+
+#[tauri::command]
+pub async fn import_design_csbox_cmd(
+    state: State<'_, AppState>,
+    package_path: Option<PathBuf>,
+    target_game_key: Option<String>,
+) -> Result<Option<ImportedDesignResult>, String> {
+    let resolved_path = match package_path.filter(|p| !p.as_os_str().is_empty()) {
+        Some(p) => p,
+        None => {
+            let Some(file) = rfd::AsyncFileDialog::new()
+                .add_filter("ColdShelf Box Package", &["csbox"])
+                .pick_file()
+                .await
+            else {
+                return Ok(None);
+            };
+            file.path().to_path_buf()
+        }
+    };
+
+    let cache_dir = state.cache_dir.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        import_design_csbox(&resolved_path, &cache_dir, target_game_key.as_deref())
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    Ok(Some(result))
 }

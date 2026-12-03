@@ -7,6 +7,7 @@ pub mod pdf;
 pub mod physical_specs;
 pub mod qr;
 pub mod scene;
+pub mod share;
 pub mod stl;
 pub mod templates;
 
@@ -38,6 +39,10 @@ pub use scene::{
     build_box_art_scene, BoxArtScene, SceneBuildOptions, SceneFontRole, SceneImageSlot,
     SceneInteractiveSlot, ScenePanelKind, ScenePanelRegion, ScenePrimitive, SceneRect,
     SceneTextAlign,
+};
+pub use share::{
+    encode_design_share_code, export_design_csbox, import_design_csbox, import_design_share_code,
+    CsboxExportResult, ImportedDesignResult, ShareAssetRef, ShareCodeExportResult,
 };
 pub use stl::export_case_stl;
 pub use templates::{
