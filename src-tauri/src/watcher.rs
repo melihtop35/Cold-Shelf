@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
 #[derive(Debug, Clone, Serialize)]
@@ -124,6 +124,40 @@ pub fn collect_storage_devices() -> Vec<ClassifiedStorageVolume> {
     list_classified_storage_volumes()
 }
 
+/// Lightweight OS-level mount signature so background mode can spot USB
+/// plug/unplug events within ~2 seconds without performing any disk I/O.
+pub(crate) fn fast_mount_signature() -> Option<u64> {
+    #[cfg(target_os = "windows")]
+    {
+        let mask = unsafe { windows_sys::Win32::Storage::FileSystem::GetLogicalDrives() };
+        Some(mask as u64)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let bytes = std::fs::read("/proc/mounts").ok()?;
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in bytes {
+            hash ^= b as u64;
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+        Some(hash)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        None
+    }
+}
+
+fn detected_archive_label(dev: &ClassifiedStorageVolume) -> Option<String> {
+    if let Some(m) = &dev.manifest {
+        return Some(m.game_title.clone());
+    }
+    if let Some(v) = &dev.vault {
+        return Some(format!("{} ({} games)", v.vault_label, v.game_count));
+    }
+    None
+}
+
 /// Spawns an adaptive background polling watcher that emits `coldshelf://media-mounted`,
 /// `coldshelf://media-removed`, and `coldshelf://shelf-reconciled` when removable media or archives change.
 pub fn spawn_media_watcher(
@@ -138,20 +172,34 @@ pub fn spawn_media_watcher(
         }
         let mut consecutive_idle: u32 = 0;
         let mut seen_seq: u64 = 0;
+        let mut last_sig = fast_mount_signature();
+        let mut last_full_scan = Instant::now();
 
         loop {
-            let sleep_for = next_poll_interval(control.is_visible(), consecutive_idle);
+            let currently_visible = control.is_visible();
+            let sleep_for = if currently_visible {
+                next_poll_interval(true, consecutive_idle)
+            } else {
+                Duration::from_secs(2)
+            };
             let (visible, woken) = control.wait_timeout_or_wake(sleep_for, &mut seen_seq);
             if woken {
                 consecutive_idle = 0;
             }
-            if !visible {
-                // Skip polling while hidden if another spurious wake occurred; when the 30s timer elapses cleanly, still run a single low-cost volume check.
-                if woken {
-                    continue;
-                }
+            let current_sig = fast_mount_signature();
+            let mount_sig_changed = current_sig.is_some() && current_sig != last_sig;
+            if mount_sig_changed {
+                last_sig = current_sig;
+            }
+            if !visible
+                && !mount_sig_changed
+                && (woken
+                    || last_full_scan.elapsed() < next_poll_interval(false, consecutive_idle))
+            {
+                continue;
             }
 
+            last_full_scan = Instant::now();
             let mut current_list = collect_storage_devices();
             let mut current_map = BTreeMap::new();
             for dev in &current_list {
@@ -178,6 +226,7 @@ pub fn spawn_media_watcher(
                 }
             }
 
+            let mut detected_titles: Vec<String> = Vec::new();
             for (mount, dev) in &current_map {
                 let changed = match known.get(mount) {
                     None => true,
@@ -185,6 +234,28 @@ pub fn spawn_media_watcher(
                 };
                 if changed {
                     let _ = app.emit("coldshelf://media-mounted", dev);
+                    if let Some(title) = detected_archive_label(dev) {
+                        detected_titles.push(title);
+                    }
+                }
+            }
+
+            if !detected_titles.is_empty() {
+                if let Some(tray) = app.tray_by_id(crate::TRAY_ID) {
+                    let _ = tray.set_tooltip(Some(format!(
+                        "ColdShelf — Detected: {}",
+                        detected_titles.join(", ")
+                    )));
+                }
+                if !control.is_visible() {
+                    crate::show_main_window(&app);
+                }
+            } else if current_map
+                .values()
+                .all(|dev| dev.manifest.is_none() && dev.vault.is_none())
+            {
+                if let Some(tray) = app.tray_by_id(crate::TRAY_ID) {
+                    let _ = tray.set_tooltip(Some("ColdShelf — Ready in background"));
                 }
             }
 
@@ -235,5 +306,11 @@ mod tests {
         let (vis2, woken2) = control.wait_timeout_or_wake(Duration::from_millis(5), &mut seen);
         assert!(vis2);
         assert!(woken2);
+    }
+
+    #[test]
+    fn fast_mount_signature_returns_value_on_supported_os() {
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        assert!(fast_mount_signature().is_some());
     }
 }

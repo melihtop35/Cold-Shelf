@@ -656,7 +656,9 @@ export function MediaView({
                     </p>
                   </div>
 
-                  {dev.manifest && (
+                  {dev.manifest && (() => {
+                    const archiveTargetPath = dev.manifest.archivePath ?? dev.mountPath;
+                    return (
                     <div className="rounded-sm border border-amber-500/35 bg-amber-500/10 p-3">
                       <div className="flex items-center justify-between gap-2">
                         <p className="text-sm font-semibold text-amber-200">
@@ -672,14 +674,14 @@ export function MediaView({
                       <div className="mt-3 flex flex-wrap gap-2">
                         <button
                           type="button"
-                          onClick={() => handleVerify(dev.mountPath)}
+                          onClick={() => handleVerify(archiveTargetPath)}
                           className="rounded-sm border border-white/15 bg-[#090A0D] px-3 py-1.5 text-xs text-zinc-200"
                         >
                           {t("views.media.verifyButton")}
                         </button>
                         <button
                           type="button"
-                          onClick={() => onRestorePath(dev.mountPath)}
+                          onClick={() => onRestorePath(archiveTargetPath)}
                           className="rounded-sm bg-amber-500 px-3 py-1.5 text-xs font-bold text-zinc-950"
                         >
                           {t("views.media.restoreAction")}
@@ -690,7 +692,7 @@ export function MediaView({
                           onClick={() =>
                             dev.manifest &&
                             setPendingDelete({
-                              path: dev.mountPath,
+                              path: archiveTargetPath,
                               archiveId: dev.manifest.archiveId,
                               title: dev.manifest.gameTitle,
                             })
@@ -712,7 +714,8 @@ export function MediaView({
                         )}
                       </div>
                     </div>
-                  )}
+                    );
+                  })()}
 
                   {dev.vault && (
                     <div className="space-y-2 rounded-sm border border-amber-500/35 bg-amber-500/10 p-3">

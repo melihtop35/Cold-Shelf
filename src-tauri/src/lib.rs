@@ -5,7 +5,25 @@ pub mod state;
 pub mod watcher;
 
 use state::AppState;
-use tauri::Manager;
+use std::sync::atomic::Ordering;
+use tauri::{
+    menu::{MenuBuilder, MenuItemBuilder},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    Manager,
+};
+
+pub const TRAY_ID: &str = "coldshelf-tray";
+
+pub(crate) fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+    let app_state = app.state::<AppState>();
+    app_state.watcher_control.set_visible(true);
+    app_state.watcher_control.wake();
+}
 
 #[cfg(target_os = "linux")]
 use std::{path::Path, process::Command};
@@ -140,13 +158,75 @@ pub fn run() {
             let app_state = app.state::<AppState>();
             let catalog_path = app_state.catalog_path.clone();
             let watcher_control = std::sync::Arc::clone(&app_state.watcher_control);
+            if let Ok(open_item) =
+                MenuItemBuilder::with_id("tray-open", "Open ColdShelf").build(app)
+            {
+                if let Ok(quit_item) =
+                    MenuItemBuilder::with_id("tray-quit", "Quit ColdShelf").build(app)
+                {
+                    if let Ok(menu) = MenuBuilder::new(app)
+                        .item(&open_item)
+                        .separator()
+                        .item(&quit_item)
+                        .build()
+                    {
+                        let mut tray_builder = TrayIconBuilder::with_id(TRAY_ID)
+                            .menu(&menu)
+                            .tooltip("ColdShelf — Ready in background")
+                            .show_menu_on_left_click(false)
+                            .on_menu_event(|app, event| match event.id().as_ref() {
+                                "tray-open" => show_main_window(app),
+                                "tray-quit" => {
+                                    app.state::<AppState>()
+                                        .quitting
+                                        .store(true, Ordering::SeqCst);
+                                    app.exit(0);
+                                }
+                                _ => {}
+                            })
+                            .on_tray_icon_event(|tray, event| {
+                                if let TrayIconEvent::Click {
+                                    button: MouseButton::Left,
+                                    button_state: MouseButtonState::Up,
+                                    ..
+                                } = event
+                                {
+                                    show_main_window(tray.app_handle());
+                                }
+                            });
+                        if let Some(icon) = app.default_window_icon().cloned() {
+                            tray_builder = tray_builder.icon(icon);
+                        }
+                        if let Err(err) = tray_builder.build(app) {
+                            diagnostics::append_log("WARN", "tray", &err.to_string());
+                        }
+                    }
+                }
+            }
             if let Some(main_window) = app.get_webview_window("main") {
                 let focus_control = std::sync::Arc::clone(&watcher_control);
-                main_window.on_window_event(move |event| {
-                    if let tauri::WindowEvent::Focused(true) = event {
+                let app_handle = app.handle().clone();
+                let window_handle = main_window.clone();
+                main_window.on_window_event(move |event| match event {
+                    tauri::WindowEvent::Focused(true) => {
                         focus_control.set_visible(true);
                         focus_control.wake();
                     }
+                    tauri::WindowEvent::CloseRequested { api, .. } => {
+                        let st = app_handle.state::<AppState>();
+                        let quitting = st.quitting.load(Ordering::SeqCst);
+                        let run_in_background = st
+                            .settings
+                            .lock()
+                            .map(|s| s.run_in_background)
+                            .unwrap_or(true);
+                        if run_in_background && !quitting {
+                            api.prevent_close();
+                            let _ = window_handle.hide();
+                            focus_control.set_visible(false);
+                        }
+                    }
+                    _ => {}
                 });
             }
             watcher::spawn_media_watcher(app.handle().clone(), catalog_path, watcher_control);

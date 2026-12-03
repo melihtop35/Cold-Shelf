@@ -46,6 +46,8 @@ pub struct AppSettings {
     pub store_priority_order: Vec<StoreKind>,
     #[serde(default)]
     pub include_xbox_game_pass: bool,
+    #[serde(default = "default_true")]
+    pub run_in_background: bool,
 }
 
 impl Default for AppSettings {
@@ -69,6 +71,7 @@ impl Default for AppSettings {
             fuzzy_duplicate_matching: true,
             store_priority_order: coldshelf_core::default_store_priority_order(),
             include_xbox_game_pass: false,
+            run_in_background: true,
         }
     }
 }
@@ -92,6 +95,7 @@ pub struct AppState {
     pub metadata_enrichment_generation: Arc<AtomicU64>,
     pub installed_scan_cache: Mutex<Option<CachedInstalledScan>>,
     pub watcher_control: Arc<WatcherControl>,
+    pub quitting: Arc<AtomicBool>,
 }
 
 impl AppState {
@@ -130,6 +134,7 @@ impl AppState {
             metadata_enrichment_generation: Arc::new(AtomicU64::new(0)),
             installed_scan_cache: Mutex::new(None),
             watcher_control: Arc::new(WatcherControl::default()),
+            quitting: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -217,6 +222,7 @@ mod tests {
             metadata_enrichment_generation: Arc::new(AtomicU64::new(0)),
             installed_scan_cache: Mutex::new(None),
             watcher_control: Arc::new(WatcherControl::default()),
+            quitting: Arc::new(AtomicBool::new(false)),
         };
         let account = LinkedAccountInfo {
             store: StoreKind::Epic,

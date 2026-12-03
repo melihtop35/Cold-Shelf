@@ -2,7 +2,8 @@
 
 use super::source::{sanitize_rel_str, VolumeProvider, VolumeSource};
 use super::store_register::register_restored_with_store;
-use super::verify::{handle_tar_stream_error, parse_checksums_b3, MultiVolumeChunkReader};
+use super::target_resolver::try_free_bytes_for_path;
+use super::verify::{map_stream_err, parse_checksums_b3, run_with_readahead_chunk_reader};
 use super::{RestoreJobOptions, RestoreResult};
 use crate::error::{ColdShelfError, Result};
 use crate::manifest::ArchiveManifest;
@@ -12,9 +13,13 @@ use cap_std::ambient_authority;
 use cap_std::fs::{Dir, OpenOptions};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::io::{self, Read, Write};
+use std::io::{self, BufWriter, Read, Write};
 use std::path::{Component, Path};
 use std::sync::atomic::{AtomicBool, Ordering};
+
+const RESTORE_COPY_BUFFER_BYTES: usize = 1024 * 1024;
+const MAX_EXTRACT_WRITE_BUFFER_BYTES: usize = 4 * 1024 * 1024;
+const MIN_EXTRACT_WRITE_BUFFER_BYTES: usize = 64 * 1024;
 
 pub(crate) struct StreamVerifyArgs<'a> {
     pub volume_one_path: &'a Path,
@@ -27,7 +32,7 @@ pub(crate) struct StreamVerifyArgs<'a> {
     pub verify_files: bool,
 }
 
-/// Shared streaming verification + optional file extraction over `MultiVolumeChunkReader`.
+/// Shared streaming verification + optional file extraction over `run_with_readahead_chunk_reader`.
 pub(crate) fn stream_verify_and_maybe_extract(
     args: StreamVerifyArgs<'_>,
 ) -> Result<(usize, usize)> {
@@ -46,144 +51,169 @@ pub(crate) fn stream_verify_and_maybe_extract(
     } else {
         "verifying"
     };
-    let chunk_reader = MultiVolumeChunkReader::new(
+
+    run_with_readahead_chunk_reader(
         volume_one_path,
         vol1_manifest,
         volume_provider,
         progress,
         cancel,
         phase,
-    )?;
+        |chunk_reader| {
+            let zstd_decoder = zstd::Decoder::new(chunk_reader)?;
+            let mut tar_archive = tar::Archive::new(zstd_decoder);
+            let mut processed_files = 0usize;
+            let mut buf = vec![0u8; RESTORE_COPY_BUFFER_BYTES];
+            let mut stream_io_err: Option<io::Error> = None;
 
-    let zstd_decoder = zstd::Decoder::new(chunk_reader)?;
-    let mut tar_archive = tar::Archive::new(zstd_decoder);
-    let mut processed_files = 0usize;
-    let mut buf = vec![0u8; 256 * 1024];
-    let mut stream_io_err: Option<io::Error> = None;
-
-    {
-        let entries = match tar_archive.entries() {
-            Ok(e) => Some(e),
-            Err(err) => {
-                stream_io_err = Some(err);
-                None
-            }
-        };
-
-        if let Some(entries) = entries {
-            for entry_res in entries {
-                if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
-                    return Err(ColdShelfError::Cancelled);
-                }
-                let mut entry = match entry_res {
-                    Ok(e) => e,
+            {
+                let entries = match tar_archive.entries() {
+                    Ok(e) => Some(e),
                     Err(err) => {
                         stream_io_err = Some(err);
-                        break;
+                        None
                     }
                 };
-                let entry_type = entry.header().entry_type();
-                let rel_raw = match entry.path() {
-                    Ok(p) => p.to_string_lossy().replace('\\', "/"),
-                    Err(err) => {
-                        stream_io_err = Some(err);
-                        break;
-                    }
-                };
-                let clean_rel = sanitize_rel_str(&rel_raw)?;
 
-                if entry_type.is_dir() {
-                    if let Some(dest) = extract_to {
-                        fs::create_dir_all(dest.join(&clean_rel))?;
-                    }
-                    continue;
-                }
-                if !entry_type.is_file() {
-                    return Err(ColdShelfError::InvalidPath(format!(
-                        "unsupported non-regular tar entry '{clean_rel}'"
-                    )));
-                }
+                if let Some(entries) = entries {
+                    for entry_res in entries {
+                        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                            return Err(ColdShelfError::Cancelled);
+                        }
+                        let mut entry = match entry_res {
+                            Ok(e) => e,
+                            Err(err) => {
+                                stream_io_err = Some(err);
+                                break;
+                            }
+                        };
+                        let entry_type = entry.header().entry_type();
+                        let rel_raw = match entry.path() {
+                            Ok(p) => p.to_string_lossy().replace('\\', "/"),
+                            Err(err) => {
+                                stream_io_err = Some(err);
+                                break;
+                            }
+                        };
+                        let clean_rel = sanitize_rel_str(&rel_raw)?;
 
-                let mut out_file = if let Some(dest) = extract_to {
-                    let out_path = dest.join(&clean_rel);
-                    if let Some(parent) = out_path.parent() {
-                        fs::create_dir_all(parent)?;
-                    }
-                    Some(File::create(out_path)?)
-                } else {
-                    None
-                };
+                        if entry_type.is_dir() {
+                            if let Some(dest) = extract_to {
+                                fs::create_dir_all(dest.join(&clean_rel))?;
+                            }
+                            continue;
+                        }
+                        if !entry_type.is_file() {
+                            return Err(ColdShelfError::InvalidPath(format!(
+                                "unsupported non-regular tar entry '{clean_rel}'"
+                            )));
+                        }
 
-                let mut hasher = blake3::Hasher::new();
-                loop {
-                    let n = match entry.read(&mut buf) {
-                        Ok(n) => n,
-                        Err(err) => {
-                            stream_io_err = Some(err);
+                        let mut out_file = if let Some(dest) = extract_to {
+                            let out_path = dest.join(&clean_rel);
+                            if let Some(parent) = out_path.parent() {
+                                fs::create_dir_all(parent)?;
+                            }
+                            let raw_file = File::create(out_path)?;
+                            let declared_len = entry.header().size().unwrap_or(0) as usize;
+                            let buf_cap = declared_len.clamp(
+                                MIN_EXTRACT_WRITE_BUFFER_BYTES,
+                                MAX_EXTRACT_WRITE_BUFFER_BYTES,
+                            );
+                            Some(BufWriter::with_capacity(buf_cap, raw_file))
+                        } else {
+                            None
+                        };
+
+                        let mut hasher = blake3::Hasher::new();
+                        loop {
+                            let n = match entry.read(&mut buf) {
+                                Ok(n) => n,
+                                Err(err) => {
+                                    stream_io_err = Some(err);
+                                    break;
+                                }
+                            };
+                            if n == 0 {
+                                break;
+                            }
+                            if let Some(ref mut f) = out_file {
+                                f.write_all(&buf[..n])?;
+                            }
+                            if verify_files {
+                                hasher.update(&buf[..n]);
+                            }
+                        }
+                        if stream_io_err.is_some() {
                             break;
                         }
-                    };
-                    if n == 0 {
-                        break;
-                    }
-                    if let Some(ref mut f) = out_file {
-                        f.write_all(&buf[..n])?;
-                    }
-                    if verify_files {
-                        hasher.update(&buf[..n]);
-                    }
-                }
-                if stream_io_err.is_some() {
-                    break;
-                }
-                if let Some(ref mut f) = out_file {
-                    f.flush()?;
-                }
+                        if let Some(ref mut f) = out_file {
+                            f.flush()?;
+                        }
 
-                if verify_files {
-                    let actual = hasher.finalize().to_hex().to_string();
-                    let expected = expected_checksums.get(&clean_rel).ok_or_else(|| {
-                        ColdShelfError::InvalidPath(format!(
-                            "file '{clean_rel}' missing from checksums.b3"
-                        ))
-                    })?;
-                    if &actual != expected {
-                        return Err(ColdShelfError::ChecksumMismatch {
-                            path: clean_rel,
-                            expected: expected.clone(),
-                            actual,
-                        });
+                        if verify_files {
+                            let actual = hasher.finalize().to_hex().to_string();
+                            let expected = expected_checksums.get(&clean_rel).ok_or_else(|| {
+                                ColdShelfError::InvalidPath(format!(
+                                    "file '{clean_rel}' missing from checksums.b3"
+                                ))
+                            })?;
+                            if &actual != expected {
+                                return Err(ColdShelfError::ChecksumMismatch {
+                                    path: clean_rel,
+                                    expected: expected.clone(),
+                                    actual,
+                                });
+                            }
+                        }
+
+                        processed_files += 1;
                     }
                 }
-
-                processed_files += 1;
             }
+
+            if let Some(err) = stream_io_err {
+                let pipe_err = tar_archive.into_inner().finish().into_inner().take_error();
+                return Err(pipe_err.unwrap_or_else(|| map_stream_err(err, cancel)));
+            }
+
+            let mut zstd_decoder = tar_archive.into_inner();
+            if let Err(err) = io::copy(&mut zstd_decoder, &mut io::sink()) {
+                let pipe_err = zstd_decoder.finish().into_inner().take_error();
+                return Err(pipe_err.unwrap_or_else(|| map_stream_err(err, cancel)));
+            }
+
+            if verify_files && processed_files != expected_checksums.len() {
+                return Err(ColdShelfError::ChecksumMismatch {
+                    path: "<file-count>".to_owned(),
+                    expected: expected_checksums.len().to_string(),
+                    actual: processed_files.to_string(),
+                });
+            }
+
+            Ok(processed_files)
+        },
+    )
+}
+
+/// Verifies pre-flight free space on the target drive before staging/extracting an archive.
+pub(crate) fn check_restore_free_space(destination: &Path, required_bytes: u64) -> Result<()> {
+    if required_bytes == 0 {
+        return Ok(());
+    }
+    if let Some(available_bytes) = try_free_bytes_for_path(destination) {
+        if available_bytes < required_bytes {
+            return Err(ColdShelfError::InsufficientSpace {
+                target_path: destination.display().to_string(),
+                required_bytes,
+                available_bytes,
+                estimated_payload_bytes: required_bytes,
+                estimated_parity_bytes: 0,
+                metadata_margin_bytes: 0,
+            });
         }
     }
-
-    if let Some(err) = stream_io_err {
-        let chunk_reader = tar_archive.into_inner().finish().into_inner();
-        return Err(handle_tar_stream_error(chunk_reader, err, cancel));
-    }
-
-    let mut zstd_decoder = tar_archive.into_inner();
-    if let Err(err) = io::copy(&mut zstd_decoder, &mut io::sink()) {
-        let chunk_reader = zstd_decoder.finish().into_inner();
-        return Err(handle_tar_stream_error(chunk_reader, err, cancel));
-    }
-    let mut chunk_reader = zstd_decoder.finish().into_inner();
-    chunk_reader.finalize_stream_check()?;
-    let verified_chunks = chunk_reader.verified_chunks;
-
-    if verify_files && processed_files != expected_checksums.len() {
-        return Err(ColdShelfError::ChecksumMismatch {
-            path: "<file-count>".to_owned(),
-            expected: expected_checksums.len().to_string(),
-            actual: processed_files.to_string(),
-        });
-    }
-
-    Ok((verified_chunks, processed_files))
+    Ok(())
 }
 
 /// Restores an archive onto `options.destination_dir`, verifies BLAKE3 integrity,
@@ -207,6 +237,7 @@ pub fn restore_archive(
 
     let expected_checksums = parse_checksums_b3(&vol1.read_bytes(".coldshelf/checksums.b3")?)?;
     let destination = std::path::absolute(&options.destination_dir)?;
+    check_restore_free_space(&destination, vol1_manifest.archive.original_size_bytes)?;
     let parent = destination.parent().ok_or_else(|| {
         ColdShelfError::InvalidPath("restore destination must not be a filesystem root".to_owned())
     })?;

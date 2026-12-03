@@ -22,6 +22,7 @@ interface GeneralSettingsProps {
   hideDuplicates: boolean;
   fuzzyDuplicateMatching: boolean;
   includeXboxGamePass?: boolean;
+  runInBackground?: boolean;
   storePriorityOrder: StoreKind[];
   libraryHeroRotationMode: LibraryHeroRotationMode;
   splitOverrideCount: number;
@@ -29,6 +30,7 @@ interface GeneralSettingsProps {
   onToggleHideDuplicates: (value: boolean) => void;
   onToggleFuzzyMatching: (value: boolean) => void;
   onToggleXboxGamePass?: (value: boolean) => void;
+  onToggleRunInBackground?: (value: boolean) => void;
   onLibraryHeroRotationModeChange: (mode: LibraryHeroRotationMode) => void;
   onMoveStorePriority: (store: StoreKind, direction: -1 | 1) => void;
   onResetSplitOverrides: () => void;
@@ -40,6 +42,7 @@ export function GeneralSettings({
   hideDuplicates,
   fuzzyDuplicateMatching,
   includeXboxGamePass = false,
+  runInBackground = true,
   storePriorityOrder,
   libraryHeroRotationMode,
   splitOverrideCount,
@@ -47,6 +50,7 @@ export function GeneralSettings({
   onToggleHideDuplicates,
   onToggleFuzzyMatching,
   onToggleXboxGamePass = () => {},
+  onToggleRunInBackground = () => {},
   onLibraryHeroRotationModeChange,
   onMoveStorePriority,
   onResetSplitOverrides,
@@ -247,6 +251,25 @@ export function GeneralSettings({
             aria-label={t("views.settings.includeXboxGamePassLabel")}
             checked={includeXboxGamePass}
             onChange={(e) => onToggleXboxGamePass(e.target.checked)}
+            className="mt-1 h-4 w-4 accent-amber-500"
+          />
+        </label>
+
+        <label className="flex items-start justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#090A0D] p-3">
+          <div>
+            <span className="block text-sm font-medium text-white">
+              {t("views.settings.runInBackgroundLabel")}
+            </span>
+            <span className="text-xs text-zinc-400">
+              {t("views.settings.runInBackgroundHint")}
+            </span>
+          </div>
+          <input
+            type="checkbox"
+            role="switch"
+            aria-label={t("views.settings.runInBackgroundLabel")}
+            checked={runInBackground}
+            onChange={(e) => onToggleRunInBackground(e.target.checked)}
             className="mt-1 h-4 w-4 accent-amber-500"
           />
         </label>

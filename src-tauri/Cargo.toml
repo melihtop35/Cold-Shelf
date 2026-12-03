@@ -23,7 +23,7 @@ tauri-build = { version = "2", features = [] }
 coldshelf-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tauri = { version = "2", features = ["protocol-asset"] }
+tauri = { version = "2", features = ["protocol-asset", "tray-icon"] }
 reqwest.workspace = true
 quick-xml = "0.42"
 tauri-plugin-process = "2"
@@ -39,4 +39,4 @@ walkdir.workspace = true
 [target.'cfg(windows)'.dependencies]
 sysinfo.workspace = true
 winreg = "0.56"
-windows-sys = { version = "0.59", features = ["Win32_Storage_Packaging_Appx", "Win32_System_Com", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem", "Win32_Storage_Packaging_Appx", "Win32_System_Com", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

@@ -303,7 +303,22 @@
       "deleteCancelButton": "Cancel",
       "deleteSuccessCatalogOnly": "Removed '{{title}}' from the Physical Shelf catalog (files kept on storage).",
       "deleteSuccessWithStorage": "Removed '{{title}}' from the Physical Shelf and deleted its archive files from storage.",
-      "deleteSuccessStorageOffline": "Removed '{{title}}' from the Physical Shelf catalog, but the storage device is currently offline so disk files were not deleted."
+      "deleteSuccessStorageOffline": "Removed '{{title}}' from the Physical Shelf catalog, but the storage device is currently offline so disk files were not deleted.",
+      "viewModeSpines": "Spine Rack",
+      "viewModeShowcase": "Cover Showcase",
+      "customDesignBadge": "Custom Studio Design",
+      "autoDesignBadge": "Default Auto Cover",
+      "customizeCaseAction": "Customize & Print Box Art",
+      "designVariantsLabel": "Saved Case Designs",
+      "defaultDesignOption": "Default",
+      "templateShort": {
+        "bluray_case": "Blu-ray Case",
+        "dvd_case": "DVD Case",
+        "cd_jewel": "CD Jewel",
+        "game_card": "Game Card",
+        "papercraft_insert": "Sleeve Insert",
+        "sticker_sheet": "Sticker Sheet"
+      }
     },
     "media": {
       "title": "Storage Devices & ColdShelf Media",
@@ -924,6 +939,9 @@
       },
       "savedEmpty": "No saved print designs yet. Export or save a box art design to see it here.",
       "designSavedOk": "Design saved to Print Studio catalog.",
+      "shelfLinkBanner": "Customizing physical shelf case for '{{title}}'. Save and apply to update your shelf immediately.",
+      "backToShelfAction": "Back to Physical Shelf",
+      "saveAndApplyToShelfAction": "Save & Apply to Physical Shelf",
       "exportedTo": "Saved PDF: {{path}}",
       "untitledRelease": "Untitled Physical Release",
       "defaultMediaLabel": "ColdShelf Archive",
@@ -978,6 +996,8 @@
       "fuzzyMatchingHint": "Allows minor subtitle, edition, and punctuation drift matching while strictly blocking sequel and demo merges.",
       "includeXboxGamePassLabel": "Include Xbox Game Pass Games",
       "includeXboxGamePassHint": "Only fetch and show the public PC Game Pass catalog when enabled.",
+      "runInBackgroundLabel": "Run in Background (System Tray)",
+      "runInBackgroundHint": "Keep ColdShelf alive in the system tray when closing the window so inserted ColdShelf USB drives are detected automatically.",
       "libraryHeroSection": "Library Spotlight",
       "libraryHeroHint": "Automatically rotates featured games without showing the game currently highlighted by your mouse or gamepad.",
       "libraryHeroModeLabel": "Rotation order",

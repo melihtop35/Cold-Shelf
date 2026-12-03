@@ -6,10 +6,11 @@ use crate::iso::reader::IsoImage;
 use crate::manifest::ArchiveManifest;
 use crate::model::ExtraFileEntry;
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{BufReader, Read};
 use std::path::{Component, Path, PathBuf};
 
 const MAX_EXTRA_PREVIEW_BYTES: usize = 16 * 1024 * 1024;
+const CHUNK_READ_BUFFER_BYTES: usize = 4 * 1024 * 1024;
 const BASE64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /// Callback interface used when a multi-volume restore requires the next disc or drive.
@@ -78,10 +79,13 @@ impl VolumeSource {
         }
     }
 
-    pub fn open_reader(&self, rel_path: &str) -> Result<Box<dyn Read>> {
+    pub fn open_reader(&self, rel_path: &str) -> Result<Box<dyn Read + Send>> {
         let normalized = sanitize_rel_str(rel_path)?;
         match self {
-            Self::Directory(dir) => Ok(Box::new(File::open(dir.join(&normalized))?)),
+            Self::Directory(dir) => Ok(Box::new(BufReader::with_capacity(
+                CHUNK_READ_BUFFER_BYTES,
+                File::open(dir.join(&normalized))?,
+            ))),
             Self::Iso(iso) => Ok(Box::new(iso.open_file_reader(&normalized)?)),
         }
     }

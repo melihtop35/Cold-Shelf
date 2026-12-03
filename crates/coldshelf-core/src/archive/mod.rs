@@ -808,19 +808,39 @@ pub fn pack_archive(
         }
     }
 
-    // Stage into `<output_dir>/<slug>` for multi-volume/single-drive, or temporary staging for ISO mode
+    // Stage into `<output_dir>` directly when `output_dir` already ends with `slug`,
+    // otherwise `<output_dir>/<slug>`, or a temporary staging dir for ISO mode.
+    let output_matches_slug = options
+        .output_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|name| {
+            if cfg!(target_os = "windows") {
+                name.eq_ignore_ascii_case(&slug)
+            } else {
+                name == slug
+            }
+        });
     let staging_root = if options.emit_iso {
         options.output_dir.join(format!(".coldshelf-staging-{archive_id}"))
+    } else if output_matches_slug {
+        options.output_dir.clone()
     } else {
         options.output_dir.join(&slug)
     };
-    if staging_root.exists() {
+    if staging_root != options.output_dir && staging_root.exists() {
         fs::remove_dir_all(&staging_root)?;
     }
     fs::create_dir_all(&staging_root)?;
 
     let cleanup_staging = |err: ColdShelfError| -> ColdShelfError {
-        let rm_res = fs::remove_dir_all(&staging_root);
+        let rm_res = if staging_root == options.output_dir {
+            let _ = fs::remove_file(staging_root.join("coldshelf.toml"));
+            let _ = fs::remove_dir_all(staging_root.join("payload"));
+            fs::remove_dir_all(staging_root.join(".coldshelf"))
+        } else {
+            fs::remove_dir_all(&staging_root)
+        };
         crate::diag::log_warn(
             "archive",
             format!(
@@ -1560,5 +1580,48 @@ mod tests {
             saw_err = writer.finish().is_err();
         }
         assert!(saw_err, "writer thread directory/open error must surface");
+    }
+
+    #[test]
+    fn pack_archive_avoids_double_nested_slug_when_output_dir_ends_in_slug() {
+        let tmp = tempdir().unwrap();
+        let src = tmp.path().join("GameSrc");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("data.bin"), b"0123456789").unwrap();
+
+        let out = tmp.path().join("ColdShelf").join("nested-avoid-test");
+        let game = GameEntry {
+            title: "Nested Avoid Test".to_owned(),
+            store: StoreKind::Manual,
+            store_app_id: "na-1".to_owned(),
+            build_version: "1.0".to_owned(),
+            install_path: src.clone(),
+            install_dir_name: "GameSrc".to_owned(),
+            executable_rel_path: None,
+            size_bytes: 10,
+            platform: Platform::current(),
+        };
+
+        let res = pack_archive(
+            &game,
+            &ArchiveJobOptions {
+                source_dir: src,
+                output_dir: out.clone(),
+                media_preset: MediaPreset::SingleDrive,
+                custom_volume_bytes: None,
+                max_chunk_bytes: None,
+                compression_level: 1,
+                emit_iso: false,
+                parity_redundancy_pct: None,
+                extra_files: Vec::new(),
+            },
+            None,
+            None,
+        )
+        .unwrap();
+
+        assert_eq!(res.output_paths, vec![out.clone()]);
+        assert!(out.join("coldshelf.toml").is_file());
+        assert!(!out.join("nested-avoid-test").exists());
     }
 }

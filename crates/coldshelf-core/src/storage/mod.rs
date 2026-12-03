@@ -14,7 +14,9 @@ use crate::model::ArchiveManifestSummary;
 use crate::restore::inspect_volume;
 use crate::vault::{inspect_vault, VaultSummary, VAULT_MANIFEST_FILENAME};
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::collections::VecDeque;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 /// Minimum partition size (256 MiB) required to exclude EFI/boot/utility partitions dynamically.
 pub const MIN_ELIGIBLE_VOLUME_BYTES: u64 = 256 * 1024 * 1024;
@@ -180,20 +182,146 @@ pub fn classify_volume_policy(
     )
 }
 
-/// Inspects root of a mounted volume for `coldshelf.toml` without mutating anything.
-pub(crate) fn probe_coldshelf_manifest(mount_root: &Path) -> Option<ArchiveManifestSummary> {
-    if mount_root.join("coldshelf.toml").is_file() {
-        inspect_volume(mount_root)
-            .ok()
-            .map(|m| ArchiveManifestSummary::from(&m))
-    } else {
-        None
-    }
+fn should_skip_probe_dir(dir_name: &str) -> bool {
+    let lower = dir_name.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "payload"
+            | ".coldshelf"
+            | "extras"
+            | "parity"
+            | "artwork"
+            | "store_snapshot"
+            | "$recycle.bin"
+            | "system volume information"
+            | "coldshelfvaults"
+            | "lost+found"
+            | ".trash"
+            | ".trash-1000"
+            | "node_modules"
+            | ".git"
+    )
 }
 
-/// Inspects a mounted volume for a Multi-Game Vault (`coldshelf-vault.toml`) at root or `ColdShelf/`.
+fn manifest_summary_for_dir(dir: &Path) -> Option<ArchiveManifestSummary> {
+    if !dir.join("coldshelf.toml").is_file() {
+        return None;
+    }
+    let manifest = inspect_volume(dir).ok()?;
+    let mut summary = ArchiveManifestSummary::from(&manifest);
+    summary.archive_path = Some(dir.to_path_buf());
+    Some(summary)
+}
+
+/// Inspects a mounted volume for a ColdShelf archive (`coldshelf.toml`), checking the
+/// volume root first and then doing a fast, bounded scan of `ColdShelf/` (up to depth 3)
+/// and top-level subdirectories (up to depth 2) without mutating anything.
+pub(crate) fn probe_coldshelf_manifest(mount_root: &Path) -> Option<ArchiveManifestSummary> {
+    if let Some(summary) = manifest_summary_for_dir(mount_root) {
+        return Some(summary);
+    }
+
+    const MAX_DIRS_SCANNED: usize = 128;
+    let mut visited: usize = 0;
+    let mut queue: VecDeque<(PathBuf, u8)> = VecDeque::new();
+
+    // Prioritize ColdShelf/ subtree (supports ColdShelf/<slug> and nested ColdShelf/<slug>/<slug>)
+    let coldshelf_dir = mount_root.join("ColdShelf");
+    if coldshelf_dir.is_dir() {
+        queue.push_back((coldshelf_dir, 3));
+    }
+
+    // Also inspect top-level directories on the removable drive up to depth 2
+    if let Ok(entries) = fs::read_dir(mount_root) {
+        let mut top_dirs: Vec<PathBuf> = entries
+            .flatten()
+            .filter_map(|e| {
+                let p = e.path();
+                if !p.is_dir() {
+                    return None;
+                }
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name.eq_ignore_ascii_case("ColdShelf") || should_skip_probe_dir(&name) {
+                    return None;
+                }
+                Some(p)
+            })
+            .collect();
+        top_dirs.sort();
+        for dir in top_dirs.into_iter().take(32) {
+            queue.push_back((dir, 2));
+        }
+    }
+
+    while let Some((dir, remaining_depth)) = queue.pop_front() {
+        if visited >= MAX_DIRS_SCANNED {
+            break;
+        }
+        visited += 1;
+
+        if let Some(summary) = manifest_summary_for_dir(&dir) {
+            return Some(summary);
+        }
+
+        if remaining_depth == 0 {
+            continue;
+        }
+
+        if let Ok(entries) = fs::read_dir(&dir) {
+            let mut children: Vec<PathBuf> = entries
+                .flatten()
+                .filter_map(|e| {
+                    let p = e.path();
+                    if !p.is_dir() {
+                        return None;
+                    }
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    if should_skip_probe_dir(&name) {
+                        return None;
+                    }
+                    Some(p)
+                })
+                .collect();
+            children.sort();
+            for child in children.into_iter().take(32) {
+                queue.push_back((child, remaining_depth - 1));
+            }
+        }
+    }
+
+    None
+}
+
+/// Inspects a mounted volume for a Multi-Game Vault (`coldshelf-vault.toml`) at root,
+/// `ColdShelf/`, `ColdShelfVaults/`, or their immediate vault subdirectories.
 pub(crate) fn probe_coldshelf_vault(mount_root: &Path) -> Option<VaultSummary> {
-    for candidate in [mount_root.to_path_buf(), mount_root.join("ColdShelf")] {
+    let mut candidates = vec![
+        mount_root.to_path_buf(),
+        mount_root.join("ColdShelf"),
+        mount_root.join("ColdShelfVaults"),
+    ];
+    for parent in [mount_root.join("ColdShelfVaults"), mount_root.join("ColdShelf")] {
+        if let Ok(entries) = fs::read_dir(&parent) {
+            let mut subdirs: Vec<PathBuf> = entries
+                .flatten()
+                .filter_map(|e| {
+                    let p = e.path();
+                    if !p.is_dir() {
+                        return None;
+                    }
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    if name.eq_ignore_ascii_case("payload") || name.starts_with('.') {
+                        return None;
+                    }
+                    Some(p)
+                })
+                .collect();
+            subdirs.sort();
+            candidates.extend(subdirs.into_iter().take(64));
+        }
+    }
+
+    for candidate in candidates {
         if candidate.join(VAULT_MANIFEST_FILENAME).is_file() {
             if let Ok(summary) = inspect_vault(&candidate) {
                 return Some(summary);
@@ -372,5 +500,106 @@ mod tests {
             10_000_000_000,
         );
         assert_eq!(virt_elig, StorageEligibility::BlockedNetworkOrVirtual);
+    }
+
+    #[test]
+    fn probes_coldshelf_manifests_in_root_subdirs_and_vaults() {
+        use crate::archive::{pack_archive, ArchiveJobOptions};
+        use crate::model::{GameEntry, MediaPreset, Platform, StoreKind};
+        use crate::vault::{
+            write_vault_manifest_atomic, VaultManifest, VAULT_SPEC_VERSION,
+        };
+        use chrono::Utc;
+        use tempfile::tempdir;
+
+        let tmp = tempdir().unwrap();
+        let src = tmp.path().join("SourceGame");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("bin.dat"), b"hello-coldshelf").unwrap();
+
+        let game = GameEntry {
+            title: "Probe Sample".to_owned(),
+            store: StoreKind::Manual,
+            store_app_id: "probe-1".to_owned(),
+            build_version: "1.0".to_owned(),
+            install_path: src.clone(),
+            install_dir_name: "SourceGame".to_owned(),
+            executable_rel_path: None,
+            size_bytes: 15,
+            platform: Platform::current(),
+        };
+
+        // 1. Double-nested ColdShelf/<slug>/<slug>/coldshelf.toml
+        let mount_nested = tmp.path().join("usb_nested");
+        let double_out = mount_nested.join("ColdShelf").join("probe-sample").join("probe-sample");
+        fs::create_dir_all(&double_out).unwrap();
+        pack_archive(
+            &game,
+            &ArchiveJobOptions {
+                source_dir: src.clone(),
+                output_dir: double_out.clone(),
+                media_preset: MediaPreset::SingleDrive,
+                custom_volume_bytes: None,
+                max_chunk_bytes: None,
+                compression_level: 1,
+                emit_iso: false,
+                parity_redundancy_pct: None,
+                extra_files: Vec::new(),
+            },
+            None,
+            None,
+        )
+        .unwrap();
+
+        let found_nested = probe_coldshelf_manifest(&mount_nested).expect("nested archive");
+        assert_eq!(found_nested.game_title, "Probe Sample");
+        assert_eq!(found_nested.archive_path.as_deref(), Some(double_out.as_path()));
+
+        // 2. Single-nested ColdShelf/<slug>/coldshelf.toml
+        let mount_single = tmp.path().join("usb_single");
+        let coldshelf_root = mount_single.join("ColdShelf");
+        fs::create_dir_all(&coldshelf_root).unwrap();
+        pack_archive(
+            &game,
+            &ArchiveJobOptions {
+                source_dir: src,
+                output_dir: coldshelf_root.clone(),
+                media_preset: MediaPreset::SingleDrive,
+                custom_volume_bytes: None,
+                max_chunk_bytes: None,
+                compression_level: 1,
+                emit_iso: false,
+                parity_redundancy_pct: None,
+                extra_files: Vec::new(),
+            },
+            None,
+            None,
+        )
+        .unwrap();
+
+        let found_single = probe_coldshelf_manifest(&mount_single).expect("single archive");
+        assert_eq!(
+            found_single.archive_path.as_deref(),
+            Some(coldshelf_root.join("probe-sample").as_path())
+        );
+
+        // 3. Vault under ColdShelfVaults/<vault>/coldshelf-vault.toml
+        let mount_vault = tmp.path().join("usb_vault");
+        let vault_dir = mount_vault.join("ColdShelfVaults").join("weekend-vault");
+        fs::create_dir_all(&vault_dir).unwrap();
+        let vm = VaultManifest {
+            spec_version: VAULT_SPEC_VERSION.to_owned(),
+            vault_id: "v-1".to_owned(),
+            vault_label: "Weekend Vault".to_owned(),
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+            created_by: "coldshelf-test".to_owned(),
+            games: Vec::new(),
+        };
+        write_vault_manifest_atomic(&vault_dir, &vm).unwrap();
+
+        let found_vault = probe_coldshelf_vault(&mount_vault).expect("vault under ColdShelfVaults");
+        assert_eq!(found_vault.vault_id, "v-1");
+        assert_eq!(found_vault.vault_label, "Weekend Vault");
     }
 }

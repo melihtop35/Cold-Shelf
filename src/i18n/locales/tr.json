@@ -303,7 +303,22 @@
       "deleteCancelButton": "İptal",
       "deleteSuccessCatalogOnly": "'{{title}}' Fiziksel Raftan kaldırıldı (depolamadaki dosyalar korundu).",
       "deleteSuccessWithStorage": "'{{title}}' Fiziksel Raftan kaldırıldı ve depolamadaki arşiv dosyaları silindi.",
-      "deleteSuccessStorageOffline": "'{{title}}' Fiziksel Raftan kaldırıldı; ancak depolama birimi şu an bağlı olmadığı için diskteki dosyalar silinemedi."
+      "deleteSuccessStorageOffline": "'{{title}}' Fiziksel Raftan kaldırıldı; ancak depolama birimi şu an bağlı olmadığı için diskteki dosyalar silinemedi.",
+      "viewModeSpines": "Sırt Rafı",
+      "viewModeShowcase": "Kapak Vitrini",
+      "customDesignBadge": "Özel Stüdyo Tasarımı",
+      "autoDesignBadge": "Varsayılan Otomatik Kapak",
+      "customizeCaseAction": "Kutu Tasarımını Özelleştir ve Yazdır",
+      "designVariantsLabel": "Kayıtlı Kutu Tasarımları",
+      "defaultDesignOption": "Varsayılan",
+      "templateShort": {
+        "bluray_case": "Blu-ray Kutusu",
+        "dvd_case": "DVD Kutusu",
+        "cd_jewel": "CD Jewel",
+        "game_card": "Oyun Kartı",
+        "papercraft_insert": "Karton Kılıf",
+        "sticker_sheet": "Etiket Sayfası"
+      }
     },
     "media": {
       "title": "Depolama Aygıtları ve Soğuk Medya",
@@ -924,6 +939,9 @@
       },
       "savedEmpty": "Henüz kayıtlı kutu tasarımı yok. Buradan erişmek için bir tasarım kaydedin veya PDF üretin.",
       "designSavedOk": "Tasarım Baskı Stüdyosu kataloğuna kaydedildi.",
+      "shelfLinkBanner": "Fiziksel raftaki '{{title}}' kutusu özelleştiriliyor. Kaydedip uyguladığınızda rafınız anında güncellenir.",
+      "backToShelfAction": "Fiziksel Rafa Dön",
+      "saveAndApplyToShelfAction": "Kaydet ve Fiziksel Rafa Uygula",
       "exportedTo": "Kaydedilen PDF: {{path}}",
       "untitledRelease": "Adsız Fiziksel Sürüm",
       "defaultMediaLabel": "ColdShelf Arşivi",
@@ -978,6 +996,8 @@
       "fuzzyMatchingHint": "Devam oyunları ve demoları kesin olarak ayırırken küçük noktalama ve sürüm farklarını eşleştirir.",
       "includeXboxGamePassLabel": "Xbox Game Pass Oyunlarını Dahil Et",
       "includeXboxGamePassHint": "Genel PC Game Pass kataloğu yalnızca etkinleştirildiğinde çekilir ve gösterilir.",
+      "runInBackgroundLabel": "Arka Planda Çalıştır (Sistem Tepsisi)",
+      "runInBackgroundHint": "Pencere kapatıldığında ColdShelf'i sistem tepsisinde açık tutar ve ColdShelf USB bellek takıldığında otomatik olarak tespit eder.",
       "libraryHeroSection": "Kütüphane Vitrini",
       "libraryHeroHint": "Fare veya gamepad ile seçili olan oyunu göstermeden oyunları otomatik değiştirir.",
       "libraryHeroModeLabel": "Gösterim sırası",

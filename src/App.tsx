@@ -86,6 +86,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   fuzzyDuplicateMatching: true,
   storePriorityOrder: DEFAULT_STORE_PRIORITY_ORDER,
   includeXboxGamePass: false,
+  runInBackground: true,
 };
 
 const EMPTY_STATS: CatalogStats = {
@@ -127,6 +128,9 @@ export function App() {
   const [selectedGameForArchive, setSelectedGameForArchive] = useState<GameEntry | null>(null);
   const [selectedSourceForRestore, setSelectedSourceForRestore] = useState("");
   const [selectedPrintGame, setSelectedPrintGame] = useState<UnifiedGameEntry | null>(null);
+  const [selectedPrintDesignId, setSelectedPrintDesignId] = useState<string | null>(null);
+  const [printStudioOrigin, setPrintStudioOrigin] = useState<"shelf" | "other">("other");
+  const [shelfDesignVersion, setShelfDesignVersion] = useState(0);
   const [settingsTab, setSettingsTab] = useState<"general" | "accounts">("general");
   const [initialInspectPath, setInitialInspectPath] = useState("");
   const [ritualDevice, setRitualDevice] = useState<StorageDeviceDto | null>(null);
@@ -635,8 +639,10 @@ export function App() {
   );
 
   const handlePrintBoxArt = useCallback(
-    (game: UnifiedGameEntry) => {
+    (game: UnifiedGameEntry, existingDesignId?: string | null) => {
       setSelectedPrintGame(game);
+      setSelectedPrintDesignId(existingDesignId ?? null);
+      setPrintStudioOrigin(activeSectionRef.current === "shelf" ? "shelf" : "other");
       navigateToSection("print");
     },
     [navigateToSection],
@@ -728,6 +734,7 @@ export function App() {
               games={unifiedGames}
               soundEnabled={settings.uiSoundEffects}
               dynamicAmbientLighting={settings.dynamicAmbientLighting}
+              designsVersion={shelfDesignVersion}
               onFocusGame={handleFocusGame}
               onRestoreArchivePath={handleRestoreArchivePath}
               onPrintBoxArt={handlePrintBoxArt}
@@ -767,6 +774,16 @@ export function App() {
               games={unifiedGames}
               defaultOutputDir={settings.printOutputDir ?? ""}
               initialGame={selectedPrintGame}
+              initialDesignId={selectedPrintDesignId}
+              onReturnToShelf={
+                printStudioOrigin === "shelf"
+                  ? () => {
+                      setPrintStudioOrigin("other");
+                      navigateToSection("shelf");
+                    }
+                  : undefined
+              }
+              onDesignsChanged={() => setShelfDesignVersion((v) => v + 1)}
               onGameMetadataResolved={handleMetadataUpdated}
             />
           </ErrorBoundary>

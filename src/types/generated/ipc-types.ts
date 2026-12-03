@@ -35,7 +35,7 @@ export type LinkedAccountInfo = { store: StoreKind, linked: boolean, accountLabe
 
 export type OAuthConfigUrls = { gogAuthUrl: string, epicAuthUrl: string, };
 
-export type AppSettings = { language: string, steamPaths: Array<string>, gogPaths: Array<string>, epicPaths: Array<string>, amazonPaths: Array<string>, eaPaths: Array<string>, ubisoftPaths: Array<string>, manualGames: Array<ManualGameSpec>, tempDir: string, defaultCompressionLevel: number, linkedAccounts: Array<LinkedAccountInfo>, dynamicAmbientLighting: boolean, uiSoundEffects: boolean, printOutputDir: string | null, hideDuplicates: boolean, fuzzyDuplicateMatching: boolean, storePriorityOrder: Array<StoreKind>, includeXboxGamePass: boolean, };
+export type AppSettings = { language: string, steamPaths: Array<string>, gogPaths: Array<string>, epicPaths: Array<string>, amazonPaths: Array<string>, eaPaths: Array<string>, ubisoftPaths: Array<string>, manualGames: Array<ManualGameSpec>, tempDir: string, defaultCompressionLevel: number, linkedAccounts: Array<LinkedAccountInfo>, dynamicAmbientLighting: boolean, uiSoundEffects: boolean, printOutputDir: string | null, hideDuplicates: boolean, fuzzyDuplicateMatching: boolean, storePriorityOrder: Array<StoreKind>, includeXboxGamePass: boolean, runInBackground: boolean, };
 
 export type ExtraFileEntry = { relativePath: string, fileName: string, sizeBytes: number, mimeType: string, blake3: string, };
 
@@ -75,7 +75,7 @@ export type MediaRecommendation = { preset: MediaPreset, label: string, unitsReq
 
 export type MediaAdvisorReport = { originalBytes: number, fileCount: number, estimatedCompressedBytes: number, estimatedRatio: number, isMostlyIncompressible: boolean, recommendations: Array<MediaRecommendation>, };
 
-export type ArchiveManifestSummary = { archiveId: string, gameTitle: string, store: string, buildVersion: string, volumeIndex: number, totalVolumes: number, originalSizeBytes: number, compressedSizeBytes: number, };
+export type ArchiveManifestSummary = { archiveId: string, gameTitle: string, store: string, buildVersion: string, volumeIndex: number, totalVolumes: number, originalSizeBytes: number, compressedSizeBytes: number, archivePath?: string | null, };
 
 export type VaultGameSummary = { archiveId: string, title: string, store: StoreKind, storeAppId: string, buildVersion: string, relDir: string, fullPath: string, originalSizeBytes: number, compressedSizeBytes: number, archivedAt: string, };
 

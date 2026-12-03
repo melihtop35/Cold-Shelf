@@ -1,4 +1,4 @@
-import { Box, CheckCircle2, ExternalLink, FolderOpen, Printer, Save, Sparkles } from "lucide-react";
+import { ArrowLeft, Box, CheckCircle2, ExternalLink, FolderOpen, Layers, Printer, Save, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MiniProgressBar } from "../MiniProgressBar";
@@ -49,6 +49,9 @@ interface PrintStudioViewProps {
   games: UnifiedGameEntry[];
   defaultOutputDir?: string;
   initialGame?: UnifiedGameEntry | null;
+  initialDesignId?: string | null;
+  onReturnToShelf?: () => void;
+  onDesignsChanged?: () => void;
   onGameMetadataResolved?: (meta: GameRichMetadata) => void;
 }
 
@@ -58,6 +61,9 @@ export function PrintStudioView({
   games,
   defaultOutputDir,
   initialGame,
+  initialDesignId,
+  onReturnToShelf,
+  onDesignsChanged,
   onGameMetadataResolved,
 }: PrintStudioViewProps) {
   const { t } = useTranslation();
@@ -97,13 +103,19 @@ export function PrintStudioView({
 
   const designRef = useRef(design);
   designRef.current = design;
+  const savedDesignsRef = useRef<SavedPrintDesign[]>(savedDesigns);
+  savedDesignsRef.current = savedDesigns;
+  const savedDesignsLoadedRef = useRef(false);
 
   const refreshSavedDesigns = useCallback(async () => {
     try {
       const list = await listSavedPrintDesigns();
+      savedDesignsLoadedRef.current = true;
+      savedDesignsRef.current = list;
       setSavedDesigns(list);
+      return list;
     } catch {
-      // ignore in preview fallback
+      return savedDesignsRef.current;
     }
   }, []);
 
@@ -173,8 +185,13 @@ export function PrintStudioView({
   }, [handleUndo, handleRedo]);
 
   const hydrateForGame = useCallback(
-    async (game: UnifiedGameEntry, keepTemplate = true) => {
+    async (
+      game: UnifiedGameEntry,
+      keepTemplate = true,
+      options?: { preferredDesignId?: string | null; preferSaved?: boolean },
+    ) => {
       const key = `${game.store}:${game.storeAppId}`;
+      const preferSaved = options?.preferSaved ?? true;
       selectedGameKeyRef.current = key;
       harvestedGameRef.current = "";
       setSelectedGame(game);
@@ -217,6 +234,39 @@ export function PrintStudioView({
       if (selectedGameKeyRef.current !== key) return;
       if (harvestedGameRef.current !== key) setGalleryAssets(enrichedMeta?.galleryAssets ?? []);
 
+      if (preferSaved) {
+        const list = savedDesignsLoadedRef.current
+          ? savedDesignsRef.current
+          : await refreshSavedDesigns();
+        if (selectedGameKeyRef.current !== key) return;
+        const matched =
+          (options?.preferredDesignId
+            ? list.find((d) => d.designId === options.preferredDesignId)
+            : undefined) ?? list.find((d) => d.gameKey === key);
+        if (matched) {
+          try {
+            const parsed = JSON.parse(matched.designJson) as Partial<BoxArtDesign>;
+            setDesign(normalizeBoxArtDesign({ ...parsed, designId: matched.designId }));
+            if (matched.pdfPath) {
+              setLastExport({
+                designId: matched.designId,
+                outputPdfPath: matched.pdfPath,
+                template: parsed.template ?? "bluray_case",
+                pageWidthMm: 297,
+                pageHeightMm: 210,
+                bytesWritten: 0,
+                embeddedCoverImage: Boolean(parsed.coverImagePath),
+                embeddedHeroImage: Boolean(parsed.heroImagePath),
+                embeddedLogoImage: Boolean(parsed.logoImagePath),
+              });
+            }
+            return;
+          } catch {
+            // fall through to auto design
+          }
+        }
+      }
+
       const nextTemplate = keepTemplate ? designRef.current.template : "bluray_case";
       let autoPal = presetPaletteForMode("tactile_obsidian");
       if (enrichedMeta?.coverPath) {
@@ -232,17 +282,20 @@ export function PrintStudioView({
       freshDesign.paletteMode = enrichedMeta?.coverPath ? "auto_artwork" : "tactile_obsidian";
       setDesign(freshDesign);
     },
-    [catalogNumber, onGameMetadataResolved],
+    [catalogNumber, onGameMetadataResolved, refreshSavedDesigns],
   );
 
   useEffect(() => {
     if (initialGame) {
-      void hydrateForGame(initialGame, true);
+      void hydrateForGame(initialGame, true, {
+        preferredDesignId: initialDesignId ?? null,
+        preferSaved: true,
+      });
     } else if (!selectedGame && games[0]) {
-      void hydrateForGame(games[0], true);
+      void hydrateForGame(games[0], true, { preferSaved: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialGame]);
+  }, [initialGame, initialDesignId]);
 
   const handleHarvestGallery = useCallback(async (kind: MediaAssetKind | null) => {
     const g = selectedGame;
@@ -477,6 +530,23 @@ export function PrintStudioView({
       setDesign((prev) => ({ ...prev, designId: saved.designId }));
       setStatusMessage(t("views.print.designSavedOk"));
       await refreshSavedDesigns();
+      onDesignsChanged?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveAndApplyToShelf() {
+    setBusy(true);
+    setError(null);
+    try {
+      const saved = await savePrintDesign(design, lastExport?.outputPdfPath ?? null);
+      setDesign((prev) => ({ ...prev, designId: saved.designId }));
+      await refreshSavedDesigns();
+      onDesignsChanged?.();
+      onReturnToShelf?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -499,6 +569,7 @@ export function PrintStudioView({
       setDesign((prev) => ({ ...prev, designId: result.designId }));
       setStatusMessage(t("views.print.exportedTo", { path: result.outputPdfPath }));
       await refreshSavedDesigns();
+      onDesignsChanged?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -559,6 +630,38 @@ export function PrintStudioView({
 
   return (
     <div className="space-y-4">
+      {onReturnToShelf && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs">
+          <div className="flex items-center gap-2 text-amber-200">
+            <Layers className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
+            <span>
+              {t("views.print.shelfLinkBanner", {
+                title: design.title || selectedGame?.title || "",
+              })}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onReturnToShelf}
+              className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#090A0D] px-3 py-1.5 font-medium text-zinc-200 hover:border-white/30 hover:text-white"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              {t("views.print.backToShelfAction")}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleSaveAndApplyToShelf()}
+              className="inline-flex items-center gap-1.5 rounded-sm bg-amber-500 px-3.5 py-1.5 font-bold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
+            >
+              <Save className="h-3.5 w-3.5" aria-hidden="true" />
+              {t("views.print.saveAndApplyToShelfAction")}
+            </button>
+          </div>
+        </div>
+      )}
+
       {hydrating && (
         <div className="flex items-center justify-end">
           <span className="inline-flex items-center gap-1.5 rounded-sm border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 font-mono text-[11px] text-emerald-300">
@@ -616,7 +719,10 @@ export function PrintStudioView({
                 }
               }}
               onDeleteDesign={(id) =>
-                void deletePrintDesign(id).then(() => refreshSavedDesigns())
+                void deletePrintDesign(id).then(() => {
+                  void refreshSavedDesigns();
+                  onDesignsChanged?.();
+                })
               }
             />
           }
@@ -669,7 +775,7 @@ export function PrintStudioView({
           onSelectPaletteMode={(mode, acc) => void handleSelectPaletteMode(mode, acc)}
           onAutoDesignReset={() => {
             if (selectedGame) {
-              void hydrateForGame(selectedGame, true);
+              void hydrateForGame(selectedGame, true, { preferSaved: false });
             } else {
               setDesign(buildAutoDesign(null, catalogNumber, design.template));
             }

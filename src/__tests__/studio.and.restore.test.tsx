@@ -633,6 +633,7 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
             fuzzyDuplicateMatching: true,
             storePriorityOrder: ["steam", "gog", "epic", "amazon", "ea", "ubisoft", "xbox", "playstation", "manual"],
             includeXboxGamePass: false,
+            runInBackground: true,
             uiSoundEffects: false,
             dynamicAmbientLighting: false,
             defaultCompressionLevel: 6,

@@ -53,7 +53,7 @@ export function MediaRitualOverlay({
     }
 
     if (action === "confirm") {
-      onRestore(selectedVaultGame?.fullPath ?? device.mountPath);
+      onRestore(selectedVaultGame?.fullPath ?? manifest?.archivePath ?? device.mountPath);
     } else if (action === "cancel") {
       onDismiss();
     }
@@ -82,7 +82,7 @@ export function MediaRitualOverlay({
 
   if (!manifest && !isVault) return null;
 
-  const restoreTargetPath = selectedVaultGame?.fullPath ?? device.mountPath;
+  const restoreTargetPath = selectedVaultGame?.fullPath ?? manifest?.archivePath ?? device.mountPath;
 
   return (
     <div
@@ -229,7 +229,7 @@ export function MediaRitualOverlay({
             </button>
             <button
               type="button"
-              onClick={() => onVerifyHealth(selectedVaultGame?.fullPath ?? device.mountPath)}
+              onClick={() => onVerifyHealth(restoreTargetPath)}
               className="inline-flex items-center gap-2 rounded-sm border border-white/15 bg-[#090A0D] px-4 py-3 text-xs font-semibold text-zinc-200 hover:border-emerald-400"
             >
               <ShieldCheck className="h-4 w-4 text-emerald-400" aria-hidden="true" />

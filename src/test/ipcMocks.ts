@@ -158,6 +158,7 @@ let mockSettings: AppSettings = {
   fuzzyDuplicateMatching: true,
   storePriorityOrder: DEFAULT_PRIORITY_ORDER,
   includeXboxGamePass: false,
+  runInBackground: true,
 };
 
 let mockDedupExclusions: string[] = [];

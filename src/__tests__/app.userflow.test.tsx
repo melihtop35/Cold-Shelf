@@ -153,6 +153,7 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
             fuzzyDuplicateMatching: true,
             storePriorityOrder: ["gog", "steam", "epic", "amazon", "ea", "ubisoft", "xbox", "playstation", "manual"],
             includeXboxGamePass: false,
+            runInBackground: true,
           };
         case "save_settings":
           return args.settings;

@@ -226,6 +226,9 @@ pub struct ArchiveManifestSummary {
     pub original_size_bytes: u64,
     #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub compressed_size_bytes: u64,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub archive_path: Option<PathBuf>,
 }
 
 impl From<&ArchiveManifest> for ArchiveManifestSummary {
@@ -239,6 +242,7 @@ impl From<&ArchiveManifest> for ArchiveManifestSummary {
             total_volumes: m.volume.total,
             original_size_bytes: m.archive.original_size_bytes,
             compressed_size_bytes: m.archive.compressed_size_bytes,
+            archive_path: None,
         }
     }
 }

@@ -33,6 +33,7 @@ const BASE_SETTINGS: AppSettings = {
   fuzzyDuplicateMatching: true,
   storePriorityOrder: ["gog", "steam", "epic", "amazon", "ea", "ubisoft", "xbox", "playstation", "manual"],
   includeXboxGamePass: false,
+  runInBackground: true,
 };
 
 describe("artworkCache invalidation and Settings clear metadata cache", () => {

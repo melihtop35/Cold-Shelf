@@ -275,6 +275,7 @@ export function SettingsView({
             hideDuplicates={settings.hideDuplicates ?? true}
             fuzzyDuplicateMatching={settings.fuzzyDuplicateMatching ?? true}
             includeXboxGamePass={settings.includeXboxGamePass ?? false}
+            runInBackground={settings.runInBackground ?? true}
             storePriorityOrder={settings.storePriorityOrder ?? DEFAULT_STORE_PRIORITY_ORDER}
             libraryHeroRotationMode={libraryHeroRotationMode}
             splitOverrideCount={splitOverrideCount}
@@ -288,6 +289,9 @@ export function SettingsView({
             onToggleXboxGamePass={(value) => {
               void persistDedupUpdate({ includeXboxGamePass: value });
               onLibraryChanged();
+            }}
+            onToggleRunInBackground={(value) => {
+              void persistDedupUpdate({ runInBackground: value });
             }}
             onLibraryHeroRotationModeChange={handleLibraryHeroRotationModeChange}
             onMoveStorePriority={handleMoveStorePriority}
