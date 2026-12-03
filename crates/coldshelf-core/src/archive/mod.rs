@@ -2,6 +2,7 @@
 
 mod adaptive;
 
+use crate::advisor::{evaluate_archive_capacity, CapacityCheckStatus};
 use crate::error::{ColdShelfError, Result};
 use crate::iso;
 use crate::manifest::ArchiveManifest;
@@ -16,6 +17,8 @@ use std::fs::{self, File};
 use std::io::{self, BufWriter, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
+use std::thread::JoinHandle;
 use std::time::Instant;
 use uuid::Uuid;
 use walkdir::WalkDir;
@@ -154,6 +157,32 @@ fn copy_and_hash_extra_file(
     })
 }
 
+fn estimate_extra_files_bytes(
+    extra_files: &[PathBuf],
+    cancel: Option<&AtomicBool>,
+) -> Result<u64> {
+    let mut total = 0u64;
+    for src in extra_files {
+        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+            return Err(ColdShelfError::Cancelled);
+        }
+        if src.is_dir() {
+            for entry in WalkDir::new(src).follow_links(false) {
+                if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                    return Err(ColdShelfError::Cancelled);
+                }
+                let entry = entry?;
+                if entry.file_type().is_file() {
+                    total = total.saturating_add(entry.metadata()?.len());
+                }
+            }
+        } else if src.is_file() {
+            total = total.saturating_add(fs::metadata(src)?.len());
+        }
+    }
+    Ok(total)
+}
+
 fn pack_extras(
     vol1_dir: &Path,
     extra_files: &[PathBuf],
@@ -250,7 +279,80 @@ struct CompletedVolume {
     chunks: Vec<ChunkEntry>,
 }
 
-const WRITER_BUF_BYTES: usize = 2 * 1024 * 1024;
+const ZSTD_INPUT_BUF_BYTES: usize = 2 * 1024 * 1024;
+const ASYNC_BLOCK_BYTES: usize = 4 * 1024 * 1024;
+const ASYNC_QUEUE_DEPTH: usize = 8;
+const CHUNK_FILE_BUF_BYTES: usize = 8 * 1024 * 1024;
+
+enum WriterCommand {
+    OpenChunk { vol_dir: PathBuf, rel_path: String },
+    WriteBlock(Vec<u8>),
+    CloseChunk,
+    Flush,
+    Finish,
+}
+
+fn writer_thread_loop(
+    rx: mpsc::Receiver<WriterCommand>,
+    recycle_tx: mpsc::Sender<Vec<u8>>,
+    abort_flag: Arc<AtomicBool>,
+) -> io::Result<()> {
+    let mut current_file: Option<BufWriter<File>> = None;
+
+    let mut run = || -> io::Result<()> {
+        while let Ok(cmd) = rx.recv() {
+            if abort_flag.load(Ordering::Acquire) {
+                return Err(io::Error::other("cancelled"));
+            }
+            match cmd {
+                WriterCommand::OpenChunk { vol_dir, rel_path } => {
+                    if let Some(mut prev) = current_file.take() {
+                        prev.flush()?;
+                    }
+                    fs::create_dir_all(vol_dir.join("payload"))?;
+                    let file = File::create(vol_dir.join(&rel_path))?;
+                    current_file = Some(BufWriter::with_capacity(CHUNK_FILE_BUF_BYTES, file));
+                }
+                WriterCommand::WriteBlock(mut block) => {
+                    let writer = current_file
+                        .as_mut()
+                        .ok_or_else(|| io::Error::other("writer received block without open chunk"))?;
+                    writer.write_all(&block)?;
+                    block.clear();
+                    let _ = recycle_tx.send(block);
+                }
+                WriterCommand::CloseChunk => {
+                    if let Some(mut writer) = current_file.take() {
+                        writer.flush()?;
+                    }
+                }
+                WriterCommand::Flush => {
+                    if let Some(ref mut writer) = current_file {
+                        writer.flush()?;
+                    }
+                }
+                WriterCommand::Finish => {
+                    if let Some(mut writer) = current_file.take() {
+                        writer.flush()?;
+                    }
+                    return Ok(());
+                }
+            }
+        }
+        if abort_flag.load(Ordering::Acquire) {
+            return Err(io::Error::other("cancelled"));
+        }
+        if let Some(mut writer) = current_file.take() {
+            writer.flush()?;
+        }
+        Ok(())
+    };
+
+    let res = run();
+    // Always drop open file handle before thread returns so Windows cleanup never hits sharing violations.
+    drop(current_file);
+    res
+}
 
 struct ChunkedVolumeWriter<'a> {
     base_dir: PathBuf,
@@ -261,12 +363,17 @@ struct ChunkedVolumeWriter<'a> {
     current_vol_bytes: u64,
     current_vol_chunks: Vec<ChunkEntry>,
     chunk_global_index: u32,
-    current_chunk_file: Option<BufWriter<File>>,
+    chunk_open: bool,
     current_chunk_rel_path: String,
     current_chunk_bytes: u64,
     current_chunk_hasher: blake3::Hasher,
     stream_hasher: blake3::Hasher,
     total_compressed_bytes: u64,
+    staging_buf: Vec<u8>,
+    tx: Option<mpsc::SyncSender<WriterCommand>>,
+    recycle_rx: mpsc::Receiver<Vec<u8>>,
+    abort_flag: Arc<AtomicBool>,
+    writer_handle: Option<JoinHandle<io::Result<()>>>,
     cancel: Option<&'a AtomicBool>,
 }
 
@@ -279,6 +386,15 @@ impl<'a> ChunkedVolumeWriter<'a> {
     ) -> Result<Self> {
         let vol_dir = base_dir.join("vol_001");
         fs::create_dir_all(vol_dir.join("payload"))?;
+        let (tx, rx) = mpsc::sync_channel::<WriterCommand>(ASYNC_QUEUE_DEPTH);
+        let (recycle_tx, recycle_rx) = mpsc::channel::<Vec<u8>>();
+        let abort_flag = Arc::new(AtomicBool::new(false));
+        let thread_abort = Arc::clone(&abort_flag);
+        let writer_handle = std::thread::Builder::new()
+            .name("coldshelf-usb-writer".to_owned())
+            .spawn(move || writer_thread_loop(rx, recycle_tx, thread_abort))
+            .map_err(ColdShelfError::Io)?;
+
         Ok(Self {
             base_dir,
             volume_budget: volume_budget.max(64 * 1024),
@@ -288,14 +404,68 @@ impl<'a> ChunkedVolumeWriter<'a> {
             current_vol_bytes: 0,
             current_vol_chunks: Vec::new(),
             chunk_global_index: 0,
-            current_chunk_file: None,
+            chunk_open: false,
             current_chunk_rel_path: String::new(),
             current_chunk_bytes: 0,
             current_chunk_hasher: blake3::Hasher::new(),
             stream_hasher: blake3::Hasher::new(),
             total_compressed_bytes: 0,
+            staging_buf: Vec::with_capacity(ASYNC_BLOCK_BYTES),
+            tx: Some(tx),
+            recycle_rx,
+            abort_flag,
+            writer_handle: Some(writer_handle),
             cancel,
         })
+    }
+
+    fn is_cancelled(&self) -> bool {
+        if self.cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+            self.abort_flag.store(true, Ordering::Release);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn join_writer(&mut self) -> io::Result<()> {
+        if let Some(handle) = self.writer_handle.take() {
+            match handle.join() {
+                Ok(res) => res,
+                Err(_) => Err(io::Error::other("archive writer thread panicked")),
+            }
+        } else {
+            Ok(())
+        }
+    }
+
+    fn send_cmd(&mut self, cmd: WriterCommand) -> io::Result<()> {
+        if self.is_cancelled() {
+            return Err(io::Error::other("cancelled"));
+        }
+        let Some(tx) = self.tx.as_ref() else {
+            return Err(io::Error::other("archive writer channel closed"));
+        };
+        if tx.send(cmd).is_err() {
+            self.tx.take();
+            return match self.join_writer() {
+                Err(err) => Err(err),
+                Ok(()) => Err(io::Error::other("archive writer thread exited unexpectedly")),
+            };
+        }
+        Ok(())
+    }
+
+    fn flush_staging_buf(&mut self) -> io::Result<()> {
+        if self.staging_buf.is_empty() {
+            return Ok(());
+        }
+        let next_buf = self
+            .recycle_rx
+            .try_recv()
+            .unwrap_or_else(|_| Vec::with_capacity(ASYNC_BLOCK_BYTES));
+        let block = std::mem::replace(&mut self.staging_buf, next_buf);
+        self.send_cmd(WriterCommand::WriteBlock(block))
     }
 
     fn open_next_chunk(&mut self) -> io::Result<()> {
@@ -308,15 +478,16 @@ impl<'a> ChunkedVolumeWriter<'a> {
             self.volumes.push(finished);
 
             self.current_vol_dir = self.base_dir.join(format!("vol_{next_vol_num:03}"));
-            fs::create_dir_all(self.current_vol_dir.join("payload"))?;
             self.current_vol_bytes = 0;
         }
 
         self.chunk_global_index += 1;
         let rel = format!("payload/data.tar.zst.{:03}", self.chunk_global_index);
-        let full = self.current_vol_dir.join(&rel);
-        let file = File::create(full)?;
-        self.current_chunk_file = Some(BufWriter::with_capacity(WRITER_BUF_BYTES, file));
+        self.send_cmd(WriterCommand::OpenChunk {
+            vol_dir: self.current_vol_dir.clone(),
+            rel_path: rel.clone(),
+        })?;
+        self.chunk_open = true;
         self.current_chunk_rel_path = rel;
         self.current_chunk_bytes = 0;
         self.current_chunk_hasher = blake3::Hasher::new();
@@ -324,8 +495,10 @@ impl<'a> ChunkedVolumeWriter<'a> {
     }
 
     fn close_current_chunk(&mut self) -> io::Result<()> {
-        if let Some(mut writer) = self.current_chunk_file.take() {
-            writer.flush()?;
+        if self.chunk_open {
+            self.flush_staging_buf()?;
+            self.send_cmd(WriterCommand::CloseChunk)?;
+            self.chunk_open = false;
             let hash = self.current_chunk_hasher.finalize().to_hex().to_string();
             self.current_vol_chunks.push(ChunkEntry {
                 path: self.current_chunk_rel_path.clone(),
@@ -338,25 +511,42 @@ impl<'a> ChunkedVolumeWriter<'a> {
 
     fn finish(mut self) -> io::Result<(Vec<CompletedVolume>, u64, String)> {
         self.close_current_chunk()?;
+        self.send_cmd(WriterCommand::Finish)?;
+        drop(self.tx.take());
+        self.join_writer()?;
         if !self.current_vol_chunks.is_empty() || self.volumes.is_empty() {
             self.volumes.push(CompletedVolume {
-                dir: self.current_vol_dir,
-                chunks: self.current_vol_chunks,
+                dir: std::mem::take(&mut self.current_vol_dir),
+                chunks: std::mem::take(&mut self.current_vol_chunks),
             });
         }
         let stream_blake3 = self.stream_hasher.finalize().to_hex().to_string();
-        Ok((self.volumes, self.total_compressed_bytes, stream_blake3))
+        Ok((
+            std::mem::take(&mut self.volumes),
+            self.total_compressed_bytes,
+            stream_blake3,
+        ))
+    }
+}
+
+impl Drop for ChunkedVolumeWriter<'_> {
+    fn drop(&mut self) {
+        if self.writer_handle.is_some() {
+            self.abort_flag.store(true, Ordering::Release);
+            drop(self.tx.take());
+            let _ = self.join_writer();
+        }
     }
 }
 
 impl Write for ChunkedVolumeWriter<'_> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        if self.cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+        if self.is_cancelled() {
             return Err(io::Error::other("cancelled"));
         }
         let mut offset = 0usize;
         while offset < buf.len() {
-            if self.current_chunk_file.is_none() {
+            if !self.chunk_open {
                 self.open_next_chunk()?;
             }
             let vol_rem = self.volume_budget.saturating_sub(self.current_vol_bytes);
@@ -366,24 +556,34 @@ impl Write for ChunkedVolumeWriter<'_> {
                 self.close_current_chunk()?;
                 continue;
             }
-            let to_write = (buf.len() - offset).min(room as usize);
-            let slice = &buf[offset..offset + to_write];
-            if let Some(ref mut writer) = self.current_chunk_file {
-                writer.write_all(slice)?;
+            let space = ASYNC_BLOCK_BYTES.saturating_sub(self.staging_buf.len());
+            if space == 0 {
+                self.flush_staging_buf()?;
+                continue;
             }
+            let to_write = (buf.len() - offset).min(room as usize).min(space);
+            let slice = &buf[offset..offset + to_write];
+            self.staging_buf.extend_from_slice(slice);
             self.current_chunk_hasher.update(slice);
             self.stream_hasher.update(slice);
             self.current_chunk_bytes += to_write as u64;
             self.current_vol_bytes += to_write as u64;
             self.total_compressed_bytes += to_write as u64;
             offset += to_write;
+            if self.staging_buf.len() >= ASYNC_BLOCK_BYTES {
+                self.flush_staging_buf()?;
+            }
         }
         Ok(buf.len())
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        if let Some(ref mut writer) = self.current_chunk_file {
-            writer.flush()?;
+        if self.is_cancelled() {
+            return Err(io::Error::other("cancelled"));
+        }
+        self.flush_staging_buf()?;
+        if self.chunk_open {
+            self.send_cmd(WriterCommand::Flush)?;
         }
         Ok(())
     }
@@ -538,17 +738,75 @@ pub fn pack_archive(
         cb.on_progress("analyzing_compression", 0, 0, &game.title);
     }
     fs::create_dir_all(&options.output_dir)?;
-    let level = adaptive::select_level(&files, &options.output_dir, workers, cancel)?;
+    let adaptive_plan =
+        adaptive::select_level_plan(&files, &options.output_dir, workers, cancel)?;
+    let level = adaptive_plan.level;
     check_cancel()?;
     crate::diag::log_info(
         "archive",
         format!(
-            "Selected Zstd level={} for '{}' after {:.2}s",
+            "Selected Zstd level={} est_ratio={:.4} for '{}' after {:.2}s",
             level,
+            adaptive_plan.estimated_ratio,
             game.title,
             job_start.elapsed().as_secs_f64()
         ),
     );
+
+    if let Some(available_bytes) = crate::restore::try_free_bytes_for_path(&options.output_dir) {
+        let estimated_extras_bytes =
+            estimate_extra_files_bytes(&options.extra_files, cancel)?;
+        let estimated_payload_bytes = ((original_size_bytes as f64) * adaptive_plan.estimated_ratio)
+            .ceil()
+            .max(0.0) as u64
+            + (files.len() as u64).saturating_mul(512);
+        let precheck = evaluate_archive_capacity(
+            available_bytes,
+            estimated_payload_bytes,
+            estimated_extras_bytes,
+            options.parity_redundancy_pct,
+        );
+        match precheck.status {
+            CapacityCheckStatus::Insufficient => {
+                crate::diag::log_warn(
+                    "archive",
+                    format!(
+                        "Pre-flight capacity check failed target='{}' available={} required={} (payload={} extras={} parity={} margin={}) deficit={}",
+                        options.output_dir.display(),
+                        precheck.available_bytes,
+                        precheck.required_bytes,
+                        precheck.estimated_payload_bytes,
+                        precheck.estimated_extras_bytes,
+                        precheck.estimated_parity_bytes,
+                        precheck.metadata_margin_bytes,
+                        precheck.deficit_bytes
+                    ),
+                );
+                return Err(ColdShelfError::InsufficientSpace {
+                    target_path: options.output_dir.display().to_string(),
+                    required_bytes: precheck.required_bytes,
+                    available_bytes: precheck.available_bytes,
+                    estimated_payload_bytes: precheck.estimated_payload_bytes,
+                    estimated_parity_bytes: precheck.estimated_parity_bytes,
+                    metadata_margin_bytes: precheck.metadata_margin_bytes,
+                });
+            }
+            CapacityCheckStatus::TightMargin => {
+                crate::diag::log_warn(
+                    "archive",
+                    format!(
+                        "Pre-flight capacity check warning (tight margin) target='{}' available={} required={} remaining_est={} comfortable_required={}",
+                        options.output_dir.display(),
+                        precheck.available_bytes,
+                        precheck.required_bytes,
+                        precheck.estimated_remaining_bytes,
+                        precheck.comfortable_required_bytes
+                    ),
+                );
+            }
+            CapacityCheckStatus::Comfortable => {}
+        }
+    }
 
     // Stage into `<output_dir>/<slug>` for multi-volume/single-drive, or temporary staging for ISO mode
     let staging_root = if options.emit_iso {
@@ -596,7 +854,7 @@ pub fn pack_archive(
         .multithread(workers)
         .map_err(|e| cleanup_staging(e.into()))?;
     // Coalesce tar's small 512B/8KiB writes into 2 MiB blocks before hitting zstdmt workers.
-    let zstd_buf = BufWriter::with_capacity(WRITER_BUF_BYTES, zstd_encoder);
+    let zstd_buf = BufWriter::with_capacity(ZSTD_INPUT_BUF_BYTES, zstd_encoder);
     let mut tar_builder = tar::Builder::new(zstd_buf);
 
     let mut file_checksums: BTreeMap<String, String> = BTreeMap::new();
@@ -872,8 +1130,12 @@ pub fn pack_archive(
 
     if let Some(pct) = options.parity_redundancy_pct.filter(|&p| p > 0) {
         for vol in &volumes {
-            crate::parity::generate_volume_parity_with_progress_and_cancel(
-                &vol.dir, pct, progress, cancel,
+            crate::parity::generate_volume_parity_with_known_chunks(
+                &vol.dir,
+                pct,
+                &vol.chunks,
+                progress,
+                cancel,
             )
             .map_err(&cleanup_staging)?;
         }
@@ -1208,5 +1470,95 @@ mod tests {
         .unwrap();
         assert_eq!(restore_res.restored_files, 1);
         assert_eq!(fs::read(restore_dest.join("bakedfile01.cak")).unwrap(), data);
+    }
+
+    #[test]
+    fn async_writer_handles_multi_chunk_multi_volume_and_parity_round_trip() {
+        let tmp = tempdir().unwrap();
+        let game_dir = tmp.path().join("AsyncMultiVol");
+        fs::create_dir_all(&game_dir).unwrap();
+
+        // ~10 MiB incompressible data so 4 MiB async blocks and 3 MiB chunk/volume limits split cleanly.
+        let mut data = vec![0u8; 10 * 1024 * 1024];
+        let mut seed: u64 = 0x1357_9BDF_2468_ACE0;
+        for b in &mut data {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            *b = seed as u8;
+        }
+        fs::write(game_dir.join("blob.bin"), &data).unwrap();
+
+        let game = GameEntry {
+            title: "Async MultiVol".to_owned(),
+            store: StoreKind::Manual,
+            store_app_id: "async-multivol".to_owned(),
+            build_version: "1.0".to_owned(),
+            install_path: game_dir.clone(),
+            install_dir_name: "AsyncMultiVol".to_owned(),
+            executable_rel_path: None,
+            size_bytes: data.len() as u64,
+            platform: Platform::current(),
+        };
+
+        let out = tmp.path().join("Out");
+        let pack_res = pack_archive(
+            &game,
+            &ArchiveJobOptions {
+                source_dir: game_dir,
+                output_dir: out.clone(),
+                media_preset: MediaPreset::Custom,
+                custom_volume_bytes: Some(4 * 1024 * 1024),
+                max_chunk_bytes: Some(2 * 1024 * 1024),
+                compression_level: 1,
+                emit_iso: false,
+                parity_redundancy_pct: Some(10),
+                extra_files: Vec::new(),
+            },
+            None,
+            None,
+        )
+        .unwrap();
+
+        assert!(pack_res.volume_count >= 2);
+        for vol_dir in &pack_res.output_paths {
+            let health = crate::parity::scan_shelf_health(vol_dir).unwrap();
+            assert_eq!(health.status, crate::parity::ShelfHealthStatus::Healthy);
+        }
+
+        let restore_dest = tmp.path().join("Restored");
+        let restore_res = crate::restore::restore_archive(
+            &crate::restore::RestoreJobOptions {
+                volume_one_path: pack_res.output_paths[0].clone(),
+                destination_dir: restore_dest.clone(),
+                verify_extracted_files: true,
+                register_with_store: false,
+            },
+            &crate::restore::SiblingOnlyVolumeProvider,
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(restore_res.restored_files, 1);
+        assert_eq!(fs::read(restore_dest.join("blob.bin")).unwrap(), data);
+    }
+
+    #[test]
+    fn async_writer_propagates_writer_thread_io_errors() {
+        let tmp = tempdir().unwrap();
+        // Make base_dir/vol_001/payload a regular file? No, constructor creates vol_001/payload.
+        // Instead place a file where vol_002/payload would be created when volume_budget is exceeded.
+        let base_dir = tmp.path().join("WriterErr");
+        fs::create_dir_all(&base_dir).unwrap();
+        fs::write(base_dir.join("vol_002"), b"blocking-file").unwrap();
+
+        let mut writer =
+            ChunkedVolumeWriter::new(base_dir, 64 * 1024, 64 * 1024, None).unwrap();
+        let payload = vec![0xABu8; 128 * 1024];
+        let mut saw_err = writer.write_all(&payload).is_err();
+        if !saw_err {
+            saw_err = writer.finish().is_err();
+        }
+        assert!(saw_err, "writer thread directory/open error must surface");
     }
 }

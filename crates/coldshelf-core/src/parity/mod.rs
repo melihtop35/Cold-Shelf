@@ -1,7 +1,8 @@
 use crate::error::{ColdShelfError, Result};
-use crate::model::ProgressReporter;
+use crate::model::{ChunkEntry, ProgressReporter};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -13,10 +14,10 @@ use walkdir::WalkDir;
 const PARITY_DIR_REL: &str = ".coldshelf/parity";
 const PARITY_META_FILE: &str = "parity_meta.json";
 const DEFAULT_DATA_SHARDS: usize = 16;
-const DEFAULT_STRIPE_BYTES: usize = 4 * 1024 * 1024;
-const SMALL_STRIPE_BYTES: usize = 2 * 1024 * 1024;
+const DEFAULT_STRIPE_BYTES: usize = 8 * 1024 * 1024;
+const SMALL_STRIPE_BYTES: usize = 4 * 1024 * 1024;
 const SUBBLOCK_BYTES: usize = 64 * 1024;
-const IO_BUF_BYTES: usize = 1024 * 1024;
+const IO_BUF_BYTES: usize = 4 * 1024 * 1024;
 
 /// Precomputed 64 KiB `GF(2^8)` multiplication lookup table (`0x11D` polynomial).
 static GF_MUL_TABLE: LazyLock<Box<[[u8; 256]; 256]>> = LazyLock::new(|| {
@@ -246,10 +247,10 @@ fn stream_hash_file(
     Ok((total, hasher.finalize().to_hex().to_string()))
 }
 
-fn collect_payload_files_sorted(
+fn collect_payload_rel_paths_sorted(
     volume_dir: &Path,
     cancel: Option<&AtomicBool>,
-) -> Result<Vec<ParityPayloadFile>> {
+) -> Result<Vec<String>> {
     let payload_root = volume_dir.join("payload");
     if !payload_root.is_dir() {
         return Ok(Vec::new());
@@ -271,6 +272,118 @@ fn collect_payload_files_sorted(
         }
     }
     rel_paths.sort();
+    Ok(rel_paths)
+}
+
+fn is_valid_blake3_hex(digest: &str) -> bool {
+    digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn try_resolve_from_known_chunks(
+    volume_dir: &Path,
+    rel_paths: &[String],
+    known_chunks: &[ChunkEntry],
+) -> Result<Option<Vec<ParityPayloadFile>>> {
+    if known_chunks.is_empty() || known_chunks.len() != rel_paths.len() {
+        return Ok(None);
+    }
+    let chunk_map: BTreeMap<&str, &ChunkEntry> =
+        known_chunks.iter().map(|c| (c.path.as_str(), c)).collect();
+    if chunk_map.len() != rel_paths.len() {
+        return Ok(None);
+    }
+
+    let mut files = Vec::with_capacity(rel_paths.len());
+    for rel in rel_paths {
+        let Some(chunk) = chunk_map.get(rel.as_str()) else {
+            return Ok(None);
+        };
+        if !is_valid_blake3_hex(&chunk.blake3) {
+            return Ok(None);
+        }
+        let full = volume_dir.join(rel);
+        let meta_len = fs::metadata(&full)?.len();
+        if meta_len != chunk.size_bytes {
+            return Ok(None);
+        }
+        files.push(ParityPayloadFile {
+            relative_path: rel.clone(),
+            size_bytes: chunk.size_bytes,
+            blake3: chunk.blake3.to_ascii_lowercase(),
+        });
+    }
+    Ok(Some(files))
+}
+
+fn try_resolve_from_volumes_b3(
+    volume_dir: &Path,
+    rel_paths: &[String],
+) -> Result<Option<Vec<ParityPayloadFile>>> {
+    let volumes_b3_path = volume_dir.join(".coldshelf").join("volumes.b3");
+    if !volumes_b3_path.is_file() {
+        return Ok(None);
+    }
+    let Ok(raw) = fs::read(&volumes_b3_path) else {
+        return Ok(None);
+    };
+    let Ok(parsed) = crate::restore::parse_checksums_b3(&raw) else {
+        return Ok(None);
+    };
+
+    let mut files = Vec::with_capacity(rel_paths.len());
+    for rel in rel_paths {
+        let Some(digest) = parsed.get(rel.as_str()) else {
+            return Ok(None);
+        };
+        if !is_valid_blake3_hex(digest) {
+            return Ok(None);
+        }
+        let full = volume_dir.join(rel);
+        let size_bytes = fs::metadata(&full)?.len();
+        files.push(ParityPayloadFile {
+            relative_path: rel.clone(),
+            size_bytes,
+            blake3: digest.clone(),
+        });
+    }
+    Ok(Some(files))
+}
+
+fn resolve_payload_files(
+    volume_dir: &Path,
+    known_chunks: Option<&[ChunkEntry]>,
+    cancel: Option<&AtomicBool>,
+) -> Result<Vec<ParityPayloadFile>> {
+    let rel_paths = collect_payload_rel_paths_sorted(volume_dir, cancel)?;
+    if rel_paths.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    if let Some(chunks) = known_chunks {
+        if let Some(files) = try_resolve_from_known_chunks(volume_dir, &rel_paths, chunks)? {
+            crate::diag::log_info(
+                "parity",
+                format!(
+                    "Reused {} pre-computed ChunkEntry BLAKE3 digests (skipped full payload re-hash) volume={}",
+                    files.len(),
+                    volume_dir.display()
+                ),
+            );
+            return Ok(files);
+        }
+    }
+
+    if let Some(files) = try_resolve_from_volumes_b3(volume_dir, &rel_paths)? {
+        crate::diag::log_info(
+            "parity",
+            format!(
+                "Reused {} pre-computed volumes.b3 BLAKE3 digests (skipped full payload re-hash) volume={}",
+                files.len(),
+                volume_dir.display()
+            ),
+        );
+        return Ok(files);
+    }
 
     let mut io_buf = vec![0u8; IO_BUF_BYTES];
     let mut files = Vec::with_capacity(rel_paths.len());
@@ -305,7 +418,7 @@ impl LogicalPayloadReader {
     fn open(volume_dir: &Path, files: &[ParityPayloadFile], total_data_bytes: u64) -> Self {
         let mut segments = Vec::with_capacity(files.len());
         let mut handles = Vec::with_capacity(files.len());
-        let keep_open = files.len() <= 64;
+        let keep_open = files.len() <= 128;
         let mut cursor = 0u64;
         for pf in files {
             let full_path = volume_dir.join(&pf.relative_path);
@@ -457,9 +570,22 @@ fn choose_stripe_bytes(k: usize, m: usize) -> usize {
     }
 }
 
+fn choose_generate_io_params(_k: usize, m: usize, shard_size: usize) -> (usize, usize) {
+    let (stripe_target, writer_buf_target) = match m {
+        0..=2 => (16 * 1024 * 1024, 32 * 1024 * 1024),
+        3..=4 => (12 * 1024 * 1024, 24 * 1024 * 1024),
+        5..=8 => (8 * 1024 * 1024, 16 * 1024 * 1024),
+        9..=16 => (8 * 1024 * 1024, 8 * 1024 * 1024),
+        _ => (4 * 1024 * 1024, 4 * 1024 * 1024),
+    };
+    let stripe_bytes = stripe_target.max(1).min(shard_size.max(1));
+    let writer_buf_bytes = writer_buf_target.min(shard_size.max(64 * 1024));
+    (stripe_bytes, writer_buf_bytes)
+}
+
 /// Generates systematic Reed-Solomon `GF(2^8)` parity shards inside `<volume_dir>/.coldshelf/parity/`.
 pub fn generate_volume_parity(volume_dir: &Path, redundancy_pct: u8) -> Result<ParityMetadata> {
-    generate_volume_parity_with_stripe(volume_dir, redundancy_pct, None, None, None)
+    generate_volume_parity_internal(volume_dir, redundancy_pct, None, None, None, None)
 }
 
 /// Generates systematic Reed-Solomon `GF(2^8)` parity shards with optional live progress reporting.
@@ -468,7 +594,7 @@ pub fn generate_volume_parity_with_progress(
     redundancy_pct: u8,
     progress: Option<&dyn ProgressReporter>,
 ) -> Result<ParityMetadata> {
-    generate_volume_parity_with_stripe(volume_dir, redundancy_pct, None, progress, None)
+    generate_volume_parity_internal(volume_dir, redundancy_pct, None, None, progress, None)
 }
 
 /// Generates systematic Reed-Solomon `GF(2^8)` parity shards with live progress reporting and cancellation.
@@ -478,19 +604,39 @@ pub fn generate_volume_parity_with_progress_and_cancel(
     progress: Option<&dyn ProgressReporter>,
     cancel: Option<&AtomicBool>,
 ) -> Result<ParityMetadata> {
-    generate_volume_parity_with_stripe(volume_dir, redundancy_pct, None, progress, cancel)
+    generate_volume_parity_internal(volume_dir, redundancy_pct, None, None, progress, cancel)
 }
 
-fn generate_volume_parity_with_stripe(
+/// Generates systematic Reed-Solomon `GF(2^8)` parity shards using pre-computed `ChunkEntry` metadata
+/// so the packed payload does not have to be read and re-hashed a second time.
+pub fn generate_volume_parity_with_known_chunks(
     volume_dir: &Path,
     redundancy_pct: u8,
+    known_chunks: &[ChunkEntry],
+    progress: Option<&dyn ProgressReporter>,
+    cancel: Option<&AtomicBool>,
+) -> Result<ParityMetadata> {
+    generate_volume_parity_internal(
+        volume_dir,
+        redundancy_pct,
+        Some(known_chunks),
+        None,
+        progress,
+        cancel,
+    )
+}
+
+fn generate_volume_parity_internal(
+    volume_dir: &Path,
+    redundancy_pct: u8,
+    known_chunks: Option<&[ChunkEntry]>,
     stripe_override: Option<usize>,
     progress: Option<&dyn ProgressReporter>,
     cancel: Option<&AtomicBool>,
 ) -> Result<ParityMetadata> {
     let parity_start = Instant::now();
     let pct = redundancy_pct.clamp(5, 100);
-    let payload_files = collect_payload_files_sorted(volume_dir, cancel)?;
+    let payload_files = resolve_payload_files(volume_dir, known_chunks, cancel)?;
     if payload_files.is_empty() {
         return Err(ColdShelfError::InvalidPath(format!(
             "No payload files found under '{}' to protect with parity.",
@@ -513,40 +659,48 @@ fn generate_volume_parity_with_stripe(
     let parity_dir = volume_dir.join(PARITY_DIR_REL);
     fs::create_dir_all(&parity_dir)?;
 
+    let (default_stripe, writer_buf_bytes) = choose_generate_io_params(k, m, shard_size);
     let stripe_bytes = stripe_override
-        .unwrap_or_else(|| choose_stripe_bytes(k, m))
+        .unwrap_or(default_stripe)
         .max(1)
         .min(shard_size);
 
     crate::diag::log_info(
         "parity",
         format!(
-            "Starting RS {k}+{m} parity generation volume={} total_data_bytes={} shard_size={} stripe_bytes={}",
+            "Starting RS {k}+{m} parity generation volume={} total_data_bytes={} shard_size={} stripe_bytes={} writer_buf_bytes={}",
             volume_dir.display(),
             total_data_bytes,
             shard_size,
-            stripe_bytes
+            stripe_bytes,
+            writer_buf_bytes
         ),
     );
 
     let mut payload_reader = LogicalPayloadReader::open(volume_dir, &payload_files, total_data_bytes);
     let mut data_stripes: Vec<Vec<u8>> = (0..k).map(|_| vec![0u8; stripe_bytes]).collect();
-    let mut parity_stripes: Vec<Vec<u8>> = (0..m).map(|_| vec![0u8; stripe_bytes]).collect();
+    let mut parity_buf = vec![0u8; stripe_bytes];
     let mut data_hashers: Vec<blake3::Hasher> = (0..k).map(|_| blake3::Hasher::new()).collect();
     let mut parity_hashers: Vec<blake3::Hasher> = (0..m).map(|_| blake3::Hasher::new()).collect();
 
     let mut parity_writers: Vec<BufWriter<File>> = (0..m)
         .map(|p_idx| {
             let f = File::create(parity_shard_path(volume_dir, p_idx))?;
-            Ok(BufWriter::with_capacity(IO_BUF_BYTES, f))
+            Ok(BufWriter::with_capacity(writer_buf_bytes, f))
         })
         .collect::<Result<Vec<_>>>()?;
 
     // Ensure lookup table is initialized once before entering parallel stripe loop.
     let _ = &*GF_MUL_TABLE;
 
+    let total_work_bytes = total_data_bytes.saturating_add((m as u64).saturating_mul(shard_size as u64));
+    let mut work_done = 0u64;
     let mut offset = 0usize;
     let rs_label = format!("RS {k}+{m}");
+    if let Some(cb) = progress {
+        cb.on_progress("generating_parity", 0, total_work_bytes, &rs_label);
+    }
+
     while offset < shard_size {
         if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
             drop(parity_writers);
@@ -559,14 +713,27 @@ fn generate_volume_parity_with_stripe(
             return Err(ColdShelfError::Cancelled);
         }
         let len = (shard_size - offset).min(stripe_bytes);
-        if let Some(cb) = progress {
-            cb.on_progress("generating_parity", offset as u64, shard_size as u64, &rs_label);
-        }
         for (idx, stripe) in data_stripes.iter_mut().enumerate() {
+            if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                drop(parity_writers);
+                drop(payload_reader);
+                let _ = fs::remove_dir_all(&parity_dir);
+                return Err(ColdShelfError::Cancelled);
+            }
             let global_off = (idx as u64)
                 .saturating_mul(shard_size as u64)
                 .saturating_add(offset as u64);
             payload_reader.read_range(global_off, &mut stripe[..len])?;
+            let valid_in_shard = total_data_bytes.saturating_sub(global_off).min(len as u64);
+            work_done = work_done.saturating_add(valid_in_shard);
+            if let Some(cb) = progress {
+                cb.on_progress(
+                    "generating_parity",
+                    work_done.min(total_work_bytes),
+                    total_work_bytes,
+                    &rs_label,
+                );
+            }
         }
 
         let data_refs: Vec<&[u8]> = data_stripes.iter().map(|b| &b[..len]).collect();
@@ -577,30 +744,36 @@ fn generate_volume_parity_with_stripe(
                 hasher.update(slice);
             });
 
-        for (p_idx, parity_buf) in parity_stripes.iter_mut().enumerate() {
+        for (p_idx, writer) in parity_writers.iter_mut().enumerate() {
+            if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                drop(parity_writers);
+                drop(payload_reader);
+                let _ = fs::remove_dir_all(&parity_dir);
+                return Err(ColdShelfError::Cancelled);
+            }
             mul_row_into_parallel(&matrix[k + p_idx], &data_refs, &mut parity_buf[..len]);
-        }
-
-        parity_hashers
-            .par_iter_mut()
-            .zip(parity_stripes.par_iter())
-            .for_each(|(hasher, buf)| {
-                hasher.update(&buf[..len]);
-            });
-
-        for (writer, buf) in parity_writers.iter_mut().zip(parity_stripes.iter()) {
-            writer.write_all(&buf[..len])?;
+            parity_hashers[p_idx].update(&parity_buf[..len]);
+            writer.write_all(&parity_buf[..len])?;
+            work_done = work_done.saturating_add(len as u64);
+            if let Some(cb) = progress {
+                cb.on_progress(
+                    "generating_parity",
+                    work_done.min(total_work_bytes),
+                    total_work_bytes,
+                    &rs_label,
+                );
+            }
         }
 
         offset += len;
     }
 
-    if let Some(cb) = progress {
-        cb.on_progress("generating_parity", shard_size as u64, shard_size as u64, &rs_label);
-    }
-
     for writer in &mut parity_writers {
         writer.flush()?;
+    }
+
+    if let Some(cb) = progress {
+        cb.on_progress("generating_parity", total_work_bytes, total_work_bytes, &rs_label);
     }
 
     let elapsed = parity_start.elapsed().as_secs_f64().max(0.001);
@@ -1079,7 +1252,8 @@ mod tests {
         fs::write(vol.join("payload/data.tar.zst.002"), &data_b).unwrap();
 
         // Force small 512-byte stripes so multiple stripes execute.
-        let meta = generate_volume_parity_with_stripe(&vol, 15, Some(512), None, None).unwrap();
+        let meta =
+            generate_volume_parity_internal(&vol, 15, None, Some(512), None, None).unwrap();
         let k = meta.data_shards;
         let m = meta.parity_shards;
         let shard_size = meta.shard_size_bytes;
@@ -1122,7 +1296,8 @@ mod tests {
         fs::write(&p2, &f2).unwrap();
         fs::write(&p3, &f3).unwrap();
 
-        let meta = generate_volume_parity_with_stripe(&vol, 25, Some(700), None, None).unwrap();
+        let meta =
+            generate_volume_parity_internal(&vol, 25, None, Some(700), None, None).unwrap();
         assert!(meta.shard_size_bytes > 700 * 3);
         assert!(meta.parity_shards >= 4);
 
@@ -1154,5 +1329,89 @@ mod tests {
         let res = generate_volume_parity_with_progress_and_cancel(&vol, 10, None, Some(&cancel));
         assert!(matches!(res, Err(ColdShelfError::Cancelled)));
         assert!(!vol.join(PARITY_DIR_REL).exists());
+    }
+
+    #[test]
+    fn reuses_known_chunks_and_volumes_b3_and_reports_monotonic_progress() {
+        use std::sync::Mutex;
+
+        struct RecordingProgress {
+            events: Mutex<Vec<(String, u64, u64, String)>>,
+        }
+        impl ProgressReporter for RecordingProgress {
+            fn on_progress(&self, phase: &str, bytes_processed: u64, total_bytes: u64, item: &str) {
+                self.events.lock().unwrap().push((
+                    phase.to_owned(),
+                    bytes_processed,
+                    total_bytes,
+                    item.to_owned(),
+                ));
+            }
+        }
+
+        let tmp = tempdir().unwrap();
+        let vol_known = tmp.path().join("VolKnown");
+        let vol_b3 = tmp.path().join("VolB3");
+        let vol_ref = tmp.path().join("VolRef");
+        for v in [&vol_known, &vol_b3, &vol_ref] {
+            fs::create_dir_all(v.join("payload")).unwrap();
+        }
+
+        let data: Vec<u8> = (0..48_000).map(|i| ((i * 31 + 17) % 251) as u8).collect();
+        let digest = blake3::hash(&data).to_hex().to_string();
+        for v in [&vol_known, &vol_b3, &vol_ref] {
+            fs::write(v.join("payload/data.tar.zst"), &data).unwrap();
+        }
+
+        // Write volumes.b3 for VolB3
+        fs::create_dir_all(vol_b3.join(".coldshelf")).unwrap();
+        fs::write(
+            vol_b3.join(".coldshelf/volumes.b3"),
+            format!("{digest}  payload/data.tar.zst\n"),
+        )
+        .unwrap();
+
+        let recorder = RecordingProgress {
+            events: Mutex::new(Vec::new()),
+        };
+        let known = vec![ChunkEntry {
+            path: "payload/data.tar.zst".to_owned(),
+            size_bytes: data.len() as u64,
+            blake3: digest,
+        }];
+
+        let meta_known =
+            generate_volume_parity_with_known_chunks(&vol_known, 10, &known, Some(&recorder), None)
+                .unwrap();
+        let meta_b3 = generate_volume_parity(&vol_b3, 10).unwrap();
+        let meta_ref = generate_volume_parity(&vol_ref, 10).unwrap();
+
+        assert_eq!(meta_known.payload_files, meta_ref.payload_files);
+        assert_eq!(meta_known.data_block_hashes, meta_ref.data_block_hashes);
+        assert_eq!(meta_known.parity_block_hashes, meta_ref.parity_block_hashes);
+        assert_eq!(meta_b3.parity_block_hashes, meta_ref.parity_block_hashes);
+
+        let events = recorder.events.lock().unwrap();
+        assert!(!events.is_empty());
+        assert!(events.iter().all(|(phase, _, _, _)| phase == "generating_parity"));
+        assert_eq!(events.first().unwrap().1, 0);
+        let total_expected = events.first().unwrap().2;
+        assert!(total_expected >= data.len() as u64);
+        assert_eq!(events.last().unwrap().1, total_expected);
+        for pair in events.windows(2) {
+            assert!(pair[1].1 >= pair[0].1);
+        }
+    }
+
+    #[test]
+    fn generate_io_params_stay_within_rss_budget_across_all_parity_tiers() {
+        for m in 2..=64 {
+            let (stripe, writer_buf) = choose_generate_io_params(16, m, 1024 * 1024 * 1024);
+            let total_buf_bytes = (16 + 1) * stripe + m * writer_buf;
+            assert!(
+                total_buf_bytes <= 360 * 1024 * 1024,
+                "m={m} exceeded 360 MiB buffer cap: {total_buf_bytes}"
+            );
+        }
     }
 }

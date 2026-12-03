@@ -478,6 +478,7 @@
       "paritySafeMaxHint": "Bu disk için sığan en yüksek oran: +%{{pct}} ({{shards}}/16 parça)",
       "parityCannotFitDriveHint": "Bu diskte en düşük kurtarma oranı (+%12.5) için bile yeterli ek alan yok.",
       "startBlockedInsufficientSpace": "İşlem başlatılamaz: Seçili sürücüde ~{{deficit}} daha boş alan gerekiyor. Kurtarma oranını düşürün, ekstraları azaltın veya daha büyük bir sürücü seçin.",
+      "tightCapacityWarning": "Kritik boş alan sınırı: Arşivleme sonrasında (kurtarma eşlik verisi ve meta veriler dahil) yalnızca ~{{remaining}} boş alan kalacak. Sıkıştırma sapması alanı daraltabilir.",
       "bundleIncludesParityBadge": "Kurtarma Koruması Dahil (+%{{pct}})",
       "vaultParityDescription": "Kasadaki her oyun için ayrı kurtarma blokları eklenir ve paket önerileri buna göre yeniden hesaplanır.",
       "vaultOverflowWarning": "İşlem başlatılamaz: Seçili oyunlar bu sürücünün boş alanını ~{{deficit}} aşıyor. Oyun çıkarın veya kurtarma korumasını azaltın.",

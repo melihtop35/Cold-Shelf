@@ -74,8 +74,9 @@ pub fn sanitize_install_dir_name(original_install_dir: &str, game_title: &str) -
     "RestoredGame".to_owned()
 }
 
-/// Returns free bytes available on the filesystem hosting `path` (walking up to the nearest existing ancestor).
-pub fn free_bytes_for_path(path: &Path) -> u64 {
+/// Returns free bytes available on the filesystem hosting `path` (walking up to the nearest existing ancestor),
+/// or `None` if no existing ancestor exists or the OS disk query fails.
+pub fn try_free_bytes_for_path(path: &Path) -> Option<u64> {
     let mut probe = Some(path);
     let mut existing: Option<&Path> = None;
     while let Some(cur) = probe {
@@ -85,9 +86,7 @@ pub fn free_bytes_for_path(path: &Path) -> u64 {
         }
         probe = cur.parent();
     }
-    let Some(target) = existing else {
-        return 0;
-    };
+    let target = existing?;
 
     #[cfg(target_os = "windows")]
     {
@@ -111,9 +110,10 @@ pub fn free_bytes_for_path(path: &Path) -> u64 {
             )
         };
         if ok != 0 {
-            return free_avail;
+            Some(free_avail)
+        } else {
+            None
         }
-        0
     }
 
     #[cfg(not(target_os = "windows"))]
@@ -131,8 +131,13 @@ pub fn free_bytes_for_path(path: &Path) -> u64 {
                 }
             }
         }
-        best.map_or(0, |(_, free)| free)
+        best.map(|(_, free)| free)
     }
+}
+
+/// Returns free bytes available on the filesystem hosting `path` (walking up to the nearest existing ancestor).
+pub fn free_bytes_for_path(path: &Path) -> u64 {
+    try_free_bytes_for_path(path).unwrap_or(0)
 }
 
 fn normalize_path_key(p: &Path) -> String {

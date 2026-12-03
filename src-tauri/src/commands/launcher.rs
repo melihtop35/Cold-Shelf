@@ -82,6 +82,7 @@ fn ea_installed_target(app_id: &str, path: &std::path::Path) -> Result<String, S
     ea_launch_uri(&xml, app_id)
 }
 
+#[cfg(any(target_os = "windows", test))]
 fn xbox_product_uri(id: &str) -> Result<String, String> {
     if id.len() != 12 || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
         return Err("Invalid Xbox Store product ID".into());
@@ -89,6 +90,7 @@ fn xbox_product_uri(id: &str) -> Result<String, String> {
     Ok(format!("msxbox://game/?productId={id}"))
 }
 
+#[cfg(any(target_os = "windows", test))]
 fn gog_game_view_uri(id: &str) -> Result<String, String> {
     if !valid_gog_game_id(id) {
         return Err("Invalid GOG game ID".into());
@@ -102,6 +104,7 @@ fn valid_gog_game_id(id: &str) -> bool {
         && id.parse::<u64>().is_ok()
 }
 
+#[cfg(any(target_os = "windows", test))]
 fn gog_install_arguments(id: &str) -> Result<[String; 2], String> {
     if !valid_gog_game_id(id) {
         return Err("Invalid GOG game ID".into());
@@ -256,6 +259,7 @@ fn manual_installed_executable(
     resolve_contained_executable(install_path, &candidate, false, "Manual")
 }
 
+#[cfg(any(target_os = "windows", test))]
 fn epic_install_uri(target: &coldshelf_core::accounts::epic::EpicLaunchTarget) -> Result<String, String> {
     let valid = |value: &str| {
         !value.is_empty()
@@ -270,6 +274,7 @@ fn epic_install_uri(target: &coldshelf_core::accounts::epic::EpicLaunchTarget) -
     ))
 }
 
+#[cfg(any(target_os = "windows", test))]
 fn epic_install_target(
     target: Option<&coldshelf_core::accounts::epic::EpicLaunchTarget>,
 ) -> Result<(String, StoreHandoff), String> {
@@ -282,6 +287,7 @@ fn epic_install_target(
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
 fn epic_launch_uri(path: &std::path::Path) -> Result<String, String> {
     if !path.is_absolute() || !path.is_dir() {
         return Err("Epic game installation directory is unavailable; refresh the library".to_owned());
@@ -564,15 +570,10 @@ pub async fn open_game_in_store_cmd(
 #[cfg(not(target_os = "windows"))]
 fn is_linux_steam_installed() -> bool {
     use coldshelf_core::stores::{steam::SteamAdapter, StoreAdapter};
-    if !SteamAdapter.detect_libraries().is_empty() {
-        return true;
-    }
-    if let Some(path_var) = std::env::var_os("PATH") {
-        if std::env::split_paths(&path_var).any(|dir| dir.join("steam").is_file()) {
-            return true;
-        }
-    }
-    false
+    !SteamAdapter.detect_libraries().is_empty()
+        || std::env::var_os("PATH").is_some_and(|path_var| {
+            std::env::split_paths(&path_var).any(|dir| dir.join("steam").is_file())
+        })
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -1101,6 +1102,13 @@ mod tests {
         )
         .unwrap();
         std::fs::write(&executable, b"MZ").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perms = std::fs::metadata(&executable).unwrap().permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(&executable, perms).unwrap();
+        }
 
         assert_eq!(
             gog_installed_executable("1163487128", &root).unwrap(),
@@ -1110,6 +1118,12 @@ mod tests {
         std::fs::write(
             &manifest,
             r#"{"gameId":"1163487128","playTasks":[{"isPrimary":true,"path":"..\\outside.exe"}]}"#,
+        )
+        .unwrap();
+        assert!(gog_installed_executable("1163487128", &root).is_err());
+        std::fs::write(
+            &manifest,
+            r#"{"gameId":"1163487128","playTasks":[{"isPrimary":true,"path":"../outside.exe"}]}"#,
         )
         .unwrap();
         assert!(gog_installed_executable("1163487128", &root).is_err());

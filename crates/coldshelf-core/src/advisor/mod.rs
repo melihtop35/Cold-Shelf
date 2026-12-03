@@ -173,7 +173,7 @@ pub fn advise_media_with_progress(
                 files.push((entry.into_path(), len));
             }
             if let Some(cb) = progress {
-                if total_file_count % 256 == 0 {
+                if total_file_count.is_multiple_of(256) {
                     cb.on_progress("scanning_files", total_file_count, 0, "");
                 }
             }
@@ -306,14 +306,126 @@ pub fn advise_media_with_progress(
     })
 }
 
+/// Classification of destination free space against an archive's estimated footprint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CapacityCheckStatus {
+    Comfortable,
+    TightMargin,
+    Insufficient,
+}
+
+/// Pre-flight capacity breakdown including payload, extras, Reed-Solomon parity, and metadata overhead.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CapacityPrecheckReport {
+    pub status: CapacityCheckStatus,
+    pub available_bytes: u64,
+    pub estimated_payload_bytes: u64,
+    pub estimated_extras_bytes: u64,
+    pub estimated_parity_bytes: u64,
+    pub metadata_margin_bytes: u64,
+    pub required_bytes: u64,
+    pub comfortable_required_bytes: u64,
+    pub estimated_remaining_bytes: u64,
+    pub deficit_bytes: u64,
+}
+
+/// Computes exact Reed-Solomon `GF(2^8)` parity byte overhead (`k = 16`, `m` clamped `2..=64`).
+pub fn parity_overhead_bytes_for_pct(
+    payload_bytes: u64,
+    parity_redundancy_pct: Option<u8>,
+) -> u64 {
+    let Some(pct) = parity_redundancy_pct.filter(|&p| p > 0) else {
+        return 0;
+    };
+    if payload_bytes == 0 {
+        return 0;
+    }
+    let k = 16u64;
+    let clamped = pct.clamp(5, 100) as u64;
+    let m = ((k * clamped).div_ceil(100)).clamp(2, 64);
+    payload_bytes.div_ceil(k).saturating_mul(m)
+}
+
+/// Evaluates whether `available_bytes` on the target filesystem can hold `estimated_payload_bytes`,
+/// `estimated_extras_bytes`, optional Reed-Solomon parity, and metadata/FS allocation margin.
+pub fn evaluate_archive_capacity(
+    available_bytes: u64,
+    estimated_payload_bytes: u64,
+    estimated_extras_bytes: u64,
+    parity_redundancy_pct: Option<u8>,
+) -> CapacityPrecheckReport {
+    let estimated_parity_bytes =
+        parity_overhead_bytes_for_pct(estimated_payload_bytes, parity_redundancy_pct);
+    let subtotal = estimated_payload_bytes
+        .saturating_add(estimated_extras_bytes)
+        .saturating_add(estimated_parity_bytes);
+    let metadata_margin_bytes = (subtotal / 200).max(MIN_OVERHEAD_MARGIN_BYTES);
+    let required_bytes = subtotal.saturating_add(metadata_margin_bytes);
+    let critical_headroom = if subtotal >= 4 * 1024 * 1024 * 1024 {
+        (subtotal / 20).max(512 * 1024 * 1024)
+    } else {
+        (subtotal / 20).max(64 * 1024 * 1024)
+    };
+    let comfortable_required_bytes = required_bytes.saturating_add(critical_headroom);
+
+    let (status, estimated_remaining_bytes, deficit_bytes) = if available_bytes < required_bytes {
+        (
+            CapacityCheckStatus::Insufficient,
+            0,
+            required_bytes.saturating_sub(available_bytes),
+        )
+    } else if available_bytes < comfortable_required_bytes {
+        (
+            CapacityCheckStatus::TightMargin,
+            available_bytes.saturating_sub(required_bytes),
+            0,
+        )
+    } else {
+        (
+            CapacityCheckStatus::Comfortable,
+            available_bytes.saturating_sub(required_bytes),
+            0,
+        )
+    };
+
+    CapacityPrecheckReport {
+        status,
+        available_bytes,
+        estimated_payload_bytes,
+        estimated_extras_bytes,
+        estimated_parity_bytes,
+        metadata_margin_bytes,
+        required_bytes,
+        comfortable_required_bytes,
+        estimated_remaining_bytes,
+        deficit_bytes,
+    }
+}
+
 /// Evaluates connected storage volumes against `advisor` and selects the **smallest
 /// eligible removable volume** that can hold the entire archive on a single physical medium.
 pub fn recommend_best_fit_device(
     advisor: MediaAdvisorReport,
     volumes: &[ClassifiedStorageVolume],
 ) -> BestFitRecommendation {
-    let margin = (advisor.estimated_compressed_bytes / 50).max(MIN_OVERHEAD_MARGIN_BYTES);
-    let required_bytes = advisor.estimated_compressed_bytes.saturating_add(margin);
+    recommend_best_fit_device_with_parity(advisor, volumes, None)
+}
+
+/// Evaluates connected storage volumes against `advisor` including optional Reed-Solomon parity overhead.
+pub fn recommend_best_fit_device_with_parity(
+    advisor: MediaAdvisorReport,
+    volumes: &[ClassifiedStorageVolume],
+    parity_redundancy_pct: Option<u8>,
+) -> BestFitRecommendation {
+    let parity_bytes =
+        parity_overhead_bytes_for_pct(advisor.estimated_compressed_bytes, parity_redundancy_pct);
+    let subtotal = advisor
+        .estimated_compressed_bytes
+        .saturating_add(parity_bytes);
+    let margin = (subtotal / 50).max(MIN_OVERHEAD_MARGIN_BYTES);
+    let required_bytes = subtotal.saturating_add(margin);
 
     let best_mount = volumes
         .iter()
@@ -630,5 +742,62 @@ mod tests {
         .unwrap();
         let comp_report = advise_media(&comp_dir, 6).unwrap();
         assert!(!comp_report.is_mostly_incompressible);
+    }
+
+    #[test]
+    fn capacity_precheck_accounts_for_parity_and_tight_margins() {
+        const GIB: u64 = 1024 * 1024 * 1024;
+        const MIB: u64 = 1024 * 1024;
+
+        // 100 GiB payload + 10% parity (RS 16+2 = 12.5 GiB) -> 112.5 GiB + 0.5% margin (~113.06 GiB)
+        let parity = parity_overhead_bytes_for_pct(100 * GIB, Some(10));
+        assert_eq!(parity, (100 * GIB) / 8);
+
+        // 110 GiB available -> Insufficient when parity is enabled, Comfortable without parity
+        let no_parity = evaluate_archive_capacity(110 * GIB, 100 * GIB, 0, None);
+        assert_eq!(no_parity.status, CapacityCheckStatus::Comfortable);
+        assert_eq!(no_parity.deficit_bytes, 0);
+
+        let with_parity_insufficient = evaluate_archive_capacity(110 * GIB, 100 * GIB, 0, Some(10));
+        assert_eq!(
+            with_parity_insufficient.status,
+            CapacityCheckStatus::Insufficient
+        );
+        assert!(with_parity_insufficient.deficit_bytes > 3 * GIB);
+
+        // 114 GiB available -> fits required (~113.06 GiB) but below +5% comfortable headroom -> TightMargin
+        let tight = evaluate_archive_capacity(114 * GIB, 100 * GIB, 0, Some(10));
+        assert_eq!(tight.status, CapacityCheckStatus::TightMargin);
+        assert!(tight.estimated_remaining_bytes > 0);
+        assert!(tight.estimated_remaining_bytes < GIB);
+
+        // 130 GiB available -> Comfortable
+        let comfy = evaluate_archive_capacity(130 * GIB, 100 * GIB, 0, Some(10));
+        assert_eq!(comfy.status, CapacityCheckStatus::Comfortable);
+
+        // Small archive (< 4 GiB) uses 64 MiB critical headroom floor
+        let small_tight = evaluate_archive_capacity(560 * MIB, 500 * MIB, 0, None);
+        assert_eq!(small_tight.status, CapacityCheckStatus::TightMargin);
+
+        // recommend_best_fit_device_with_parity excludes drive that only fits without parity
+        let volumes = vec![mock_volume(
+            "U:\\",
+            "115GB USB",
+            110 * GIB,
+            115 * GIB,
+            StorageEligibility::EligibleRemovable,
+        )];
+        let report = MediaAdvisorReport {
+            original_bytes: 100 * GIB,
+            file_count: 100,
+            estimated_compressed_bytes: 100 * GIB,
+            estimated_ratio: 1.0,
+            is_mostly_incompressible: true,
+            recommendations: vec![],
+        };
+        let without_p = recommend_best_fit_device_with_parity(report.clone(), &volumes, None);
+        assert_eq!(without_p.recommended_mount_path.as_deref(), Some("U:\\"));
+        let with_p = recommend_best_fit_device_with_parity(report, &volumes, Some(10));
+        assert!(with_p.recommended_mount_path.is_none());
     }
 }

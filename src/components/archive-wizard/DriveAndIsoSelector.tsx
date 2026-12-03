@@ -35,6 +35,7 @@ import {
   computeParityShards,
   effectiveParityPct,
   estimateParityBytes,
+  isTightCapacityMargin,
   maxFittingParityPct,
   PARITY_SLIDER_STOPS,
   parityPctToStopIndex,
@@ -195,6 +196,16 @@ export function DriveAndIsoSelector({
     isDriveInsufficient && selectedDriveCandidate
       ? Math.max(1, displayRequiredMarginBytes - selectedDriveCandidate.volume.freeBytes)
       : 0;
+  const isDriveTightMargin =
+    !emitIso &&
+    selectedDriveCandidate !== undefined &&
+    selectedDriveCandidate.fitsSingleMedium &&
+    selectedDriveCandidate.remainingAfterArchiveBytes !== null &&
+    isTightCapacityMargin(
+      selectedDriveCandidate.volume.freeBytes,
+      displayRequiredMarginBytes,
+      displayTotalBytes,
+    );
   const safeMaxParityPct =
     !emitIso && selectedDriveCandidate && bestFit
       ? maxFittingParityPct(
@@ -837,6 +848,19 @@ export function DriveAndIsoSelector({
               })}
             </div>
           )}
+
+          {isDriveTightMargin &&
+            selectedDriveCandidate?.remainingAfterArchiveBytes !== null &&
+            selectedDriveCandidate?.remainingAfterArchiveBytes !== undefined && (
+              <div
+                role="status"
+                className="rounded-sm border border-amber-500/50 bg-amber-950/30 px-3.5 py-2.5 text-xs font-medium text-amber-200"
+              >
+                {t("views.archive.tightCapacityWarning", {
+                  remaining: formatBytes(selectedDriveCandidate.remainingAfterArchiveBytes),
+                })}
+              </div>
+            )}
 
           <div className="flex flex-wrap items-center gap-3">
             <button

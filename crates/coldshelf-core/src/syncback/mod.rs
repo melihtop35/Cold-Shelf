@@ -2,7 +2,7 @@ use crate::archive::{pack_archive, ArchiveJobOptions};
 use crate::error::{ColdShelfError, Result};
 use crate::manifest::ArchiveManifest;
 use crate::model::{GameEntry, MediaPreset, ProgressReporter};
-use crate::parity::{generate_volume_parity_with_progress, ParityMetadata};
+use crate::parity::{generate_volume_parity_with_progress_and_cancel, ParityMetadata};
 use crate::restore::parse_checksums_b3;
 use crate::storage::assert_eligible_archive_target;
 use serde::{Deserialize, Serialize};
@@ -285,7 +285,7 @@ pub fn apply_sync_back(
 
     let mut parity_regenerated = false;
     if let Some(pct) = effective_parity.filter(|&p| p > 0) {
-        generate_volume_parity_with_progress(archive_vol1_dir, pct, progress)?;
+        generate_volume_parity_with_progress_and_cancel(archive_vol1_dir, pct, progress, cancel)?;
         parity_regenerated = true;
     }
 

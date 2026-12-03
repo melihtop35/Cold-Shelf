@@ -146,6 +146,20 @@ function computeMargin(totalBytes: number): number {
   return Math.max(MIN_OVERHEAD_MARGIN_BYTES, Math.floor(totalBytes / 50));
 }
 
+export function isTightCapacityMargin(
+  freeBytes: number,
+  requiredBytesWithMargin: number,
+  totalEstimatedBytes: number,
+): boolean {
+  if (freeBytes < requiredBytesWithMargin) return false;
+  const remaining = freeBytes - requiredBytesWithMargin;
+  const criticalHeadroom =
+    totalEstimatedBytes >= 4 * 1024 * 1024 * 1024
+      ? Math.max(512 * MIB, Math.floor(totalEstimatedBytes * 0.05))
+      : Math.max(64 * MIB, Math.floor(totalEstimatedBytes * 0.05));
+  return remaining < criticalHeadroom;
+}
+
 export function computeEffectiveArchiveSizing(
   bestFit: BestFitRecommendation,
   extrasBytes: number,

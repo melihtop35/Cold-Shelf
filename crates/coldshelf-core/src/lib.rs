@@ -35,10 +35,11 @@ pub use artwork::{
     save_steamgriddb_api_key, ArtworkBundle,
 };
 pub use parity::{
-    generate_volume_parity, generate_volume_parity_with_progress,
-    generate_volume_parity_with_progress_and_cancel, repair_shelf_volume,
-    repair_shelf_volume_with_progress, scan_shelf_health, scan_shelf_health_with_progress,
-    ParityMetadata, ShelfHealthReport, ShelfHealthStatus, ShelfRepairReport,
+    generate_volume_parity, generate_volume_parity_with_known_chunks,
+    generate_volume_parity_with_progress, generate_volume_parity_with_progress_and_cancel,
+    repair_shelf_volume, repair_shelf_volume_with_progress, scan_shelf_health,
+    scan_shelf_health_with_progress, ParityMetadata, ShelfHealthReport, ShelfHealthStatus,
+    ShelfRepairReport,
 };
 pub use print_studio::{
     bluray_case_spec, build_box_art_scene, build_printable_case, calibration_ruler_spec, cd_jewel_case_spec,
@@ -74,8 +75,10 @@ pub use vault_planner::{
     BundleScenarioKind, PlannedGameItem, SizedGameCandidate, VaultBundlePlan,
 };
 pub use advisor::{
-    advise_media, advise_media_with_progress, recommend_best_fit_device, BestFitRecommendation,
-    DeviceCandidateEvaluation, MediaAdvisorReport, MediaRecommendation,
+    advise_media, advise_media_with_progress, evaluate_archive_capacity,
+    parity_overhead_bytes_for_pct, recommend_best_fit_device,
+    recommend_best_fit_device_with_parity, BestFitRecommendation, CapacityCheckStatus,
+    CapacityPrecheckReport, DeviceCandidateEvaluation, MediaAdvisorReport, MediaRecommendation,
 };
 pub use archive::{pack_archive, ArchiveJobOptions, PackResult};
 pub use catalog::{
@@ -107,9 +110,9 @@ pub use metadata::providers::inspect_image_dimensions_path;
 pub use restore::{
     decode_base64, encode_base64, free_bytes_for_path, inspect_volume, list_archive_extras,
     read_archive_extra_bytes, resolve_store_restore_targets, restore_archive,
-    sanitize_install_dir_name, verify_archive, RestoreJobOptions, RestoreResult,
-    RestoreTargetCandidate, RestoreTargetSuggestion, SiblingOnlyVolumeProvider, VerifyReport,
-    VolumeProvider,
+    sanitize_install_dir_name, try_free_bytes_for_path, verify_archive, RestoreJobOptions,
+    RestoreResult, RestoreTargetCandidate, RestoreTargetSuggestion, SiblingOnlyVolumeProvider,
+    VerifyReport, VolumeProvider,
 };
 pub use storage::{
     assert_eligible_archive_target, list_classified_storage_volumes, ClassifiedStorageVolume,

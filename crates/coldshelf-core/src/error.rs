@@ -74,6 +74,19 @@ pub enum ColdShelfError {
     #[error("ineligible cold storage target: {0}")]
     IneligibleStorageTarget(String),
 
+    /// Target filesystem lacks enough free space for the archive (+ optional parity and metadata margin).
+    #[error(
+        "insufficient free space on '{target_path}': need ~{required_bytes} bytes (payload ~{estimated_payload_bytes} B + parity ~{estimated_parity_bytes} B + margin {metadata_margin_bytes} B), only {available_bytes} bytes available"
+    )]
+    InsufficientSpace {
+        target_path: String,
+        required_bytes: u64,
+        available_bytes: u64,
+        estimated_payload_bytes: u64,
+        estimated_parity_bytes: u64,
+        metadata_margin_bytes: u64,
+    },
+
     /// Linked store account authentication or credential storage error.
     #[error("account error: {0}")]
     AccountError(String),

@@ -22,6 +22,7 @@ import {
   computeParityShards,
   estimateParityBytes,
   evaluateSmartParityDefault,
+  isTightCapacityMargin,
   maxFittingParityPct,
   PARITY_SLIDER_STOPS,
   parityPctToStopIndex,
@@ -496,5 +497,72 @@ describe("ArchiveWizard redesigned UX", () => {
     });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByText(/Fits \(/i)).toBeInTheDocument();
+  });
+
+  it("warns on tight free-space margin after parity and renders live generating_parity progress", async () => {
+    // 100 GiB compressed + 12.5 GiB parity = 112.5 GiB; margin = 2.25 GiB -> req ~114.75 GiB.
+    // Free = 115.5 GiB -> fits, remaining ~0.75 GiB < 5% comfortable headroom (~5.6 GiB) -> tight margin warning.
+    expect(isTightCapacityMargin(115.5 * GIB, 114.75 * GIB, 112.5 * GIB)).toBe(true);
+    expect(isTightCapacityMargin(125 * GIB, 114.75 * GIB, 112.5 * GIB)).toBe(false);
+
+    const tightFit = makeBestFit(100 * GIB, 115.5 * GIB);
+    mockInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "recommend_best_fit_cmd") return tightFit;
+      if (cmd === "plan_vault_bundles_cmd") {
+        return {
+          targetMountPath: "F:\\",
+          targetLabel: "Ventoy",
+          availableFreeBytes: 115.5 * GIB,
+          anchorGameKey: null,
+          scenarios: [],
+          allFittingCandidates: [],
+        };
+      }
+      return null;
+    });
+
+    const { rerender } = render(
+      <ArchiveWizard
+        games={[SAMPLE_GAME]}
+        devices={[makeDevice("F:\\", "Ventoy", 115.5 * GIB, 256 * GIB)]}
+        selectedGame={SAMPLE_GAME}
+        defaultCompressionLevel={6}
+        onSelectGame={() => {}}
+        onBackToLibrary={() => {}}
+        onArchivedSuccess={() => {}}
+      />,
+    );
+
+    const parityCheckbox = await screen.findByRole("checkbox");
+    fireEvent.click(parityCheckbox);
+
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent(/Critical free-space margin/i);
+    });
+    expect(screen.getByRole("button", { name: /Start Cold Storage Archive/i })).toBeEnabled();
+
+    rerender(
+      <ArchiveProgressPanel
+        activeJobId="job-parity"
+        progress={{
+          jobId: "job-parity",
+          phase: "generating_parity",
+          currentFile: "RS 16+2",
+          bytesProcessed: 50 * GIB,
+          totalBytes: 112.5 * GIB,
+          bytesPerSec: 120 * MIB,
+          etaSeconds: 533,
+          currentVolume: 1,
+          totalVolumes: 1,
+        }}
+        error={null}
+        singleResult={null}
+        vaultResult={null}
+      />,
+    );
+
+    expect(screen.getByText(/Generating recovery parity shards/i)).toBeInTheDocument();
+    expect(screen.getByText(/RS 16\+2/)).toBeInTheDocument();
+    expect(screen.getByText(/44%/)).toBeInTheDocument();
   });
 });

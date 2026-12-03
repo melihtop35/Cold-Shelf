@@ -235,12 +235,11 @@ fn tokenize_preserving_quotes(raw: &str) -> Vec<String> {
 
 fn unquote_value(raw: &str) -> &str {
     let trimmed = raw.trim();
-    if trimmed.len() >= 2 {
-        if (trimmed.starts_with('"') && trimmed.ends_with('"'))
-            || (trimmed.starts_with('\'') && trimmed.ends_with('\''))
-        {
-            return &trimmed[1..trimmed.len() - 1];
-        }
+    if trimmed.len() >= 2
+        && ((trimmed.starts_with('"') && trimmed.ends_with('"'))
+            || (trimmed.starts_with('\'') && trimmed.ends_with('\'')))
+    {
+        return &trimmed[1..trimmed.len() - 1];
     }
     if let Some(rest) = trimmed.strip_prefix('"').or_else(|| trimmed.strip_prefix('\'')) {
         return rest;

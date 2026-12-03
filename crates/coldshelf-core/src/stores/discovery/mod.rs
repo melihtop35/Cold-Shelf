@@ -254,7 +254,7 @@ fn should_prune_dir(path: &Path, depth_from_drive_root: usize, in_appdata_depth:
     }
 
     // Prune active dev repos, ColdShelf archives, and store client installation roots quickly.
-    if path.join(".git").exists()
+    path.join(".git").exists()
         || (path.join("Cargo.toml").is_file() && path.join("src").is_dir())
         || path.join("coldshelf.toml").is_file()
         || path.join("coldshelf-vault.toml").is_file()
@@ -271,11 +271,6 @@ fn should_prune_dir(path: &Path, depth_from_drive_root: usize, in_appdata_depth:
         ]
         .iter()
         .any(|client_exe| path.join(client_exe).is_file())
-    {
-        return true;
-    }
-
-    false
 }
 
 fn default_search_roots() -> Vec<PathBuf> {

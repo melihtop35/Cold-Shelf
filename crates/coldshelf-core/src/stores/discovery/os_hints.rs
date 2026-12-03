@@ -18,6 +18,7 @@ pub struct CandidateSeed {
     pub source: &'static str,
 }
 
+#[cfg(target_os = "windows")]
 fn clean_exe_path_spec(raw: &str) -> Option<PathBuf> {
     let mut s = raw.trim();
     if s.is_empty() {
@@ -77,6 +78,7 @@ fn push_seed_dir(
 }
 
 /// Parses a Windows `.lnk` (MS-SHLLINK) binary file to extract its local target file path.
+#[cfg(any(target_os = "windows", test))]
 pub(crate) fn parse_lnk_target_bytes(bytes: &[u8]) -> Option<PathBuf> {
     if bytes.len() < 76 {
         return None;

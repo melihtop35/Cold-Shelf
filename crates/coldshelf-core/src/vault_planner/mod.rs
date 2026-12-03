@@ -397,7 +397,8 @@ mod tests {
         };
 
         let meta = std::collections::HashMap::new();
-        let without_parity = prepare_sized_candidates_with_parity(&[game.clone()], &meta, 6, None);
+        let without_parity =
+            prepare_sized_candidates_with_parity(std::slice::from_ref(&game), &meta, 6, None);
         let with_parity = prepare_sized_candidates_with_parity(&[game], &meta, 6, Some(10));
 
         assert_eq!(

@@ -163,13 +163,13 @@ impl From<UsbConnectorArg> for UsbConnectorKind {
 }
 
 pub struct CliProgress {
-    last_emit: Mutex<Instant>,
+    state: Mutex<(Instant, String)>,
 }
 
 impl CliProgress {
     pub fn new() -> Self {
         Self {
-            last_emit: Mutex::new(Instant::now() - Duration::from_secs(1)),
+            state: Mutex::new((Instant::now() - Duration::from_secs(1), String::new())),
         }
     }
 }
@@ -182,15 +182,20 @@ impl Default for CliProgress {
 
 impl ProgressReporter for CliProgress {
     fn on_progress(&self, phase: &str, bytes_processed: u64, total_bytes: u64, current_item: &str) {
-        let should_emit = if let Ok(mut last) = self.last_emit.lock() {
-            if last.elapsed() >= Duration::from_millis(150) || bytes_processed >= total_bytes {
-                *last = Instant::now();
-                true
+        let (should_emit, phase_changed) = if let Ok(mut guard) = self.state.lock() {
+            let phase_changed = !guard.1.is_empty() && guard.1 != phase;
+            let first_phase = guard.1.is_empty();
+            let at_end = total_bytes > 0 && bytes_processed >= total_bytes;
+            if phase_changed || first_phase || at_end || guard.0.elapsed() >= Duration::from_millis(150)
+            {
+                guard.0 = Instant::now();
+                guard.1 = phase.to_owned();
+                (true, phase_changed)
             } else {
-                false
+                (false, false)
             }
         } else {
-            true
+            (true, false)
         };
         if !should_emit {
             return;
@@ -200,6 +205,9 @@ impl ProgressReporter for CliProgress {
         } else {
             100.0
         };
+        if phase_changed {
+            eprintln!();
+        }
         eprint!("\r[{phase}] {pct:5.1}% ({bytes_processed}/{total_bytes} B) {current_item}   ");
         let _ = io::stderr().flush();
     }

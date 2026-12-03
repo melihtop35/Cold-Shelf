@@ -478,6 +478,7 @@
       "paritySafeMaxHint": "Highest fitting level for this drive: +{{pct}}% ({{shards}}/16 shards)",
       "parityCannotFitDriveHint": "This drive does not have enough extra space even for the lowest recovery level (+12.5%).",
       "startBlockedInsufficientSpace": "Cannot start archive: Selected drive needs ~{{deficit}} more free space. Lower recovery protection, remove extras, or choose a larger drive.",
+      "tightCapacityWarning": "Critical free-space margin: Only ~{{remaining}} will remain after archiving (including recovery parity and metadata). Compression variance could make the target tight.",
       "bundleIncludesParityBadge": "Includes Recovery Protection (+{{pct}}%)",
       "vaultParityDescription": "Adds recovery blocks to every game in the vault and recalculates bundle suggestions accordingly.",
       "vaultOverflowWarning": "Cannot start vault: Selected games exceed this drive's free space by ~{{deficit}}. Remove games or lower recovery protection.",

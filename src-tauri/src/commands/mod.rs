@@ -193,10 +193,8 @@ impl ProgressReporter for TauriProgressReporter {
                 None
             } else if bytes_processed >= total_bytes {
                 Some(0)
-            } else if speed > 0 {
-                Some((total_bytes - bytes_processed) / speed)
             } else {
-                None
+                (total_bytes - bytes_processed).checked_div(speed)
             };
 
             if total_bytes > 0 && now.duration_since(tr.last_log) >= LOG_INTERVAL {

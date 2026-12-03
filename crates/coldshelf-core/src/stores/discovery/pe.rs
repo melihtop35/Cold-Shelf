@@ -192,11 +192,13 @@ fn parse_delay_import_directory(
     }
 }
 
+type ResourceDirListing = (u16, u16, Vec<(u32, u32)>);
+
 fn read_resource_dir_entries(
     file: &mut File,
     file_len: u64,
     dir_offset: u64,
-) -> Option<(u16, u16, Vec<(u32, u32)>)> {
+) -> Option<ResourceDirListing> {
     let header = read_exact_at(file, file_len, dir_offset, 16)?;
     let named_count = read_u16_le(&header, 12)?;
     let id_count = read_u16_le(&header, 14)?;
@@ -346,7 +348,7 @@ pub fn inspect_pe_executable(path: &Path) -> Option<PeInfo> {
         return None;
     }
     let e_lfanew = read_u32_le(&dos_header, 0x3C)?;
-    if e_lfanew < 4 || e_lfanew >= MAX_LFANEW || (e_lfanew as u64) + 24 > file_len {
+    if !(4..MAX_LFANEW).contains(&e_lfanew) || (e_lfanew as u64) + 24 > file_len {
         return None;
     }
 

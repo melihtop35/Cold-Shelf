@@ -131,16 +131,25 @@ fn choose_level(measurements: &[Measurement], target_bytes_per_second: f64, work
     best.level
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(super) struct AdaptiveCompressionPlan {
+    pub level: i32,
+    pub estimated_ratio: f64,
+}
+
 /// Chooses one level for the whole standard Zstd frame; samples are size-weighted.
-pub(super) fn select_level(
+pub(super) fn select_level_plan(
     files: &[(String, PathBuf, u64)],
     target: &Path,
     workers: u32,
     cancel: Option<&AtomicBool>,
-) -> Result<i32> {
+) -> Result<AdaptiveCompressionPlan> {
     let mut nonempty: Vec<_> = files.iter().filter(|(_, _, len)| *len > 0).collect();
     if nonempty.is_empty() {
-        return Ok(1);
+        return Ok(AdaptiveCompressionPlan {
+            level: 1,
+            estimated_ratio: 1.0,
+        });
     }
     nonempty.sort_by_key(|(_, _, len)| std::cmp::Reverse(*len));
     let mut selected: Vec<(usize, f64)> = (0..nonempty.len().min(8))
@@ -219,18 +228,40 @@ pub(super) fn select_level(
                     "Incompressible payload detected (ratio={ratio:.4}, entropy={avg_entropy:.3}); selecting fast level={INCOMPRESSIBLE_FAST_LEVEL}"
                 ),
             );
-            return Ok(INCOMPRESSIBLE_FAST_LEVEL);
+            return Ok(AdaptiveCompressionPlan {
+                level: INCOMPRESSIBLE_FAST_LEVEL,
+                estimated_ratio: ratio.clamp(0.05, 1.005),
+            });
         }
     }
     let chosen = choose_level(&measurements, disk_speed, workers);
+    let estimated_ratio = measurements
+        .iter()
+        .find(|m| m.level == chosen)
+        .map(|m| m.ratio)
+        .unwrap_or(1.0)
+        .clamp(0.05, 1.005);
     crate::diag::log_info(
         "adaptive",
         format!(
-            "Chosen zstd level={chosen} workers={workers} target_mib_s={:.2}",
+            "Chosen zstd level={chosen} workers={workers} target_mib_s={:.2} est_ratio={estimated_ratio:.4}",
             disk_speed / (1024.0 * 1024.0)
         ),
     );
-    Ok(chosen)
+    Ok(AdaptiveCompressionPlan {
+        level: chosen,
+        estimated_ratio,
+    })
+}
+
+#[cfg(test)]
+pub(super) fn select_level(
+    files: &[(String, PathBuf, u64)],
+    target: &Path,
+    workers: u32,
+    cancel: Option<&AtomicBool>,
+) -> Result<i32> {
+    select_level_plan(files, target, workers, cancel).map(|plan| plan.level)
 }
 
 #[cfg(test)]

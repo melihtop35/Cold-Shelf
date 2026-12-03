@@ -552,13 +552,9 @@ fn record_console_payload(
     } else if matches!(
         ext_l,
         "rpx" | "wua" | "wux" | "rvz" | "wbfs" | "gcm" | "gcz" | "chd" | "cso" | "pbp" | "xiso"
-    ) {
-        survey.console_payload_exts.insert(ext_l.to_owned());
-        matched_payload = true;
-    } else if matches!(ext_l, "nsp" | "xci") && size_bytes >= 10 * 1024 * 1024 {
-        survey.console_payload_exts.insert(ext_l.to_owned());
-        matched_payload = true;
-    } else if ext_l == "iso" && size_bytes >= 50 * 1024 * 1024 {
+    ) || (matches!(ext_l, "nsp" | "xci") && size_bytes >= 10 * 1024 * 1024)
+        || (ext_l == "iso" && size_bytes >= 50 * 1024 * 1024)
+    {
         survey.console_payload_exts.insert(ext_l.to_owned());
         matched_payload = true;
     }
