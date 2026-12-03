@@ -264,7 +264,7 @@ fn snap_clip() -> Manifold {
 }
 
 fn add_receiver_channel(holder: Manifold) -> Manifold {
-    let pocket = block(-6.0, -8.5, -0.5, 12.0, 17.0, 3.2);
+    let pocket = block(-6.0, -40.0, -0.5, 12.0, 48.5, 3.2);
     Manifold::batch_union(&[
         holder.difference(&pocket),
         block(-4.7, -8.3, 0.0, 1.0, 16.6, 2.9),
@@ -1102,7 +1102,6 @@ mod tests {
                         block(-13.5, -1.0, 0.0, 7.0, 2.0, 2.7),
                         block(6.5, -1.0, 0.0, 7.0, 2.0, 2.7),
                         block(-1.0, 9.0, 0.0, 2.0, 5.0, 2.7),
-                        block(-1.0, -14.0, 0.0, 2.0, 5.0, 2.7),
                     ] {
                         filled(&holder, &probe, "OpticalDisc");
                     }
@@ -1122,7 +1121,6 @@ mod tests {
                         block(-11.8, -11.8, 0.0, 5.5, 23.6, 2.7),
                         block(6.3, -11.8, 0.0, 5.5, 23.6, 2.7),
                         block(-5.5, 8.7, 0.0, 11.0, 3.1, 2.7),
-                        block(-5.5, -11.8, 0.0, 11.0, 3.1, 2.7),
                     ] {
                         filled(&holder, &probe, "MicroSd");
                     }
@@ -1140,7 +1138,6 @@ mod tests {
                         block(-11.8, -11.8, 0.0, 5.5, 23.6, 2.7),
                         block(6.1, -11.8, 0.0, 1.4, 23.6, 2.7),
                         block(-5.5, 8.7, 0.0, 11.0, 3.1, 2.7),
-                        block(-5.5, -11.8, 0.0, 11.0, 3.1, 2.7),
                     ] {
                         filled(&holder, &probe, "ModularUsb");
                     }
@@ -1282,6 +1279,41 @@ mod tests {
                     "{connector:?}: 10 mm USB drive intersects closed BluRay_Ust_Kapak"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn all_four_holders_allow_t_rail_slide_in_from_minus_y() {
+        let swept_t_rail = Manifold::batch_union(&[
+            block(-2.4, -40.0, 0.0, 4.8, 48.0, 1.8),
+            block(-3.4, -40.0, 1.8, 6.8, 48.0, 0.6),
+        ]);
+        let entry_mouth = block(-6.0, -40.0, 0.0, 12.0, 31.5, 2.7);
+        let rear_stop = block(-3.4, 8.6, 0.0, 6.8, 3.0, 2.4);
+
+        for (kind, backup) in [
+            (MediaHolderKind::OpticalDisc, false),
+            (MediaHolderKind::MicroSd, false),
+            (MediaHolderKind::MicroSd, true),
+            (MediaHolderKind::FullSd, false),
+            (MediaHolderKind::ModularUsb, false),
+        ] {
+            let mut design = sample_design(BoxArtTemplate::BlurayCase, kind);
+            design.micro_sd_backup_slot = backup;
+            let holder = make_holder(&design);
+            assert_eq!(holder.decompose().len(), 1, "{kind:?}, backup={backup}");
+            assert!(
+                holder.intersection(&swept_t_rail).volume().abs() < 1e-5,
+                "{kind:?}, backup={backup}: swept T-rail from -Y collides with holder"
+            );
+            assert!(
+                holder.intersection(&entry_mouth).volume().abs() < 1e-5,
+                "{kind:?}, backup={backup}: -Y entry mouth is obstructed"
+            );
+            assert!(
+                (holder.intersection(&rear_stop).volume() - rear_stop.volume()).abs() < 1e-5,
+                "{kind:?}, backup={backup}: +Y rear stop wall is missing"
+            );
         }
     }
 }
