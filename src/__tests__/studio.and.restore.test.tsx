@@ -284,6 +284,10 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
     expect(
       await screen.findByText(/Detected Steam library -> Portal 2/i),
     ).toBeTruthy();
+    expect(
+      screen.getByText(/Active Steam library detected on this PC/i),
+    ).toBeTruthy();
+    expect(screen.queryByText(/\{\{store\}\}/)).toBeNull();
 
     // Switch to secondary Steam library candidate
     const secondCandidate = await screen.findByRole("button", {

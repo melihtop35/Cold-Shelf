@@ -1,22 +1,52 @@
 import { Disc3, HardDriveDownload, Layers, ShieldCheck, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { useGamepad } from "../hooks/useGamepad";
 import { useScrollLock } from "../hooks/useScrollLock";
-import { formatBytes, type StorageDeviceDto } from "../types/ipc";
+import {
+  formatBytes,
+  listSavedPrintDesigns,
+  type StorageDeviceDto,
+  type UnifiedGameEntry,
+} from "../types/ipc";
+import { useCachedImageDataUrl, useCachedImageDataUrls } from "../utils/artworkCache";
 import { localizeBusType } from "../utils/i18nFormat";
+import {
+  computeVaultCollageLayout,
+  matchManifestDesign,
+  matchManifestGame,
+  matchVaultDesign,
+  matchVaultGame,
+  parseSavedPrintDesigns,
+  resolveCoverArtPath,
+  resolveLogoArtPath,
+  type ParsedSavedDesign,
+} from "../utils/ritualArtwork";
 import { playConsoleSelectSound, playMediaLockInSound } from "../utils/soundFx";
 
 interface MediaRitualOverlayProps {
   device: StorageDeviceDto;
+  games?: UnifiedGameEntry[];
   soundEnabled: boolean;
   onRestore: (mountPath: string) => void;
   onVerifyHealth: (mountPath: string) => void;
   onDismiss: () => void;
 }
 
+function designFontClass(fontFamily?: string): string {
+  switch (fontFamily) {
+    case "serif":
+      return "font-serif";
+    case "mono":
+      return "font-mono";
+    default:
+      return "font-sans";
+  }
+}
+
 export function MediaRitualOverlay({
   device,
+  games = [],
   soundEnabled,
   onRestore,
   onVerifyHealth,
@@ -26,6 +56,7 @@ export function MediaRitualOverlay({
   useScrollLock(true);
   const restoreBtnRef = useRef<HTMLButtonElement | null>(null);
   const [vaultGameIndex, setVaultGameIndex] = useState(0);
+  const [savedDesigns, setSavedDesigns] = useState<ParsedSavedDesign[]>([]);
 
   const manifest = device.manifest;
   const vault = device.vault;
@@ -37,6 +68,80 @@ export function MediaRitualOverlay({
     playMediaLockInSound(soundEnabled);
     restoreBtnRef.current?.focus();
   }, [device.mountPath, soundEnabled]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void listSavedPrintDesigns()
+      .then((list) => {
+        if (!cancelled) {
+          setSavedDesigns(parseSavedPrintDesigns(list));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSavedDesigns([]);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [device.mountPath]);
+
+  const singleResolution = useMemo(() => {
+    if (isVault || !manifest) return null;
+    const matchedGame = matchManifestGame(manifest, games);
+    const matchedSaved = matchManifestDesign(manifest, matchedGame, savedDesigns);
+    const customDesign = matchedSaved?.design ?? null;
+    return {
+      customDesign,
+      coverPath: resolveCoverArtPath(customDesign, matchedGame, matchedSaved?.saved ?? null),
+      logoPath: resolveLogoArtPath(customDesign, matchedGame),
+    };
+  }, [isVault, manifest, games, savedDesigns]);
+
+  const singleCoverUrl = useCachedImageDataUrl(singleResolution?.coverPath ?? null);
+  const singleLogoUrl = useCachedImageDataUrl(singleResolution?.logoPath ?? null);
+
+  const vaultEntries = useMemo(() => {
+    if (!isVault || !vault) return [];
+    return vault.games.map((g) => {
+      const matchedGame = matchVaultGame(g, games);
+      const matchedSaved = matchVaultDesign(g, matchedGame, savedDesigns);
+      const coverPath = resolveCoverArtPath(
+        matchedSaved?.design ?? null,
+        matchedGame,
+        matchedSaved?.saved ?? null,
+      );
+      return { game: g, coverPath };
+    });
+  }, [isVault, vault, games, savedDesigns]);
+
+  const vaultCoverPaths = useMemo(
+    () => vaultEntries.map((entry) => entry.coverPath),
+    [vaultEntries],
+  );
+  const vaultCoverUrls = useCachedImageDataUrls(vaultCoverPaths);
+
+  const vaultCollageTiles = useMemo(() => {
+    const tiles: Array<{ key: string; title: string; url: string; gameIndex: number }> = [];
+    vaultEntries.forEach((entry, idx) => {
+      const url = vaultCoverUrls[idx];
+      if (url) {
+        tiles.push({
+          key: `${entry.game.archiveId}-${entry.game.relDir}-${idx}`,
+          title: entry.game.title,
+          url,
+          gameIndex: idx,
+        });
+      }
+    });
+    return tiles;
+  }, [vaultEntries, vaultCoverUrls]);
+
+  const collageLayout = useMemo(
+    () => computeVaultCollageLayout(vaultCollageTiles.length),
+    [vaultCollageTiles.length],
+  );
 
   useGamepad((action) => {
     if (isVault && vault && vault.games.length > 0) {
@@ -84,6 +189,20 @@ export function MediaRitualOverlay({
 
   const restoreTargetPath = selectedVaultGame?.fullPath ?? manifest?.archivePath ?? device.mountPath;
 
+  const customDesign = singleResolution?.customDesign ?? null;
+  const hasSingleShelfVisual = Boolean(
+    !isVault && manifest && (customDesign || singleCoverUrl || singleLogoUrl),
+  );
+  const frontAccent = customDesign?.palette.accent ?? "#F59E0B";
+  const frontSurface = customDesign?.palette.surface ?? "#090A0D";
+  const frontText = customDesign?.palette.textPrimary ?? "#FFFFFF";
+  const badgeBg = customDesign?.palette.badgeBg ?? frontAccent;
+  const badgeText = customDesign?.palette.badgeText ?? "#090A0D";
+  const overlayOpacity = customDesign?.frontOverlayOpacity ?? 0.55;
+  const displaySingleTitle = customDesign?.title || manifest?.gameTitle || "";
+  const showSingleStoreBadge = customDesign ? customDesign.showStoreBadge : true;
+  const showSingleLogo = (customDesign?.showLogo ?? true) && Boolean(singleLogoUrl);
+
   return (
     <div
       role="dialog"
@@ -99,50 +218,271 @@ export function MediaRitualOverlay({
       <div className="relative z-10 grid w-full max-w-4xl items-center gap-8 rounded-md border border-amber-500/45 bg-[#111318] p-8 shadow-2xl md:grid-cols-[260px_1fr]">
         {/* Static Elevated Case Card */}
         <div className="mx-auto w-60">
-          <div className="flex h-80 flex-col justify-between rounded-md border-2 border-amber-500/60 bg-[#090A0D] p-5 shadow-[0_24px_48px_-12px_rgb(var(--ambient-glow)/0.45)]">
-            <div className="flex items-center justify-between font-mono text-[10px] font-bold tracking-widest text-amber-400">
-              <span>{t("ritual.catalogBadge")}</span>
-              <span>{device.label}</span>
-            </div>
+          {isVault && vault && vaultCollageTiles.length > 0 ? (
+            <div className="flex h-80 overflow-hidden rounded-md border-2 border-amber-500/60 bg-[#090A0D] shadow-[0_24px_48px_-12px_rgb(var(--ambient-glow)/0.45)]">
+              {/* Molded Plastic Left Hinge Edge */}
+              <div
+                className="flex h-full w-3 shrink-0 flex-col items-center justify-between border-r border-black/40 py-3"
+                style={{ backgroundColor: "#14161c" }}
+              >
+                <span className="h-3 w-1.5 rounded-[1px] bg-amber-400" />
+                <span className="h-10 w-px bg-white/25" />
+                <span className="h-2 w-1.5 rounded-[1px] bg-white/20" />
+              </div>
 
-            <div className="my-auto space-y-3 text-center">
-              {isVault ? (
-                <Layers
-                  className="mx-auto h-16 w-16 text-amber-400"
-                  aria-hidden="true"
-                />
-              ) : (
-                <Disc3
-                  className="mx-auto h-16 w-16 text-amber-400"
-                  aria-hidden="true"
-                />
-              )}
-              <p className="text-base font-extrabold text-white">
-                {isVault ? vault!.vaultLabel : manifest!.gameTitle}
-              </p>
-              <span className="inline-block rounded-sm border border-amber-500/40 bg-amber-500/15 px-3 py-0.5 font-mono text-[11px] font-semibold uppercase text-amber-200">
-                {isVault
-                  ? t("ritual.vaultGameCount", { count: vault!.gameCount })
-                  : t(`stores.${manifest!.store}`, { defaultValue: manifest!.store })}
-              </span>
-            </div>
+              <div className="relative flex min-w-0 flex-1 flex-col justify-between overflow-hidden">
+                {/* Combined Multi-Game Collage Grid */}
+                <div
+                  data-testid="ritual-vault-collage"
+                  className="absolute inset-0 grid gap-[2px] bg-[#090A0D]"
+                  style={{
+                    gridTemplateColumns: `repeat(${collageLayout.cols}, minmax(0, 1fr))`,
+                    gridTemplateRows: `repeat(${collageLayout.rows}, minmax(0, 1fr))`,
+                  }}
+                >
+                  {vaultCollageTiles.map((tile, tileIdx) => {
+                    const isTileSelected = tile.gameIndex === vaultGameIndex;
+                    const tileStyle: CSSProperties = {};
+                    if (tileIdx === 0 && collageLayout.firstColSpan > 1) {
+                      tileStyle.gridColumn = `span ${collageLayout.firstColSpan} / span ${collageLayout.firstColSpan}`;
+                    }
+                    if (tileIdx === 0 && collageLayout.firstRowSpan > 1) {
+                      tileStyle.gridRow = `span ${collageLayout.firstRowSpan} / span ${collageLayout.firstRowSpan}`;
+                    }
+                    return (
+                      <div
+                        key={tile.key}
+                        style={tileStyle}
+                        data-selected={isTileSelected ? "true" : "false"}
+                        className={`relative overflow-hidden transition-opacity ${
+                          isTileSelected
+                            ? "opacity-100 ring-1 ring-inset ring-amber-400/90"
+                            : "opacity-85"
+                        }`}
+                      >
+                        <img
+                          src={tile.url}
+                          alt={tile.title}
+                          decoding="async"
+                          className="h-full w-full object-cover"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
 
-            <div className="flex items-center justify-between border-t border-white/10 pt-2 font-mono text-[11px] text-zinc-300">
-              <span>
-                {isVault
-                  ? selectedVaultGame?.title ?? vault!.vaultLabel
-                  : t("ritual.volumeLabel", {
-                      index: manifest!.volumeIndex,
-                      total: manifest!.totalVolumes,
-                    })}
-              </span>
-              <span>
-                {formatBytes(
-                  isVault ? vault!.totalCompressedBytes : manifest!.compressedSizeBytes,
+                {/* Top-to-Bottom Readability Scrim */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0"
+                  style={{
+                    background:
+                      "linear-gradient(180deg, rgba(9,10,13,0.72) 0%, rgba(9,10,13,0.22) 38%, rgba(9,10,13,0.52) 70%, rgba(9,10,13,0.92) 100%)",
+                  }}
+                />
+
+                {/* Header Strip */}
+                <div className="relative z-10 flex items-center justify-between gap-2 border-b border-amber-500/35 bg-[#090A0D]/80 px-3 py-2 font-mono text-[10px] font-bold tracking-widest text-amber-400">
+                  <span className="truncate">{t("ritual.catalogBadge")}</span>
+                  <span className="shrink-0">{device.label}</span>
+                </div>
+
+                {/* Lower-Middle Label Band keeping top ~65% clear for combined covers */}
+                <div className="relative z-10 mt-auto space-y-1.5 px-3 pb-2.5 pt-10 text-center">
+                  <div className="rounded-sm bg-black/75 px-2.5 py-1.5 backdrop-blur-[2px]">
+                    <p className="truncate text-sm font-extrabold text-white">{vault.vaultLabel}</p>
+                    <span className="mt-1 inline-block rounded-sm border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-amber-200">
+                      {t("ritual.vaultGameCount", { count: vault.gameCount })}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Footer */}
+                <div className="relative z-10 flex items-center justify-between gap-2 border-t border-white/15 bg-[#090A0D]/90 px-3 py-2 font-mono text-[11px] text-zinc-200">
+                  <span className="truncate">{selectedVaultGame?.title ?? vault.vaultLabel}</span>
+                  <span className="shrink-0 text-amber-300">
+                    {formatBytes(vault.totalCompressedBytes)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          ) : hasSingleShelfVisual && manifest ? (
+            <div
+              className="flex h-80 overflow-hidden rounded-md border-2 shadow-[0_24px_48px_-12px_rgb(var(--ambient-glow)/0.45)]"
+              style={{
+                backgroundColor: frontSurface,
+                borderColor: `${frontAccent}99`,
+              }}
+            >
+              {/* Molded Plastic Left Hinge Edge */}
+              <div
+                className="flex h-full w-3 shrink-0 flex-col items-center justify-between border-r border-black/40 py-3"
+                style={{ backgroundColor: customDesign?.casePlasticColor ?? "#14161c" }}
+              >
+                <span
+                  className="h-3 w-1.5 rounded-[1px]"
+                  style={{ backgroundColor: frontAccent }}
+                />
+                <span className="h-10 w-px bg-white/25" />
+                <span className="h-2 w-1.5 rounded-[1px] bg-white/20" />
+              </div>
+
+              <div className="relative flex min-w-0 flex-1 flex-col justify-between overflow-hidden">
+                {singleCoverUrl && (
+                  <img
+                    data-testid="ritual-single-cover"
+                    src={singleCoverUrl}
+                    alt={displaySingleTitle}
+                    decoding="async"
+                    className="absolute inset-0 h-full w-full object-cover"
+                    style={{
+                      opacity: customDesign?.frontStyle === "header_band" ? 0.55 : 0.78,
+                    }}
+                  />
                 )}
-              </span>
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0"
+                  style={{
+                    background: `linear-gradient(180deg, rgba(9,10,13,0.68) 0%, rgba(9,10,13,${
+                      overlayOpacity * 0.35
+                    }) 42%, rgba(9,10,13,${Math.min(0.94, overlayOpacity + 0.16)}) 100%)`,
+                  }}
+                />
+
+                {/* Header Badge Strip */}
+                <div
+                  className="relative z-10 flex items-center justify-between gap-2 px-3 py-2 font-mono text-[10px] font-bold tracking-widest"
+                  style={{
+                    backgroundColor: "rgba(9,10,13,0.78)",
+                    borderBottom: `1px solid ${frontAccent}55`,
+                    color: frontAccent,
+                  }}
+                >
+                  <span className="truncate">
+                    {customDesign?.editionBadge ??
+                      (customDesign ? t("views.shelf.caseHeaderBadge") : t("ritual.catalogBadge"))}
+                  </span>
+                  {customDesign?.showCatalogNumber && customDesign.catalogNumber ? (
+                    <span
+                      className="shrink-0 rounded-[2px] px-1.5 py-0.5 text-[9px] font-black"
+                      style={{ backgroundColor: badgeBg, color: badgeText }}
+                    >
+                      {customDesign.catalogNumber}
+                    </span>
+                  ) : (
+                    <span className="shrink-0">{device.label}</span>
+                  )}
+                </div>
+
+                {/* Center Logo + Title + Store Badge */}
+                <div className="relative z-10 my-auto space-y-2.5 px-3 text-center">
+                  {showSingleLogo && singleLogoUrl ? (
+                    <img
+                      data-testid="ritual-single-logo"
+                      src={singleLogoUrl}
+                      alt=""
+                      aria-hidden="true"
+                      className="mx-auto max-h-16 max-w-[88%] object-contain drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]"
+                    />
+                  ) : (
+                    !singleCoverUrl && (
+                      <Disc3
+                        className="mx-auto h-12 w-12"
+                        style={{ color: frontAccent }}
+                        aria-hidden="true"
+                      />
+                    )
+                  )}
+                  <p
+                    className={`line-clamp-3 rounded-sm bg-black/75 px-2.5 py-1.5 text-base font-extrabold ${designFontClass(
+                      customDesign?.fontFamily,
+                    )}`}
+                    style={{ color: frontText }}
+                  >
+                    {displaySingleTitle}
+                  </p>
+                  {showSingleStoreBadge && (
+                    <span
+                      className="inline-block rounded-sm border px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase"
+                      style={{
+                        borderColor: `${frontAccent}66`,
+                        backgroundColor: "rgba(9,10,13,0.8)",
+                        color: frontAccent,
+                      }}
+                    >
+                      {t(`stores.${manifest.store}`, { defaultValue: manifest.store })}
+                    </span>
+                  )}
+                </div>
+
+                {/* Case Footer */}
+                <div
+                  className="relative z-10 flex items-center justify-between gap-2 border-t px-3 py-2 font-mono text-[11px]"
+                  style={{
+                    borderColor: `${frontAccent}40`,
+                    backgroundColor: "rgba(9,10,13,0.88)",
+                    color: frontText,
+                  }}
+                >
+                  <span className="truncate">
+                    {t("ritual.volumeLabel", {
+                      index: manifest.volumeIndex,
+                      total: manifest.totalVolumes,
+                    })}
+                  </span>
+                  <span className="shrink-0" style={{ color: frontAccent }}>
+                    {formatBytes(manifest.compressedSizeBytes)}
+                  </span>
+                </div>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="flex h-80 flex-col justify-between rounded-md border-2 border-amber-500/60 bg-[#090A0D] p-5 shadow-[0_24px_48px_-12px_rgb(var(--ambient-glow)/0.45)]">
+              <div className="flex items-center justify-between font-mono text-[10px] font-bold tracking-widest text-amber-400">
+                <span>{t("ritual.catalogBadge")}</span>
+                <span>{device.label}</span>
+              </div>
+
+              <div className="my-auto space-y-3 text-center">
+                {isVault ? (
+                  <Layers
+                    className="mx-auto h-16 w-16 text-amber-400"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Disc3
+                    className="mx-auto h-16 w-16 text-amber-400"
+                    aria-hidden="true"
+                  />
+                )}
+                <p className="text-base font-extrabold text-white">
+                  {isVault ? vault!.vaultLabel : manifest!.gameTitle}
+                </p>
+                <span className="inline-block rounded-sm border border-amber-500/40 bg-amber-500/15 px-3 py-0.5 font-mono text-[11px] font-semibold uppercase text-amber-200">
+                  {isVault
+                    ? t("ritual.vaultGameCount", { count: vault!.gameCount })
+                    : t(`stores.${manifest!.store}`, { defaultValue: manifest!.store })}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between border-t border-white/10 pt-2 font-mono text-[11px] text-zinc-300">
+                <span>
+                  {isVault
+                    ? selectedVaultGame?.title ?? vault!.vaultLabel
+                    : t("ritual.volumeLabel", {
+                        index: manifest!.volumeIndex,
+                        total: manifest!.totalVolumes,
+                      })}
+                </span>
+                <span>
+                  {formatBytes(
+                    isVault ? vault!.totalCompressedBytes : manifest!.compressedSizeBytes,
+                  )}
+                </span>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Ritual Action Column */}
@@ -173,6 +513,7 @@ export function MediaRitualOverlay({
             <div className="max-h-48 space-y-1.5 overflow-y-auto overscroll-contain pr-1">
               {vault.games.map((g, idx) => {
                 const selected = idx === vaultGameIndex;
+                const thumbUrl = vaultCoverUrls[idx];
                 return (
                   <button
                     key={`${g.archiveId}-${g.relDir}`}
@@ -181,13 +522,23 @@ export function MediaRitualOverlay({
                       setVaultGameIndex(idx);
                       playConsoleSelectSound(soundEnabled);
                     }}
-                    className={`flex w-full items-center justify-between rounded-sm border px-3 py-2 text-left text-xs transition-colors ${
+                    className={`flex w-full items-center justify-between gap-2 rounded-sm border px-3 py-2 text-left text-xs transition-colors ${
                       selected
                         ? "border-amber-500 bg-amber-500/15 text-white"
                         : "border-white/10 bg-[#090A0D] text-zinc-300 hover:border-white/25"
                     }`}
                   >
-                    <span className="truncate font-semibold">{g.title}</span>
+                    <span className="flex min-w-0 items-center gap-2">
+                      {thumbUrl && (
+                        <img
+                          src={thumbUrl}
+                          alt=""
+                          aria-hidden="true"
+                          className="h-7 w-5 shrink-0 rounded-[2px] object-cover"
+                        />
+                      )}
+                      <span className="truncate font-semibold">{g.title}</span>
+                    </span>
                     <span className="shrink-0 font-mono text-[11px] text-zinc-400">
                       {t(`stores.${g.store}`)} · {formatBytes(g.compressedSizeBytes)}
                     </span>

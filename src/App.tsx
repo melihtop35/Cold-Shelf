@@ -883,6 +883,7 @@ export function App() {
       {ritualDevice && (
         <MediaRitualOverlay
           device={ritualDevice}
+          games={unifiedGames}
           soundEnabled={settings.uiSoundEffects}
           onRestore={(mountPath) => {
             setSelectedSourceForRestore(mountPath);

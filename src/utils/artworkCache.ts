@@ -134,3 +134,45 @@ export function useCachedImageDataUrl(path: string | null | undefined): string |
 
   return url;
 }
+
+export function useCachedImageDataUrls(
+  paths: ReadonlyArray<string | null | undefined>,
+): Array<string | null> {
+  const [tick, setTick] = useState(0);
+  const pathsKey = paths.map((p) => p ?? "").join("\0");
+  const [urls, setUrls] = useState<Array<string | null>>(() =>
+    paths.map((p) => (p && dataUrlCache.has(p) ? (dataUrlCache.get(p) ?? null) : null)),
+  );
+
+  useEffect(() => {
+    const bump = () => setTick((t) => t + 1);
+    cacheListeners.add(bump);
+    return () => {
+      cacheListeners.delete(bump);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (paths.length === 0) {
+      setUrls([]);
+      return;
+    }
+    const snapshot = pathsKey.split("\0");
+    setUrls(
+      snapshot.map((p) => (p && dataUrlCache.has(p) ? (dataUrlCache.get(p) ?? null) : null)),
+    );
+    let cancelled = false;
+    void Promise.all(
+      snapshot.map((p) => (p ? resolveCachedImageDataUrl(p) : Promise.resolve(null))),
+    ).then((resolved) => {
+      if (!cancelled) {
+        setUrls(resolved);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [pathsKey, paths.length, tick]);
+
+  return urls;
+}

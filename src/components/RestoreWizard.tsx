@@ -341,6 +341,9 @@ export function RestoreWizard({ initialSourcePath, onRestoreCompleted }: Restore
                 </div>
                 <span className="font-mono text-[10px] text-zinc-400">
                   {t(`views.restore.targetReasons.${targetSuggestion.reason}`, {
+                    store: t(`stores.${targetSuggestion.store}`, {
+                      defaultValue: targetSuggestion.store,
+                    }),
                     defaultValue: targetSuggestion.reason,
                   })}
                 </span>
