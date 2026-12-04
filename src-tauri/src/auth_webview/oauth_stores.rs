@@ -33,6 +33,57 @@ fn check_playstation_account(existing: Option<&str>, current: &str) -> Result<()
     Ok(())
 }
 
+/// Exchanges WebView2 `accounts.ea.com` session cookies (`remid`/`sid`) for an `ORIGIN_JS_SDK`
+/// OAuth access token via EA's silent `prompt=none` endpoint without depending on DOM redirects.
+pub(crate) fn exchange_ea_cookies_for_token(accounts_cookie_header: &str) -> Option<String> {
+    if accounts_cookie_header.trim().is_empty() {
+        return None;
+    }
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .ok()?;
+    let resp = client
+        .get(ea::silent_token_url())
+        .header(reqwest::header::COOKIE, accounts_cookie_header)
+        .send()
+        .ok()?;
+    if let Some(loc) = resp
+        .headers()
+        .get(reqwest::header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+    {
+        if let Some(tok) = ea::extract_access_token_from_url_or_json(loc) {
+            return Some(tok);
+        }
+    }
+    let body = resp.text().ok()?;
+    ea::extract_access_token_from_url_or_json(&body)
+}
+
+/// Fetches and validates a PlayStation NPSSO token directly from Sony's `ssocookie` endpoint
+/// using WebView2's native `ca.account.sony.com` cookies (avoids cross-origin CORS limits).
+pub(crate) fn verify_psn_cookies_for_npsso(sony_cookie_header: &str) -> Option<String> {
+    if sony_cookie_header.trim().is_empty() {
+        return None;
+    }
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .ok()?;
+    let resp = client
+        .get(playstation::sso_cookie_url())
+        .header(reqwest::header::COOKIE, sony_cookie_header)
+        .send()
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let body = resp.text().ok()?;
+    playstation::extract_npsso_token(&body).ok()
+}
+
 fn epic_init_script() -> &'static str {
     include_str!("epic_init.js")
 }
@@ -196,37 +247,47 @@ fn xbox_init_script() -> &'static str {
 fn playstation_init_script() -> &'static str {
     r#"(function () {
   var sent = false;
+  var navigatedSso = false;
   function tryExtractPsn() {
     if (sent) return;
     var host = (window.location.hostname || '').toLowerCase();
-    if (window.location.protocol === 'https:' && !window.location.port &&
-        (host === 'playstation.com' || host.endsWith('.playstation.com'))) {
+    var path = window.location.pathname || '';
+    if (window.location.protocol !== 'https:' || window.location.port) return;
+
+    if (host === 'ca.account.sony.com' && path === '/api/v1/ssocookie') {
+      var text = (document.body && (document.body.innerText || document.body.textContent)) || '';
+      try {
+        var parsed = JSON.parse(text);
+        if (parsed && parsed.npsso) {
+          sent = true;
+          var q1 = new URLSearchParams();
+          q1.set('store', 'playstation');
+          q1.set('nonce', '__COLD_SHELF_CALLBACK_NONCE__');
+          q1.set('token', String(parsed.npsso));
+          try {
+            var savedId = window.sessionStorage.getItem('cs_psn_online_id');
+            if (savedId) q1.set('online_id', savedId);
+          } catch (_) {}
+          window.location.href = 'https://coldshelf.internal/auth-callback?' + q1.toString();
+        }
+      } catch (_) {}
+      return;
+    }
+
+    if ((host === 'playstation.com' || host.endsWith('.playstation.com')) && !navigatedSso) {
       var idEl = document.querySelector('[data-qa="shared-nav-account-online-id"], .psw-online-id');
       var onlineId = idEl ? (idEl.textContent || '').trim() : '';
       if (onlineId) {
-        sent = true;
-        var q = new URLSearchParams();
-        q.set('store', 'playstation');
-        q.set('nonce', '__COLD_SHELF_CALLBACK_NONCE__');
-        q.set('online_id', onlineId);
-        if (window.fetch) {
-          window.fetch('https://ca.account.sony.com/api/v1/ssocookie', { credentials: 'include' })
-            .then(function (r) { return r.json(); })
-            .then(function (d) {
-              if (d && d.npsso) q.set('token', String(d.npsso));
-              window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
-            })
-            .catch(function () {
-              window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
-            });
-        } else {
-          window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
-        }
+        navigatedSso = true;
+        try {
+          window.sessionStorage.setItem('cs_psn_online_id', onlineId);
+        } catch (_) {}
+        window.location.href = 'https://ca.account.sony.com/api/v1/ssocookie';
       }
     }
   }
   window.addEventListener('DOMContentLoaded', tryExtractPsn);
-  setInterval(tryExtractPsn, 1200);
+  setInterval(tryExtractPsn, 1000);
 })();"#
 }
 
@@ -473,25 +534,34 @@ pub(crate) fn finalize_auth_in_background(
                     .get("online_id")
                     .map(String::as_str)
                     .map(str::trim)
-                    .filter(|id| !id.is_empty())
-                    .ok_or("Could not read the PlayStation account; please sign in again")?;
+                    .filter(|id| !id.is_empty());
                 let token = params
                     .get("token")
                     .map(String::as_str)
                     .filter(|token| !token.trim().is_empty())
                     .ok_or("Could not read the PlayStation session; please sign in again")?;
-                let settings = state.settings.lock().map_err(|e| e.to_string())?;
-                if let Some(existing) = settings
-                    .linked_accounts
-                    .iter()
-                    .find(|account| account.store == StoreKind::Playstation)
-                {
-                    check_playstation_account(existing.account_label.as_deref(), online_id)?;
+                let existing_label: Option<String> = {
+                    let settings = state.settings.lock().map_err(|e| e.to_string())?;
+                    settings
+                        .linked_accounts
+                        .iter()
+                        .find(|account| account.store == StoreKind::Playstation)
+                        .map(|account| account.account_label.clone().unwrap_or_default())
+                };
+                if let Some(ref existing) = existing_label {
+                    let existing_opt = (!existing.is_empty()).then_some(existing.as_str());
+                    if let Some(id) = online_id {
+                        check_playstation_account(existing_opt, id)?;
+                    } else {
+                        let snapshot = playstation::fetch_library_with_npsso(token)
+                            .map_err(|e| e.to_string())?;
+                        let resolved_id = snapshot.online_id.as_deref().unwrap_or("");
+                        check_playstation_account(existing_opt, resolved_id)?;
+                    }
                 }
-                drop(settings);
                 let mut catalog =
                     ColdShelfCatalog::open(&state.catalog_path).map_err(|e| e.to_string())?;
-                link_playstation_session(&mut catalog, Some(online_id), None, Some(token), None)
+                link_playstation_session(&mut catalog, online_id, None, Some(token), None)
                     .map(|(info, _)| (info, false))
                     .map_err(|e| e.to_string())
             }

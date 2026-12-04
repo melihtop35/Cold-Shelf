@@ -62,6 +62,8 @@ fn watch_gog_login(app: AppHandle, label: String, handled: Arc<AtomicBool>) {
         let account_url = Url::parse("https://www.gog.com/account/getFilteredProducts").unwrap();
         let identity_url = Url::parse("https://www.gog.com/userData.json").unwrap();
         let menu_url = Url::parse("https://menu.gog.com/v1/account/basic").unwrap();
+        let mut consecutive_read_errors = 0u32;
+        thread::sleep(Duration::from_millis(800));
         for _ in 0..150 {
             if handled.load(Ordering::SeqCst) {
                 return;
@@ -77,24 +79,32 @@ fn watch_gog_login(app: AppHandle, label: String, handled: Arc<AtomicBool>) {
                 Ok((cookies.iter().map(|c| format!("{}={}", c.name(), c.value())).collect::<Vec<_>>().join("; "), expires_at))
             };
             let session = match (read(&account_url), read(&identity_url), read(&menu_url)) {
-                (Ok((account_cookies, account_expiry)), Ok((identity_cookies, identity_expiry)), Ok((menu_cookies, menu_expiry))) => gog::GogWebSession {
-                    account_cookies,
-                    identity_cookies,
-                    menu_cookies,
-                    expires_at: (chrono::Utc::now().timestamp() + 24 * 60 * 60)
-                        .min(account_expiry).min(identity_expiry).min(menu_expiry),
-                },
-                _ => {
-                    if !handled.swap(true, Ordering::SeqCst) {
-                        emit_auth_result(&app, AccountAuthEventPayload {
-                            store: StoreKind::Gog,
-                            status: "error".to_owned(),
-                            account: None,
-                            message: Some("Could not read the GOG web session.".to_owned()),
-                        });
-                        defer_close_webview(app.clone(), label.clone());
+                (Ok((account_cookies, account_expiry)), Ok((identity_cookies, identity_expiry)), Ok((menu_cookies, menu_expiry))) => {
+                    consecutive_read_errors = 0;
+                    gog::GogWebSession {
+                        account_cookies,
+                        identity_cookies,
+                        menu_cookies,
+                        expires_at: (chrono::Utc::now().timestamp() + 24 * 60 * 60)
+                            .min(account_expiry).min(identity_expiry).min(menu_expiry),
                     }
-                    return;
+                }
+                _ => {
+                    consecutive_read_errors += 1;
+                    if consecutive_read_errors >= 10 {
+                        if !handled.swap(true, Ordering::SeqCst) {
+                            emit_auth_result(&app, AccountAuthEventPayload {
+                                store: StoreKind::Gog,
+                                status: "error".to_owned(),
+                                account: None,
+                                message: Some("Could not read the GOG web session.".to_owned()),
+                            });
+                            defer_close_webview(app.clone(), label.clone());
+                        }
+                        return;
+                    }
+                    thread::sleep(Duration::from_secs(1));
+                    continue;
                 }
             };
             if !session.account_cookies.is_empty()
@@ -136,6 +146,289 @@ fn watch_gog_login(app: AppHandle, label: String, handled: Arc<AtomicBool>) {
     });
 }
 
+fn read_cookie_header_and_login_secure(
+    window: &tauri::WebviewWindow,
+    url: &Url,
+) -> Result<(String, Option<String>), String> {
+    let cookies = window.cookies_for_url(url.clone()).map_err(|e| e.to_string())?;
+    let mut login_secure: Option<String> = None;
+    let header = cookies
+        .iter()
+        .map(|c| {
+            if c.name() == "steamLoginSecure" {
+                login_secure = Some(c.value().to_owned());
+            }
+            format!("{}={}", c.name(), c.value())
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+    Ok((header, login_secure))
+}
+
+fn watch_steam_login(app: AppHandle, label: String, handled: Arc<AtomicBool>) {
+    tauri::async_runtime::spawn_blocking(move || {
+        let store_url = Url::parse("https://store.steampowered.com/").unwrap();
+        let community_url = Url::parse("https://steamcommunity.com/").unwrap();
+        let mut last_rejected_cookie: Option<String> = None;
+        let mut consecutive_read_errors = 0u32;
+
+        thread::sleep(Duration::from_millis(800));
+        for _ in 0..300 {
+            if handled.load(Ordering::SeqCst) {
+                return;
+            }
+            let Some(window) = app.get_webview_window(&label) else {
+                return;
+            };
+
+            let store_res = read_cookie_header_and_login_secure(&window, &store_url);
+            let comm_res = read_cookie_header_and_login_secure(&window, &community_url);
+            let (store_header, store_secure, comm_header, comm_secure) = match (store_res, comm_res) {
+                (Ok((sh, ss)), Ok((ch, cs))) => {
+                    consecutive_read_errors = 0;
+                    (sh, ss, ch, cs)
+                }
+                _ => {
+                    consecutive_read_errors += 1;
+                    if consecutive_read_errors >= 10 {
+                        append_log(
+                            "WARN",
+                            "auth_webview",
+                            "Steam cookie watcher failed repeatedly reading WebView cookies; falling back to DOM script.",
+                        );
+                        return;
+                    }
+                    thread::sleep(Duration::from_secs(1));
+                    continue;
+                }
+            };
+
+            let secure_raw = store_secure.or(comm_secure);
+            if let Some(raw_val) = secure_raw {
+                if last_rejected_cookie.as_deref() != Some(raw_val.as_str()) {
+                    if let Some((cookie_steam_id, _)) =
+                        super::steam::parse_steam_login_secure_cookie(&raw_val)
+                    {
+                        if let Some((steam_id, persona, token, best_cookie)) =
+                            super::steam::verify_steam_cookies_for_session(
+                                &store_header,
+                                &comm_header,
+                                &cookie_steam_id,
+                            )
+                        {
+                            if handled.swap(true, Ordering::SeqCst) {
+                                return;
+                            }
+                            let mut params = HashMap::new();
+                            params.insert("steamid".to_owned(), steam_id);
+                            params.insert("token".to_owned(), token);
+                            if !best_cookie.is_empty() {
+                                params.insert("cookie".to_owned(), best_cookie);
+                            }
+                            if let Some(p) = persona {
+                                params.insert("persona".to_owned(), p);
+                            }
+                            finalize_auth_in_background(
+                                app.clone(),
+                                StoreKind::Steam,
+                                params,
+                                None,
+                            );
+                            defer_close_webview(app, label);
+                            return;
+                        }
+                    }
+                    last_rejected_cookie = Some(raw_val);
+                }
+            }
+
+            thread::sleep(Duration::from_secs(1));
+        }
+    });
+}
+
+fn watch_ea_login(app: AppHandle, label: String, handled: Arc<AtomicBool>) {
+    tauri::async_runtime::spawn_blocking(move || {
+        let accounts_url = Url::parse("https://accounts.ea.com/").unwrap();
+        let mut last_rejected_cookie: Option<String> = None;
+        let mut consecutive_read_errors = 0u32;
+
+        thread::sleep(Duration::from_millis(800));
+        for _ in 0..300 {
+            if handled.load(Ordering::SeqCst) {
+                return;
+            }
+            let Some(window) = app.get_webview_window(&label) else {
+                return;
+            };
+            let cookies = match window.cookies_for_url(accounts_url.clone()) {
+                Ok(c) => {
+                    consecutive_read_errors = 0;
+                    c
+                }
+                Err(_) => {
+                    consecutive_read_errors += 1;
+                    if consecutive_read_errors >= 10 {
+                        return;
+                    }
+                    thread::sleep(Duration::from_secs(1));
+                    continue;
+                }
+            };
+
+            let mut has_session = false;
+            let header = cookies
+                .iter()
+                .map(|c| {
+                    if (c.name() == "remid" || c.name() == "sid") && !c.value().trim().is_empty() {
+                        has_session = true;
+                    }
+                    format!("{}={}", c.name(), c.value())
+                })
+                .collect::<Vec<_>>()
+                .join("; ");
+
+            if has_session && last_rejected_cookie.as_deref() != Some(header.as_str()) {
+                if let Some(token) = super::oauth_stores::exchange_ea_cookies_for_token(&header) {
+                    if handled.swap(true, Ordering::SeqCst) {
+                        return;
+                    }
+                    let mut params = HashMap::new();
+                    params.insert("token".to_owned(), token);
+                    finalize_auth_in_background(app.clone(), StoreKind::Ea, params, None);
+                    defer_close_webview(app, label);
+                    return;
+                }
+                last_rejected_cookie = Some(header);
+            }
+
+            thread::sleep(Duration::from_secs(1));
+        }
+    });
+}
+
+fn watch_playstation_login(
+    app: AppHandle,
+    label: String,
+    handled: Arc<AtomicBool>,
+    generation: Option<u64>,
+) {
+    tauri::async_runtime::spawn_blocking(move || {
+        let sso_url = Url::parse("https://ca.account.sony.com/").unwrap();
+        let mut last_rejected_cookie: Option<String> = None;
+        let mut consecutive_read_errors = 0u32;
+
+        thread::sleep(Duration::from_millis(800));
+        for _ in 0..300 {
+            if handled.load(Ordering::SeqCst) {
+                return;
+            }
+            let Some(window) = app.get_webview_window(&label) else {
+                return;
+            };
+            let cookies = match window.cookies_for_url(sso_url.clone()) {
+                Ok(c) => {
+                    consecutive_read_errors = 0;
+                    c
+                }
+                Err(_) => {
+                    consecutive_read_errors += 1;
+                    if consecutive_read_errors >= 10 {
+                        return;
+                    }
+                    thread::sleep(Duration::from_secs(1));
+                    continue;
+                }
+            };
+
+            let mut has_auth_cookie = false;
+            let header = cookies
+                .iter()
+                .map(|c| {
+                    if (c.name() == "npsso" || c.name() == "pdccws_p") && !c.value().trim().is_empty()
+                    {
+                        has_auth_cookie = true;
+                    }
+                    format!("{}={}", c.name(), c.value())
+                })
+                .collect::<Vec<_>>()
+                .join("; ");
+
+            if has_auth_cookie && last_rejected_cookie.as_deref() != Some(header.as_str()) {
+                if let Some(npsso) = super::oauth_stores::verify_psn_cookies_for_npsso(&header) {
+                    if handled.swap(true, Ordering::SeqCst) {
+                        return;
+                    }
+                    let mut params = HashMap::new();
+                    params.insert("token".to_owned(), npsso);
+                    if let Some(gen) = generation {
+                        params.insert("generation".to_owned(), gen.to_string());
+                    }
+                    finalize_auth_in_background(app.clone(), StoreKind::Playstation, params, None);
+                    defer_close_webview(app, label);
+                    return;
+                }
+                last_rejected_cookie = Some(header);
+            }
+
+            thread::sleep(Duration::from_secs(1));
+        }
+    });
+}
+
+fn is_epic_post_login_landing(url: &Url) -> bool {
+    if url.scheme() != "https" || url.port().is_some() {
+        return false;
+    }
+    let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
+    let path = url.path();
+    host == "store.epicgames.com"
+        || (host == "www.epicgames.com" && path.starts_with("/account"))
+}
+
+fn extract_xbox_oauth_error(url: &Url) -> Option<(String, String)> {
+    let host = url.host_str()?.to_ascii_lowercase();
+    if url.scheme() != "https"
+        || url.port().is_some()
+        || host != "login.live.com"
+        || url.path() != "/oauth20_desktop.srf"
+    {
+        return None;
+    }
+    let pairs: HashMap<String, String> = url
+        .query_pairs()
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    if pairs.get("code").is_some_and(|c| !c.trim().is_empty()) {
+        return None;
+    }
+    let err = pairs.get("error")?.trim().to_owned();
+    if err.is_empty() {
+        return None;
+    }
+    let desc = pairs
+        .get("error_description")
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| err.clone());
+    Some((err, desc))
+}
+
+fn defer_navigate_webview(app: AppHandle, label: String, target_url: Url) {
+    tauri::async_runtime::spawn(async move {
+        let _ = tauri::async_runtime::spawn_blocking(|| {
+            thread::sleep(Duration::from_millis(60));
+        })
+        .await;
+        let app_main = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(win) = app_main.get_webview_window(&label) {
+                let _ = win.navigate(target_url);
+            }
+        });
+    });
+}
+
 fn is_ubisoft_completion_url(url: &Url) -> bool {
     url.scheme() == "https"
         && url.host_str() == Some("connect.ubisoft.com")
@@ -165,7 +458,7 @@ fn has_valid_nonce(url: &Url, nonce: Option<&str>) -> bool {
 fn complete_ubisoft_login(app: AppHandle, label: String, handled: Arc<AtomicBool>) {
     tauri::async_runtime::spawn(async move {
         let _ = tauri::async_runtime::spawn_blocking(|| {
-            thread::sleep(Duration::from_millis(60));
+            thread::sleep(Duration::from_millis(180));
         })
         .await;
         let app_main = app.clone();
@@ -293,7 +586,11 @@ pub(crate) async fn open_store_login_webview(
     let handled_nav = Arc::clone(&handled);
     let handled_close = Arc::clone(&handled);
     let handled_gog = Arc::clone(&handled);
+    let handled_steam = Arc::clone(&handled);
+    let handled_ea = Arc::clone(&handled);
+    let handled_psn = Arc::clone(&handled);
     let ubisoft_completion_pending = Arc::new(AtomicBool::new(false));
+    let epic_redirect_nudged = Arc::new(AtomicBool::new(false));
     let app_nav = app.clone();
     let app_popup = app.clone();
     let app_close = app.clone();
@@ -380,6 +677,25 @@ pub(crate) async fn open_store_login_webview(
                         if let Some(generation) = generation {
                             params.insert("generation".to_owned(), generation.to_string());
                         }
+                        if store == StoreKind::Steam && !params.contains_key("cookie") {
+                            if let Some(win) = app_nav.get_webview_window(&label_nav) {
+                                let comm_url = Url::parse("https://steamcommunity.com/").unwrap();
+                                let store_url = Url::parse("https://store.steampowered.com/").unwrap();
+                                let cookie_hdr = read_cookie_header_and_login_secure(&win, &comm_url)
+                                    .ok()
+                                    .map(|(h, _)| h)
+                                    .filter(|h| !h.is_empty())
+                                    .or_else(|| {
+                                        read_cookie_header_and_login_secure(&win, &store_url)
+                                            .ok()
+                                            .map(|(h, _)| h)
+                                            .filter(|h| !h.is_empty())
+                                    });
+                                if let Some(hdr) = cookie_hdr {
+                                    params.insert("cookie".to_owned(), hdr);
+                                }
+                            }
+                        }
                         finalize_auth_in_background(app_nav.clone(), store, params, None);
                         defer_close_webview(app_nav.clone(), label_nav.clone());
                         return false;
@@ -409,6 +725,21 @@ pub(crate) async fn open_store_login_webview(
                         }
                     }
 
+                    if store == StoreKind::Epic
+                        && is_epic_post_login_landing(url)
+                        && !epic_redirect_nudged.swap(true, Ordering::SeqCst)
+                    {
+                        if let Ok(redirect_url) = Url::parse(
+                            "https://www.epicgames.com/id/api/redirect?clientId=34a02cf8f4414e29b15921876da36f9a&responseType=code",
+                        ) {
+                            defer_navigate_webview(
+                                app_nav.clone(),
+                                label_nav.clone(),
+                                redirect_url,
+                            );
+                        }
+                    }
+
                     if store == StoreKind::Xbox {
                         if let Some(code) = xbox::extract_oauth_code_from_redirect_url(url_str) {
                             if handled_nav.swap(true, Ordering::SeqCst) {
@@ -421,6 +752,30 @@ pub(crate) async fn open_store_login_webview(
                                 StoreKind::Xbox,
                                 params,
                                 None,
+                            );
+                            defer_close_webview(app_nav.clone(), label_nav.clone());
+                            return false;
+                        }
+                        if let Some((err, desc)) = extract_xbox_oauth_error(url) {
+                            if handled_nav.swap(true, Ordering::SeqCst) {
+                                return false;
+                            }
+                            emit_auth_result(
+                                &app_nav,
+                                AccountAuthEventPayload {
+                                    store: StoreKind::Xbox,
+                                    status: if err == "access_denied" {
+                                        "cancelled".to_owned()
+                                    } else {
+                                        "error".to_owned()
+                                    },
+                                    account: None,
+                                    message: if err == "access_denied" {
+                                        None
+                                    } else {
+                                        Some(desc)
+                                    },
+                                },
                             );
                             defer_close_webview(app_nav.clone(), label_nav.clone());
                             return false;
@@ -481,6 +836,17 @@ pub(crate) async fn open_store_login_webview(
             Ok(window) => {
                 if store == StoreKind::Gog {
                     watch_gog_login(app_for_build.clone(), label.clone(), handled_gog);
+                } else if store == StoreKind::Steam {
+                    watch_steam_login(app_for_build.clone(), label.clone(), handled_steam);
+                } else if store == StoreKind::Ea {
+                    watch_ea_login(app_for_build.clone(), label.clone(), handled_ea);
+                } else if store == StoreKind::Playstation {
+                    watch_playstation_login(
+                        app_for_build.clone(),
+                        label.clone(),
+                        handled_psn,
+                        generation,
+                    );
                 }
                 window.on_window_event(move |event| {
                     if matches!(
@@ -570,5 +936,37 @@ mod tests {
         ] {
             assert!(!is_ubisoft_completion_url(&Url::parse(url).unwrap()));
         }
+    }
+
+    #[test]
+    fn recognizes_epic_post_login_landing_urls() {
+        assert!(is_epic_post_login_landing(
+            &Url::parse("https://store.epicgames.com/en-US/").unwrap()
+        ));
+        assert!(is_epic_post_login_landing(
+            &Url::parse("https://www.epicgames.com/account/personal").unwrap()
+        ));
+        assert!(!is_epic_post_login_landing(
+            &Url::parse("https://www.epicgames.com/id/login").unwrap()
+        ));
+        assert!(!is_epic_post_login_landing(
+            &Url::parse("http://store.epicgames.com/").unwrap()
+        ));
+    }
+
+    #[test]
+    fn extracts_xbox_oauth_error_from_desktop_redirect() {
+        assert_eq!(
+            extract_xbox_oauth_error(
+                &Url::parse("https://login.live.com/oauth20_desktop.srf?error=access_denied&error_description=User%20cancelled").unwrap()
+            ),
+            Some(("access_denied".to_owned(), "User cancelled".to_owned()))
+        );
+        assert_eq!(
+            extract_xbox_oauth_error(
+                &Url::parse("https://login.live.com/oauth20_desktop.srf?code=M.C501_BAY.2.U.abc").unwrap()
+            ),
+            None
+        );
     }
 }
