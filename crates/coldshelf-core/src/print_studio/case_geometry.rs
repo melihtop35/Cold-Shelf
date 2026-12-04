@@ -3,7 +3,7 @@
 use super::model::{BoxArtDesign, BoxArtTemplate, MediaHolderKind, UsbConnectorKind};
 use super::physical_specs::media_holder_spec;
 use crate::error::{ColdShelfError, Result};
-use manifold_csg::Manifold;
+use manifold_csg::{CrossSection, Manifold};
 use serde::Serialize;
 
 const CASES: [CaseAsset; 3] = [
@@ -259,19 +259,45 @@ fn convert_module(solid: &Manifold) -> Result<PrintableCasePart> {
     })
 }
 
-fn snap_clip() -> Manifold {
-    block(-12.0, -12.0, 0.0, 24.0, 24.0, 3.2)
+fn extrude_xz_polygon_along_y(polygon_xz: &[[f64; 2]], y_min: f64, y_max: f64) -> Manifold {
+    let section = CrossSection::from_simple_polygon(polygon_xz);
+    Manifold::extrude(&section, y_max - y_min)
+        .rotate(90.0, 0.0, 0.0)
+        .translate(0.0, y_max, 0.0)
 }
 
-fn add_receiver_channel(holder: Manifold) -> Manifold {
-    let pocket = block(-6.0, -40.0, -0.5, 12.0, 48.5, 3.2);
-    Manifold::batch_union(&[
-        holder.difference(&pocket),
-        block(-4.7, -8.3, 0.0, 1.0, 16.6, 2.9),
-        block(3.7, -8.3, 0.0, 1.0, 16.6, 2.9),
-        block(-3.75, -8.3, 1.35, 0.75, 16.6, 0.4),
-        block(3.0, -8.3, 1.35, 0.75, 16.6, 0.4),
-    ])
+fn male_dovetail_rail(center_x: f64, center_y: f64, floor_z: f64) -> Manifold {
+    // Strictly convex CCW trapezoid in XZ extruded along Y ∈ [center_y - 8.0, center_y + 8.0]:
+    // 5.0 mm wide (X = ±2.5) at Z = floor_z, flaring at 45° to 9.0 mm (X = ±4.5) at Z = floor_z + 2.0,
+    // anchored 0.1 mm into the floor (Z = floor_z - 0.1, X = ±2.4).
+    let profile = [
+        [center_x - 2.4, floor_z - 0.1],
+        [center_x + 2.4, floor_z - 0.1],
+        [center_x + 4.5, floor_z + 2.0],
+        [center_x - 4.5, floor_z + 2.0],
+    ];
+    extrude_xz_polygon_along_y(&profile, center_y - 8.0, center_y + 8.0)
+}
+
+fn dovetail_base() -> Manifold {
+    block(-7.2, -12.0, 0.0, 14.4, 24.0, 3.2)
+}
+
+fn cut_dovetail_channel(holder: Manifold) -> Manifold {
+    // Female 45° dovetail channel open through -Y and closed by a solid rear stop wall at +Y = +8.3 mm.
+    // Strictly convex CCW profile crossing Z = 0.0 cleanly at X = ±2.85 (5.70 mm base, 0.35 mm side clearance),
+    // flaring at 45° to X = ±4.85 (9.70 mm width) across Z = 2.0..2.30 (0.30 mm ceiling clearance),
+    // leaving a 0.90 mm solid roof (Z = 2.30..3.20) and >= 2.35 mm thick side walls.
+    let profile = [
+        [-2.35, -0.5],
+        [2.35, -0.5],
+        [4.85, 2.0],
+        [4.85, 2.3],
+        [-4.85, 2.3],
+        [-4.85, 2.0],
+    ];
+    let cutter = extrude_xz_polygon_along_y(&profile, -40.0, 8.3);
+    holder.difference(&cutter)
 }
 
 fn optical_holder() -> Manifold {
@@ -290,7 +316,7 @@ fn optical_holder() -> Manifold {
         let slit = block(-9.0, -0.6, 3.2, 18.0, 1.2, 3.5).rotate(0.0, 0.0, angle);
         hub = hub.difference(&slit);
     }
-    Manifold::batch_union(&[add_receiver_channel(base_and_support), hub])
+    Manifold::batch_union(&[cut_dovetail_channel(base_and_support), hub])
 }
 
 fn card_holder(width: f64, length: f64, thickness: f64, lip: f64) -> Manifold {
@@ -327,7 +353,7 @@ fn full_sd_holder(width: f64, length: f64, thickness: f64) -> Manifold {
         shell,
         block(-3.0, front + 7.0, 3.19, 6.0, 0.6, 0.16),
     ]);
-    add_receiver_channel(holder.difference(&cylinder_z(0.0, front, 2.6, 6.5, 0.7)))
+    cut_dovetail_channel(holder.difference(&cylinder_z(0.0, front, 2.6, 6.5, 0.7)))
 }
 
 fn usb_holder(
@@ -340,15 +366,13 @@ fn usb_holder(
 ) -> Manifold {
     let inside_w = width.max(connector_width) + 0.4;
     let inside_l = length + 0.4;
-    let left = 7.6;
+    let left = 7.8;
     let right = left + inside_w;
     let front = -inside_l * 0.5;
     let lip_z = (thickness + lift).max(connector_thickness) + 0.3;
     let top = lip_z + 0.8;
     Manifold::batch_union(&[
-        add_receiver_channel(snap_clip().difference(&block(
-            left, front, -0.5, inside_w, inside_l, 3.8,
-        ))),
+        cut_dovetail_channel(dovetail_base()),
         block(left - 1.6, front, 0.0, 1.6, inside_l + 1.6, top),
         block(right, front, 0.0, 1.6, inside_l + 1.6, top),
         block(left - 1.6, inside_l * 0.5, 0.0, inside_w + 3.2, 1.6, top),
@@ -381,9 +405,9 @@ fn make_holder(design: &BoxArtDesign) -> Manifold {
                     .translate(*offset, -5.3, 0.0)
                 })
                 .collect();
-            let mut parts = vec![snap_clip()];
+            let mut parts = vec![dovetail_base()];
             parts.extend(holders);
-            add_receiver_channel(Manifold::batch_union(&parts))
+            cut_dovetail_channel(Manifold::batch_union(&parts))
         }
         MediaHolderKind::FullSd => full_sd_holder(
             mh.full_sd_card_w_mm as f64,
@@ -457,24 +481,9 @@ pub fn build_printable_case(design: &BoxArtDesign) -> Result<PrintableCase> {
     let body_facets = parse_stl(asset.body, "case body")?;
     let lid_facets = parse_stl(asset.lid, "case lid")?;
     let floor_z = CASE_FLOOR_Z;
-    let rail_stem = block(
-        (center[0] - 2.4) as f64,
-        (center[1] - 8.0) as f64,
-        (floor_z - 0.1) as f64,
-        4.8,
-        16.0,
-        2.1,
-    );
-    let rail_cap = block(
-        (center[0] - 3.4) as f64,
-        (center[1] - 8.0) as f64,
-        (floor_z + 1.8) as f64,
-        6.8,
-        16.0,
-        0.6,
-    );
+    let dovetail_rail = male_dovetail_rail(center[0] as f64, center[1] as f64, floor_z as f64);
     let mut body = facets_to_part("body", &body_facets, identity());
-    append_manifold(&mut body, &Manifold::batch_union(&[rail_stem, rail_cap]))?;
+    append_manifold(&mut body, &dovetail_rail)?;
 
     let total_depth = asset.total_depth_mm;
     let lid_print = facets_to_part("lid", &lid_facets, identity());
@@ -509,16 +518,32 @@ mod tests {
     use crate::print_studio::stl::tests::sample_design;
     use std::collections::HashMap;
 
+    fn local_male_dovetail_rail() -> Manifold {
+        let profile = [[-2.5, 0.0], [2.5, 0.0], [4.5, 2.0], [-4.5, 2.0]];
+        extrude_xz_polygon_along_y(&profile, -8.0, 8.0)
+    }
+
     #[test]
     fn all_holders_clear_the_common_receiver_including_double_micro_sd() {
-        let stem = block(-2.4, -8.0, 0.0, 4.8, 16.0, 1.8);
-        let cap = block(-3.4, -8.0, 1.8, 6.8, 16.0, 0.6);
-        let receiver_core = add_receiver_channel(block(-6.0, -8.5, 2.7, 12.0, 17.0, 0.5));
-        let locking_tabs = Manifold::batch_union(&[
-            block(-3.75, -8.3, 1.35, 0.75, 16.6, 0.4),
-            block(3.0, -8.3, 1.35, 0.75, 16.6, 0.4),
-        ]);
-        let t_rail_channel = block(-3.7, -8.5, 0.0, 7.4, 17.0, 2.7).difference(&locking_tabs);
+        let male_rail = local_male_dovetail_rail();
+        let cutter_profile = [
+            [-2.35, -0.5],
+            [2.35, -0.5],
+            [4.85, 2.0],
+            [4.85, 2.3],
+            [-4.85, 2.3],
+            [-4.85, 2.0],
+        ];
+        let female_channel_cutter = extrude_xz_polygon_along_y(&cutter_profile, -40.0, 8.3);
+        let solid_roof = block(-7.2, -8.0, 2.3, 14.4, 20.0, 0.9);
+        let rear_stop = block(-4.85, 8.3, 0.0, 9.7, 3.7, 3.2);
+        let side_walls = [
+            block(-7.2, -12.0, 0.0, 2.35, 24.0, 2.5),
+            block(4.85, -12.0, 0.0, 2.35, 24.0, 2.5),
+            block(-7.2, -8.0, 0.0, 2.35, 20.0, 3.2),
+            block(4.85, -8.0, 0.0, 2.35, 20.0, 3.2),
+        ];
+
         for kind in [
             MediaHolderKind::OpticalDisc,
             MediaHolderKind::FullSd,
@@ -531,49 +556,26 @@ mod tests {
                 let holder = make_holder(&design);
                 assert_eq!(holder.decompose().len(), 1, "{kind:?}, backup={backup}");
                 assert!(
-                    receiver_core.difference(&holder).volume().abs() < 1e-5,
-                    "{kind:?}, backup={backup}: missing common receiver bridge or legs"
+                    solid_roof.difference(&holder).volume().abs() < 1e-5,
+                    "{kind:?}, backup={backup}: missing 0.90 mm dovetail roof"
                 );
-                for x in [-6.0, 4.7] {
-                    let flex = block(x, -8.5, 0.0, 1.3, 17.0, 2.7);
+                assert!(
+                    rear_stop.difference(&holder).volume().abs() < 1e-5,
+                    "{kind:?}, backup={backup}: missing +Y rear stop wall"
+                );
+                for wall in &side_walls {
                     assert!(
-                        holder.intersection(&flex).volume().abs() < 1e-5,
-                        "{kind:?}, backup={backup}: obstructed 1.30 mm flex clearance at {x}"
-                    );
-                }
-                for y in [-8.5, 8.3] {
-                    let leg_end_clearance = block(-6.0, y, 0.0, 12.0, 0.2, 2.7);
-                    assert!(
-                        holder.intersection(&leg_end_clearance).volume().abs() < 1e-5,
-                        "{kind:?}, backup={backup}: obstructed leg end clearance at y={y}"
+                        wall.difference(&holder).volume().abs() < 1e-5,
+                        "{kind:?}, backup={backup}: missing >= 2.35 mm dovetail side wall"
                     );
                 }
                 assert!(
-                    holder.intersection(&t_rail_channel).volume().abs() < 1e-5,
-                    "{kind:?}, backup={backup}: obstructed T-rail channel"
-                );
-                let bottom_channel = block(-3.7, -8.0, 0.0, 7.4, 16.0, 0.1);
-                assert!(
-                    holder.intersection(&bottom_channel).volume().abs() < 1e-5,
-                    "{kind:?}: blocked bottom channel"
+                    holder.intersection(&male_rail).volume().abs() < 1e-5,
+                    "{kind:?}, backup={backup}: collision with male 45-degree dovetail rail"
                 );
                 assert!(
-                    holder.intersection(&stem).volume().abs() < 1e-5,
-                    "{kind:?}: stem collision"
-                );
-                assert!(
-                    holder.intersection(&cap).volume().abs() < 1e-5,
-                    "{kind:?}: cap collision"
-                );
-                let clearance = block(3.4, -8.0, 1.8, 0.3, 16.0, 0.6);
-                assert!(
-                    holder.intersection(&clearance).volume().abs() < 1e-5,
-                    "{kind:?}: side clearance"
-                );
-                let overhead = block(-3.4, -8.0, 2.4, 6.8, 16.0, 0.3);
-                assert!(
-                    holder.intersection(&overhead).volume().abs() < 1e-5,
-                    "{kind:?}: top clearance"
+                    holder.intersection(&female_channel_cutter).volume().abs() < 1e-5,
+                    "{kind:?}, backup={backup}: obstructed female dovetail clearance"
                 );
             }
         }
@@ -589,7 +591,7 @@ mod tests {
         let disc = cylinder_z(0.0, 0.0, 4.4, 60.0, 1.2)
             .difference(&cylinder_z(0.0, 0.0, 4.4, 7.5, 1.2));
         assert!(holder.intersection(&disc).volume().abs() < 1e-5);
-        let base = add_receiver_channel(cylinder_z(0.0, 0.0, 0.0, 16.0, 3.2));
+        let base = cut_dovetail_channel(cylinder_z(0.0, 0.0, 0.0, 16.0, 3.2));
         assert!(base.difference(&holder).volume().abs() < 1e-5);
         assert!(
             holder
@@ -607,10 +609,17 @@ mod tests {
         design.usb_cradle.body_thickness_mm = 8.0;
         design.usb_cradle.body_length_mm = 45.0;
         let holder = make_holder(&design);
-        let x = 7.6 + (18.0 + 0.4) / 2.0;
+        let x = 7.8 + (18.0 + 0.4) / 2.0;
         let length = 45.0 + media_holder_spec().usb_a_socket_d_mm as f64;
         let footprint = block(x - 9.0, -length * 0.5, 0.2, 18.0, length, 8.0);
         assert!(holder.intersection(&footprint).volume().abs() < 1e-5);
+        let usb_dovetail_fusion = block(6.2, -12.0, 0.0, 1.0, 24.0, 3.2);
+        assert!(
+            (holder.intersection(&usb_dovetail_fusion).volume() - usb_dovetail_fusion.volume())
+                .abs()
+                < 1e-5,
+            "USB outer wall must fuse solidly with dovetail base across Z = 0..3.2 mm"
+        );
         let case = build_printable_case(&design).unwrap();
         let assembly = case
             .parts
@@ -623,7 +632,7 @@ mod tests {
             .vertices_mm
             .iter()
             .filter(|v| {
-                (v[2] - 3.8).abs() < 0.001
+                (v[2] - 3.4).abs() < 0.001
                     && (60.0..=77.0).contains(&v[0])
                     && (77.0..=93.0).contains(&v[1])
             })
@@ -636,8 +645,8 @@ mod tests {
             .iter()
             .map(|v| v[0])
             .fold(f32::NEG_INFINITY, f32::max);
-        assert!((min_x - 65.1).abs() < 0.001);
-        assert!((max_x - 71.9).abs() < 0.001);
+        assert!((min_x - 64.0).abs() < 0.001);
+        assert!((max_x - 73.0).abs() < 0.001);
     }
 
     #[test]
@@ -743,7 +752,7 @@ mod tests {
                 1.4,
             );
             let drive = block(
-                asset.hub_center_mm[0] as f64 + 7.8,
+                asset.hub_center_mm[0] as f64 + 8.0,
                 asset.hub_center_mm[1] as f64 - 87.0 / 2.0,
                 1.6,
                 30.0,
@@ -901,15 +910,15 @@ mod tests {
             .vertices_mm
             .iter()
             .filter(|v| {
-                (v[2] - 3.8).abs() < 0.001
+                (v[2] - 3.4).abs() < 0.001
                     && (60.0..=77.0).contains(&v[0])
                     && (87.0..=103.0).contains(&v[1])
             })
             .collect();
         let min_x = cap.iter().map(|v| v[0]).fold(f32::INFINITY, f32::min);
         let max_x = cap.iter().map(|v| v[0]).fold(f32::NEG_INFINITY, f32::max);
-        assert!((min_x - 65.1).abs() < 0.001);
-        assert!((max_x - 71.9).abs() < 0.001);
+        assert!((min_x - 64.0).abs() < 0.001);
+        assert!((max_x - 73.0).abs() < 0.001);
     }
 
     #[test]
@@ -985,14 +994,14 @@ mod tests {
         let gap = width + 0.4 - 2.0 * 1.4;
         assert!(width - gap >= 1.8);
         let holder = usb_holder(width, 87.0, 6.1, 0.0, 12.5, 5.0);
-        let opening = block(7.6 + 1.4, -43.0, 6.5, gap, 86.0, 0.5);
+        let opening = block(7.8 + 1.4, -43.0, 6.5, gap, 86.0, 0.5);
         assert!(holder.intersection(&opening).volume().abs() < 1e-5);
-        for x in [7.6 + 0.3, 7.6 + 0.4 + width - 0.4] {
+        for x in [7.8 + 0.3, 7.8 + 0.4 + width - 0.4] {
             let probe = block(x, -40.0, 6.5, 0.1, 80.0, 0.5);
             assert!((holder.intersection(&probe).volume() - probe.volume()).abs() < 1e-5);
         }
         for shift in [-0.2, 0.2] {
-            let media = block(7.8 + shift, -43.0, 6.5, width, 86.0, 0.5);
+            let media = block(8.0 + shift, -43.0, 6.5, width, 86.0, 0.5);
             let overlap_width = holder.intersection(&media).volume() / (86.0 * 0.5);
             assert!((overlap_width - (width - gap)).abs() < 1e-4);
         }
@@ -1044,7 +1053,7 @@ mod tests {
         design.usb_cradle.body_thickness_mm = 4.0;
         design.usb_cradle.body_length_mm = 30.0;
         let holder = make_holder(&design);
-        let x = 7.6 + (12.5 + 0.4) / 2.0;
+        let x = 7.8 + (12.5 + 0.4) / 2.0;
         let body = block(x - 6.0, -21.0, 0.7, 12.0, 30.0, 4.0);
         let connector = block(x - 6.25, 9.0, 0.2, 12.5, 12.0, 5.0);
         assert!(holder.intersection(&body).volume().abs() < 1e-5);
@@ -1118,9 +1127,9 @@ mod tests {
                 }
                 MediaHolderKind::MicroSd => {
                     for probe in [
-                        block(-11.8, -11.8, 0.0, 5.5, 23.6, 2.7),
-                        block(6.3, -11.8, 0.0, 5.5, 23.6, 2.7),
-                        block(-5.5, 8.7, 0.0, 11.0, 3.1, 2.7),
+                        block(-7.1, -11.8, 0.0, 2.2, 23.6, 2.7),
+                        block(4.9, -11.8, 0.0, 2.2, 23.6, 2.7),
+                        block(-5.5, 8.5, 0.0, 11.0, 3.3, 2.7),
                     ] {
                         filled(&holder, &probe, "MicroSd");
                     }
@@ -1135,16 +1144,16 @@ mod tests {
                 }
                 MediaHolderKind::ModularUsb => {
                     for probe in [
-                        block(-11.8, -11.8, 0.0, 5.5, 23.6, 2.7),
-                        block(6.1, -11.8, 0.0, 1.4, 23.6, 2.7),
-                        block(-5.5, 8.7, 0.0, 11.0, 3.1, 2.7),
+                        block(-7.1, -11.8, 0.0, 2.2, 23.6, 2.7),
+                        block(4.9, -11.8, 0.0, 2.8, 23.6, 3.2),
+                        block(-5.5, 8.5, 0.0, 11.0, 3.3, 2.7),
                     ] {
                         filled(&holder, &probe, "ModularUsb");
                     }
-                    let usb_floor_cut = block(7.6, -20.0, 0.2, 18.4, 40.0, 2.5);
+                    let usb_floor_cut = block(7.8, -20.0, 0.2, 18.4, 40.0, 2.5);
                     assert!(
                         holder.intersection(&usb_floor_cut).volume().abs() < 1e-5,
-                        "ModularUsb: cavity at X >= 7.6 must stay open"
+                        "ModularUsb: cavity at X >= 7.8 must stay open"
                     );
                 }
             }
@@ -1156,21 +1165,11 @@ mod tests {
         for asset in &CASES {
             let center = asset.hub_center_mm;
             let body_parts = source_solids(&parse_stl(asset.body, "case body").unwrap());
-            let rail_stem = block(
-                (center[0] - 2.4) as f64,
-                (center[1] - 8.0) as f64,
-                (CASE_FLOOR_Z - 0.1) as f64,
-                4.8,
-                16.0,
-                2.1,
-            );
-            let rail_cap = block(
-                (center[0] - 3.4) as f64,
-                (center[1] - 8.0) as f64,
-                (CASE_FLOOR_Z + 1.8) as f64,
-                6.8,
-                16.0,
-                0.6,
+            let lid_parts = source_solids(&parse_stl(asset.lid, "case lid").unwrap());
+            let dovetail_rail = male_dovetail_rail(
+                center[0] as f64,
+                center[1] as f64,
+                CASE_FLOOR_Z as f64,
             );
             for (kind, backup) in [
                 (MediaHolderKind::OpticalDisc, false),
@@ -1197,14 +1196,22 @@ mod tests {
                         asset.template
                     );
                 }
+                for lid_part in &lid_parts {
+                    let lid = lid_part.rotate(180.0, 0.0, 0.0).translate(
+                        0.0,
+                        asset.height_mm as f64,
+                        asset.total_depth_mm as f64,
+                    );
+                    let overlap = holder.intersection(&lid).volume().abs();
+                    assert!(
+                        overlap < 1e-4,
+                        "{:?}, {kind:?}, backup={backup}: closed lid overlap {overlap} mm³",
+                        asset.template
+                    );
+                }
                 assert!(
-                    holder.intersection(&rail_stem).volume().abs() < 1e-5,
-                    "{:?}, {kind:?}, backup={backup}: rail stem overlap",
-                    asset.template
-                );
-                assert!(
-                    holder.intersection(&rail_cap).volume().abs() < 1e-5,
-                    "{:?}, {kind:?}, backup={backup}: rail cap overlap",
+                    holder.intersection(&dovetail_rail).volume().abs() < 1e-5,
+                    "{:?}, {kind:?}, backup={backup}: male dovetail rail overlap",
                     asset.template
                 );
             }
@@ -1243,7 +1250,7 @@ mod tests {
             };
             let total_length = 54.5 + connector_length;
             let drive = block(
-                asset.hub_center_mm[0] as f64 + 7.8,
+                asset.hub_center_mm[0] as f64 + 8.0,
                 asset.hub_center_mm[1] as f64 - total_length * 0.5,
                 CASE_FLOOR_Z as f64 + 0.2,
                 20.0,
@@ -1283,13 +1290,13 @@ mod tests {
     }
 
     #[test]
-    fn all_four_holders_allow_t_rail_slide_in_from_minus_y() {
-        let swept_t_rail = Manifold::batch_union(&[
-            block(-2.4, -40.0, 0.0, 4.8, 48.0, 1.8),
-            block(-3.4, -40.0, 1.8, 6.8, 48.0, 0.6),
-        ]);
-        let entry_mouth = block(-6.0, -40.0, 0.0, 12.0, 31.5, 2.7);
-        let rear_stop = block(-3.4, 8.6, 0.0, 6.8, 3.0, 2.4);
+    fn all_four_holders_slide_on_dovetail_stop_at_rear_and_lock_vertically() {
+        let male_rail = local_male_dovetail_rail();
+        let swept_male_rail = extrude_xz_polygon_along_y(
+            &[[-2.5, 0.0], [2.5, 0.0], [4.5, 2.0], [-4.5, 2.0]],
+            -40.0,
+            8.0,
+        );
 
         for (kind, backup) in [
             (MediaHolderKind::OpticalDisc, false),
@@ -1303,16 +1310,30 @@ mod tests {
             let holder = make_holder(&design);
             assert_eq!(holder.decompose().len(), 1, "{kind:?}, backup={backup}");
             assert!(
-                holder.intersection(&swept_t_rail).volume().abs() < 1e-5,
-                "{kind:?}, backup={backup}: swept T-rail from -Y collides with holder"
+                holder.intersection(&swept_male_rail).volume().abs() < 1e-5,
+                "{kind:?}, backup={backup}: swept male dovetail from -Y collides with holder"
             );
+            for y in [18.0, 15.0, 12.0, 9.0, 6.0, 3.0, 0.0] {
+                let slid = holder.translate(0.0, y, 0.0);
+                assert!(
+                    slid.intersection(&male_rail).volume().abs() < 1e-5,
+                    "{kind:?}, backup={backup}: collision while sliding at Y={y}"
+                );
+            }
+            let past_stop = holder.translate(0.0, -2.0, 0.0);
             assert!(
-                holder.intersection(&entry_mouth).volume().abs() < 1e-5,
-                "{kind:?}, backup={backup}: -Y entry mouth is obstructed"
+                past_stop.intersection(&male_rail).volume() > 5.0,
+                "{kind:?}, backup={backup}: failed to hit +Y rear stop wall at Y=-2.0"
             );
+            let lifted_half = holder.translate(0.0, 0.0, 0.5);
             assert!(
-                (holder.intersection(&rear_stop).volume() - rear_stop.volume()).abs() < 1e-5,
-                "{kind:?}, backup={backup}: +Y rear stop wall is missing"
+                lifted_half.intersection(&male_rail).volume() > 0.1,
+                "{kind:?}, backup={backup}: dovetail flanks did not catch on +Z=0.5 lift"
+            );
+            let lifted_one = holder.translate(0.0, 0.0, 1.0);
+            assert!(
+                lifted_one.intersection(&male_rail).volume() > 5.0,
+                "{kind:?}, backup={backup}: dovetail flanks did not lock on +Z=1.0 lift"
             );
         }
     }

@@ -484,9 +484,14 @@ pub(super) mod tests {
                     &holder_bytes[80..],
                     "{template:?} {holder:?}"
                 );
-                for x in [-3.3, 0.0, 3.3] {
+                for x in [-2.7, 0.0, 2.7] {
                     for y in [-7.5, 0.0, 7.5] {
                         assert!(!bottom_face_covers(&holder_bytes, x, y), "{template:?} {holder:?}: blocked channel at ({x}, {y})");
+                    }
+                }
+                for x in [-5.5, 5.5] {
+                    for y in [-7.5, 0.0, 7.5] {
+                        assert!(bottom_face_covers(&holder_bytes, x, y), "{template:?} {holder:?}: expected grounded dovetail wall at ({x}, {y})");
                     }
                 }
                 let (_, lid_min, lid_max) = binary_stl_bounds(&result.output_stl_paths[1]);
@@ -616,9 +621,9 @@ pub(super) mod tests {
                     let (_, _, max) = binary_stl_bounds(holder_path);
                     assert!((max[2] - (limit + 1.1)).abs() < 0.001);
                     let bytes = fs::read(holder_path).unwrap();
-                    let slot_center_x = 7.6 + (design.usb_cradle.body_width_mm + 0.4) * 0.5;
-                    assert!(horizontal_face_covers(&bytes, 4.5, 0.0, None));
-                    for x in [9.2, slot_center_x, 7.6 + design.usb_cradle.body_width_mm - 1.2] {
+                    let slot_center_x = 7.8 + (design.usb_cradle.body_width_mm + 0.4) * 0.5;
+                    assert!(horizontal_face_covers(&bytes, 5.5, 0.0, None));
+                    for x in [9.4, slot_center_x, 7.8 + design.usb_cradle.body_width_mm - 1.2] {
                         for y in [-15.0, 0.0, 15.0] {
                             assert!(
                                 !horizontal_face_covers(&bytes, x, y, None),
@@ -658,7 +663,7 @@ pub(super) mod tests {
                 assert!(result.min_z_mm.abs() < 0.001);
                 assert_binary_stl_valid_and_watertight(&path);
                 let bytes = fs::read(&path).unwrap();
-                for x in [-3.3, 0.0, 3.3] {
+                for x in [-2.7, 0.0, 2.7] {
                     for y in [-7.5, 0.0, 7.5] {
                         assert!(
                             !bottom_face_covers(&bytes, x, y),
@@ -666,9 +671,17 @@ pub(super) mod tests {
                         );
                     }
                 }
+                for x in [-5.5, 5.5] {
+                    for y in [-7.5, 0.0, 7.5] {
+                        assert!(
+                            bottom_face_covers(&bytes, x, y),
+                            "{holder:?}: expected grounded dovetail wall at ({x}, {y})"
+                        );
+                    }
+                }
                 if holder == MediaHolderKind::ModularUsb {
                     let slot_center_x =
-                        7.6 + (design.usb_cradle.clamped().body_width_mm + 0.4) * 0.5;
+                        7.8 + (design.usb_cradle.clamped().body_width_mm + 0.4) * 0.5;
                     assert!(
                         !horizontal_face_covers(&bytes, slot_center_x, 0.0, None),
                         "USB slot has a floor"
