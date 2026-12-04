@@ -9,6 +9,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 pub const GAMEPAD_STATE_EVENT: &str = "coldshelf://gamepad-state";
 pub const GAMEPAD_ACTION_EVENT: &str = "coldshelf://gamepad-action";
+pub const GAMEPAD_SCROLL_EVENT: &str = "coldshelf://gamepad-scroll";
 
 static NATIVE_CONNECTED_COUNT: AtomicU32 = AtomicU32::new(0);
 
@@ -25,6 +26,14 @@ pub struct GamepadStatePayload {
 #[serde(rename_all = "camelCase")]
 pub struct GamepadActionPayload {
     pub action: String,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct GamepadScrollPayload {
+    pub axis_y: f32,
     pub source: String,
 }
 
@@ -72,7 +81,7 @@ pub fn trigger_gamepad_rumble_cmd(weak: f32, strong: f32, duration_ms: u32) -> b
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(crate) struct DecodedPadSnapshot {
     pub confirm: bool,
     pub cancel: bool,
@@ -88,8 +97,11 @@ pub(crate) struct DecodedPadSnapshot {
     pub down: bool,
     pub left: bool,
     pub right: bool,
-    pub scroll_up: bool,
-    pub scroll_down: bool,
+    pub dpad_up: bool,
+    pub dpad_down: bool,
+    pub dpad_left: bool,
+    pub dpad_right: bool,
+    pub right_axis_y: f32,
 }
 
 impl DecodedPadSnapshot {
@@ -109,8 +121,15 @@ impl DecodedPadSnapshot {
             down: self.down || other.down,
             left: self.left || other.left,
             right: self.right || other.right,
-            scroll_up: self.scroll_up || other.scroll_up,
-            scroll_down: self.scroll_down || other.scroll_down,
+            dpad_up: self.dpad_up || other.dpad_up,
+            dpad_down: self.dpad_down || other.dpad_down,
+            dpad_left: self.dpad_left || other.dpad_left,
+            dpad_right: self.dpad_right || other.dpad_right,
+            right_axis_y: if other.right_axis_y.abs() > self.right_axis_y.abs() {
+                other.right_axis_y
+            } else {
+                self.right_axis_y
+            },
         }
     }
 }
@@ -138,7 +157,7 @@ pub(crate) fn decode_xinput_buttons_and_axes(
 
     const TRIGGER_THRESHOLD: u8 = 140;
     const LEFT_STICK_THRESHOLD: i32 = 14_000;
-    const RIGHT_STICK_THRESHOLD: i32 = 9_500;
+    const RIGHT_STICK_DEADZONE: i32 = 5_200;
 
     let lx = thumb_lx as i32;
     let ly = thumb_ly as i32;
@@ -147,6 +166,15 @@ pub(crate) fn decode_xinput_buttons_and_axes(
     let abs_ly = ly.abs();
     let stick_horiz = abs_lx > LEFT_STICK_THRESHOLD && (abs_lx as f32) > (abs_ly as f32) * 1.15;
     let stick_vert = abs_ly > LEFT_STICK_THRESHOLD && !stick_horiz;
+
+    let abs_ry = ry.abs();
+    let right_axis_y = if abs_ry <= RIGHT_STICK_DEADZONE {
+        0.0
+    } else {
+        let span = (32_767 - RIGHT_STICK_DEADZONE) as f32;
+        let mag = ((abs_ry - RIGHT_STICK_DEADZONE) as f32 / span).clamp(0.0, 1.0);
+        if ry > 0 { -mag } else { mag }
+    };
 
     DecodedPadSnapshot {
         confirm: (w_buttons & XINPUT_A) != 0,
@@ -159,12 +187,15 @@ pub(crate) fn decode_xinput_buttons_and_axes(
         rt: b_right_trigger >= TRIGGER_THRESHOLD,
         menu: (w_buttons & XINPUT_START) != 0,
         view: (w_buttons & XINPUT_BACK) != 0,
-        up: (w_buttons & XINPUT_DPAD_UP) != 0 || (stick_vert && ly > LEFT_STICK_THRESHOLD),
-        down: (w_buttons & XINPUT_DPAD_DOWN) != 0 || (stick_vert && ly < -LEFT_STICK_THRESHOLD),
-        left: (w_buttons & XINPUT_DPAD_LEFT) != 0 || (stick_horiz && lx < -LEFT_STICK_THRESHOLD),
-        right: (w_buttons & XINPUT_DPAD_RIGHT) != 0 || (stick_horiz && lx > LEFT_STICK_THRESHOLD),
-        scroll_up: ry > RIGHT_STICK_THRESHOLD,
-        scroll_down: ry < -RIGHT_STICK_THRESHOLD,
+        up: stick_vert && ly > LEFT_STICK_THRESHOLD,
+        down: stick_vert && ly < -LEFT_STICK_THRESHOLD,
+        left: stick_horiz && lx < -LEFT_STICK_THRESHOLD,
+        right: stick_horiz && lx > LEFT_STICK_THRESHOLD,
+        dpad_up: (w_buttons & XINPUT_DPAD_UP) != 0,
+        dpad_down: (w_buttons & XINPUT_DPAD_DOWN) != 0,
+        dpad_left: (w_buttons & XINPUT_DPAD_LEFT) != 0,
+        dpad_right: (w_buttons & XINPUT_DPAD_RIGHT) != 0,
+        right_axis_y,
     }
 }
 
@@ -173,7 +204,47 @@ pub(crate) struct RepeatState {
     prev: DecodedPadSnapshot,
     dir_held_since_ms: [Option<u64>; 4],
     dir_last_repeat_ms: [u64; 4],
-    last_scroll_ms: u64,
+    dpad_held_since_ms: [Option<u64>; 4],
+    dpad_last_repeat_ms: [u64; 4],
+}
+
+#[allow(clippy::too_many_arguments)]
+fn step_directional_repeat(
+    held_since: &mut [Option<u64>; 4],
+    last_repeat: &mut [u64; 4],
+    dirs: [(bool, &'static str); 4],
+    now_ms: u64,
+    initial_delay_ms: u64,
+    base_interval_ms: u64,
+    fast_after: Option<(u64, u64)>,
+    out: &mut Vec<&'static str>,
+) {
+    for (idx, (pressed, name)) in dirs.into_iter().enumerate() {
+        if pressed {
+            match held_since[idx] {
+                None => {
+                    held_since[idx] = Some(now_ms);
+                    last_repeat[idx] = now_ms;
+                    out.push(name);
+                }
+                Some(started) => {
+                    let elapsed_since_press = now_ms.saturating_sub(started);
+                    let elapsed_since_repeat = now_ms.saturating_sub(last_repeat[idx]);
+                    let interval = match fast_after {
+                        Some((after_ms, fast_ms)) if elapsed_since_press >= after_ms => fast_ms,
+                        _ => base_interval_ms,
+                    };
+                    if elapsed_since_press >= initial_delay_ms && elapsed_since_repeat >= interval {
+                        last_repeat[idx] = now_ms;
+                        out.push(name);
+                    }
+                }
+            }
+        } else {
+            held_since[idx] = None;
+            last_repeat[idx] = 0;
+        }
+    }
 }
 
 impl RepeatState {
@@ -181,7 +252,8 @@ impl RepeatState {
         self.prev = DecodedPadSnapshot::default();
         self.dir_held_since_ms = [None; 4];
         self.dir_last_repeat_ms = [0; 4];
-        self.last_scroll_ms = 0;
+        self.dpad_held_since_ms = [None; 4];
+        self.dpad_last_repeat_ms = [0; 4];
     }
 
     pub(crate) fn step(&mut self, next: DecodedPadSnapshot, now_ms: u64) -> Vec<&'static str> {
@@ -189,7 +261,7 @@ impl RepeatState {
         const REPEAT_INTERVAL_MS: u64 = 95;
         const FAST_REPEAT_AFTER_MS: u64 = 850;
         const FAST_REPEAT_INTERVAL_MS: u64 = 70;
-        const SCROLL_INTERVAL_MS: u64 = 20;
+        const DPAD_REPEAT_INTERVAL_MS: u64 = 110;
 
         let mut actions = Vec::new();
 
@@ -225,55 +297,39 @@ impl RepeatState {
             actions.push("cancel");
         }
 
-        // Directional D-pad / Left Stick: immediate on press + hold-to-repeat after delay.
-        let dirs: [(bool, &'static str); 4] = [
-            (next.left, "left"),
-            (next.right, "right"),
-            (next.up, "up"),
-            (next.down, "down"),
-        ];
-        for (idx, (pressed, name)) in dirs.into_iter().enumerate() {
-            if pressed {
-                match self.dir_held_since_ms[idx] {
-                    None => {
-                        self.dir_held_since_ms[idx] = Some(now_ms);
-                        self.dir_last_repeat_ms[idx] = now_ms;
-                        actions.push(name);
-                    }
-                    Some(held_since) => {
-                        let elapsed_since_press = now_ms.saturating_sub(held_since);
-                        let elapsed_since_repeat =
-                            now_ms.saturating_sub(self.dir_last_repeat_ms[idx]);
-                        let interval = if elapsed_since_press >= FAST_REPEAT_AFTER_MS {
-                            FAST_REPEAT_INTERVAL_MS
-                        } else {
-                            REPEAT_INTERVAL_MS
-                        };
-                        if elapsed_since_press >= INITIAL_REPEAT_DELAY_MS
-                            && elapsed_since_repeat >= interval
-                        {
-                            self.dir_last_repeat_ms[idx] = now_ms;
-                            actions.push(name);
-                        }
-                    }
-                }
-            } else {
-                self.dir_held_since_ms[idx] = None;
-                self.dir_last_repeat_ms[idx] = 0;
-            }
-        }
+        // Left Analog Stick: immediate on tilt + accelerating hold-to-repeat.
+        step_directional_repeat(
+            &mut self.dir_held_since_ms,
+            &mut self.dir_last_repeat_ms,
+            [
+                (next.left, "left"),
+                (next.right, "right"),
+                (next.up, "up"),
+                (next.down, "down"),
+            ],
+            now_ms,
+            INITIAL_REPEAT_DELAY_MS,
+            REPEAT_INTERVAL_MS,
+            Some((FAST_REPEAT_AFTER_MS, FAST_REPEAT_INTERVAL_MS)),
+            &mut actions,
+        );
 
-        // Right stick vertical scroll: throttled while held.
-        if (next.scroll_up || next.scroll_down)
-            && now_ms.saturating_sub(self.last_scroll_ms) >= SCROLL_INTERVAL_MS
-        {
-            self.last_scroll_ms = now_ms;
-            if next.scroll_up {
-                actions.push("scroll_up");
-            } else {
-                actions.push("scroll_down");
-            }
-        }
+        // D-Pad: independent signal so views can bind dedicated quick actions (falling back cleanly elsewhere).
+        step_directional_repeat(
+            &mut self.dpad_held_since_ms,
+            &mut self.dpad_last_repeat_ms,
+            [
+                (next.dpad_left, "dpad_left"),
+                (next.dpad_right, "dpad_right"),
+                (next.dpad_up, "dpad_up"),
+                (next.dpad_down, "dpad_down"),
+            ],
+            now_ms,
+            INITIAL_REPEAT_DELAY_MS,
+            DPAD_REPEAT_INTERVAL_MS,
+            None,
+            &mut actions,
+        );
 
         self.prev = next;
         actions
@@ -488,6 +544,7 @@ pub fn spawn_gamepad_poller(app: AppHandle, watcher_control: Arc<WatcherControl>
                 let started_at = Instant::now();
                 let mut repeat = RepeatState::default();
                 let mut last_connected: u32 = u32::MAX;
+                let mut last_scroll_axis: f32 = 0.0;
 
                 loop {
                     let visible = watcher_control.is_visible();
@@ -499,6 +556,16 @@ pub fn spawn_gamepad_poller(app: AppHandle, watcher_control: Arc<WatcherControl>
 
                     if !focused {
                         repeat.clear();
+                        if last_scroll_axis != 0.0 {
+                            last_scroll_axis = 0.0;
+                            let _ = app.emit(
+                                GAMEPAD_SCROLL_EVENT,
+                                GamepadScrollPayload {
+                                    axis_y: 0.0,
+                                    source: "xinput".to_owned(),
+                                },
+                            );
+                        }
                         win_xinput::stop_native_rumble();
                         thread::sleep(Duration::from_millis(250));
                         continue;
@@ -519,6 +586,16 @@ pub fn spawn_gamepad_poller(app: AppHandle, watcher_control: Arc<WatcherControl>
 
                     if connected == 0 {
                         repeat.clear();
+                        if last_scroll_axis != 0.0 {
+                            last_scroll_axis = 0.0;
+                            let _ = app.emit(
+                                GAMEPAD_SCROLL_EVENT,
+                                GamepadScrollPayload {
+                                    axis_y: 0.0,
+                                    source: "xinput".to_owned(),
+                                },
+                            );
+                        }
                         win_xinput::stop_native_rumble();
                         thread::sleep(Duration::from_millis(500));
                         continue;
@@ -530,6 +607,19 @@ pub fn spawn_gamepad_poller(app: AppHandle, watcher_control: Arc<WatcherControl>
                             GAMEPAD_ACTION_EVENT,
                             GamepadActionPayload {
                                 action: action.to_owned(),
+                                source: "xinput".to_owned(),
+                            },
+                        );
+                    }
+
+                    if (snap.right_axis_y - last_scroll_axis).abs() >= 0.015
+                        || (snap.right_axis_y == 0.0 && last_scroll_axis != 0.0)
+                    {
+                        last_scroll_axis = snap.right_axis_y;
+                        let _ = app.emit(
+                            GAMEPAD_SCROLL_EVENT,
+                            GamepadScrollPayload {
+                                axis_y: snap.right_axis_y,
                                 source: "xinput".to_owned(),
                             },
                         );
@@ -569,8 +659,8 @@ mod tests {
         assert!(!snap.rt);
         assert!(snap.up);
         assert!(!snap.down);
-        assert!(snap.scroll_down);
-        assert!(!snap.scroll_up);
+        assert!(!snap.dpad_up);
+        assert!(snap.right_axis_y > 0.4);
 
         let dpad = decode_xinput_buttons_and_axes(
             0x0002 | 0x0008 | 0x2000 | 0x8000 | 0x0020,
@@ -578,14 +668,17 @@ mod tests {
             220,
             0,
             0,
-            0,
+            2_000,
         );
-        assert!(dpad.down);
-        assert!(dpad.right);
+        assert!(dpad.dpad_down);
+        assert!(dpad.dpad_right);
+        assert!(!dpad.down);
+        assert!(!dpad.right);
         assert!(dpad.cancel);
         assert!(dpad.search);
         assert!(dpad.view);
         assert!(dpad.rt);
+        assert_eq!(dpad.right_axis_y, 0.0);
 
         // Diagonal Left Stick favors dominant axis cleanly so grid navigation doesn't double-fire.
         let diag_down = decode_xinput_buttons_and_axes(0, 0, 0, 16_000, -24_000, 0);
@@ -606,24 +699,26 @@ mod tests {
             menu: true,
             lt: true,
             right: true,
+            dpad_right: true,
             ..Default::default()
         };
 
-        // Initial press fires edge buttons and right.
+        // Initial press fires edge buttons, stick right, and dpad_right independently.
         assert_eq!(
             repeat.step(held, 100),
-            vec!["lt", "menu", "secondary", "confirm", "right"]
+            vec!["lt", "menu", "secondary", "confirm", "right", "dpad_right"]
         );
         // Before initial repeat delay (280ms): neither fires again.
         assert!(repeat.step(held, 250).is_empty());
         // After 280ms hold: directional repeats, edge buttons stay edge-triggered.
-        assert_eq!(repeat.step(held, 380), vec!["right"]);
-        // Before 95ms repeat interval: nothing.
+        assert_eq!(repeat.step(held, 380), vec!["right", "dpad_right"]);
+        // Before 95ms stick interval: nothing.
         assert!(repeat.step(held, 430).is_empty());
-        // At 95ms later: directional repeats again.
+        // At 95ms later: stick repeats while dpad waits for 110ms.
         assert_eq!(repeat.step(held, 475), vec!["right"]);
-        // After 850ms hold: cadence accelerates to 70ms.
-        assert_eq!(repeat.step(held, 960), vec!["right"]);
+        assert_eq!(repeat.step(held, 495), vec!["dpad_right"]);
+        // After 850ms hold: stick cadence accelerates to 70ms.
+        assert_eq!(repeat.step(held, 960), vec!["right", "dpad_right"]);
         assert_eq!(repeat.step(held, 1030), vec!["right"]);
 
         // Releasing and pressing confirm again fires confirm once.

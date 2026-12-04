@@ -29,6 +29,15 @@ pub enum LibraryViewMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
+pub enum ConsoleViewMode {
+    #[default]
+    Slider,
+    Grid,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
 pub enum UiMode {
     #[default]
     Desktop,
@@ -94,6 +103,8 @@ pub struct AppSettings {
     #[serde(default)]
     pub library_view_mode: LibraryViewMode,
     #[serde(default)]
+    pub console_view_mode: ConsoleViewMode,
+    #[serde(default)]
     pub ui_mode: UiMode,
     #[serde(default)]
     pub console_fullscreen: bool,
@@ -130,6 +141,7 @@ impl Default for AppSettings {
             include_xbox_game_pass: false,
             run_in_background: true,
             library_view_mode: LibraryViewMode::Grid,
+            console_view_mode: ConsoleViewMode::Slider,
             ui_mode: UiMode::Desktop,
             console_fullscreen: false,
             haptic_feedback_enabled: true,
@@ -449,6 +461,7 @@ mod tests {
         let parsed: AppSettings = serde_json::from_str(legacy_json).unwrap();
         assert_eq!(parsed.language, "tr");
         assert_eq!(parsed.library_view_mode, LibraryViewMode::Grid);
+        assert_eq!(parsed.console_view_mode, ConsoleViewMode::Slider);
         assert_eq!(parsed.ui_mode, UiMode::Desktop);
         assert!(!parsed.console_fullscreen);
         assert!(parsed.haptic_feedback_enabled);

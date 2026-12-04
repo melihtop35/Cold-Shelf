@@ -10,10 +10,12 @@ use coldshelf_app_lib::commands::{
     AppInfo, ConfirmQuitActiveJobPayload, JobErrorPayload, JobFinishedPayload, JobProgressPayload,
     JobStartedDto, TaskProgressPayload, VolumeSwapRequiredPayload,
 };
-use coldshelf_app_lib::gamepad::{GamepadActionPayload, GamepadStatePayload};
+use coldshelf_app_lib::gamepad::{
+    GamepadActionPayload, GamepadScrollPayload, GamepadStatePayload,
+};
 use coldshelf_app_lib::state::{
-    AppSettings, ControllerGlyphStyle, HapticIntensity, LaunchRestoreIntent, LibraryViewMode,
-    UiMode,
+    AppSettings, ConsoleViewMode, ControllerGlyphStyle, HapticIntensity, LaunchRestoreIntent,
+    LibraryViewMode, UiMode,
 };
 use coldshelf_app_lib::watcher::MediaRemovedPayload;
 use coldshelf_core::{
@@ -62,10 +64,12 @@ fn render_ipc_ts_file() -> String {
         LaunchRestoreIntent::decl(),
         GamepadStatePayload::decl(),
         GamepadActionPayload::decl(),
+        GamepadScrollPayload::decl(),
         ManualGameSpec::decl(),
         LinkedAccountInfo::decl(),
         OAuthConfigUrls::decl(),
         LibraryViewMode::decl(),
+        ConsoleViewMode::decl(),
         UiMode::decl(),
         HapticIntensity::decl(),
         ControllerGlyphStyle::decl(),

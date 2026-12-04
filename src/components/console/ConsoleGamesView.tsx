@@ -1,25 +1,27 @@
 import {
   Cloud,
   Disc3,
+  Film,
   HardDrive,
   HardDriveDownload,
+  Keyboard,
   LayoutGrid,
-  LayoutPanelTop,
-  List,
   Play,
-  Search,
   SlidersHorizontal,
+  Sparkles,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
+import { useConsoleSlideshow, type ConsoleSlideItem } from "../../hooks/useConsoleSlideshow";
 import { useGamepad } from "../../hooks/useGamepad";
 import {
   formatBytes,
   mergeGroupMetadata,
   openGameInStore,
+  type ConsoleViewMode,
   type ControllerGlyphStyle,
   type GroupedGameEntry,
-  type LibraryViewMode,
   type StoreHandoff,
   type StoreKind,
   type UnifiedGameEntry,
@@ -39,6 +41,7 @@ import { matchesLibraryGameFilters, parseSearchQuery } from "../../utils/searchF
 import type { DisplayGroupItem, LibraryFilters, StatusFilter } from "../library/types";
 import { StoreIcon } from "../StoreIcon";
 import { ConsoleGameSheet } from "./ConsoleGameSheet";
+import { ConsoleKeyboardModal } from "./ConsoleKeyboardModal";
 import { GamepadGlyph } from "./GamepadGlyph";
 import {
   CONSOLE_STORE_NOTICE_KEYS,
@@ -49,8 +52,8 @@ interface ConsoleGamesViewProps {
   groupedGames: GroupedGameEntry[];
   filters: LibraryFilters;
   setFilters: React.Dispatch<React.SetStateAction<LibraryFilters>>;
-  viewMode: LibraryViewMode;
-  onChangeViewMode: (mode: LibraryViewMode) => void;
+  viewMode: ConsoleViewMode;
+  onChangeViewMode: (mode: ConsoleViewMode) => void;
   dynamicAmbientLighting: boolean;
   loading: boolean;
   gamepadEnabled: boolean;
@@ -67,12 +70,36 @@ interface ConsoleGamesViewProps {
 }
 
 const STATUS_TABS: StatusFilter[] = ["all", "installed", "shelf", "cloud"];
-const VIEW_ORDER: LibraryViewMode[] = ["grid", "card", "list"];
-const INITIAL_VISIBLE = 72;
-const VISIBLE_STEP = 48;
+const CONSOLE_VIEW_ORDER: ConsoleViewMode[] = ["slider", "grid"];
+const STORE_DISPLAY_ORDER: StoreKind[] = [
+  "steam",
+  "gog",
+  "epic",
+  "xbox",
+  "playstation",
+  "ea",
+  "ubisoft",
+  "amazon",
+  "manual",
+];
 
 function itemKey(entry: UnifiedGameEntry): string {
   return `${entry.store}:${entry.storeAppId}:${entry.installPath ?? "cloud"}`;
+}
+
+function SlideImage({
+  slide,
+  alt,
+  className,
+}: {
+  slide: ConsoleSlideItem;
+  alt: string;
+  className?: string;
+}) {
+  const cached = useCachedImageDataUrl(slide.localPath);
+  const src = cached ?? slide.src;
+  if (!src) return null;
+  return <img key={src} src={src} alt={alt} decoding="async" className={className} />;
 }
 
 export function ConsoleGamesView({
@@ -91,36 +118,72 @@ export function ConsoleGamesView({
   onOverlayChange,
 }: ConsoleGamesViewProps) {
   const { t, i18n } = useTranslation();
-  const { status: statusFilter, search, sortBy } = filters;
+  const { status: statusFilter, store: storeFilter, search, sortBy } = filters;
   const [focusedKey, setFocusedKey] = useState("");
   const [detailItem, setDetailItem] = useState<DisplayGroupItem | null>(null);
-  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [launching, setLaunching] = useState(false);
   const [handoffNotice, setHandoffNotice] = useState<string | null>(null);
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const searchTriggerRef = useRef<HTMLButtonElement | null>(null);
   const browserRef = useRef<HTMLDivElement | null>(null);
-  const previewDetailBtnRef = useRef<HTMLButtonElement | null>(null);
+  const stageActionsRef = useRef<HTMLDivElement | null>(null);
   const lastFocusStepAtRef = useRef(-Infinity);
 
   useEffect(() => {
-    onOverlayChange?.(Boolean(detailItem));
-  }, [detailItem, onOverlayChange]);
+    onOverlayChange?.(Boolean(detailItem || keyboardOpen));
+  }, [detailItem, keyboardOpen, onOverlayChange]);
+
+  const availableStores = useMemo(() => {
+    const counts = new Map<StoreKind, number>();
+    for (const group of groupedGames) {
+      const groupStores = new Set(group.copies.map((c) => c.store));
+      for (const store of groupStores) {
+        counts.set(store, (counts.get(store) ?? 0) + 1);
+      }
+    }
+    return STORE_DISPLAY_ORDER.filter((store) => (counts.get(store) ?? 0) > 0).map((store) => ({
+      store,
+      count: counts.get(store) ?? 0,
+    }));
+  }, [groupedGames]);
 
   const filtered = useMemo<DisplayGroupItem[]>(() => {
     const parsed = parseSearchQuery(search);
     const list: DisplayGroupItem[] = [];
     for (const group of groupedGames) {
-      const displayCopy = group.primary;
-      if (statusFilter === "installed" && !group.hasInstalledCopy) continue;
-      if (statusFilter === "shelf" && !group.hasArchivedCopy) continue;
-      if (
-        statusFilter === "cloud" &&
-        (group.hasInstalledCopy ||
-          group.hasArchivedCopy ||
-          !group.copies.some((c) => c.status.ownedCloudOnly || c.gamePassCatalog))
-      ) {
-        continue;
+      const displayCopy =
+        storeFilter === "all"
+          ? group.primary
+          : group.copies.find((c) => c.store === storeFilter);
+      if (!displayCopy) continue;
+
+      if (statusFilter !== "all") {
+        if (storeFilter !== "all") {
+          if (statusFilter === "installed" && !displayCopy.status.installed) continue;
+          if (statusFilter === "shelf" && !displayCopy.status.archivedOnShelf) continue;
+          if (
+            statusFilter === "cloud" &&
+            (displayCopy.status.installed ||
+              displayCopy.status.archivedOnShelf ||
+              (!displayCopy.status.ownedCloudOnly && !displayCopy.gamePassCatalog))
+          ) {
+            continue;
+          }
+        } else {
+          if (statusFilter === "installed" && !group.hasInstalledCopy) continue;
+          if (statusFilter === "shelf" && !group.hasArchivedCopy) continue;
+          if (
+            statusFilter === "cloud" &&
+            (group.hasInstalledCopy ||
+              group.hasArchivedCopy ||
+              !group.copies.some((c) => c.status.ownedCloudOnly || c.gamePassCatalog))
+          ) {
+            continue;
+          }
+        }
       }
+
       if (!matchesLibraryGameFilters(group.copies, parsed)) continue;
       list.push({ group, displayCopy });
     }
@@ -129,16 +192,7 @@ export function ConsoleGamesView({
         ? b.displayCopy.sizeBytes - a.displayCopy.sizeBytes
         : a.displayCopy.title.localeCompare(b.displayCopy.title, i18n.language),
     );
-  }, [groupedGames, statusFilter, search, sortBy, i18n.language]);
-
-  useEffect(() => {
-    setVisibleCount(INITIAL_VISIBLE);
-  }, [statusFilter, search, sortBy]);
-
-  const visibleItems = useMemo(
-    () => filtered.slice(0, visibleCount),
-    [filtered, visibleCount],
-  );
+  }, [groupedGames, statusFilter, storeFilter, search, sortBy, i18n.language]);
 
   const focusedItem = useMemo(
     () =>
@@ -160,9 +214,15 @@ export function ConsoleGamesView({
     onFocusGame(g.title, g.store, g.storeAppId, art);
   }, [focusedItem, focusedMeta, onFocusGame]);
 
-  const backdropUrl = useCachedImageDataUrl(focusedMeta?.heroPath ?? focusedMeta?.coverPath);
+  const slideshow = useConsoleSlideshow(
+    focusedGame,
+    focusedMeta,
+    viewMode === "slider" && !detailItem && !keyboardOpen,
+  );
+  const activeSlide = slideshow.slides[slideshow.activeIndex] ?? null;
+
+  const gridBackdropUrl = useCachedImageDataUrl(focusedMeta?.heroPath ?? focusedMeta?.coverPath);
   const focusedLogoUrl = useCachedImageDataUrl(focusedMeta?.logoPath);
-  const focusedCoverUrl = useCachedImageDataUrl(focusedMeta?.coverPath);
 
   const runPrimaryPlayAction = useCallback(
     async (item: DisplayGroupItem) => {
@@ -202,7 +262,7 @@ export function ConsoleGamesView({
   );
 
   const computeCols = useCallback(() => {
-    if (viewMode === "list") return 1;
+    if (viewMode === "slider") return filtered.length || 1;
     if (browserRef.current && typeof window.getComputedStyle === "function") {
       const tpl = window.getComputedStyle(browserRef.current).gridTemplateColumns;
       if (tpl && tpl !== "none") {
@@ -213,9 +273,8 @@ export function ConsoleGamesView({
       }
     }
     const w = typeof window !== "undefined" ? window.innerWidth : 1280;
-    if (viewMode === "card") return w >= 1280 ? 3 : w >= 768 ? 2 : 1;
     return w >= 1280 ? 5 : w >= 1024 ? 4 : w >= 640 ? 3 : 2;
-  }, [viewMode]);
+  }, [filtered.length, viewMode]);
 
   const focusItemAtIndex = useCallback(
     (idx: number) => {
@@ -225,9 +284,6 @@ export function ConsoleGamesView({
       const rapid = now - lastFocusStepAtRef.current < 180;
       lastFocusStepAtRef.current = now;
       const clamped = Math.max(0, Math.min(filtered.length - 1, idx));
-      if (clamped >= visibleCount) {
-        setVisibleCount((prev) => Math.max(prev, clamped + VISIBLE_STEP));
-      }
       const next = filtered[clamped];
       const nextK = itemKey(next.displayCopy);
       setFocusedKey(nextK);
@@ -243,7 +299,7 @@ export function ConsoleGamesView({
               try {
                 el.scrollIntoView({
                   block: "nearest",
-                  inline: "nearest",
+                  inline: viewMode === "slider" ? "center" : "nearest",
                   behavior: rapid ? "auto" : "smooth",
                 });
               } catch {
@@ -257,22 +313,22 @@ export function ConsoleGamesView({
         }
       });
     },
-    [filtered, visibleCount],
+    [filtered, viewMode],
   );
 
   useGamepad(
     (action) => {
       if (action === "scroll_up") {
-        scrollActiveScope(-38);
+        scrollActiveScope(-110);
         return true;
       }
       if (action === "scroll_down") {
-        scrollActiveScope(38);
+        scrollActiveScope(110);
         return true;
       }
       if (action === "view") {
-        const idx = VIEW_ORDER.indexOf(viewMode);
-        const next = VIEW_ORDER[(idx + 1) % VIEW_ORDER.length];
+        const idx = CONSOLE_VIEW_ORDER.indexOf(viewMode);
+        const next = CONSOLE_VIEW_ORDER[(idx + 1) % CONSOLE_VIEW_ORDER.length];
         onChangeViewMode(next);
         triggerFeedback("view_switch");
         return true;
@@ -286,24 +342,57 @@ export function ConsoleGamesView({
         return true;
       }
       if (action === "search") {
-        searchInputRef.current?.focus({ preventScroll: true });
-        triggerFeedback("focus_tick");
+        setKeyboardOpen(true);
+        triggerFeedback("confirm");
         return true;
       }
 
-      const activeEl =
-        typeof document !== "undefined" && document.activeElement instanceof HTMLElement
-          ? document.activeElement
-          : null;
+      // D-Pad drives dedicated console shortcuts (Left Stick is reserved for browsing games).
+      if (action === "dpad_left" || action === "dpad_right") {
+        const order: Array<"all" | StoreKind> = ["all", ...availableStores.map((s) => s.store)];
+        const idx = Math.max(0, order.indexOf(storeFilter));
+        const delta = action === "dpad_left" ? -1 : 1;
+        const next = order[(idx + delta + order.length) % order.length];
+        setFilters((prev) => ({ ...prev, store: next }));
+        triggerFeedback("tab_switch");
+        return true;
+      }
+      if (action === "dpad_up") {
+        setFilters((prev) => ({ ...prev, sortBy: prev.sortBy === "size" ? "title" : "size" }));
+        triggerFeedback("view_switch");
+        return true;
+      }
+      if (action === "dpad_down") {
+        if (viewMode === "slider") {
+          if (slideshow.slides.length > 1) {
+            slideshow.setActiveIndex((slideshow.activeIndex + 1) % slideshow.slides.length);
+            triggerFeedback("focus_tick");
+          } else {
+            triggerFeedback("boundary_bump");
+          }
+        } else if (filtered.length > 1) {
+          const curRandomBase = Math.max(
+            0,
+            filtered.findIndex((item) => itemKey(item.displayCopy) === focusedKeyActive),
+          );
+          let randomIdx = Math.floor(Math.random() * filtered.length);
+          if (randomIdx === curRandomBase) randomIdx = (randomIdx + 1) % filtered.length;
+          focusItemAtIndex(randomIdx);
+          triggerFeedback("view_switch");
+        } else {
+          triggerFeedback("boundary_bump");
+        }
+        return true;
+      }
 
       if (action === "cancel") {
-        if (activeEl && activeEl === searchInputRef.current) {
-          activeEl.blur();
+        if (search.trim().length > 0) {
+          setFilters((prev) => ({ ...prev, search: "" }));
           triggerFeedback("cancel");
           return true;
         }
-        if (search.trim().length > 0) {
-          setFilters((prev) => ({ ...prev, search: "" }));
+        if (storeFilter !== "all") {
+          setFilters((prev) => ({ ...prev, store: "all" }));
           triggerFeedback("cancel");
           return true;
         }
@@ -320,41 +409,19 @@ export function ConsoleGamesView({
         0,
         filtered.findIndex((item) => itemKey(item.displayCopy) === focusedKeyActive),
       );
+      const activeEl =
+        typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
 
-      if (activeEl && activeEl === previewDetailBtnRef.current) {
-        if (action === "left") {
+      if (activeEl && stageActionsRef.current?.contains(activeEl)) {
+        if (viewMode === "slider" && action === "up") {
           focusItemAtIndex(curIdx);
           return true;
         }
-        if (action === "confirm") {
-          return activateFocusedElement();
-        }
-        if (action === "up" || action === "down") {
-          moveSpatialFocus(action);
-          triggerFeedback("focus_tick");
-          return true;
-        }
-        return true;
-      }
-
-      const insideBrowser = Boolean(activeEl && browserRef.current?.contains(activeEl));
-      const inHeaderControls = Boolean(
-        activeEl && !insideBrowser && activeEl !== document.body && document.querySelector("main")?.contains(activeEl),
-      );
-
-      if (inHeaderControls) {
-        if (action === "left" || action === "right" || action === "up") {
-          moveSpatialFocus(action);
-          triggerFeedback("focus_tick");
-          return true;
-        }
-        if (action === "down") {
-          const moved = moveSpatialFocus("down");
-          if ((!moved || (activeEl !== null && moved === activeEl)) && filtered.length > 0) {
-            focusItemAtIndex(curIdx);
-          } else {
-            triggerFeedback("focus_tick");
-          }
+        if (action === "left" || action === "right" || action === "up" || action === "down") {
+          const moved = moveSpatialFocus(action);
+          triggerFeedback(moved ? "focus_tick" : "boundary_bump");
           return true;
         }
         if (action === "confirm") {
@@ -365,12 +432,59 @@ export function ConsoleGamesView({
 
       if (filtered.length === 0) {
         if (action === "up" || action === "down" || action === "left" || action === "right") {
-          moveSpatialFocus(action);
-          triggerFeedback("focus_tick");
+          triggerFeedback("boundary_bump");
           return true;
         }
-        if (action === "confirm") {
-          return activateFocusedElement();
+        return false;
+      }
+
+      // Left Stick never lands on filter/status chrome: any stray focus returns to games.
+      if (
+        (action === "left" || action === "right" || action === "up" || action === "down") &&
+        activeEl &&
+        activeEl !== document.body &&
+        !browserRef.current?.contains(activeEl) &&
+        !stageActionsRef.current?.contains(activeEl)
+      ) {
+        focusItemAtIndex(curIdx);
+        return true;
+      }
+
+      if (viewMode === "slider") {
+        if (action === "right") {
+          if (curIdx < filtered.length - 1) {
+            focusItemAtIndex(curIdx + 1);
+          } else {
+            triggerFeedback("boundary_bump");
+          }
+          return true;
+        }
+        if (action === "left") {
+          if (curIdx > 0) {
+            focusItemAtIndex(curIdx - 1);
+          } else {
+            triggerFeedback("boundary_bump");
+          }
+          return true;
+        }
+        if (action === "down") {
+          const firstCta = stageActionsRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)");
+          if (firstCta) {
+            firstCta.focus({ preventScroll: true });
+            triggerFeedback("focus_tick");
+          } else {
+            moveSpatialFocus("down");
+            triggerFeedback("focus_tick");
+          }
+          return true;
+        }
+        if (action === "up") {
+          triggerFeedback("boundary_bump");
+          return true;
+        }
+        if (action === "confirm" && focusedItem) {
+          void runPrimaryPlayAction(focusedItem);
+          return true;
         }
         return false;
       }
@@ -378,15 +492,7 @@ export function ConsoleGamesView({
       const cols = computeCols();
 
       if (action === "right") {
-        if (viewMode === "list") {
-          if (previewDetailBtnRef.current) {
-            previewDetailBtnRef.current.focus({ preventScroll: true });
-            triggerFeedback("focus_tick");
-          } else if (focusedItem) {
-            setDetailItem(focusedItem);
-            triggerFeedback("confirm");
-          }
-        } else if (curIdx < filtered.length - 1) {
+        if (curIdx < filtered.length - 1) {
           focusItemAtIndex(curIdx + 1);
         } else {
           triggerFeedback("boundary_bump");
@@ -394,9 +500,7 @@ export function ConsoleGamesView({
         return true;
       }
       if (action === "left") {
-        if (viewMode === "list") {
-          triggerFeedback("boundary_bump");
-        } else if (curIdx > 0) {
+        if (curIdx > 0) {
           focusItemAtIndex(curIdx - 1);
         } else {
           triggerFeedback("boundary_bump");
@@ -417,11 +521,7 @@ export function ConsoleGamesView({
         if (curIdx - cols >= 0) {
           focusItemAtIndex(curIdx - cols);
         } else {
-          const moved = moveSpatialFocus("up");
-          if (!moved) {
-            searchInputRef.current?.focus({ preventScroll: true });
-          }
-          triggerFeedback("focus_tick");
+          triggerFeedback("boundary_bump");
         }
         return true;
       }
@@ -432,169 +532,190 @@ export function ConsoleGamesView({
 
       return false;
     },
-    { priority: 60, enabled: gamepadEnabled && !detailItem },
+    { priority: 60, enabled: gamepadEnabled && !detailItem && !keyboardOpen },
   );
 
   const focusedFirstShelf = focusedGame?.shelfArchives[0] ?? null;
 
+  const renderPrimaryActions = () =>
+    focusedItem &&
+    focusedGame && (
+      <div ref={stageActionsRef} className="flex flex-wrap items-center gap-3">
+        {focusedGame.status.installed ? (
+          <button
+            type="button"
+            disabled={launching}
+            onClick={() => void runPrimaryPlayAction(focusedItem)}
+            className="console-chamfer-sm inline-flex items-center gap-2.5 bg-emerald-500 px-6 py-3 text-sm font-black uppercase tracking-wider text-zinc-950 transition-colors hover:bg-emerald-400 disabled:opacity-60"
+          >
+            <GamepadGlyph
+              button="confirm"
+              glyphStyle={glyphStyle}
+              detectedFamily={controllerFamily}
+              size={16}
+            />
+            <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+            <span>
+              {launching
+                ? t("gameDetail.openingStore")
+                : t(getConsoleStoreActionLabelKey(focusedGame.store, true))}
+            </span>
+          </button>
+        ) : focusedFirstShelf ? (
+          <button
+            type="button"
+            onClick={() => {
+              triggerFeedback("confirm");
+              onRestoreArchivePath(focusedFirstShelf.archivePath);
+            }}
+            className="console-chamfer-sm inline-flex items-center gap-2.5 bg-amber-500 px-6 py-3 text-sm font-black uppercase tracking-wider text-zinc-950 transition-colors hover:bg-amber-400"
+          >
+            <GamepadGlyph
+              button="confirm"
+              glyphStyle={glyphStyle}
+              detectedFamily={controllerFamily}
+              size={16}
+            />
+            <HardDriveDownload className="h-4 w-4" aria-hidden="true" />
+            <span>{t("console.actions.installFromArchive")}</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={launching}
+            onClick={() => void runPrimaryPlayAction(focusedItem)}
+            className="console-chamfer-sm inline-flex items-center gap-2.5 bg-sky-400 px-6 py-3 text-sm font-black uppercase tracking-wider text-zinc-950 transition-colors hover:bg-sky-300 disabled:opacity-60"
+          >
+            <GamepadGlyph
+              button="confirm"
+              glyphStyle={glyphStyle}
+              detectedFamily={controllerFamily}
+              size={16}
+            />
+            <StoreIcon store={focusedGame.store} size={16} />
+            <span>
+              {launching
+                ? t("gameDetail.openingStore")
+                : t(getConsoleStoreActionLabelKey(focusedGame.store, false))}
+            </span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => {
+            triggerFeedback("confirm");
+            setDetailItem(focusedItem);
+          }}
+          className="inline-flex items-center gap-2 rounded-sm border border-white/15 bg-[#151822] px-4 py-3 text-xs font-bold uppercase tracking-wider text-zinc-200 hover:border-amber-400 hover:text-white"
+        >
+          <GamepadGlyph
+            button="secondary"
+            glyphStyle={glyphStyle}
+            detectedFamily={controllerFamily}
+            size={16}
+          />
+          <SlidersHorizontal className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+          <span>{t("console.actions.detailsAndCopies")}</span>
+        </button>
+      </div>
+    );
+
+  const renderFocusBadges = () =>
+    focusedGame && (
+      <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-wider">
+        <span className="inline-flex items-center gap-1.5 rounded-xs border border-amber-500/45 bg-amber-500/15 px-2 py-0.5 font-bold text-amber-300">
+          <StoreIcon store={focusedGame.store} size={13} />
+          {t(`stores.${focusedGame.store}`)}
+        </span>
+        {focusedGame.status.installed ? (
+          <span className="inline-flex items-center gap-1 rounded-xs border border-emerald-500/45 bg-emerald-500/15 px-2 py-0.5 font-bold text-emerald-300">
+            <HardDrive className="h-3 w-3" aria-hidden="true" />
+            {t("console.status.readyToPlay")}
+          </span>
+        ) : focusedFirstShelf ? (
+          <span className="inline-flex items-center gap-1 rounded-xs border border-amber-500/45 bg-amber-500/15 px-2 py-0.5 font-bold text-amber-300">
+            <Disc3 className="h-3 w-3" aria-hidden="true" />
+            {t("console.status.plugAndInstall", {
+              media: localizeMediaLabel(t, focusedFirstShelf.mediaLabel),
+            })}
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1 rounded-xs border border-sky-400/35 bg-sky-500/15 px-2 py-0.5 font-semibold text-sky-200">
+            <Cloud className="h-3 w-3" aria-hidden="true" />
+            {t("views.library.statusBadges.notInstalled")}
+          </span>
+        )}
+        {focusedMeta?.releaseYear && (
+          <span className="text-zinc-300">{focusedMeta.releaseYear}</span>
+        )}
+        {focusedMeta?.developer && (
+          <span className="text-zinc-400">· {focusedMeta.developer}</span>
+        )}
+        {focusedGame.sizeBytes > 0 && (
+          <span className="text-emerald-400">· {formatBytes(focusedGame.sizeBytes)}</span>
+        )}
+      </div>
+    );
+
   return (
-    <div className="relative space-y-6">
-      {/* Live Crossfading Backdrop Layer */}
-      {backdropUrl && (
+    <div className="relative space-y-5">
+      {/* Live Crossfading Backdrop Layer (Slideshow-powered in Slider Mode) */}
+      {viewMode === "slider" && activeSlide ? (
         <div
           aria-hidden="true"
           className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
         >
-          <img
-            key={backdropUrl}
-            src={backdropUrl}
+          <SlideImage
+            slide={activeSlide}
             alt=""
-            className="console-backdrop-img h-full w-full scale-105 object-cover opacity-20 blur-[2px]"
+            className="console-backdrop-img console-slide-kenburns h-full w-full object-cover opacity-35 blur-[1px]"
           />
-          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_75%_20%,transparent_0%,#07080B_75%),linear-gradient(180deg,rgba(7,8,11,0.55)_0%,#07080B_82%)]" />
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_72%_24%,transparent_0%,rgba(7,8,11,0.78)_68%,#07080B_100%),linear-gradient(180deg,rgba(7,8,11,0.7)_0%,rgba(7,8,11,0.42)_36%,#07080B_88%)]" />
         </div>
+      ) : (
+        gridBackdropUrl && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
+          >
+            <img
+              key={gridBackdropUrl}
+              src={gridBackdropUrl}
+              alt=""
+              className="console-backdrop-img h-full w-full scale-105 object-cover opacity-20 blur-[2px]"
+            />
+            <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_75%_20%,transparent_0%,#07080B_75%),linear-gradient(180deg,rgba(7,8,11,0.55)_0%,#07080B_82%)]" />
+          </div>
+        )
       )}
 
-      {/* Play-First Focused Stage */}
-      {focusedItem && focusedGame && (
+      {/* Grid Mode Top Stage Banner */}
+      {viewMode === "grid" && focusedItem && focusedGame && (
         <section
           aria-label={focusedGame.title}
-          className="console-chamfer relative z-10 overflow-hidden border border-white/[0.1] bg-[#0E1017]/90 p-6 backdrop-blur-sm md:p-7"
+          className="console-chamfer relative z-10 overflow-hidden border border-white/[0.1] bg-[#0E1017]/90 p-5 backdrop-blur-sm md:p-6"
         >
-          <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
-            <div className="max-w-3xl space-y-3">
-              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-wider">
-                <span className="inline-flex items-center gap-1.5 rounded-xs border border-amber-500/45 bg-amber-500/15 px-2 py-0.5 font-bold text-amber-300">
-                  <StoreIcon store={focusedGame.store} size={13} />
-                  {t(`stores.${focusedGame.store}`)}
-                </span>
-                {focusedGame.status.installed ? (
-                  <span className="inline-flex items-center gap-1 rounded-xs border border-emerald-500/45 bg-emerald-500/15 px-2 py-0.5 font-bold text-emerald-300">
-                    <HardDrive className="h-3 w-3" aria-hidden="true" />
-                    {t("console.status.readyToPlay")}
-                  </span>
-                ) : focusedFirstShelf ? (
-                  <span className="inline-flex items-center gap-1 rounded-xs border border-amber-500/45 bg-amber-500/15 px-2 py-0.5 font-bold text-amber-300">
-                    <Disc3 className="h-3 w-3" aria-hidden="true" />
-                    {t("console.status.plugAndInstall", {
-                      media: localizeMediaLabel(t, focusedFirstShelf.mediaLabel),
-                    })}
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 rounded-xs border border-sky-400/35 bg-sky-500/15 px-2 py-0.5 font-semibold text-sky-200">
-                    <Cloud className="h-3 w-3" aria-hidden="true" />
-                    {t("views.library.statusBadges.notInstalled")}
-                  </span>
-                )}
-                {focusedMeta?.releaseYear && (
-                  <span className="text-zinc-300">{focusedMeta.releaseYear}</span>
-                )}
-                {focusedMeta?.developer && (
-                  <span className="text-zinc-400">· {focusedMeta.developer}</span>
-                )}
-                {focusedGame.sizeBytes > 0 && (
-                  <span className="text-emerald-400">· {formatBytes(focusedGame.sizeBytes)}</span>
-                )}
-              </div>
-
+          <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
+            <div className="max-w-3xl space-y-2.5">
+              {renderFocusBadges()}
               {focusedLogoUrl ? (
                 <img
                   src={focusedLogoUrl}
                   alt={focusedGame.title}
-                  className="max-h-20 max-w-sm object-contain"
+                  className="max-h-16 max-w-sm object-contain"
                 />
               ) : (
-                <h2 className="text-3xl font-black tracking-tight text-white md:text-4xl">
+                <h2 className="text-2xl font-black tracking-tight text-white md:text-3xl">
                   {focusedGame.title}
                 </h2>
               )}
-
               <p className="line-clamp-2 max-w-2xl text-sm leading-relaxed text-zinc-300">
                 {focusedMeta?.description || t("views.library.noHeroDescription")}
               </p>
             </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              {focusedGame.status.installed ? (
-                <button
-                  type="button"
-                  disabled={launching}
-                  onClick={() => void runPrimaryPlayAction(focusedItem)}
-                  className="console-chamfer-sm inline-flex items-center gap-2.5 bg-emerald-500 px-6 py-3 text-sm font-black uppercase tracking-wider text-zinc-950 transition-colors hover:bg-emerald-400 disabled:opacity-60"
-                >
-                  <GamepadGlyph
-                    button="confirm"
-                    glyphStyle={glyphStyle}
-                    detectedFamily={controllerFamily}
-                    size={16}
-                  />
-                  <Play className="h-4 w-4 fill-current" aria-hidden="true" />
-                  <span>
-                    {launching
-                      ? t("gameDetail.openingStore")
-                      : t(getConsoleStoreActionLabelKey(focusedGame.store, true))}
-                  </span>
-                </button>
-              ) : focusedFirstShelf ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerFeedback("confirm");
-                    onRestoreArchivePath(focusedFirstShelf.archivePath);
-                  }}
-                  className="console-chamfer-sm inline-flex items-center gap-2.5 bg-amber-500 px-6 py-3 text-sm font-black uppercase tracking-wider text-zinc-950 transition-colors hover:bg-amber-400"
-                >
-                  <GamepadGlyph
-                    button="confirm"
-                    glyphStyle={glyphStyle}
-                    detectedFamily={controllerFamily}
-                    size={16}
-                  />
-                  <HardDriveDownload className="h-4 w-4" aria-hidden="true" />
-                  <span>{t("console.actions.installFromArchive")}</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled={launching}
-                  onClick={() => void runPrimaryPlayAction(focusedItem)}
-                  className="console-chamfer-sm inline-flex items-center gap-2.5 bg-sky-400 px-6 py-3 text-sm font-black uppercase tracking-wider text-zinc-950 transition-colors hover:bg-sky-300 disabled:opacity-60"
-                >
-                  <GamepadGlyph
-                    button="confirm"
-                    glyphStyle={glyphStyle}
-                    detectedFamily={controllerFamily}
-                    size={16}
-                  />
-                  <StoreIcon store={focusedGame.store} size={16} />
-                  <span>
-                    {launching
-                      ? t("gameDetail.openingStore")
-                      : t(getConsoleStoreActionLabelKey(focusedGame.store, false))}
-                  </span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  triggerFeedback("confirm");
-                  setDetailItem(focusedItem);
-                }}
-                className="inline-flex items-center gap-2 rounded-sm border border-white/15 bg-[#151822] px-4 py-3 text-xs font-bold uppercase tracking-wider text-zinc-200 hover:border-amber-400 hover:text-white"
-              >
-                <GamepadGlyph
-                  button="secondary"
-                  glyphStyle={glyphStyle}
-                  detectedFamily={controllerFamily}
-                  size={16}
-                />
-                <SlidersHorizontal className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-                <span>{t("console.actions.detailsAndCopies")}</span>
-              </button>
-            </div>
+            {renderPrimaryActions()}
           </div>
-
           {handoffNotice && (
             <p className="mt-4 rounded-sm border border-emerald-500/35 bg-emerald-500/12 px-3 py-2 text-xs text-emerald-200">
               {handoffNotice}
@@ -603,113 +724,215 @@ export function ConsoleGamesView({
         </section>
       )}
 
-      {/* Console Filter & 3-View Switcher Strip */}
-      <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 rounded-md border border-white/[0.08] bg-[#0D0F16]/90 px-4 py-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <GamepadGlyph
-            button="lt"
-            glyphStyle={glyphStyle}
-            detectedFamily={controllerFamily}
-            className="mr-1"
-          />
-          {STATUS_TABS.map((tab) => {
-            const active = statusFilter === tab;
-            return (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => {
-                  setFilters((prev) => ({ ...prev, status: tab }));
-                  triggerFeedback("tab_switch");
-                }}
-                className={`console-chamfer-sm px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider transition-colors ${
-                  active
-                    ? "bg-amber-500 text-zinc-950"
-                    : "border border-white/10 bg-[#151822] text-zinc-300 hover:text-white"
-                }`}
-              >
-                {t(`console.filters.${tab}`)}
-              </button>
-            );
-          })}
-          <GamepadGlyph
-            button="rt"
-            glyphStyle={glyphStyle}
-            detectedFamily={controllerFamily}
-            className="ml-1"
-          />
-        </div>
+      {/* Console Filter Bar (LT/RT Status Tabs + Mini Store Filter + On-Screen Keyboard Search + 2-View Switcher) */}
+      <div
+        data-gamepad-skip="true"
+        className="relative z-10 flex flex-col gap-2.5 rounded-md border border-white/[0.08] bg-[#0D0F16]/88 px-4 py-3 backdrop-blur-md"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <GamepadGlyph
+              button="lt"
+              glyphStyle={glyphStyle}
+              detectedFamily={controllerFamily}
+              className="mr-1"
+            />
+            {STATUS_TABS.map((tab) => {
+              const active = statusFilter === tab;
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => {
+                    setFilters((prev) => ({ ...prev, status: tab }));
+                    triggerFeedback("tab_switch");
+                  }}
+                  className={`console-chamfer-sm px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider transition-colors ${
+                    active
+                      ? "bg-amber-500 text-zinc-950"
+                      : "border border-white/10 bg-[#151822] text-zinc-300 hover:text-white"
+                  }`}
+                >
+                  {t(`console.filters.${tab}`)}
+                </button>
+              );
+            })}
+            <GamepadGlyph
+              button="rt"
+              glyphStyle={glyphStyle}
+              detectedFamily={controllerFamily}
+              className="ml-1"
+            />
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative min-w-52">
-            <Search
-              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500"
-              aria-hidden="true"
-            />
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={search}
-              onChange={(e) => setFilters((prev) => ({ ...prev, search: e.target.value }))}
-              placeholder={t("console.searchPlaceholder")}
-              className="w-full rounded-sm border border-white/12 bg-[#07080B] py-1.5 pl-8 pr-9 text-xs text-white placeholder:text-zinc-500"
-            />
-            <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2">
+            {availableStores.length > 1 && (
+              <div
+                role="group"
+                aria-label={t("console.storeFilterLabel")}
+                className="ml-2 flex flex-wrap items-center gap-1 border-l border-white/10 pl-3"
+              >
+                <GamepadGlyph
+                  button="dpad_lr"
+                  glyphStyle={glyphStyle}
+                  detectedFamily={controllerFamily}
+                  size={18}
+                  className="mr-1"
+                />
+                <button
+                  type="button"
+                  data-console-store-filter="all"
+                  aria-pressed={storeFilter === "all"}
+                  onClick={() => {
+                    setFilters((prev) => ({ ...prev, store: "all" }));
+                    triggerFeedback("tab_switch");
+                  }}
+                  className={`rounded-sm px-2.5 py-1 font-mono text-[11px] font-bold uppercase transition-colors ${
+                    storeFilter === "all"
+                      ? "bg-amber-500/90 text-zinc-950"
+                      : "border border-white/10 bg-[#151822] text-zinc-300 hover:text-white"
+                  }`}
+                >
+                  {t("console.storeFilterAll")}
+                </button>
+                {availableStores.map(({ store, count }) => {
+                  const active = storeFilter === store;
+                  return (
+                    <button
+                      key={store}
+                      type="button"
+                      data-console-store-filter={store}
+                      aria-pressed={active}
+                      aria-label={t(`stores.${store}`)}
+                      title={`${t(`stores.${store}`)} (${count})`}
+                      onClick={() => {
+                        setFilters((prev) => ({
+                          ...prev,
+                          store: prev.store === store ? "all" : store,
+                        }));
+                        triggerFeedback("tab_switch");
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-sm px-2 py-1 font-mono text-[11px] font-semibold transition-colors ${
+                        active
+                          ? "border border-amber-400 bg-amber-500/20 text-amber-200"
+                          : "border border-white/10 bg-[#151822] text-zinc-300 hover:border-white/25 hover:text-white"
+                      }`}
+                    >
+                      <StoreIcon store={store} size={13} />
+                      <span>{count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              data-testid="console-sort-toggle"
+              aria-label={t("console.sort.label")}
+              onClick={() => {
+                setFilters((prev) => ({
+                  ...prev,
+                  sortBy: prev.sortBy === "size" ? "title" : "size",
+                }));
+                triggerFeedback("view_switch");
+              }}
+              className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#07080B] px-2.5 py-1.5 font-mono text-xs font-bold uppercase text-zinc-200 hover:border-amber-400/70"
+            >
               <GamepadGlyph
-                button="search"
+                button="dpad_up"
                 glyphStyle={glyphStyle}
                 detectedFamily={controllerFamily}
                 size={16}
               />
-            </span>
-          </div>
-
-          <div
-            role="group"
-            aria-label={t("views.library.viewModes.label")}
-            className="inline-flex items-center rounded-sm border border-white/12 bg-[#07080B] p-0.5"
-          >
-            <GamepadGlyph
-              button="view"
-              glyphStyle={glyphStyle}
-              detectedFamily={controllerFamily}
-              className="mx-1.5"
-            />
-            {(
-              [
-                { id: "grid" as const, Icon: LayoutGrid, labelKey: "views.library.viewModes.grid" },
-                { id: "card" as const, Icon: LayoutPanelTop, labelKey: "views.library.viewModes.card" },
-                { id: "list" as const, Icon: List, labelKey: "views.library.viewModes.list" },
-              ] as const
-            ).map(({ id, Icon, labelKey }) => {
-              const active = viewMode === id;
-              return (
+              <span>{sortBy === "size" ? t("console.sort.size") : t("console.sort.title")}</span>
+            </button>
+            <div className="flex items-center gap-1">
+              <button
+                ref={searchTriggerRef}
+                type="button"
+                data-testid="console-search-trigger"
+                aria-label={t("console.keyboard.title")}
+                onClick={() => {
+                  setKeyboardOpen(true);
+                  triggerFeedback("confirm");
+                }}
+                className="inline-flex min-w-52 items-center justify-between gap-2 rounded-sm border border-white/15 bg-[#07080B] px-3 py-1.5 text-left text-xs text-zinc-200 hover:border-amber-400/70"
+              >
+                <span className="inline-flex items-center gap-2 truncate">
+                  <Keyboard className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden="true" />
+                  <span className={search ? "font-mono font-bold text-amber-200" : "text-zinc-400"}>
+                    {search || t("console.searchPlaceholder")}
+                  </span>
+                </span>
+                <GamepadGlyph
+                  button="search"
+                  glyphStyle={glyphStyle}
+                  detectedFamily={controllerFamily}
+                  size={16}
+                />
+              </button>
+              {search && (
                 <button
-                  key={id}
                   type="button"
-                  data-console-view-mode={id}
-                  aria-pressed={active}
-                  aria-label={t(labelKey)}
+                  aria-label={t("console.keyboard.clear")}
                   onClick={() => {
-                    onChangeViewMode(id);
-                    triggerFeedback("view_switch");
+                    setFilters((prev) => ({ ...prev, search: "" }));
+                    triggerFeedback("cancel");
                   }}
-                  className={`inline-flex items-center gap-1.5 rounded-[3px] px-2.5 py-1 text-xs font-semibold transition-colors ${
-                    active
-                      ? "bg-amber-500 text-zinc-950"
-                      : "text-zinc-400 hover:bg-[#151822] hover:text-white"
-                  }`}
+                  className="rounded-sm border border-white/15 bg-[#151822] p-1.5 text-zinc-300 hover:border-amber-400 hover:text-white"
                 >
-                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{t(labelKey)}</span>
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
-              );
-            })}
+              )}
+            </div>
+
+            <div
+              role="group"
+              aria-label={t("console.viewModes.label")}
+              className="inline-flex items-center rounded-sm border border-white/12 bg-[#07080B] p-0.5"
+            >
+              <GamepadGlyph
+                button="view"
+                glyphStyle={glyphStyle}
+                detectedFamily={controllerFamily}
+                className="mx-1.5"
+              />
+              {(
+                [
+                  { id: "slider" as const, Icon: Film, labelKey: "console.viewModes.slider" },
+                  { id: "grid" as const, Icon: LayoutGrid, labelKey: "console.viewModes.grid" },
+                ] as const
+              ).map(({ id, Icon, labelKey }) => {
+                const active = viewMode === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    data-console-view-mode={id}
+                    aria-pressed={active}
+                    aria-label={t(labelKey)}
+                    onClick={() => {
+                      onChangeViewMode(id);
+                      triggerFeedback("view_switch");
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-[3px] px-2.5 py-1 text-xs font-semibold transition-colors ${
+                      active
+                        ? "bg-amber-500 text-zinc-950"
+                        : "text-zinc-400 hover:bg-[#151822] hover:text-white"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{t(labelKey)}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>
 
-      {/* 3 Console Game Views: Grid / Card / List */}
+      {/* Empty State or 2 Console Views (Vault Slider / Full Unchunked Grid) */}
       {filtered.length === 0 ? (
         <div className="relative z-10 rounded-md border border-dashed border-white/15 bg-[#0E1017]/90 p-12 text-center">
           <p className="text-base font-bold text-white">
@@ -717,111 +940,169 @@ export function ConsoleGamesView({
           </p>
           <p className="mt-1.5 text-xs text-zinc-400">{t("console.emptyGamesBody")}</p>
         </div>
-      ) : viewMode === "list" ? (
-        <div className="relative z-10 flex flex-col gap-5 lg:flex-row">
+      ) : viewMode === "slider" ? (
+        <div className="relative z-10 space-y-5">
+          {/* Bespoke Horizontal ColdShelf Vault Cartridge Rail */}
           <div
             ref={browserRef}
-            data-console-browser-mode="list"
-            className="flex flex-1 flex-col gap-2"
+            data-console-browser-mode="slider"
+            data-console-focus-group="true"
+            className="flex items-end gap-4 overflow-x-auto px-2 pb-4 pt-3"
           >
-            {visibleItems.map((item) => {
-              const g = item.displayCopy;
-              const k = itemKey(g);
-              const isFocused = focusedKeyActive === k;
-              const firstShelf = g.shelfArchives[0];
-              return (
-                <div
-                  key={`${item.group.groupId}:${k}`}
-                  data-console-card-key={k}
-                  data-focused={isFocused ? "true" : undefined}
-                  className="console-card-tile rounded-md border bg-[#0E1017]/92"
-                >
-                  <button
-                    type="button"
-                    onMouseEnter={() => setFocusedKey(k)}
-                    onFocus={() => setFocusedKey(k)}
-                    onClick={() => {
-                      setFocusedKey(k);
-                      void runPrimaryPlayAction(item);
-                    }}
-                    className="flex w-full items-center justify-between gap-4 px-4 py-3 text-left focus:outline-none"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-bold text-white">{g.title}</p>
-                      <p className="mt-0.5 truncate font-mono text-[11px] text-zinc-400">
-                        {t(`stores.${g.store}`)}
-                        {g.sizeBytes > 0 ? ` · ${formatBytes(g.sizeBytes)}` : ""}
-                      </p>
-                    </div>
-                    {g.status.installed ? (
-                      <span className="shrink-0 rounded-xs border border-emerald-500/45 bg-emerald-500/15 px-2.5 py-1 font-mono text-[10px] font-bold uppercase text-emerald-300">
-                        {t("views.library.statusBadges.installed")}
-                      </span>
-                    ) : firstShelf ? (
-                      <span className="shrink-0 rounded-xs border border-amber-500/45 bg-amber-500/15 px-2.5 py-1 font-mono text-[10px] font-bold uppercase text-amber-300">
-                        {localizeMediaLabel(t, firstShelf.mediaLabel)}
-                      </span>
-                    ) : (
-                      <span className="shrink-0 rounded-xs border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase text-sky-200">
-                        {t("views.library.statusBadges.notInstalled")}
-                      </span>
-                    )}
-                  </button>
-                </div>
-              );
-            })}
+            {filtered.map((item) => (
+              <ConsoleSliderCartridge
+                key={`${item.group.groupId}:${itemKey(item.displayCopy)}`}
+                item={item}
+                focused={focusedKeyActive === itemKey(item.displayCopy)}
+                dynamicAmbientLighting={dynamicAmbientLighting}
+                glyphStyle={glyphStyle}
+                controllerFamily={controllerFamily}
+                onFocus={() => setFocusedKey(itemKey(item.displayCopy))}
+                onActivate={() => void runPrimaryPlayAction(item)}
+              />
+            ))}
           </div>
 
-          {/* Right Pinned Live Preview Pane */}
+          {/* ColdShelf Vault Dossier Stage + Live Per-Game Metadata Slideshow Reel */}
           {focusedItem && focusedGame && (
-            <aside className="console-chamfer hidden w-80 shrink-0 flex-col overflow-hidden border border-white/12 bg-[#0E1017]/95 lg:flex xl:w-96">
-              <div className="aspect-[16/10] w-full overflow-hidden bg-[#151822]">
-                {focusedCoverUrl || backdropUrl ? (
-                  <img
-                    src={focusedCoverUrl ?? backdropUrl ?? undefined}
-                    alt={focusedGame.title}
-                    className="h-full w-full object-cover"
+            <section
+              aria-label={focusedGame.title}
+              className="console-chamfer grid gap-6 border border-white/[0.12] bg-[#0B0D13]/90 p-6 backdrop-blur-md lg:grid-cols-[1.15fr_0.85fr] md:p-7"
+            >
+              <div className="flex flex-col justify-between gap-5">
+                <div className="space-y-3">
+                  {renderFocusBadges()}
+
+                  {focusedLogoUrl ? (
+                    <img
+                      src={focusedLogoUrl}
+                      alt={focusedGame.title}
+                      className="max-h-20 max-w-sm object-contain"
+                    />
+                  ) : (
+                    <h2 className="text-3xl font-black tracking-tight text-white md:text-4xl">
+                      {focusedGame.title}
+                    </h2>
+                  )}
+
+                  {focusedMeta?.genres && focusedMeta.genres.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {focusedMeta.genres.slice(0, 4).map((genre) => (
+                        <span
+                          key={genre}
+                          className="rounded-xs border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-zinc-300"
+                        >
+                          {genre}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <p className="line-clamp-3 max-w-2xl text-sm leading-relaxed text-zinc-300">
+                    {focusedMeta?.description || t("views.library.noHeroDescription")}
+                  </p>
+                </div>
+
+                <div className="space-y-3">
+                  {renderPrimaryActions()}
+                  {handoffNotice && (
+                    <p className="rounded-sm border border-emerald-500/35 bg-emerald-500/12 px-3 py-2 text-xs text-emerald-200">
+                      {handoffNotice}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Right Column: Bespoke Gameplay / Artwork Media Reel */}
+              <div className="flex flex-col gap-3">
+                <div className="console-chamfer-sm relative aspect-[16/9] w-full overflow-hidden border border-white/12 bg-[#12151E]">
+                  {activeSlide ? (
+                    <SlideImage
+                      slide={activeSlide}
+                      alt={`${focusedGame.title} - ${t(`console.slideshow.kinds.${activeSlide.kind}`)}`}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-zinc-500">
+                      <Sparkles className="h-7 w-7 text-amber-400/50" aria-hidden="true" />
+                      <span className="font-mono text-xs uppercase tracking-wider">
+                        {slideshow.loadingGallery
+                          ? t("console.slideshow.loading")
+                          : focusedGame.title}
+                      </span>
+                    </div>
+                  )}
+
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/25"
                   />
-                ) : (
-                  <div className="flex h-full w-full items-center justify-center font-mono text-xs uppercase text-zinc-500">
-                    {t(`stores.${focusedGame.store}`)}
+
+                  <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-wider">
+                    <span className="rounded-xs border border-white/15 bg-black/65 px-2 py-0.5 text-zinc-200">
+                      {t("console.slideshow.galleryBadge")}
+                      {slideshow.loadingGallery ? " · ..." : ""}
+                    </span>
+                    {slideshow.slides.length > 0 && (
+                      <span className="inline-flex items-center gap-1.5 rounded-xs bg-black/70 px-2 py-0.5 font-bold text-amber-300">
+                        {slideshow.slides.length > 1 && (
+                          <GamepadGlyph
+                            button="dpad_down"
+                            glyphStyle={glyphStyle}
+                            detectedFamily={controllerFamily}
+                            size={14}
+                          />
+                        )}
+                        {slideshow.activeIndex + 1} / {slideshow.slides.length}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {slideshow.slides.length > 1 && (
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                    {slideshow.slides.slice(0, 6).map((slide, idx) => {
+                      const active = idx === slideshow.activeIndex;
+                      return (
+                        <button
+                          key={slide.id}
+                          type="button"
+                          aria-label={`${t("console.slideshow.galleryBadge")} ${idx + 1}`}
+                          onClick={() => {
+                            slideshow.setActiveIndex(idx);
+                            triggerFeedback("focus_tick");
+                          }}
+                          className={`relative aspect-[16/9] w-20 shrink-0 overflow-hidden rounded-xs border transition-all ${
+                            active
+                              ? "scale-105 border-amber-400 ring-2 ring-amber-400/50"
+                              : "border-white/12 opacity-60 hover:opacity-100"
+                          }`}
+                        >
+                          <SlideImage slide={slide} alt="" className="h-full w-full object-cover" />
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>
-              <div className="space-y-2.5 p-5">
-                <h3 className="text-lg font-extrabold text-white">{focusedGame.title}</h3>
-                <p className="line-clamp-4 text-xs leading-relaxed text-zinc-300">
-                  {focusedMeta?.description || t("views.library.noHeroDescription")}
-                </p>
-                <button
-                  ref={previewDetailBtnRef}
-                  type="button"
-                  onClick={() => setDetailItem(focusedItem)}
-                  className="mt-2 w-full rounded-sm border border-amber-500/45 bg-amber-500/15 px-3 py-2 text-xs font-bold uppercase tracking-wider text-amber-300 hover:bg-amber-500 hover:text-zinc-950"
-                >
-                  {t("console.actions.detailsAndCopies")}
-                </button>
-              </div>
-            </aside>
+            </section>
           )}
         </div>
       ) : (
         <div
           ref={browserRef}
-          data-console-browser-mode={viewMode}
-          className={`relative z-10 grid gap-4 ${
-            viewMode === "card"
-              ? "grid-cols-1 md:grid-cols-2 xl:grid-cols-3"
-              : "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5"
-          }`}
+          data-console-browser-mode="grid"
+          data-console-focus-group="true"
+          className="relative z-10 grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5"
         >
-          {visibleItems.map((item) => (
-            <ConsoleBrowserTile
+          {filtered.map((item) => (
+            <ConsoleGridTile
               key={`${item.group.groupId}:${itemKey(item.displayCopy)}`}
               item={item}
-              variant={viewMode}
               focused={focusedKeyActive === itemKey(item.displayCopy)}
               dynamicAmbientLighting={dynamicAmbientLighting}
+              glyphStyle={glyphStyle}
+              controllerFamily={controllerFamily}
               onFocus={() => setFocusedKey(itemKey(item.displayCopy))}
               onActivate={() => void runPrimaryPlayAction(item)}
             />
@@ -839,35 +1120,144 @@ export function ConsoleGamesView({
           onRestoreArchivePath={onRestoreArchivePath}
         />
       )}
+
+      <ConsoleKeyboardModal
+        open={keyboardOpen}
+        value={search}
+        matchCount={filtered.length}
+        glyphStyle={glyphStyle}
+        controllerFamily={controllerFamily}
+        onChange={(nextSearch) => setFilters((prev) => ({ ...prev, search: nextSearch }))}
+        onClose={() => setKeyboardOpen(false)}
+      />
     </div>
   );
 }
 
-interface ConsoleBrowserTileProps {
+interface ConsoleTileProps {
   item: DisplayGroupItem;
-  variant: "grid" | "card";
   focused: boolean;
   dynamicAmbientLighting: boolean;
+  glyphStyle: ControllerGlyphStyle;
+  controllerFamily: ControllerFamily;
   onFocus: () => void;
   onActivate: () => void;
 }
 
-function ConsoleBrowserTile({
+function ConsoleSliderCartridge({
   item,
-  variant,
   focused,
   dynamicAmbientLighting,
+  glyphStyle,
+  controllerFamily,
   onFocus,
   onActivate,
-}: ConsoleBrowserTileProps) {
+}: ConsoleTileProps) {
+  const game = item.displayCopy;
+  const k = itemKey(game);
+  const meta = mergeGroupMetadata(game, item.group.copies);
+  const artPath = meta?.heroPath ?? meta?.coverPath ?? null;
+  const artUrl = useCachedImageDataUrl(artPath);
+  const palette = getCachedAmbientPalette(artPath);
+  const firstShelf = game.shelfArchives[0];
+
+  const tileStyle =
+    dynamicAmbientLighting && palette
+      ? ({
+          "--card-primary": palette.primaryRgb,
+          "--card-glow": palette.glowRgb,
+        } as CSSProperties)
+      : undefined;
+
+  const statusBarClass = game.status.installed
+    ? "bg-emerald-400"
+    : firstShelf
+      ? "bg-amber-400"
+      : "bg-sky-400/75";
+
+  return (
+    <article
+      style={tileStyle}
+      data-console-card-key={k}
+      data-focused={focused ? "true" : undefined}
+      onMouseEnter={onFocus}
+      onFocus={onFocus}
+      className={`console-card-tile console-slider-tile console-chamfer-sm relative shrink-0 overflow-hidden border bg-[#0E1017]/95 transition-[width] duration-150 ${
+        focused ? "w-56" : "w-44"
+      }`}
+    >
+      <button
+        type="button"
+        onClick={() => {
+          onFocus();
+          onActivate();
+        }}
+        className="flex w-full flex-col text-left focus:outline-none"
+      >
+        <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#151822]">
+          {artUrl ? (
+            <img
+              src={artUrl}
+              alt={game.title}
+              decoding="async"
+              loading="lazy"
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#1A1E2B] to-[#0B0D13] p-3 text-center">
+              <span className="line-clamp-2 text-xs font-bold text-zinc-200">{game.title}</span>
+            </div>
+          )}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0E1017] via-transparent to-transparent"
+          />
+
+          {focused && (
+            <span
+              aria-hidden="true"
+              className="absolute right-2 top-2 rounded-full bg-black/75 p-0.5 shadow-md"
+            >
+              <GamepadGlyph
+                button="confirm"
+                glyphStyle={glyphStyle}
+                detectedFamily={controllerFamily}
+                size={18}
+              />
+            </span>
+          )}
+
+          <span className="absolute bottom-2 left-2 rounded-xs bg-black/75 px-1.5 py-0.5 text-zinc-200">
+            <StoreIcon store={game.store} size={12} />
+          </span>
+        </div>
+
+        <div className="px-3 py-2">
+          <h3 className={`line-clamp-1 text-xs font-bold ${focused ? "text-amber-300" : "text-white"}`}>
+            {game.title}
+          </h3>
+        </div>
+
+        <div className={`h-1 w-full ${focused ? statusBarClass : "bg-white/10"}`} />
+      </button>
+    </article>
+  );
+}
+
+function ConsoleGridTile({
+  item,
+  focused,
+  dynamicAmbientLighting,
+  glyphStyle,
+  controllerFamily,
+  onFocus,
+  onActivate,
+}: ConsoleTileProps) {
   const { t } = useTranslation();
   const game = item.displayCopy;
   const k = itemKey(game);
   const meta = mergeGroupMetadata(game, item.group.copies);
-  const artPath =
-    variant === "card"
-      ? meta?.heroPath ?? meta?.coverPath ?? null
-      : meta?.coverPath ?? meta?.heroPath ?? null;
+  const artPath = meta?.coverPath ?? meta?.heroPath ?? null;
   const artUrl = useCachedImageDataUrl(artPath);
   const palette = getCachedAmbientPalette(artPath);
   const firstShelf = game.shelfArchives[0];
@@ -887,7 +1277,7 @@ function ConsoleBrowserTile({
       data-focused={focused ? "true" : undefined}
       onMouseEnter={onFocus}
       onFocus={onFocus}
-      className="console-card-tile console-chamfer-sm overflow-hidden border bg-[#0E1017]/92"
+      className="console-card-tile console-grid-tile console-chamfer-sm relative overflow-hidden border bg-[#0E1017]/92"
     >
       <button
         type="button"
@@ -897,11 +1287,7 @@ function ConsoleBrowserTile({
         }}
         className="flex h-full w-full flex-col text-left focus:outline-none"
       >
-        <div
-          className={`relative w-full overflow-hidden bg-[#151822] ${
-            variant === "card" ? "aspect-[16/9]" : "aspect-[2/3]"
-          }`}
-        >
+        <div className="relative aspect-[2/3] w-full overflow-hidden bg-[#151822]">
           {artUrl ? (
             <img
               src={artUrl}
@@ -919,6 +1305,28 @@ function ConsoleBrowserTile({
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0E1017] via-transparent to-transparent"
           />
+
+          {focused && (
+            <div
+              aria-hidden="true"
+              className="absolute right-2.5 top-2.5 inline-flex items-center gap-1 rounded-full border border-amber-300/70 bg-black/85 px-2 py-0.5 text-[10px] font-black uppercase text-amber-300 shadow-lg"
+            >
+              <GamepadGlyph
+                button="confirm"
+                glyphStyle={glyphStyle}
+                detectedFamily={controllerFamily}
+                size={15}
+              />
+              <span>
+                {game.status.installed
+                  ? t("console.badgePlay")
+                  : firstShelf
+                    ? t("console.badgeInstall")
+                    : t("console.badgeOpen")}
+              </span>
+            </div>
+          )}
+
           <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
             {game.status.installed ? (
               <span className="rounded-xs border border-emerald-500/45 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-emerald-300">
@@ -940,17 +1348,16 @@ function ConsoleBrowserTile({
         </div>
 
         <div className="flex flex-1 flex-col justify-between gap-1.5 p-3">
-          <h3 className="line-clamp-1 text-sm font-bold text-white">{game.title}</h3>
-          {variant === "card" && (
-            <p className="line-clamp-2 text-xs text-zinc-400">
-              {meta?.description || t("views.library.noHeroDescription")}
-            </p>
-          )}
+          <h3 className={`line-clamp-1 text-sm font-bold ${focused ? "text-amber-300" : "text-white"}`}>
+            {game.title}
+          </h3>
           <p className="font-mono text-[10px] text-zinc-400">
             {t(`stores.${game.store}`)}
             {game.sizeBytes > 0 ? ` · ${formatBytes(game.sizeBytes)}` : ""}
           </p>
         </div>
+
+        <div className={`h-1 w-full ${focused ? "bg-amber-400" : "bg-transparent"}`} />
       </button>
     </article>
   );

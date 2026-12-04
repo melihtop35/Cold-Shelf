@@ -18,8 +18,8 @@ import { useScrollLock } from "../../hooks/useScrollLock";
 import type { BackgroundRestoreJob } from "../../types/backgroundJobs";
 import type {
   AppSettings,
+  ConsoleViewMode,
   HapticIntensity,
-  LibraryViewMode,
   StorageDeviceDto,
 } from "../../types/ipc";
 import {
@@ -42,7 +42,7 @@ interface ConsoleQuickDrawerProps {
   onOpenRestoreJob?: () => void;
 }
 
-const VIEW_MODES: LibraryViewMode[] = ["grid", "card", "list"];
+const CONSOLE_VIEW_MODES: ConsoleViewMode[] = ["slider", "grid"];
 const HAPTIC_LEVELS: HapticIntensity[] = ["subtle", "balanced", "strong"];
 
 export function ConsoleQuickDrawer({
@@ -105,16 +105,16 @@ export function ConsoleQuickDrawer({
 
   if (!open) return null;
 
-  const viewMode = settings.libraryViewMode ?? "grid";
+  const viewMode: ConsoleViewMode = settings.consoleViewMode ?? "slider";
   const hapticIntensity = settings.hapticIntensity ?? "balanced";
   const hapticEnabled = settings.hapticFeedbackEnabled ?? true;
   const soundEnabled = settings.uiSoundEffects ?? true;
   const eligibleDrives = devices.filter((d) => d.eligibility === "eligible_removable").length;
 
   function cycleViewMode() {
-    const idx = VIEW_MODES.indexOf(viewMode);
-    const next = VIEW_MODES[(idx + 1) % VIEW_MODES.length];
-    onUpdateSettings({ libraryViewMode: next });
+    const idx = CONSOLE_VIEW_MODES.indexOf(viewMode);
+    const next = CONSOLE_VIEW_MODES[(idx + 1) % CONSOLE_VIEW_MODES.length];
+    onUpdateSettings({ consoleViewMode: next });
     triggerFeedback("view_switch");
   }
 
@@ -205,7 +205,7 @@ export function ConsoleQuickDrawer({
               </span>
             </div>
             <span className="rounded-xs border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 font-mono text-xs font-bold uppercase text-amber-300">
-              {t(`views.library.viewModes.${viewMode}`)}
+              {t(`console.viewModes.${viewMode}`)}
             </span>
           </button>
 

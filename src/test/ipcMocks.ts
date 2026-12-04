@@ -162,11 +162,12 @@ let mockSettings: AppSettings = {
   includeXboxGamePass: false,
   runInBackground: true,
   libraryViewMode: "grid",
+  consoleViewMode: "slider",
   uiMode: "desktop",
   consoleFullscreen: false,
   hapticFeedbackEnabled: true,
   hapticIntensity: "balanced",
-  uiSoundVolume: 0.65,
+  uiSoundVolume: 0.5,
   controllerGlyphStyle: "auto",
 };
 

@@ -470,9 +470,11 @@
   .cold-progress-indeterminate,
   .cold-progress-shimmer,
   .console-backdrop-img,
-  .console-card-tile {
-    animation: none;
-    transition: none;
+  .console-slide-kenburns,
+  .console-card-tile,
+  .console-card-tile[data-focused="true"] {
+    animation: none !important;
+    transition: none !important;
   }
 }
 
@@ -522,22 +524,76 @@
   scroll-margin-bottom: 84px;
 }
 
+.console-grid-tile {
+  content-visibility: auto;
+  contain-intrinsic-size: 210px 335px;
+}
+
+.console-slider-tile {
+  content-visibility: auto;
+  contain-intrinsic-size: 204px 146px;
+}
+
+@keyframes console-focus-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 3px #fbbf24,
+      0 0 0 6px rgba(245, 158, 11, 0.28),
+      0 22px 42px -12px rgba(0, 0, 0, 0.92),
+      0 0 28px rgba(245, 158, 11, 0.42);
+  }
+  50% {
+    box-shadow:
+      0 0 0 3px #fde68a,
+      0 0 0 8px rgba(245, 158, 11, 0.42),
+      0 24px 44px -10px rgba(0, 0, 0, 0.95),
+      0 0 40px rgba(245, 158, 11, 0.6);
+  }
+}
+
+@keyframes console-slide-kenburns {
+  from {
+    transform: scale(1.03);
+  }
+  to {
+    transform: scale(1.08);
+  }
+}
+
+.console-slide-kenburns {
+  animation: console-slide-kenburns 8s ease-out forwards;
+}
+
 .console-card-tile {
   contain: layout style;
   border-color: rgba(255, 255, 255, 0.09);
   transition:
-    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 160ms ease-out,
-    box-shadow 180ms ease-out;
+    transform 170ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 150ms ease-out,
+    box-shadow 170ms ease-out,
+    opacity 170ms ease-out,
+    filter 170ms ease-out;
+}
+
+[data-console-focus-group="true"] .console-card-tile:not([data-focused="true"]) {
+  opacity: 0.78;
+  filter: saturate(0.84);
 }
 
 .console-card-tile[data-focused="true"] {
-  transform: translateY(-4px) scale(1.018);
-  border-color: rgb(var(--card-primary, 245 158 11) / 0.92);
+  position: relative;
+  z-index: 20;
+  opacity: 1 !important;
+  filter: none !important;
+  transform: translateY(-6px) scale(1.055);
+  border-color: #fbbf24;
   box-shadow:
-    0 16px 32px -12px rgba(0, 0, 0, 0.85),
-    0 0 0 2px rgb(var(--card-primary, 245 158 11) / 0.55),
-    0 10px 24px -10px rgb(var(--card-glow, 245 158 11) / 0.38);
+    0 0 0 3px #fbbf24,
+    0 0 0 6px rgba(245, 158, 11, 0.28),
+    0 22px 42px -12px rgba(0, 0, 0, 0.92),
+    0 0 32px rgba(245, 158, 11, 0.45);
+  animation: console-focus-pulse 2.2s ease-in-out infinite;
 }
 
 .console-backdrop-img {

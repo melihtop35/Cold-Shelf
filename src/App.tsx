@@ -51,6 +51,7 @@ import {
   type ConfirmQuitActiveJobPayload,
   type GameEntry,
   type GamepadActionPayload,
+  type GamepadScrollPayload,
   type GamepadStatePayload,
   type GameRichMetadata,
   type GroupedGameEntry,
@@ -125,6 +126,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   includeXboxGamePass: false,
   runInBackground: true,
   libraryViewMode: "grid",
+  consoleViewMode: "slider",
   uiMode: "desktop",
   consoleFullscreen: false,
   hapticFeedbackEnabled: true,
@@ -482,11 +484,11 @@ export function App() {
       }
 
       if (action === "scroll_up") {
-        scrollActiveScope(-38);
+        scrollActiveScope(-110);
         return true;
       }
       if (action === "scroll_down") {
-        scrollActiveScope(38);
+        scrollActiveScope(110);
         return true;
       }
 
@@ -889,6 +891,9 @@ export function App() {
     });
     void register<GamepadActionPayload>(IPC_EVENTS.GAMEPAD_ACTION, (payload) => {
       gamepadEngine.handleNativeAction(payload);
+    });
+    void register<GamepadScrollPayload>(IPC_EVENTS.GAMEPAD_SCROLL, (payload) => {
+      gamepadEngine.handleNativeScroll(payload);
     });
 
       return () => {

@@ -125,6 +125,7 @@ describe("Play-First Console Mode", () => {
       includeXboxGamePass: false,
       runInBackground: true,
       libraryViewMode: "grid",
+      consoleViewMode: "slider",
       uiMode: "desktop",
       consoleFullscreen: false,
       hapticFeedbackEnabled: true,
@@ -240,7 +241,7 @@ describe("Play-First Console Mode", () => {
     delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
   });
 
-  it("enters focused play-first Console Mode, omits Print/Archive authoring, supports 3 views, plug&play media, quick drawer, and launches games", async () => {
+  it("enters focused play-first Console Mode, omits Print/Archive authoring, supports 2 views, plug&play media, quick drawer, and launches games", async () => {
     render(<App />);
     await waitFor(() => {
       expect(screen.getAllByText("Cyber Arena").length).toBeGreaterThan(0);
@@ -259,18 +260,93 @@ describe("Play-First Console Mode", () => {
     expect(screen.queryByText("Print Box Art Studio")).not.toBeInTheDocument();
     expect(screen.queryByText("Archive / Vault Wizard")).not.toBeInTheDocument();
 
-    // Switch between grid / card / list inside Console Mode via gamepad `view` action
+    // Opens in bespoke Vault Stage Slider independently of Desktop's grid layout,
+    // and cycles only between the 2 console views (slider <-> grid) via `view`
+    await waitFor(() => {
+      expect(document.querySelector('[data-console-browser-mode="slider"]')).not.toBeNull();
+    });
+    expect(savedSettings.libraryViewMode).toBe("grid");
+    const focusedGameKey = document
+      .querySelector('[data-focused="true"]')
+      ?.getAttribute("data-console-card-key");
+    expect(focusedGameKey).toBeTruthy();
+
     act(() => {
       gamepadEngine.handleNativeAction({ action: "view", source: "xinput" });
     });
     await waitFor(() => {
-      expect(document.querySelector('[data-console-browser-mode="card"]')).not.toBeNull();
+      expect(document.querySelector('[data-console-browser-mode="grid"]')).not.toBeNull();
     });
     act(() => {
       gamepadEngine.handleNativeAction({ action: "view", source: "xinput" });
     });
     await waitFor(() => {
-      expect(document.querySelector('[data-console-browser-mode="list"]')).not.toBeNull();
+      expect(document.querySelector('[data-console-browser-mode="slider"]')).not.toBeNull();
+    });
+
+    // D-Pad cycles the mini store filter and sort without touching game focus
+    act(() => {
+      gamepadEngine.handleNativeAction({ action: "dpad_right", source: "xinput" });
+    });
+    await waitFor(() => {
+      expect(
+        document.querySelector('[data-console-store-filter="steam"]')?.getAttribute("aria-pressed"),
+      ).toBe("true");
+    });
+    act(() => {
+      gamepadEngine.handleNativeAction({ action: "dpad_left", source: "xinput" });
+    });
+    await waitFor(() => {
+      expect(
+        document.querySelector('[data-console-store-filter="all"]')?.getAttribute("aria-pressed"),
+      ).toBe("true");
+    });
+    act(() => {
+      gamepadEngine.handleNativeAction({ action: "dpad_up", source: "xinput" });
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("console-sort-toggle")).toHaveTextContent("Size");
+    });
+    act(() => {
+      gamepadEngine.handleNativeAction({ action: "dpad_up", source: "xinput" });
+    });
+    expect(
+      document
+        .querySelector('[data-focused="true"]')
+        ?.getAttribute("data-console-card-key"),
+    ).toBe(focusedGameKey);
+
+    // Mini Store filter narrows games cleanly to GOG only and resets back to All Stores
+    const gogFilterBtn = document.querySelector('[data-console-store-filter="gog"]') as HTMLButtonElement;
+    expect(gogFilterBtn).not.toBeNull();
+    fireEvent.click(gogFilterBtn);
+    await waitFor(() => {
+      expect(screen.queryByRole("heading", { level: 3, name: "Cyber Arena" })).toBeNull();
+      expect(screen.getAllByText("Disc Legend").length).toBeGreaterThan(0);
+    });
+    fireEvent.click(document.querySelector('[data-console-store-filter="all"]') as HTMLButtonElement);
+    await waitFor(() => {
+      expect(screen.getAllByText("Cyber Arena").length).toBeGreaterThan(0);
+    });
+
+    // Pressing Y / search opens Console On-Screen Keyboard and typing filters live
+    act(() => {
+      gamepadEngine.handleNativeAction({ action: "search", source: "xinput" });
+    });
+    const kbDialog = await screen.findByRole("dialog", { name: "Console Search Keyboard" });
+    fireEvent.click(within(kbDialog).getByRole("button", { name: "C" }));
+    fireEvent.click(within(kbDialog).getByRole("button", { name: "Y" }));
+    await waitFor(() => {
+      expect(within(kbDialog).getByTestId("console-keyboard-value")).toHaveTextContent("cy");
+    });
+    fireEvent.click(within(kbDialog).getByRole("button", { name: "Done" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Console Search Keyboard" })).not.toBeInTheDocument();
+    });
+    expect(screen.queryByRole("heading", { level: 3, name: "Disc Legend" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    await waitFor(() => {
+      expect(screen.getAllByText("Disc Legend").length).toBeGreaterThan(0);
     });
 
     // Play installed game directly with A/confirm

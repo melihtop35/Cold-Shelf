@@ -35,6 +35,7 @@ const BASE_SETTINGS: AppSettings = {
   includeXboxGamePass: false,
   runInBackground: true,
   libraryViewMode: "grid",
+  consoleViewMode: "slider",
   uiMode: "desktop",
   consoleFullscreen: false,
   hapticFeedbackEnabled: true,

@@ -1271,7 +1271,7 @@
     "railSignature": "ColdShelf Vault OS",
     "searchPlaceholder": "Filter games or #year: #tag:...",
     "emptyGamesTitle": "No Games Match Current Filter",
-    "emptyGamesBody": "Switch filters with LT/RT or connect a ColdShelf drive under Plug & Play.",
+    "emptyGamesBody": "Switch filters with LT/RT, choose a store with D-Pad, or connect a ColdShelf drive under Plug & Play.",
     "nav": {
       "ariaLabel": "Console Navigation",
       "games": "Games",
@@ -1283,6 +1283,46 @@
       "installed": "Playable",
       "shelf": "Archived",
       "cloud": "Cloud"
+    },
+    "storeFilterLabel": "Store Filter",
+    "storeFilterAll": "All Stores",
+    "sort": {
+      "label": "Sort Order",
+      "title": "A–Z",
+      "size": "Size"
+    },
+    "badgePlay": "Play",
+    "badgeInstall": "Install",
+    "badgeOpen": "Open",
+    "viewModes": {
+      "label": "Console Layout",
+      "slider": "Slider",
+      "grid": "Grid"
+    },
+    "slideshow": {
+      "galleryBadge": "Media Reel",
+      "loading": "Loading media reel...",
+      "kinds": {
+        "hero": "Key Art",
+        "screenshot": "Screenshot",
+        "background": "Backdrop",
+        "cover": "Cover Art"
+      }
+    },
+    "keyboard": {
+      "title": "Console Search Keyboard",
+      "placeholder": "Type a title, #year:2024, #tag:rpg...",
+      "matches": "{{count}} matching",
+      "space": "Space",
+      "backspace": "Delete",
+      "clear": "Clear",
+      "done": "Done",
+      "hints": {
+        "type": "Type",
+        "backspace": "Delete",
+        "space": "Space",
+        "close": "Done"
+      }
     },
     "status": {
       "readyToPlay": "Installed · Ready to Play",
@@ -1331,6 +1371,11 @@
     },
     "hints": {
       "navigate": "Move",
+      "navigateGames": "Browse Games",
+      "filterStore": "Store Filter",
+      "toggleSort": "Sort",
+      "nextSlide": "Next Slide",
+      "randomGame": "Random Game",
       "select": "Select",
       "confirm": "Confirm",
       "close": "Back",

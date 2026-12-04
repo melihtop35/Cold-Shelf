@@ -1,7 +1,9 @@
 import type {
   GamepadActionPayload,
+  GamepadScrollPayload,
   GamepadStatePayload,
 } from "../types/ipc";
+import { setRightStickScrollAxis } from "./gamepadSpatialNav";
 
 export type ControllerFamily = "playstation" | "xbox" | "generic";
 
@@ -16,6 +18,10 @@ export type GamepadAction =
   | "right"
   | "up"
   | "down"
+  | "dpad_left"
+  | "dpad_right"
+  | "dpad_up"
+  | "dpad_down"
   | "confirm"
   | "cancel"
   | "secondary"
@@ -52,8 +58,11 @@ interface PadSnapshot {
   down: boolean;
   left: boolean;
   right: boolean;
-  scroll_up: boolean;
-  scroll_down: boolean;
+  dpad_up: boolean;
+  dpad_down: boolean;
+  dpad_left: boolean;
+  dpad_right: boolean;
+  rightAxisY: number;
 }
 
 const EMPTY_SNAPSHOT: PadSnapshot = {
@@ -71,8 +80,11 @@ const EMPTY_SNAPSHOT: PadSnapshot = {
   down: false,
   left: false,
   right: false,
-  scroll_up: false,
-  scroll_down: false,
+  dpad_up: false,
+  dpad_down: false,
+  dpad_left: false,
+  dpad_right: false,
+  rightAxisY: 0,
 };
 
 const VALID_ACTIONS = new Set<GamepadAction>([
@@ -80,6 +92,10 @@ const VALID_ACTIONS = new Set<GamepadAction>([
   "right",
   "up",
   "down",
+  "dpad_left",
+  "dpad_right",
+  "dpad_up",
+  "dpad_down",
   "confirm",
   "cancel",
   "secondary",
@@ -94,11 +110,18 @@ const VALID_ACTIONS = new Set<GamepadAction>([
   "scroll_down",
 ]);
 
+const DPAD_FALLBACK: Partial<Record<GamepadAction, GamepadAction>> = {
+  dpad_left: "left",
+  dpad_right: "right",
+  dpad_up: "up",
+  dpad_down: "down",
+};
+
 const INITIAL_REPEAT_DELAY_MS = 280;
 const REPEAT_INTERVAL_MS = 95;
 const FAST_REPEAT_AFTER_MS = 850;
 const FAST_REPEAT_INTERVAL_MS = 70;
-const SCROLL_INTERVAL_MS = 20;
+const DPAD_REPEAT_INTERVAL_MS = 110;
 const CROSS_SOURCE_DEDUP_MS = 80;
 const XINPUT_LIKE_ID_RE = /\b(xinput|xbox|x-box|standard gamepad)\b/i;
 const PLAYSTATION_ID_RE = /(dualsense|dualshock|sony|playstation|054c|wireless controller)/i;
@@ -158,10 +181,18 @@ function readWebGamepads(): Gamepad[] {
   );
 }
 
+function normalizeAnalogAxis(raw: number, deadzone: number): number {
+  if (!Number.isFinite(raw)) return 0;
+  const abs = Math.abs(raw);
+  if (abs <= deadzone) return 0;
+  const mag = Math.min(1, (abs - deadzone) / (1 - deadzone));
+  return raw < 0 ? -mag : mag;
+}
+
 function decodeWebGamepad(pad: Gamepad): PadSnapshot {
   const axisX = pad.axes[0] ?? 0;
   const axisY = pad.axes[1] ?? 0;
-  const rightAxisY = pad.axes[3] ?? 0;
+  const rawRightAxisY = pad.axes[3] ?? 0;
   const absX = Math.abs(axisX);
   const absY = Math.abs(axisY);
   const stickHoriz = absX > 0.45 && absX > absY * 1.15;
@@ -182,12 +213,15 @@ function decodeWebGamepad(pad: Gamepad): PadSnapshot {
     rt: Boolean(pad.buttons[7]?.pressed) || (pad.buttons[7]?.value ?? 0) > 0.55,
     view: Boolean(pad.buttons[8]?.pressed),
     menu: Boolean(pad.buttons[9]?.pressed),
-    left: Boolean(pad.buttons[14]?.pressed) || hat.left || (stickHoriz && axisX < -0.45),
-    right: Boolean(pad.buttons[15]?.pressed) || hat.right || (stickHoriz && axisX > 0.45),
-    up: Boolean(pad.buttons[12]?.pressed) || hat.up || (stickVert && axisY < -0.45),
-    down: Boolean(pad.buttons[13]?.pressed) || hat.down || (stickVert && axisY > 0.45),
-    scroll_up: rightAxisY < -0.28,
-    scroll_down: rightAxisY > 0.28,
+    left: stickHoriz && axisX < -0.45,
+    right: stickHoriz && axisX > 0.45,
+    up: stickVert && axisY < -0.45,
+    down: stickVert && axisY > 0.45,
+    dpad_left: Boolean(pad.buttons[14]?.pressed) || hat.left,
+    dpad_right: Boolean(pad.buttons[15]?.pressed) || hat.right,
+    dpad_up: Boolean(pad.buttons[12]?.pressed) || hat.up,
+    dpad_down: Boolean(pad.buttons[13]?.pressed) || hat.down,
+    rightAxisY: normalizeAnalogAxis(rawRightAxisY, 0.16),
   };
 }
 
@@ -212,7 +246,14 @@ class GamepadEngine {
     null,
   ];
   private dirLastRepeatMs: [number, number, number, number] = [0, 0, 0, 0];
-  private lastScrollMs = 0;
+  private dpadHeldSinceMs: [number | null, number | null, number | null, number | null] = [
+    null,
+    null,
+    null,
+    null,
+  ];
+  private dpadLastRepeatMs: [number, number, number, number] = [0, 0, 0, 0];
+  private lastNativeScrollAxis = 0;
   private lastDispatchedByAction = new Map<GamepadAction, { source: "native" | "web"; at: number }>();
 
   getState(): GamepadState {
@@ -252,6 +293,21 @@ class GamepadEngine {
       this.emitState();
     }
     this.dispatchAction(payload.action as GamepadAction, "native");
+  }
+
+  handleNativeScroll(payload: GamepadScrollPayload | null | undefined): void {
+    const raw = payload?.axisY ?? 0;
+    const axis = Number.isFinite(raw) ? Math.max(-1, Math.min(1, raw)) : 0;
+    this.lastNativeScrollAxis = axis;
+    if (Math.abs(axis) > 0.01) {
+      if (this.nativeCount === 0) {
+        this.nativeCount = 1;
+        this.controllerFamily = detectControllerFamily(readWebGamepads(), 1);
+        this.emitState();
+      }
+      this.notifyActivity();
+    }
+    setRightStickScrollAxis(axis);
   }
 
   subscribeAction(handler: GamepadActionHandler, priority = 0): () => void {
@@ -310,7 +366,17 @@ class GamepadEngine {
     for (const sub of snapshot) {
       const handled = sub.handler(action);
       if (handled === true) {
-        break;
+        return;
+      }
+    }
+
+    const fallback = DPAD_FALLBACK[action];
+    if (fallback) {
+      for (const sub of snapshot) {
+        const handled = sub.handler(fallback);
+        if (handled === true) {
+          return;
+        }
       }
     }
   }
@@ -336,7 +402,44 @@ class GamepadEngine {
     this.prevWebSnapshot = { ...EMPTY_SNAPSHOT };
     this.dirHeldSinceMs = [null, null, null, null];
     this.dirLastRepeatMs = [0, 0, 0, 0];
-    this.lastScrollMs = 0;
+    this.dpadHeldSinceMs = [null, null, null, null];
+    this.dpadLastRepeatMs = [0, 0, 0, 0];
+    if (Math.abs(this.lastNativeScrollAxis) <= 0.01) {
+      setRightStickScrollAxis(0);
+    }
+  }
+
+  private stepDirectionRepeats(
+    heldSinceArr: [number | null, number | null, number | null, number | null],
+    lastRepeatArr: [number, number, number, number],
+    entries: Array<[boolean, GamepadAction]>,
+    ts: number,
+    baseInterval: number,
+    fastAfterMs: number | null,
+    fastInterval: number,
+  ) {
+    for (let i = 0; i < entries.length; i += 1) {
+      const [pressed, dirName] = entries[i];
+      if (pressed) {
+        const heldSince = heldSinceArr[i];
+        if (heldSince === null) {
+          heldSinceArr[i] = ts;
+          lastRepeatArr[i] = ts;
+          this.dispatchAction(dirName, "web");
+        } else {
+          const heldFor = ts - heldSince;
+          const interval =
+            fastAfterMs !== null && heldFor >= fastAfterMs ? fastInterval : baseInterval;
+          if (heldFor >= INITIAL_REPEAT_DELAY_MS && ts - lastRepeatArr[i] >= interval) {
+            lastRepeatArr[i] = ts;
+            this.dispatchAction(dirName, "web");
+          }
+        }
+      } else {
+        heldSinceArr[i] = null;
+        lastRepeatArr[i] = 0;
+      }
+    }
   }
 
   private pollWebFrame = (ts: number) => {
@@ -383,8 +486,13 @@ class GamepadEngine {
         merged.down ||= dec.down;
         merged.left ||= dec.left;
         merged.right ||= dec.right;
-        merged.scroll_up ||= dec.scroll_up;
-        merged.scroll_down ||= dec.scroll_down;
+        merged.dpad_up ||= dec.dpad_up;
+        merged.dpad_down ||= dec.dpad_down;
+        merged.dpad_left ||= dec.dpad_left;
+        merged.dpad_right ||= dec.dpad_right;
+        if (Math.abs(dec.rightAxisY) > Math.abs(merged.rightAxisY)) {
+          merged.rightAxisY = dec.rightAxisY;
+        }
       }
 
       if (merged.lb && !this.prevWebSnapshot.lb) this.dispatchAction("lb", "web");
@@ -398,41 +506,41 @@ class GamepadEngine {
       if (merged.confirm && !this.prevWebSnapshot.confirm) this.dispatchAction("confirm", "web");
       if (merged.cancel && !this.prevWebSnapshot.cancel) this.dispatchAction("cancel", "web");
 
-      const dirs: Array<[boolean, "left" | "right" | "up" | "down"]> = [
-        [merged.left, "left"],
-        [merged.right, "right"],
-        [merged.up, "up"],
-        [merged.down, "down"],
-      ];
-      for (let i = 0; i < dirs.length; i += 1) {
-        const [pressed, dirName] = dirs[i];
-        if (pressed) {
-          const heldSince = this.dirHeldSinceMs[i];
-          if (heldSince === null) {
-            this.dirHeldSinceMs[i] = ts;
-            this.dirLastRepeatMs[i] = ts;
-            this.dispatchAction(dirName, "web");
-          } else {
-            const heldFor = ts - heldSince;
-            const interval =
-              heldFor >= FAST_REPEAT_AFTER_MS ? FAST_REPEAT_INTERVAL_MS : REPEAT_INTERVAL_MS;
-            if (
-              heldFor >= INITIAL_REPEAT_DELAY_MS &&
-              ts - this.dirLastRepeatMs[i] >= interval
-            ) {
-              this.dirLastRepeatMs[i] = ts;
-              this.dispatchAction(dirName, "web");
-            }
-          }
-        } else {
-          this.dirHeldSinceMs[i] = null;
-          this.dirLastRepeatMs[i] = 0;
-        }
-      }
+      this.stepDirectionRepeats(
+        this.dirHeldSinceMs,
+        this.dirLastRepeatMs,
+        [
+          [merged.left, "left"],
+          [merged.right, "right"],
+          [merged.up, "up"],
+          [merged.down, "down"],
+        ],
+        ts,
+        REPEAT_INTERVAL_MS,
+        FAST_REPEAT_AFTER_MS,
+        FAST_REPEAT_INTERVAL_MS,
+      );
 
-      if ((merged.scroll_up || merged.scroll_down) && ts - this.lastScrollMs >= SCROLL_INTERVAL_MS) {
-        this.lastScrollMs = ts;
-        this.dispatchAction(merged.scroll_up ? "scroll_up" : "scroll_down", "web");
+      this.stepDirectionRepeats(
+        this.dpadHeldSinceMs,
+        this.dpadLastRepeatMs,
+        [
+          [merged.dpad_left, "dpad_left"],
+          [merged.dpad_right, "dpad_right"],
+          [merged.dpad_up, "dpad_up"],
+          [merged.dpad_down, "dpad_down"],
+        ],
+        ts,
+        DPAD_REPEAT_INTERVAL_MS,
+        null,
+        DPAD_REPEAT_INTERVAL_MS,
+      );
+
+      if (Math.abs(this.lastNativeScrollAxis) <= 0.01) {
+        if (Math.abs(merged.rightAxisY) > 0.01) {
+          this.notifyActivity();
+        }
+        setRightStickScrollAxis(merged.rightAxisY);
       }
 
       this.prevWebSnapshot = merged;
@@ -521,6 +629,8 @@ class GamepadEngine {
     this.nativeCount = 0;
     this.webCount = 0;
     this.controllerFamily = "xbox";
+    this.lastNativeScrollAxis = 0;
+    setRightStickScrollAxis(0);
   }
 }
 

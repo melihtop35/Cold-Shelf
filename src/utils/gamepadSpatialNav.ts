@@ -24,7 +24,7 @@ export function getActiveGamepadScope(): HTMLElement {
 
 function isElementVisiblyFocusable(el: HTMLElement, checkLayoutRect: boolean): boolean {
   if (el.hidden) return false;
-  if (el.closest('[hidden], [aria-hidden="true"]')) return false;
+  if (el.closest('[hidden], [aria-hidden="true"], [data-gamepad-skip="true"]')) return false;
   if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
     const style = window.getComputedStyle(el);
     if (style.display === "none" || style.visibility === "hidden") {
@@ -52,7 +52,10 @@ export function getFocusableElements(scope?: HTMLElement): HTMLElement[] {
 }
 
 let lastFocusMoveAt = -Infinity;
-let scrollVelocity = 0;
+let stickAxisY = 0;
+let velPxPerSec = 0;
+let holdSeconds = 0;
+let subpixelCarry = 0;
 let scrollRafId = 0;
 let scrollLastTs = 0;
 let scrollTarget: HTMLElement | "window" | null = null;
@@ -67,7 +70,11 @@ export function stopSmoothScroll(): void {
     window.cancelAnimationFrame(scrollRafId);
   }
   scrollRafId = 0;
-  scrollVelocity = 0;
+  scrollTarget = null;
+  stickAxisY = 0;
+  velPxPerSec = 0;
+  holdSeconds = 0;
+  subpixelCarry = 0;
   scrollLastTs = 0;
 }
 
@@ -229,25 +236,88 @@ function applyInstantScrollStep(target: HTMLElement | "window", step: number): v
   }
 }
 
-function stepSmoothScroll(ts: number): void {
-  if (!scrollTarget || typeof window === "undefined") {
+function stepMobileScroll(ts: number): void {
+  if (typeof window === "undefined") {
     stopSmoothScroll();
     return;
   }
-  const dt = scrollLastTs > 0 ? Math.min(32, Math.max(4, ts - scrollLastTs)) / 16.667 : 1;
-  scrollLastTs = ts;
-  applyInstantScrollStep(scrollTarget, scrollVelocity * dt);
-  scrollVelocity *= Math.pow(0.84, dt);
+  const activeTarget = scrollTarget ?? resolveScrollTarget();
+  scrollTarget = activeTarget;
 
-  if (Math.abs(scrollVelocity) < 0.35 || typeof window.requestAnimationFrame !== "function") {
-    stopSmoothScroll();
+  const dtSec =
+    scrollLastTs > 0 ? Math.min(0.05, Math.max(0.004, (ts - scrollLastTs) / 1000)) : 1 / 60;
+  scrollLastTs = ts;
+
+  if (Math.abs(stickAxisY) > 0.01) {
+    if (velPxPerSec !== 0 && Math.sign(velPxPerSec) !== Math.sign(stickAxisY)) {
+      holdSeconds = 0;
+      velPxPerSec *= 0.25;
+    }
+    holdSeconds = Math.min(2.0, holdSeconds + dtSec);
+    const mag = Math.abs(stickAxisY);
+    const curved = 0.25 * mag + 0.75 * mag * mag;
+    const accel = 1 + Math.min(2.4, holdSeconds * 1.85);
+    const targetVel = Math.sign(stickAxisY) * curved * 950 * accel;
+    velPxPerSec += (targetVel - velPxPerSec) * (1 - Math.exp(-12 * dtSec));
+  } else {
+    holdSeconds = 0;
+    velPxPerSec *= Math.exp(-5.5 * dtSec);
+  }
+
+  const rawMove = velPxPerSec * dtSec + subpixelCarry;
+  const wholePx = Math.trunc(rawMove);
+  subpixelCarry = rawMove - wholePx;
+  if (wholePx !== 0) {
+    applyInstantScrollStep(activeTarget, wholePx);
+  }
+
+  if (Math.abs(stickAxisY) <= 0.01 && Math.abs(velPxPerSec) < 12) {
+    scrollRafId = 0;
+    scrollTarget = null;
+    velPxPerSec = 0;
+    holdSeconds = 0;
+    subpixelCarry = 0;
+    scrollLastTs = 0;
     return;
   }
-  scrollRafId = window.requestAnimationFrame(stepSmoothScroll);
+
+  if (typeof window.requestAnimationFrame === "function") {
+    scrollRafId = window.requestAnimationFrame(stepMobileScroll);
+  } else {
+    scrollRafId = 0;
+  }
 }
 
 /**
- * Feeds silky 60/120fps momentum scrolling from continuous right-stick impulses.
+ * Drives continuous, mobile-inertia VSync scrolling from the right analog stick (`-1..1`).
+ */
+export function setRightStickScrollAxis(axisY: number): void {
+  if (typeof document === "undefined") return;
+  const clamped = Number.isFinite(axisY) ? Math.max(-1, Math.min(1, axisY)) : 0;
+  const normalized = Math.abs(clamped) < 0.01 ? 0 : clamped;
+  stickAxisY = normalized;
+
+  if (normalized === 0 && Math.abs(velPxPerSec) < 12) {
+    return;
+  }
+
+  if (typeof window === "undefined" || typeof window.requestAnimationFrame !== "function") {
+    scrollTarget = resolveScrollTarget();
+    if (normalized !== 0) {
+      applyInstantScrollStep(scrollTarget, Math.round(normalized * 36));
+    }
+    return;
+  }
+
+  if (!scrollRafId) {
+    scrollTarget = resolveScrollTarget();
+    scrollLastTs = typeof performance !== "undefined" ? performance.now() : Date.now();
+    scrollRafId = window.requestAnimationFrame(stepMobileScroll);
+  }
+}
+
+/**
+ * Legacy impulse helper retained for tests/scroll fallbacks; feeds momentum velocity cleanly.
  */
 export function scrollActiveScope(deltaY: number): void {
   if (typeof document === "undefined" || !Number.isFinite(deltaY) || deltaY === 0) return;
@@ -258,24 +328,12 @@ export function scrollActiveScope(deltaY: number): void {
     return;
   }
 
-  if (
-    scrollTarget !== nextTarget ||
-    (scrollVelocity !== 0 && Math.sign(scrollVelocity) !== Math.sign(deltaY))
-  ) {
-    scrollVelocity = 0;
-  }
   scrollTarget = nextTarget;
-
-  const targetVel = Math.max(-28, Math.min(28, deltaY * 0.42));
-  const wasIdle = Math.abs(scrollVelocity) < 0.5;
-  scrollVelocity = wasIdle ? targetVel : scrollVelocity * 0.45 + targetVel * 0.55;
-
-  if (wasIdle) {
-    applyInstantScrollStep(nextTarget, scrollVelocity * 0.5);
-  }
+  const kick = Math.sign(deltaY) * Math.min(900, Math.abs(deltaY) * 6);
+  velPxPerSec = Math.max(-2200, Math.min(2200, velPxPerSec + kick));
 
   if (!scrollRafId) {
     scrollLastTs = typeof performance !== "undefined" ? performance.now() : Date.now();
-    scrollRafId = window.requestAnimationFrame(stepSmoothScroll);
+    scrollRafId = window.requestAnimationFrame(stepMobileScroll);
   }
 }

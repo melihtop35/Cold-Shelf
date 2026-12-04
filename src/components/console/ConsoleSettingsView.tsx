@@ -15,9 +15,9 @@ import { useGamepad } from "../../hooks/useGamepad";
 import type {
   AppInfo,
   AppSettings,
+  ConsoleViewMode,
   ControllerGlyphStyle,
   HapticIntensity,
-  LibraryViewMode,
 } from "../../types/ipc";
 import { activateFocusedElement, moveSpatialFocus, scrollActiveScope } from "../../utils/gamepadSpatialNav";
 import { configureHaptics, testHapticFeedback, triggerFeedback } from "../../utils/haptics";
@@ -32,7 +32,7 @@ interface ConsoleSettingsViewProps {
   onRefreshLibrary: () => void;
 }
 
-const VIEW_MODES: LibraryViewMode[] = ["grid", "card", "list"];
+const CONSOLE_VIEW_MODES: ConsoleViewMode[] = ["slider", "grid"];
 const HAPTIC_LEVELS: HapticIntensity[] = ["subtle", "balanced", "strong"];
 const GLYPH_STYLES: ControllerGlyphStyle[] = ["auto", "playstation", "xbox"];
 const VOLUME_STEPS = [0, 0.25, 0.5, 0.75, 1];
@@ -51,11 +51,11 @@ export function ConsoleSettingsView({
   useGamepad(
     (action) => {
       if (action === "scroll_up") {
-        scrollActiveScope(-38);
+        scrollActiveScope(-110);
         return true;
       }
       if (action === "scroll_down") {
-        scrollActiveScope(38);
+        scrollActiveScope(110);
         return true;
       }
       if (action === "up" || action === "down" || action === "left" || action === "right") {
@@ -71,7 +71,7 @@ export function ConsoleSettingsView({
     { priority: 55, enabled: gamepadEnabled },
   );
 
-  const viewMode = settings.libraryViewMode ?? "grid";
+  const consoleViewMode: ConsoleViewMode = settings.consoleViewMode ?? "slider";
   const hapticEnabled = settings.hapticFeedbackEnabled ?? true;
   const hapticIntensity = settings.hapticIntensity ?? "balanced";
   const soundEnabled = settings.uiSoundEffects ?? true;
@@ -111,25 +111,25 @@ export function ConsoleSettingsView({
           <div className="flex items-center gap-3">
             <LayoutGrid className="h-4 w-4 text-amber-400" aria-hidden="true" />
             <span className="text-sm font-semibold text-white">
-              {t("views.library.viewModes.label")}
+              {t("console.viewModes.label")}
             </span>
           </div>
           <div className="flex gap-1.5">
-            {VIEW_MODES.map((mode) => (
+            {CONSOLE_VIEW_MODES.map((mode) => (
               <button
                 key={mode}
                 type="button"
                 onClick={() => {
-                  onUpdateSettings({ libraryViewMode: mode });
+                  onUpdateSettings({ consoleViewMode: mode });
                   triggerFeedback("view_switch");
                 }}
                 className={`rounded-sm px-3 py-1.5 text-xs font-bold uppercase ${
-                  viewMode === mode
+                  consoleViewMode === mode
                     ? "bg-amber-500 text-zinc-950"
                     : "border border-white/10 bg-[#151822] text-zinc-300 hover:text-white"
                 }`}
               >
-                {t(`views.library.viewModes.${mode}`)}
+                {t(`console.viewModes.${mode}`)}
               </button>
             ))}
           </div>

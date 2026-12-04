@@ -1271,7 +1271,7 @@
     "railSignature": "ColdShelf Kasa İşletimi",
     "searchPlaceholder": "Oyun ara veya #year: #tag:...",
     "emptyGamesTitle": "Bu Filtrede Oyun Bulunamadı",
-    "emptyGamesBody": "LT/RT ile filtre değiştirin veya Tak & Kur sekmesinden ColdShelf diski taratın.",
+    "emptyGamesBody": "LT/RT ile durum filtresini, D-Pad ile mağazayı değiştirin veya Tak & Kur sekmesinden disk taratın.",
     "nav": {
       "ariaLabel": "Konsol Gezinme Menüsü",
       "games": "Oyunlar",
@@ -1283,6 +1283,46 @@
       "installed": "Oynanabilir",
       "shelf": "Arşivde",
       "cloud": "Bulut"
+    },
+    "storeFilterLabel": "Mağaza Filtresi",
+    "storeFilterAll": "Tüm Mağazalar",
+    "sort": {
+      "label": "Sıralama",
+      "title": "A–Z",
+      "size": "Boyut"
+    },
+    "badgePlay": "Oyna",
+    "badgeInstall": "Kur",
+    "badgeOpen": "Aç",
+    "viewModes": {
+      "label": "Konsol Görünümü",
+      "slider": "Slider",
+      "grid": "Izgara"
+    },
+    "slideshow": {
+      "galleryBadge": "Oyun Vitrini",
+      "loading": "Görseller yükleniyor...",
+      "kinds": {
+        "hero": "Vitrin Görseli",
+        "screenshot": "Ekran Görüntüsü",
+        "background": "Arka Plan",
+        "cover": "Kapak Görseli"
+      }
+    },
+    "keyboard": {
+      "title": "Konsol Arama Klavyesi",
+      "placeholder": "Oyun adı, #year:2024, #tag:rpg yazın...",
+      "matches": "{{count}} sonuç",
+      "space": "Boşluk",
+      "backspace": "Sil",
+      "clear": "Temizle",
+      "done": "Tamam",
+      "hints": {
+        "type": "Yaz",
+        "backspace": "Sil",
+        "space": "Boşluk",
+        "close": "Tamam"
+      }
     },
     "status": {
       "readyToPlay": "Kurulu · Oynamaya Hazır",
@@ -1331,6 +1371,11 @@
     },
     "hints": {
       "navigate": "Gezin",
+      "navigateGames": "Oyunlar",
+      "filterStore": "Mağaza",
+      "toggleSort": "Sırala",
+      "nextSlide": "Sonraki Görsel",
+      "randomGame": "Rastgele Oyun",
       "select": "Seç",
       "confirm": "Onayla",
       "close": "Geri",

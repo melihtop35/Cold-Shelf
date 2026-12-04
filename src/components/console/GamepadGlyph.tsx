@@ -13,10 +13,14 @@ export type GlyphButton =
   | "rt"
   | "lb_rb"
   | "lt_rt"
+  | "lstick"
   | "rstick"
   | "menu"
   | "view"
-  | "dpad";
+  | "dpad"
+  | "dpad_lr"
+  | "dpad_up"
+  | "dpad_down";
 
 interface GamepadGlyphProps {
   button: GlyphButton;
@@ -44,7 +48,10 @@ export const GamepadGlyph = memo(function GamepadGlyph({
 }: GamepadGlyphProps) {
   const family = resolveGlyphFamily(glyphStyle, detectedFamily);
 
-  if (button === "dpad") {
+  if (button === "dpad" || button === "dpad_lr" || button === "dpad_up" || button === "dpad_down") {
+    const upFill = button === "dpad_up" ? "#F59E0B" : "#161922";
+    const downFill = button === "dpad_down" ? "#F59E0B" : "#161922";
+    const lrFill = button === "dpad_lr" ? "#F59E0B" : "#161922";
     return (
       <svg
         width={size}
@@ -61,13 +68,26 @@ export const GamepadGlyph = memo(function GamepadGlyph({
           strokeWidth="1.5"
           strokeLinejoin="round"
         />
+        {button === "dpad_up" && (
+          <path d="M10.2 4.3H13.8V9.2H10.2V4.3Z" fill={upFill} />
+        )}
+        {button === "dpad_down" && (
+          <path d="M10.2 14.8H13.8V19.7H10.2V14.8Z" fill={downFill} />
+        )}
+        {button === "dpad_lr" && (
+          <>
+            <path d="M4.3 10.2H9.2V13.8H4.3V10.2Z" fill={lrFill} />
+            <path d="M14.8 10.2H19.7V13.8H14.8V10.2Z" fill={lrFill} />
+          </>
+        )}
         <circle cx="12" cy="12" r="1.5" fill="#F59E0B" />
       </svg>
     );
   }
 
-  if (button === "rstick") {
-    const label = family === "playstation" ? "R3" : "RS";
+  if (button === "lstick" || button === "rstick") {
+    const isLeft = button === "lstick";
+    const label = family === "playstation" ? (isLeft ? "L3" : "R3") : isLeft ? "LS" : "RS";
     return (
       <svg
         width={size}

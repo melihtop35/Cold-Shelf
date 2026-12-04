@@ -103,11 +103,11 @@ export function ConsoleGameSheet({
         return true;
       }
       if (action === "scroll_up") {
-        scrollActiveScope(-38);
+        scrollActiveScope(-110);
         return true;
       }
       if (action === "scroll_down") {
-        scrollActiveScope(38);
+        scrollActiveScope(110);
         return true;
       }
       return true;

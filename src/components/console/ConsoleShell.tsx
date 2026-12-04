@@ -7,8 +7,8 @@ import type { BackgroundRestoreJob } from "../../types/backgroundJobs";
 import type {
   AppInfo,
   AppSettings,
+  ConsoleViewMode,
   GroupedGameEntry,
-  LibraryViewMode,
   StorageDeviceDto,
   StoreKind,
   UnifiedGameEntry,
@@ -140,11 +140,11 @@ export function ConsoleShell({
         return true;
       }
       if (action === "scroll_up") {
-        scrollActiveScope(-38);
+        scrollActiveScope(-110);
         return true;
       }
       if (action === "scroll_down") {
-        scrollActiveScope(38);
+        scrollActiveScope(110);
         return true;
       }
       return true;
@@ -197,12 +197,21 @@ export function ConsoleShell({
     }
     if (section === "games") {
       return [
-        { button: "dpad", label: t("console.hints.navigate") },
+        { button: "lstick", label: t("console.hints.navigateGames") },
         { button: "confirm", label: t("console.hints.playOrInstall") },
         { button: "secondary", label: t("console.hints.details") },
-        { button: "search", label: t("console.hints.search") },
+        { button: "dpad_lr", label: t("console.hints.filterStore") },
+        { button: "dpad_up", label: t("console.hints.toggleSort") },
+        {
+          button: "dpad_down",
+          label:
+            (settings.consoleViewMode ?? "slider") === "slider"
+              ? t("console.hints.nextSlide")
+              : t("console.hints.randomGame"),
+        },
         { button: "lt_rt", label: t("console.hints.filterStatus") },
         { button: "view", label: t("console.hints.switchView") },
+        { button: "search", label: t("console.hints.search") },
         { button: "rstick", label: t("console.hints.scroll") },
         { button: "menu", label: t("console.hints.quickCenter") },
       ];
@@ -224,9 +233,9 @@ export function ConsoleShell({
       { button: "rstick", label: t("console.hints.scroll") },
       { button: "menu", label: t("console.hints.quickCenter") },
     ];
-  }, [quickDrawerOpen, restoreDrawerOpen, section, t]);
+  }, [quickDrawerOpen, restoreDrawerOpen, section, settings.consoleViewMode, t]);
 
-  const viewMode: LibraryViewMode = settings.libraryViewMode ?? "grid";
+  const consoleViewMode: ConsoleViewMode = settings.consoleViewMode ?? "slider";
   const glyphStyle = settings.controllerGlyphStyle ?? "auto";
   const childGamepadEnabled =
     !externalOverlayBlocked && !restoreDrawerOpen && !quickDrawerOpen;
@@ -262,8 +271,8 @@ export function ConsoleShell({
             groupedGames={groupedGames}
             filters={filters}
             setFilters={setFilters}
-            viewMode={viewMode}
-            onChangeViewMode={(mode) => onUpdateSettings({ libraryViewMode: mode })}
+            viewMode={consoleViewMode}
+            onChangeViewMode={(mode) => onUpdateSettings({ consoleViewMode: mode })}
             dynamicAmbientLighting={settings.dynamicAmbientLighting}
             loading={loadingGames}
             gamepadEnabled={childGamepadEnabled}

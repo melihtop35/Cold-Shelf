@@ -115,6 +115,7 @@ export const IPC_EVENTS = {
   CONFIRM_QUIT_ACTIVE_JOB: "coldshelf://confirm-quit-active-job",
   GAMEPAD_STATE: "coldshelf://gamepad-state",
   GAMEPAD_ACTION: "coldshelf://gamepad-action",
+  GAMEPAD_SCROLL: "coldshelf://gamepad-scroll",
 } as const;
 
 export function isTauriRuntime(): boolean {

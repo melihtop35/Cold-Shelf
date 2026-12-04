@@ -142,6 +142,7 @@ describe("Unified Library 3 Listing Modes (grid / card / list)", () => {
       includeXboxGamePass: false,
       runInBackground: true,
       libraryViewMode: "grid",
+      consoleViewMode: "slider",
       uiMode: "desktop",
       consoleFullscreen: false,
       hapticFeedbackEnabled: true,
