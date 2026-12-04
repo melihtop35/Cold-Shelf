@@ -22,12 +22,14 @@ import {
   cancelActiveJobsAndQuit,
   cancelJob,
   clearMetadataCache,
+  consumeLaunchRestoreIntent,
   DEFAULT_STORE_PRIORITY_ORDER,
   fetchGameArtwork,
   getAppInfo,
   getCachedGroupedLibrary,
   getCatalogStats,
   getGroupedLibrary,
+  getNativeGamepadState,
   getSettings,
   IPC_EVENTS,
   isGameArchivable,
@@ -45,6 +47,8 @@ import {
   type ClearMetadataCacheResult,
   type ConfirmQuitActiveJobPayload,
   type GameEntry,
+  type GamepadActionPayload,
+  type GamepadStatePayload,
   type GameRichMetadata,
   type GroupedGameEntry,
   type JobErrorPayload,
@@ -83,6 +87,13 @@ import {
 import {
   createArchivePlannerCache,
 } from "./utils/archivePlannerCache";
+import { gamepadEngine } from "./utils/gamepadEngine";
+import {
+  activateFocusedElement,
+  focusFirstInScope,
+  moveSpatialFocus,
+  scrollActiveScope,
+} from "./utils/gamepadSpatialNav";
 import {
   mergeGroupedLibraryDiff,
   patchGroupedMetadataDiff,
@@ -149,6 +160,7 @@ export function App() {
 
   const [selectedGameForArchive, setSelectedGameForArchive] = useState<GameEntry | null>(null);
   const [selectedSourceForRestore, setSelectedSourceForRestore] = useState("");
+  const [selectedTargetForRestore, setSelectedTargetForRestore] = useState("");
   const [selectedPrintGame, setSelectedPrintGame] = useState<UnifiedGameEntry | null>(null);
   const [selectedPrintDesignId, setSelectedPrintDesignId] = useState<string | null>(null);
   const [printStudioOrigin, setPrintStudioOrigin] = useState<"shelf" | "other">("other");
@@ -386,36 +398,124 @@ export function App() {
     };
   }, []);
 
-  const gamepad = useGamepad((action) => {
-    if (ritualDevice || quitConfirmJobs !== null) return;
-    if (action === "cancel") {
+  const gamepad = useGamepad(
+    (action) => {
+      if (ritualDevice) return false;
+
+      if (quitConfirmJobs !== null) {
+        if (action === "cancel" && !cancellingForQuit) {
+          setQuitConfirmJobs(null);
+          return true;
+        }
+        if (action === "up" || action === "down" || action === "left" || action === "right") {
+          moveSpatialFocus(action);
+          return true;
+        }
+        if (action === "confirm") {
+          activateFocusedElement();
+          return true;
+        }
+        return true;
+      }
+
+      if (action === "scroll_up") {
+        scrollActiveScope(-140);
+        return true;
+      }
+      if (action === "scroll_down") {
+        scrollActiveScope(140);
+        return true;
+      }
+
       if (drawerMode) {
-        setDrawerMode(null);
-        return;
+        if (action === "cancel") {
+          const activeEl =
+            typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+              ? document.activeElement
+              : null;
+          if (
+            activeEl &&
+            (activeEl.tagName === "INPUT" ||
+              activeEl.tagName === "TEXTAREA" ||
+              activeEl.tagName === "SELECT")
+          ) {
+            activeEl.blur();
+            return true;
+          }
+          setDrawerMode(null);
+          return true;
+        }
+        if (action === "up" || action === "down" || action === "left" || action === "right") {
+          moveSpatialFocus(action);
+          return true;
+        }
+        if (action === "confirm") {
+          activateFocusedElement();
+          return true;
+        }
+        return true;
       }
-      if (activeSection === "library" && libraryOverlayOpen) {
-        setGamepadBackSeq((s) => s + 1);
-        return;
+
+      if (action === "cancel") {
+        if (activeSection === "library" && libraryOverlayOpen) {
+          setGamepadBackSeq((s) => s + 1);
+          return true;
+        }
+        return false;
       }
-    }
-    if (action === "confirm" && !drawerMode && activeSection === "library" && !libraryOverlayOpen) {
-      setGamepadTriggerSeq((s) => s + 1);
-      return;
-    }
-    if (!drawerMode && !libraryOverlayOpen) {
-      if (action === "lb") {
-        navigateToSection((cur) => {
-          const idx = NAV_ORDER.indexOf(cur);
-          return NAV_ORDER[(idx - 1 + NAV_ORDER.length) % NAV_ORDER.length];
-        });
-      } else if (action === "rb") {
-        navigateToSection((cur) => {
-          const idx = NAV_ORDER.indexOf(cur);
-          return NAV_ORDER[(idx + 1) % NAV_ORDER.length];
-        });
+      if (action === "confirm" && activeSection === "library" && !libraryOverlayOpen) {
+        setGamepadTriggerSeq((s) => s + 1);
+        return true;
       }
+      if (!libraryOverlayOpen) {
+        if (action === "lb") {
+          navigateToSection((cur) => {
+            const idx = NAV_ORDER.indexOf(cur);
+            return NAV_ORDER[(idx - 1 + NAV_ORDER.length) % NAV_ORDER.length];
+          });
+          return true;
+        }
+        if (action === "rb") {
+          navigateToSection((cur) => {
+            const idx = NAV_ORDER.indexOf(cur);
+            return NAV_ORDER[(idx + 1) % NAV_ORDER.length];
+          });
+          return true;
+        }
+        if (action === "search") {
+          const input = document.querySelector<HTMLInputElement>(
+            'main input[type="search"], main input[type="text"]',
+          );
+          if (input) {
+            input.focus({ preventScroll: true });
+            return true;
+          }
+          return false;
+        }
+        if (action === "up" || action === "down" || action === "left" || action === "right") {
+          moveSpatialFocus(action);
+          return true;
+        }
+        if (action === "confirm") {
+          return activateFocusedElement();
+        }
+      }
+      return false;
+    },
+    { priority: 0 },
+  );
+
+  useEffect(() => {
+    if (
+      (drawerMode || quitConfirmJobs !== null) &&
+      typeof document !== "undefined" &&
+      document.documentElement.dataset.inputMode === "gamepad"
+    ) {
+      window.requestAnimationFrame(() => {
+        focusFirstInScope();
+      });
     }
-  });
+  }, [drawerMode, quitConfirmJobs]);
 
   // Global desktop Q/E tab switching + Esc drawer dismissal
   useEffect(() => {
@@ -483,9 +583,21 @@ export function App() {
       }
       const refreshPromise = refreshLibrary(false);
       const devicesPromise = refreshDevices();
-      const [info, loadedSettings] = await Promise.all([getAppInfo(), getSettings()]);
+      const [info, loadedSettings, launchRestore] = await Promise.all([
+        getAppInfo(),
+        getSettings(),
+        consumeLaunchRestoreIntent(),
+      ]);
       setAppInfo(info);
       setSettings(loadedSettings);
+      void getNativeGamepadState()
+        .then((st) => gamepadEngine.setNativeState(st))
+        .catch(() => {});
+      if (launchRestore?.sourcePath) {
+        setSelectedSourceForRestore(launchRestore.sourcePath);
+        setSelectedTargetForRestore(launchRestore.destinationDir ?? "");
+        setDrawerMode("restore");
+      }
       await Promise.all([refreshPromise, devicesPromise]);
       if (!enrichedOnceRef.current) {
         enrichedOnceRef.current = true;
@@ -547,8 +659,8 @@ export function App() {
         if (!disposed) cb(payload);
       });
       if (disposed) {
-        un();
-      } else {
+        if (typeof un === "function") un();
+      } else if (typeof un === "function") {
         unlisteners.push(un);
       }
     };
@@ -691,6 +803,12 @@ export function App() {
         metaFlushTimerRef.current = window.setTimeout(flushPendingMetadata, 200);
       }
     });
+    void register<GamepadStatePayload>(IPC_EVENTS.GAMEPAD_STATE, (payload) => {
+      gamepadEngine.setNativeState(payload);
+    });
+    void register<GamepadActionPayload>(IPC_EVENTS.GAMEPAD_ACTION, (payload) => {
+      gamepadEngine.handleNativeAction(payload);
+    });
 
       return () => {
         mounted = false;
@@ -778,6 +896,7 @@ export function App() {
       setRestoreJob(null);
     }
     setSelectedSourceForRestore(path);
+    setSelectedTargetForRestore("");
     setDrawerMode("restore");
   }, []);
 
@@ -969,6 +1088,7 @@ export function App() {
               onSplitDuplicateCopy={handleSplitDuplicateCopy}
               gamepadTriggerSeq={gamepadTriggerSeq}
               gamepadBackSeq={gamepadBackSeq}
+              gamepadEnabled={!drawerMode && !ritualDevice && quitConfirmJobs === null}
               onDetailOpenChange={setLibraryOverlayOpen}
             />
           </ErrorBoundary>
@@ -993,6 +1113,7 @@ export function App() {
                 void refreshLibrary();
                 void refreshDevices();
               }}
+              gamepadEnabled={!drawerMode && !ritualDevice && quitConfirmJobs === null}
             />
           </ErrorBoundary>
         )}
@@ -1128,6 +1249,9 @@ export function App() {
                 ) : (
                   <RestoreWizard
                     initialSourcePath={selectedSourceForRestore}
+                    initialTargetDir={selectedTargetForRestore}
+                    isElevated={Boolean(appInfo?.isElevated)}
+                    platform={appInfo?.platform}
                     onRestoreCompleted={() => {
                       void getSettings().then(setSettings).catch(() => {});
                       void refreshLibrary(true);
@@ -1148,6 +1272,7 @@ export function App() {
           soundEnabled={settings.uiSoundEffects}
           onRestore={(mountPath) => {
             setSelectedSourceForRestore(mountPath);
+            setSelectedTargetForRestore("");
             setRitualDevice(null);
             setDrawerMode("restore");
           }}

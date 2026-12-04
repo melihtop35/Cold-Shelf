@@ -32,6 +32,8 @@ pub struct RestoreTargetCandidate {
     #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub free_bytes: u64,
     pub is_recommended: bool,
+    #[serde(default)]
+    pub requires_elevation: bool,
 }
 
 /// Complete store-aware target suggestion returned to RestoreWizard.
@@ -138,6 +140,35 @@ pub fn try_free_bytes_for_path(path: &Path) -> Option<u64> {
 /// Returns free bytes available on the filesystem hosting `path` (walking up to the nearest existing ancestor).
 pub fn free_bytes_for_path(path: &Path) -> u64 {
     try_free_bytes_for_path(path).unwrap_or(0)
+}
+
+/// Returns `true` if the current process can create and write files inside `path`
+/// (walking up to its nearest existing directory ancestor).
+pub fn is_path_writable(path: &Path) -> bool {
+    if path.as_os_str().is_empty() {
+        return false;
+    }
+    let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut probe = Some(abs.as_path());
+    let mut existing_dir: Option<&Path> = None;
+    while let Some(cur) = probe {
+        if cur.is_dir() {
+            existing_dir = Some(cur);
+            break;
+        }
+        if cur.exists() {
+            // Existing path is a file, not a directory.
+            return false;
+        }
+        probe = cur.parent();
+    }
+    let Some(dir) = existing_dir else {
+        return false;
+    };
+    tempfile::Builder::new()
+        .prefix(".coldshelf-write-probe-")
+        .tempfile_in(dir)
+        .is_ok()
 }
 
 fn normalize_path_key(p: &Path) -> String {
@@ -608,12 +639,13 @@ pub(crate) fn resolve_store_restore_targets_internal(
     let game_folder_name = sanitize_install_dir_name(original_install_dir, game_title);
     let raw = collect_store_candidates(store, scan_config, include_host_discovery);
 
-    let mut scored: Vec<(u8, bool, bool, u64, RestoreTargetCandidate)> = raw
+    let mut scored: Vec<(u8, bool, bool, bool, u64, RestoreTargetCandidate)> = raw
         .into_iter()
         .map(|(root, source, priority)| {
             let exists = root.is_dir();
             let free_bytes = free_bytes_for_path(&root);
             let fits = required_bytes.is_none_or(|req| free_bytes == 0 || free_bytes >= req);
+            let requires_elevation = !is_path_writable(&root);
             let suggested_game_dir = build_suggested_game_dir(store, &root, &game_folder_name);
             let cand = RestoreTargetCandidate {
                 library_root: root,
@@ -622,21 +654,23 @@ pub(crate) fn resolve_store_restore_targets_internal(
                 exists,
                 free_bytes,
                 is_recommended: false,
+                requires_elevation,
             };
-            (priority, exists, fits, free_bytes, cand)
+            (priority, exists, fits, !requires_elevation, free_bytes, cand)
         })
         .collect();
 
     scored.sort_by(|a, b| {
         b.1.cmp(&a.1)
             .then_with(|| b.2.cmp(&a.2))
-            .then_with(|| b.0.cmp(&a.0))
             .then_with(|| b.3.cmp(&a.3))
-            .then_with(|| a.4.library_root.cmp(&b.4.library_root))
+            .then_with(|| b.0.cmp(&a.0))
+            .then_with(|| b.4.cmp(&a.4))
+            .then_with(|| a.5.library_root.cmp(&b.5.library_root))
     });
 
     let mut candidates: Vec<RestoreTargetCandidate> =
-        scored.into_iter().map(|(_, _, _, _, c)| c).collect();
+        scored.into_iter().map(|(_, _, _, _, _, c)| c).collect();
 
     if let Some(first) = candidates.first_mut() {
         first.is_recommended = true;
@@ -880,5 +914,31 @@ mod tests {
             .candidates
             .iter()
             .any(|c| c.library_root == eglv2_dir || c.library_root == jsonl));
+    }
+
+    #[test]
+    fn is_path_writable_and_candidate_flag_work_for_writable_dirs() {
+        let dir = tempdir().unwrap();
+        let nested = dir.path().join("NonExistent").join("Child");
+        assert!(is_path_writable(dir.path()));
+        assert!(is_path_writable(&nested));
+        assert!(!is_path_writable(Path::new("")));
+
+        let lib_dir = dir.path().join("GOG Games");
+        fs::create_dir_all(&lib_dir).unwrap();
+        let cfg = ScanConfig {
+            gog_paths: vec![lib_dir.clone()],
+            ..Default::default()
+        };
+        let sugg = resolve_store_restore_targets_internal(
+            StoreKind::Gog,
+            "Sample",
+            "Sample",
+            None,
+            &cfg,
+            false,
+        );
+        assert!(!sugg.candidates.is_empty());
+        assert!(sugg.candidates.iter().all(|c| !c.requires_elevation));
     }
 }

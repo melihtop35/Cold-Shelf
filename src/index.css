@@ -29,6 +29,17 @@
     outline: 2px solid rgb(var(--ambient-primary));
     outline-offset: 2px;
   }
+
+  :root[data-input-mode="gamepad"] button:focus,
+  :root[data-input-mode="gamepad"] a:focus,
+  :root[data-input-mode="gamepad"] input:focus,
+  :root[data-input-mode="gamepad"] select:focus,
+  :root[data-input-mode="gamepad"] textarea:focus,
+  :root[data-input-mode="gamepad"] [tabindex]:focus {
+    outline: 2px solid #f59e0b;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.22);
+  }
 }
 
 .cold-ambient-shell {

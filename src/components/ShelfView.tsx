@@ -43,6 +43,12 @@ import {
 import { resolveCachedImageDataUrl, useCachedImageDataUrl } from "../utils/artworkCache";
 import { formatLocaleDate, localizeMediaLabel } from "../utils/i18nFormat";
 import { playConsoleSelectSound } from "../utils/soundFx";
+import {
+  activateFocusedElement,
+  focusFirstInScope,
+  moveSpatialFocus,
+  scrollActiveScope,
+} from "../utils/gamepadSpatialNav";
 import { BoxArt3DViewer } from "./print-studio/BoxArt3DViewer";
 import { buildAutoDesign, normalizeBoxArtDesign } from "./print-studio/templates";
 
@@ -61,6 +67,7 @@ interface ShelfViewProps {
   onPrintBoxArt: (game: UnifiedGameEntry, existingDesignId?: string | null) => void;
   onInspectMediaPath: (path: string) => void;
   onShelfChanged?: () => void;
+  gamepadEnabled?: boolean;
 }
 
 export type ShelfRackViewMode = "spines" | "showcase";
@@ -428,6 +435,7 @@ export function ShelfView({
   onPrintBoxArt,
   onInspectMediaPath,
   onShelfChanged,
+  gamepadEnabled = true,
 }: ShelfViewProps) {
   const { t, i18n } = useTranslation();
   const shelfGames = useMemo(
@@ -452,6 +460,7 @@ export function ShelfView({
 
   // Spotlight & pointer tilt refs
   const rackInteriorRef = useRef<HTMLDivElement | null>(null);
+  const inspectorRef = useRef<HTMLElement | null>(null);
   const itemRefs = useRef<Map<number, HTMLButtonElement | null>>(new Map());
   const [spotlightX, setSpotlightX] = useState<number | null>(null);
   const [caseTilt, setCaseTilt] = useState({ rx: 0, ry: 0, sx: 50, sy: 30 });
@@ -676,23 +685,78 @@ export function ShelfView({
 
   const resetInspectorTilt = () => setCaseTilt({ rx: 0, ry: 0, sx: 50, sy: 30 });
 
-  useGamepad((action) => {
-    if (shelfGames.length === 0) return;
-    if (action === "left") {
-      selectAndFocus(selectedIndex - 1);
-    } else if (action === "right") {
-      selectAndFocus(selectedIndex + 1);
-    } else if (action === "confirm") {
-      if (!inspectorOpen) {
+  useGamepad(
+    (action) => {
+      if (action === "scroll_up") {
+        scrollActiveScope(-140);
+        return true;
+      }
+      if (action === "scroll_down") {
+        scrollActiveScope(140);
+        return true;
+      }
+      if (deleteConfirmOpen) {
+        if (action === "cancel") {
+          setDeleteConfirmOpen(false);
+          return true;
+        }
+        if (action === "up" || action === "down" || action === "left" || action === "right") {
+          moveSpatialFocus(action);
+          return true;
+        }
+        if (action === "confirm") {
+          activateFocusedElement();
+          return true;
+        }
+        return false;
+      }
+      if (inspectorOpen) {
+        const scope = inspectorRef.current ?? undefined;
+        if (action === "cancel") {
+          setInspectorOpen(false);
+          return true;
+        }
+        if (action === "up" || action === "down" || action === "left" || action === "right") {
+          moveSpatialFocus(action, scope);
+          return true;
+        }
+        if (action === "confirm") {
+          const active =
+            typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+              ? document.activeElement
+              : null;
+          if (active && scope?.contains(active)) {
+            activateFocusedElement(scope);
+          } else {
+            setFlipped((f) => !f);
+          }
+          return true;
+        }
+        return false;
+      }
+      if (shelfGames.length === 0) return false;
+      if (action === "left") {
+        selectAndFocus(selectedIndex - 1);
+        return true;
+      }
+      if (action === "right") {
+        selectAndFocus(selectedIndex + 1);
+        return true;
+      }
+      if (action === "confirm") {
         setFlipped(false);
         setInspectorOpen(true);
-      } else {
-        setFlipped((f) => !f);
+        if (typeof document !== "undefined" && document.documentElement.dataset.inputMode === "gamepad") {
+          window.requestAnimationFrame(() => {
+            focusFirstInScope(inspectorRef.current ?? undefined);
+          });
+        }
+        return true;
       }
-    } else if (action === "cancel" && inspectorOpen) {
-      setInspectorOpen(false);
-    }
-  });
+      return false;
+    },
+    { priority: 50, enabled: gamepadEnabled },
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -860,6 +924,7 @@ export function ShelfView({
       {/* 3D CSS Case Inspector + Box Art Integration */}
       {inspectorOpen && selectedGame && activeArchive && selectedDesign && (
         <section
+          ref={inspectorRef}
           aria-label={selectedGame.title}
           className="shelf-inspector grid gap-6 rounded-md border border-[rgb(var(--ambient-primary)/0.4)] bg-[#111318] p-6 lg:grid-cols-[270px_1fr]"
         >

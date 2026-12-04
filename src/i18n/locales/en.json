@@ -61,7 +61,8 @@
     "searchGamepad": "Y: Search",
     "navGamepad": "D-Pad: Browse",
     "ariaLabel": "Console Controls HUD",
-    "byMeganss": "by meganss"
+    "byMeganss": "by meganss",
+    "adminBadge": "Admin"
   },
   "language": {
     "label": "Language",
@@ -607,6 +608,13 @@
       "extraFallback": "Extra",
       "pdfManualFallback": "PDF Manual",
       "redetectTargetButton": "Re-detect Library",
+      "browseTargetButton": "Browse",
+      "adminRequiredBadge": "Admin required",
+      "protectedFolderTitle": "Administrator permission required for this folder",
+      "protectedFolderBody": "Windows restricts standard apps from writing inside Program Files or other protected system folders. Restart ColdShelf as Administrator to restore here, or choose a folder outside Program Files.",
+      "restartAsAdminButton": "Restart as Administrator",
+      "restartingAsAdmin": "Requesting elevation...",
+      "chooseAnotherFolderButton": "Choose Another Folder",
       "detectedStoreBanner": "Detected {{store}} library -> {{folder}}",
       "candidateFreeSpace": "{{free}} free",
       "targetReasons": {

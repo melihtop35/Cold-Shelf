@@ -8,7 +8,7 @@ pub mod storage;
 pub mod vault;
 
 use crate::diagnostics::append_log;
-use crate::state::{AppSettings, AppState};
+use crate::state::{AppSettings, AppState, LaunchRestoreIntent};
 use coldshelf_core::{Platform, ProgressReporter, ScanConfig, CORE_VERSION, SPEC_VERSION};
 use serde::Serialize;
 use std::collections::VecDeque;
@@ -26,6 +26,7 @@ pub struct AppInfo {
     pub core_version: &'static str,
     pub spec_version: &'static str,
     pub platform: Platform,
+    pub is_elevated: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -346,6 +347,67 @@ pub(crate) fn scan_config_from_settings(settings: &AppSettings) -> ScanConfig {
     }
 }
 
+pub(crate) fn is_process_elevated() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() != 0 }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn quote_windows_arg(arg: &str) -> Result<String, String> {
+    if arg.contains('\0') || arg.contains('\r') || arg.contains('\n') {
+        return Err("Launch argument contains disallowed control characters".to_owned());
+    }
+    let needs_quotes = arg.is_empty() || arg.chars().any(|c| c == ' ' || c == '\t' || c == '"');
+    if !needs_quotes {
+        return Ok(arg.to_owned());
+    }
+    let mut out = String::from("\"");
+    let mut backslashes = 0usize;
+    for ch in arg.chars() {
+        if ch == '\\' {
+            backslashes += 1;
+        } else if ch == '"' {
+            out.push_str(&"\\".repeat(backslashes * 2 + 1));
+            out.push('"');
+            backslashes = 0;
+        } else {
+            if backslashes > 0 {
+                out.push_str(&"\\".repeat(backslashes));
+                backslashes = 0;
+            }
+            out.push(ch);
+        }
+    }
+    if backslashes > 0 {
+        out.push_str(&"\\".repeat(backslashes * 2));
+    }
+    out.push('"');
+    Ok(out)
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn build_relaunch_parameters(
+    restore_source: Option<&str>,
+    restore_dest: Option<&str>,
+) -> Result<String, String> {
+    let mut parts = Vec::new();
+    if let Some(src) = restore_source.map(str::trim).filter(|s| !s.is_empty()) {
+        parts.push("--restore-source".to_owned());
+        parts.push(quote_windows_arg(src)?);
+        if let Some(dest) = restore_dest.map(str::trim).filter(|s| !s.is_empty()) {
+            parts.push("--restore-dest".to_owned());
+            parts.push(quote_windows_arg(dest)?);
+        }
+    }
+    Ok(parts.join(" "))
+}
+
 #[tauri::command]
 pub fn get_app_info() -> AppInfo {
     AppInfo {
@@ -354,6 +416,92 @@ pub fn get_app_info() -> AppInfo {
         core_version: CORE_VERSION,
         spec_version: SPEC_VERSION,
         platform: Platform::current(),
+        is_elevated: is_process_elevated(),
+    }
+}
+
+#[tauri::command]
+pub fn consume_launch_restore_intent_cmd(state: State<'_, AppState>) -> Option<LaunchRestoreIntent> {
+    state
+        .launch_restore_intent
+        .lock()
+        .ok()
+        .and_then(|mut guard| guard.take())
+}
+
+#[tauri::command]
+pub fn relaunch_as_admin_cmd(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    restore_source: Option<String>,
+    restore_dest: Option<String>,
+) -> Result<(), String> {
+    if state.has_active_jobs() {
+        return Err(
+            "Cannot restart as Administrator while an archive or restore job is running.".to_owned(),
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW};
+
+        let exe = std::env::current_exe()
+            .map_err(|e| format!("Could not determine ColdShelf executable path: {e}"))?;
+        let params = build_relaunch_parameters(restore_source.as_deref(), restore_dest.as_deref())?;
+
+        let verb_w: Vec<u16> = OsStr::new("runas")
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let exe_w: Vec<u16> = exe
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let params_w: Vec<u16> = OsStr::new(&params)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+
+        let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+        info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+        info.fMask = SEE_MASK_NOASYNC;
+        info.lpVerb = verb_w.as_ptr();
+        info.lpFile = exe_w.as_ptr();
+        info.lpParameters = if params.is_empty() {
+            std::ptr::null()
+        } else {
+            params_w.as_ptr()
+        };
+        info.nShow = 1;
+
+        let ok = unsafe { ShellExecuteExW(&mut info) };
+        if ok == 0 {
+            let os_err = std::io::Error::last_os_error();
+            if os_err.raw_os_error() == Some(1223) {
+                return Err("UAC elevation was cancelled by the user.".to_owned());
+            }
+            return Err(format!("Could not relaunch ColdShelf as Administrator: {os_err}"));
+        }
+
+        append_log(
+            "INFO",
+            "elevation",
+            "Relaunching ColdShelf with UAC elevation; exiting current instance.",
+        );
+        crate::sleep_inhibitor::release_all_for_exit();
+        state.quitting.store(true, Ordering::SeqCst);
+        app.exit(0);
+        Ok(())
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (app, restore_source, restore_dest);
+        Err("Administrator relaunch is only supported on Windows.".to_owned())
     }
 }
 

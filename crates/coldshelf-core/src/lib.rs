@@ -113,8 +113,8 @@ pub use metadata::{
 };
 pub use metadata::providers::inspect_image_dimensions_path;
 pub use restore::{
-    decode_base64, encode_base64, free_bytes_for_path, inspect_volume, list_archive_extras,
-    read_archive_extra_bytes, resolve_store_restore_targets, restore_archive,
+    decode_base64, encode_base64, free_bytes_for_path, inspect_volume, is_path_writable,
+    list_archive_extras, read_archive_extra_bytes, resolve_store_restore_targets, restore_archive,
     sanitize_install_dir_name, try_free_bytes_for_path, verify_archive, RestoreJobOptions,
     RestoreResult, RestoreTargetCandidate, RestoreTargetSuggestion, SiblingOnlyVolumeProvider,
     VerifyReport, VolumeProvider,

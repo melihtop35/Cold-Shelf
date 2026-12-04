@@ -1335,6 +1335,7 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
           coreVersion: "0.30.1",
           specVersion: "1.0",
           platform: "windows",
+          isElevated: false,
         }}
       />,
     );

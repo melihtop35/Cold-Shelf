@@ -94,6 +94,10 @@ pub enum ColdShelfError {
     /// HTTP client or upstream store API error.
     #[error("HTTP error: {0}")]
     Http(String),
+
+    /// Filesystem write permission denied (e.g., protected Windows Program Files directory).
+    #[error("permission denied writing to '{path}': {detail}")]
+    PermissionDenied { path: String, detail: String },
 }
 
 /// Convenience result alias for `coldshelf-core`.

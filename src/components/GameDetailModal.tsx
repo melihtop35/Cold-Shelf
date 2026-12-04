@@ -12,9 +12,16 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useGamepad } from "../hooks/useGamepad";
 import { useScrollLock } from "../hooks/useScrollLock";
+import {
+  activateFocusedElement,
+  focusFirstInScope,
+  moveSpatialFocus,
+  scrollActiveScope,
+} from "../utils/gamepadSpatialNav";
 import {
   formatBytes,
   isGameArchivable,
@@ -153,6 +160,7 @@ export function GameDetailModal({
   const [folderError, setFolderError] = useState<string | null>(null);
   const [openingStore, setOpeningStore] = useState(false);
   const [storeResult, setStoreResult] = useState<{ key: string; error?: string; notice?: Exclude<StoreHandoff, "requested"> } | null>(null);
+  const modalRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setCoverFailed(false);
@@ -175,6 +183,40 @@ export function GameDetailModal({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
+
+  useEffect(() => {
+    if (typeof document !== "undefined" && document.documentElement.dataset.inputMode === "gamepad") {
+      focusFirstInScope(modalRef.current ?? undefined);
+    }
+  }, [group.groupId]);
+
+  useGamepad(
+    (action) => {
+      const scope = modalRef.current ?? undefined;
+      if (action === "cancel") {
+        onClose();
+        return true;
+      }
+      if (action === "up" || action === "down" || action === "left" || action === "right") {
+        moveSpatialFocus(action, scope);
+        return true;
+      }
+      if (action === "confirm") {
+        activateFocusedElement(scope);
+        return true;
+      }
+      if (action === "scroll_up") {
+        scrollActiveScope(-140);
+        return true;
+      }
+      if (action === "scroll_down") {
+        scrollActiveScope(140);
+        return true;
+      }
+      return true;
+    },
+    { priority: 90 },
+  );
 
   const firstShelf = game.shelfArchives[0] ?? null;
   const activeAspect = game.metadata?.coverAspect ?? displayMeta?.coverAspect;
@@ -241,6 +283,7 @@ export function GameDetailModal({
 
   return (
     <div
+      ref={modalRef}
       role="dialog"
       aria-modal="true"
       aria-label={game.title}

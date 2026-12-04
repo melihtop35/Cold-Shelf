@@ -1,7 +1,14 @@
 import { Check, HelpCircle, Search, Sparkles, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useGamepad } from "../hooks/useGamepad";
 import { useScrollLock } from "../hooks/useScrollLock";
+import {
+  activateFocusedElement,
+  focusFirstInScope,
+  moveSpatialFocus,
+  scrollActiveScope,
+} from "../utils/gamepadSpatialNav";
 import {
   applyMetadataMatch,
   searchMetadataCandidates,
@@ -47,6 +54,7 @@ export function FixMetadataModal({ game, onClose, onApplied }: FixMetadataModalP
   const [lastSubmittedQuery, setLastSubmittedQuery] = useState(game.title);
   const [lastSearchedText, setLastSearchedText] = useState(game.title.trim().toLowerCase());
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const modalRef = useRef<HTMLDivElement | null>(null);
 
   const parsedQuery = useMemo(() => parseSearchQuery(query), [query]);
 
@@ -86,6 +94,44 @@ export function FixMetadataModal({ game, onClose, onApplied }: FixMetadataModalP
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
+
+  useEffect(() => {
+    if (typeof document !== "undefined" && document.documentElement.dataset.inputMode === "gamepad") {
+      focusFirstInScope(modalRef.current ?? undefined);
+    }
+  }, [game.store, game.storeAppId]);
+
+  useGamepad(
+    (action) => {
+      const scope = modalRef.current ?? undefined;
+      if (action === "cancel") {
+        if (typeof document !== "undefined" && document.activeElement === inputRef.current) {
+          inputRef.current?.blur();
+          return true;
+        }
+        onClose();
+        return true;
+      }
+      if (action === "up" || action === "down" || action === "left" || action === "right") {
+        moveSpatialFocus(action, scope);
+        return true;
+      }
+      if (action === "confirm") {
+        activateFocusedElement(scope);
+        return true;
+      }
+      if (action === "scroll_up") {
+        scrollActiveScope(-140);
+        return true;
+      }
+      if (action === "scroll_down") {
+        scrollActiveScope(140);
+        return true;
+      }
+      return true;
+    },
+    { priority: 95 },
+  );
 
   const isLocalFilterActive =
     parsedQuery.filters.length > 0 &&
@@ -133,6 +179,7 @@ export function FixMetadataModal({ game, onClose, onApplied }: FixMetadataModalP
 
   return (
     <div
+      ref={modalRef}
       role="dialog"
       aria-modal="true"
       aria-label={t("fixMatch.modalTitle")}

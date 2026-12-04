@@ -17,9 +17,11 @@ import {
   type DeleteShelfArchiveResult,
   type ExtraPreviewDto,
   type GameEntry,
+  type GamepadStatePayload,
   type GameRichMetadata,
   type GroupedGameEntry,
   type JobStartedDto,
+  type LaunchRestoreIntent,
   type LinkedAccountInfo,
   type ManualGameSpec,
   type MetadataSearchCandidate,
@@ -274,6 +276,7 @@ export const mockIpc = {
       platform: navigator.userAgent.toLowerCase().includes("linux")
         ? "linux"
         : "windows",
+      isElevated: false,
     };
   },
 
@@ -816,10 +819,34 @@ export const mockIpc = {
           exists: true,
           freeBytes: 256_000_000_000,
           isRecommended: true,
+          requiresElevation: false,
         },
       ],
       reason: "store_library_found",
     };
+  },
+
+  pickRestoreTargetDir(initialDir?: string | null): string | null {
+    return initialDir ?? "D:\\Games";
+  },
+
+  checkRestoreTargetWritable(destinationDir: string): boolean {
+    return !/program files/i.test(destinationDir);
+  },
+
+  relaunchAsAdmin(
+    _restoreSource?: string | null,
+    _restoreDest?: string | null,
+  ): void {
+    // No-op in dev mock
+  },
+
+  consumeLaunchRestoreIntent(): LaunchRestoreIntent | null {
+    return null;
+  },
+
+  getNativeGamepadState(): GamepadStatePayload {
+    return { connectedCount: 0, source: "xinput" };
   },
 
   setGameArtworkSlot(

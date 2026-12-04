@@ -427,6 +427,39 @@ pub async fn resolve_restore_target_cmd(
     .map_err(|e| e.to_string())
 }
 
+fn resolve_existing_restore_initial_dir(initial_dir: Option<PathBuf>) -> Option<PathBuf> {
+    let mut cur = initial_dir?;
+    loop {
+        if cur.is_dir() {
+            return Some(cur);
+        }
+        if !cur.pop() {
+            return None;
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn pick_restore_target_dir_cmd(
+    initial_dir: Option<PathBuf>,
+) -> Result<Option<String>, String> {
+    let mut dialog = rfd::AsyncFileDialog::new();
+    if let Some(dir) = resolve_existing_restore_initial_dir(initial_dir) {
+        dialog = dialog.set_directory(dir);
+    }
+    let picked = dialog.pick_folder().await;
+    Ok(picked.map(|h| h.path().to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
+pub async fn check_restore_target_writable_cmd(
+    destination_dir: PathBuf,
+) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || coldshelf_core::is_path_writable(&destination_dir))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -455,6 +488,7 @@ mod tests {
             })),
             watcher_control: Arc::new(WatcherControl::default()),
             quitting: Arc::new(AtomicBool::new(false)),
+            launch_restore_intent: Mutex::new(None),
         }
     }
 

@@ -16,8 +16,9 @@ pub use source::{
     SiblingOnlyVolumeProvider, VolumeProvider, VolumeSource,
 };
 pub use target_resolver::{
-    free_bytes_for_path, resolve_store_restore_targets, sanitize_install_dir_name,
-    try_free_bytes_for_path, RestoreTargetCandidate, RestoreTargetSuggestion,
+    free_bytes_for_path, is_path_writable, resolve_store_restore_targets,
+    sanitize_install_dir_name, try_free_bytes_for_path, RestoreTargetCandidate,
+    RestoreTargetSuggestion,
 };
 pub use verify::verify_archive;
 pub(crate) use verify::parse_checksums_b3;

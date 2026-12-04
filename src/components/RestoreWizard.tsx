@@ -8,6 +8,7 @@ import {
   HardDrive,
   HardDriveDownload,
   RefreshCw,
+  ShieldAlert,
   XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -15,6 +16,7 @@ import { useTranslation } from "react-i18next";
 import type { RestoreJobController } from "../types/backgroundJobs";
 import {
   cancelJob,
+  checkRestoreTargetWritable,
   confirmVolumeSwap,
   formatBytes,
   inspectColdShelfMedia,
@@ -22,6 +24,8 @@ import {
   listArchiveExtras,
   openPathInOs,
   openRestoreLaunchUri,
+  pickRestoreTargetDir,
+  relaunchAsAdmin,
   resolveRestoreTarget,
   startRestoreJob,
   subscribeEvent,
@@ -40,18 +44,42 @@ import { MiniProgressBar } from "./MiniProgressBar";
 
 interface RestoreWizardProps {
   initialSourcePath: string;
+  initialTargetDir?: string;
+  isElevated?: boolean;
+  platform?: "windows" | "linux";
   onRestoreCompleted?: () => void;
   jobController?: RestoreJobController;
 }
 
+function isPermissionDeniedError(message: string | null): boolean {
+  if (!message) return false;
+  return /permission denied|os error 5|erişim engellendi|access is denied/i.test(message);
+}
+
+function appendGameFolderIfNeeded(pickedDir: string, gameFolderName?: string | null): string {
+  const trimmed = pickedDir.trim().replace(/[\\/]+$/, "");
+  if (!trimmed) return pickedDir;
+  const folder = gameFolderName?.trim();
+  if (!folder) return trimmed;
+  const lastSegment = trimmed.split(/[\\/]/).filter(Boolean).pop() ?? "";
+  if (lastSegment.toLowerCase() === folder.toLowerCase()) {
+    return trimmed;
+  }
+  const sep = trimmed.includes("\\") || /^[A-Za-z]:/.test(trimmed) ? "\\" : "/";
+  return `${trimmed}${sep}${folder}`;
+}
+
 export function RestoreWizard({
   initialSourcePath,
+  initialTargetDir,
+  isElevated = false,
+  platform,
   onRestoreCompleted,
   jobController,
 }: RestoreWizardProps) {
   const { t } = useTranslation();
   const [sourcePath, setSourcePath] = useState(initialSourcePath);
-  const [targetDir, setTargetDir] = useState("");
+  const [targetDir, setTargetDir] = useState(initialTargetDir ?? "");
   const [verifyFiles, setVerifyFiles] = useState(true);
   const [registerStore, setRegisterStore] = useState(true);
   const [manifest, setManifest] = useState<ArchiveManifest | null>(null);
@@ -82,8 +110,11 @@ export function RestoreWizard({
   const error = jobController ? (localError ?? liftedJob?.error ?? null) : localError;
   const [postActionError, setPostActionError] = useState<string | null>(null);
   const [openingAction, setOpeningAction] = useState<"folder" | "uri" | null>(null);
+  const [targetWritable, setTargetWritable] = useState<boolean | null>(null);
+  const [elevating, setElevating] = useState(false);
+  const [elevationError, setElevationError] = useState<string | null>(null);
 
-  const userEditedTargetRef = useRef(false);
+  const userEditedTargetRef = useRef(Boolean(initialTargetDir?.trim()));
   const onRestoreCompletedRef = useRef(onRestoreCompleted);
   onRestoreCompletedRef.current = onRestoreCompleted;
 
@@ -139,12 +170,39 @@ export function RestoreWizard({
   );
 
   useEffect(() => {
+    if (initialTargetDir?.trim()) {
+      userEditedTargetRef.current = true;
+      setTargetDir(initialTargetDir.trim());
+    }
+  }, [initialTargetDir]);
+
+  useEffect(() => {
     if (initialSourcePath) {
       setSourcePath(initialSourcePath);
-      userEditedTargetRef.current = false;
+      userEditedTargetRef.current = Boolean(initialTargetDir?.trim());
       void loadManifestFromPath(initialSourcePath, true);
     }
-  }, [initialSourcePath, loadManifestFromPath]);
+  }, [initialSourcePath, initialTargetDir, loadManifestFromPath]);
+
+  useEffect(() => {
+    const trimmed = targetDir.trim();
+    if (!trimmed) {
+      setTargetWritable(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void checkRestoreTargetWritable(trimmed).then((ok) => {
+        if (!cancelled) {
+          setTargetWritable(ok);
+        }
+      });
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [targetDir]);
 
   useEffect(() => {
     if (jobController || !localActiveJobId) return;
@@ -277,6 +335,40 @@ export function RestoreWizard({
       void cancelJob(id);
     }
   }
+
+  async function handleBrowseTargetDir() {
+    setElevationError(null);
+    try {
+      const picked = await pickRestoreTargetDir(targetDir.trim() || null);
+      if (picked) {
+        userEditedTargetRef.current = true;
+        setLocalError(null);
+        setTargetDir(
+          appendGameFolderIfNeeded(
+            picked,
+            targetSuggestion?.gameFolderName ?? manifest?.game.title ?? null,
+          ),
+        );
+      }
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handleRestartAsAdmin() {
+    setElevationError(null);
+    setElevating(true);
+    try {
+      await relaunchAsAdmin(sourcePath.trim() || null, targetDir.trim() || null);
+    } catch (err) {
+      setElevationError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setElevating(false);
+    }
+  }
+
+  const showPermissionRecovery =
+    (!isElevated && targetWritable === false) || isPermissionDeniedError(error);
 
   const pct =
     progress && progress.totalBytes > 0
@@ -515,6 +607,14 @@ export function RestoreWizard({
                 className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 font-mono text-sm text-white placeholder:text-zinc-500"
               />
             </label>
+            <button
+              type="button"
+              onClick={() => void handleBrowseTargetDir()}
+              className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3 py-2 text-xs font-medium text-zinc-200 hover:border-amber-400"
+            >
+              <FolderOpen className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+              {t("views.restore.browseTargetButton")}
+            </button>
             {manifest && (
               <button
                 type="button"
@@ -533,6 +633,53 @@ export function RestoreWizard({
               </button>
             )}
           </div>
+
+          {showPermissionRecovery && (
+            <div
+              role="alert"
+              className="space-y-2.5 rounded-sm border border-amber-500/45 bg-amber-500/10 p-3 text-xs text-amber-100"
+            >
+              <div className="flex items-start gap-2.5">
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="font-semibold text-amber-200">
+                    {t("views.restore.protectedFolderTitle")}
+                  </p>
+                  <p className="leading-relaxed text-amber-100/90">
+                    {t("views.restore.protectedFolderBody")}
+                  </p>
+                </div>
+              </div>
+              {elevationError && (
+                <p className="rounded-xs border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-200">
+                  {t("common.errorPrefix")}: {elevationError}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                {platform !== "linux" && !isElevated && (
+                  <button
+                    type="button"
+                    disabled={elevating || Boolean(activeJobId)}
+                    onClick={() => void handleRestartAsAdmin()}
+                    className="inline-flex items-center gap-1.5 rounded-sm bg-amber-500 px-3 py-1.5 font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
+                  >
+                    <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
+                    {elevating
+                      ? t("views.restore.restartingAsAdmin")
+                      : t("views.restore.restartAsAdminButton")}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleBrowseTargetDir()}
+                  className="inline-flex items-center gap-1.5 rounded-sm border border-white/20 bg-[#090A0D]/80 px-3 py-1.5 font-medium text-zinc-200 hover:border-amber-400 hover:text-white"
+                >
+                  <FolderOpen className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                  {t("views.restore.chooseAnotherFolderButton")}
+                </button>
+              </div>
+            </div>
+          )}
 
           {manifest && targetSuggestion && (
             <div className="space-y-2 rounded-sm border border-emerald-500/30 bg-emerald-500/[0.06] p-3 text-xs">
@@ -595,6 +742,11 @@ export function RestoreWizard({
                             defaultValue: cand.source,
                           })}
                         </span>
+                        {cand.requiresElevation && !isElevated && (
+                          <span className="rounded-xs border border-amber-500/40 bg-amber-500/15 px-1 py-0.5 text-[9px] font-semibold text-amber-300">
+                            {t("views.restore.adminRequiredBadge")}
+                          </span>
+                        )}
                       </button>
                     );
                   })}

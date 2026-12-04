@@ -10,7 +10,8 @@ use coldshelf_app_lib::commands::{
     AppInfo, ConfirmQuitActiveJobPayload, JobErrorPayload, JobFinishedPayload, JobProgressPayload,
     JobStartedDto, TaskProgressPayload, VolumeSwapRequiredPayload,
 };
-use coldshelf_app_lib::state::AppSettings;
+use coldshelf_app_lib::gamepad::{GamepadActionPayload, GamepadStatePayload};
+use coldshelf_app_lib::state::{AppSettings, LaunchRestoreIntent};
 use coldshelf_app_lib::watcher::MediaRemovedPayload;
 use coldshelf_core::{
     default_physical_specs_catalog, AccountSyncProgress, ArchiveManifest, ArchiveManifestSummary,
@@ -55,6 +56,9 @@ fn render_ipc_ts_file() -> String {
         ShelfHealthStatus::decl(),
         BundleScenarioKind::decl(),
         AppInfo::decl(),
+        LaunchRestoreIntent::decl(),
+        GamepadStatePayload::decl(),
+        GamepadActionPayload::decl(),
         ManualGameSpec::decl(),
         LinkedAccountInfo::decl(),
         OAuthConfigUrls::decl(),
@@ -486,6 +490,7 @@ fn serde_json_contract_round_trip_matches_camel_case_and_manifest_schemas() {
         core_version: "0.1.0",
         spec_version: "1.0",
         platform: Platform::Windows,
+        is_elevated: false,
     };
     let info_json = serde_json::to_value(&info).unwrap();
     assert_eq!(info_json["coreVersion"], "0.1.0");

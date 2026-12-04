@@ -216,6 +216,17 @@ pub(crate) fn check_restore_free_space(destination: &Path, required_bytes: u64) 
     Ok(())
 }
 
+fn map_restore_io_err(path: &Path, err: io::Error) -> ColdShelfError {
+    if err.kind() == io::ErrorKind::PermissionDenied {
+        ColdShelfError::PermissionDenied {
+            path: path.display().to_string(),
+            detail: err.to_string(),
+        }
+    } else {
+        ColdShelfError::Io(err)
+    }
+}
+
 /// Restores an archive onto `options.destination_dir`, verifies BLAKE3 integrity,
 /// and optionally registers the game with its original store adapter.
 pub fn restore_archive(
@@ -244,17 +255,30 @@ pub fn restore_archive(
     let name = destination
         .file_name()
         .ok_or_else(|| ColdShelfError::InvalidPath("invalid restore destination".to_owned()))?;
-    fs::create_dir_all(parent)?;
-    let parent_dir = Dir::open_ambient_dir(parent, ambient_authority())?;
+    fs::create_dir_all(parent).map_err(|err| map_restore_io_err(&destination, err))?;
+    let parent_dir = Dir::open_ambient_dir(parent, ambient_authority())
+        .map_err(|err| map_restore_io_err(&destination, err))?;
     match parent_dir.create_dir(name) {
         Ok(()) => {}
         Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
-        Err(err) => return Err(err.into()),
+        Err(err) => return Err(map_restore_io_err(&destination, err)),
     }
-    let destination_dir = parent_dir.open_dir_nofollow(name)?;
-    let staging = tempfile::Builder::new()
+    let destination_dir = parent_dir
+        .open_dir_nofollow(name)
+        .map_err(|err| map_restore_io_err(&destination, err))?;
+    let staging = match tempfile::Builder::new()
         .prefix(".coldshelf-restore-")
-        .tempdir_in(parent)?;
+        .tempdir_in(parent)
+    {
+        Ok(dir) => dir,
+        Err(err) if err.kind() == io::ErrorKind::PermissionDenied && destination.is_dir() => {
+            tempfile::Builder::new()
+                .prefix(".coldshelf-restore-")
+                .tempdir_in(&destination)
+                .map_err(|inner| map_restore_io_err(&destination, inner))?
+        }
+        Err(err) => return Err(map_restore_io_err(&destination, err)),
+    };
 
     let (_verified_chunks, restored_files) = stream_verify_and_maybe_extract(StreamVerifyArgs {
         volume_one_path: &options.volume_one_path,
@@ -268,7 +292,7 @@ pub fn restore_archive(
     })?;
 
     let staged_dir = Dir::open_ambient_dir(staging.path(), ambient_authority())?;
-    install_staged_files(&staged_dir, &destination_dir, staging.path(), cancel)?;
+    install_staged_files(&staged_dir, &destination_dir, staging.path(), &destination, cancel)?;
 
     let post_action = if options.register_with_store {
         Some(register_restored_with_store(
@@ -308,10 +332,22 @@ fn open_destination_parent(root: &Dir, path: &Path) -> Result<Dir> {
     Ok(dir)
 }
 
+fn clear_readonly_if_needed(dest_root: &Path, relative: &Path) -> io::Result<()> {
+    let target = dest_root.join(relative);
+    let meta = fs::symlink_metadata(&target)?;
+    let mut perms = meta.permissions();
+    if perms.readonly() {
+        perms.set_readonly(false);
+        fs::set_permissions(&target, perms)?;
+    }
+    Ok(())
+}
+
 fn install_staged_files(
     staged: &Dir,
     destination: &Dir,
     staging_path: &Path,
+    dest_root: &Path,
     cancel: Option<&AtomicBool>,
 ) -> Result<()> {
     for entry in walkdir::WalkDir::new(staging_path).min_depth(1) {
@@ -322,6 +358,14 @@ fn install_staged_files(
         let relative = entry.path().strip_prefix(staging_path).map_err(|err| {
             ColdShelfError::InvalidPath(format!("invalid staged restore path: {err}"))
         })?;
+        if relative
+            .components()
+            .next()
+            .and_then(|c| c.as_os_str().to_str())
+            .is_some_and(|first| first.starts_with(".coldshelf-restore-"))
+        {
+            continue;
+        }
         if entry.file_type().is_dir() {
             open_destination_parent(destination, relative)?;
             continue;
@@ -346,25 +390,46 @@ fn install_staged_files(
             }
             Ok(_) => {}
             Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-            Err(err) => return Err(err.into()),
+            Err(err) => return Err(map_restore_io_err(dest_root, err)),
         }
         match staged.rename(relative, &parent, name) {
             Ok(()) => continue,
+            Err(err) if err.kind() == io::ErrorKind::PermissionDenied => {
+                if clear_readonly_if_needed(dest_root, relative).is_ok()
+                    && staged.rename(relative, &parent, name).is_ok()
+                {
+                    continue;
+                }
+                return Err(map_restore_io_err(dest_root, err));
+            }
             Err(err) if err.kind() == io::ErrorKind::CrossesDevices => {}
-            Err(err) => return Err(err.into()),
+            Err(err) => return Err(map_restore_io_err(dest_root, err)),
         }
         let temporary_name = format!(".coldshelf-restore-{}", uuid::Uuid::new_v4());
-        let mut temporary = parent.open_with(
-            &temporary_name,
-            OpenOptions::new().write(true).create_new(true),
-        )?;
+        let mut temporary = parent
+            .open_with(
+                &temporary_name,
+                OpenOptions::new().write(true).create_new(true),
+            )
+            .map_err(|err| map_restore_io_err(dest_root, err))?;
         let result = (|| -> Result<()> {
             let mut source = staged.open(relative)?;
             io::copy(&mut source, &mut temporary)?;
             temporary.flush()?;
             drop(temporary);
-            parent.rename(&temporary_name, &parent, name)?;
-            Ok(())
+            match parent.rename(&temporary_name, &parent, name) {
+                Ok(()) => Ok(()),
+                Err(err) if err.kind() == io::ErrorKind::PermissionDenied => {
+                    if clear_readonly_if_needed(dest_root, relative).is_ok() {
+                        parent
+                            .rename(&temporary_name, &parent, name)
+                            .map_err(|e| map_restore_io_err(dest_root, e))
+                    } else {
+                        Err(map_restore_io_err(dest_root, err))
+                    }
+                }
+                Err(err) => Err(map_restore_io_err(dest_root, err)),
+            }
         })();
         if let Err(err) = result {
             if let Err(cleanup_err) = parent.remove_file(&temporary_name) {
@@ -400,7 +465,7 @@ mod tests {
         fs::write(destination.path().join("data"), b"old").unwrap();
         let source = Dir::open_ambient_dir(staged.path(), ambient_authority()).unwrap();
         let target = Dir::open_ambient_dir(destination.path(), ambient_authority()).unwrap();
-        install_staged_files(&source, &target, staged.path(), None).unwrap();
+        install_staged_files(&source, &target, staged.path(), destination.path(), None).unwrap();
         assert_eq!(
             fs::read(destination.path().join("data")).unwrap(),
             b"verified"

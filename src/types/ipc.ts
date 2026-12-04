@@ -21,10 +21,12 @@ import type {
   ExtraFileEntry,
   ExtraPreviewDto,
   GameEntry,
+  GamepadStatePayload,
   GameRichMetadata,
   GroupedGameEntry,
   ImportedDesignResult,
   JobStartedDto,
+  LaunchRestoreIntent,
   LinkedAccountInfo,
   ManualGameSpec,
   MediaAssetKind,
@@ -111,6 +113,8 @@ export const IPC_EVENTS = {
   METADATA_UPDATED: "coldshelf://metadata-updated",
   TASK_PROGRESS: "coldshelf://task-progress",
   CONFIRM_QUIT_ACTIVE_JOB: "coldshelf://confirm-quit-active-job",
+  GAMEPAD_STATE: "coldshelf://gamepad-state",
+  GAMEPAD_ACTION: "coldshelf://gamepad-action",
 } as const;
 
 export function isTauriRuntime(): boolean {
@@ -721,6 +725,67 @@ export async function resolveRestoreTarget(
     },
     (m) => m.resolveRestoreTarget(store, originalInstallDir, gameTitle),
   );
+}
+
+export async function pickRestoreTargetDir(initialDir?: string | null): Promise<string | null> {
+  return invokeOrDevMock(
+    "pick_restore_target_dir_cmd",
+    { initialDir: initialDir ?? null },
+    (m) => m.pickRestoreTargetDir(initialDir),
+  );
+}
+
+export async function checkRestoreTargetWritable(destinationDir: string): Promise<boolean> {
+  try {
+    const result = await invokeOrDevMock(
+      "check_restore_target_writable_cmd",
+      { destinationDir },
+      (m) => m.checkRestoreTargetWritable(destinationDir),
+    );
+    return typeof result === "boolean" ? result : true;
+  } catch {
+    return true;
+  }
+}
+
+export async function relaunchAsAdmin(
+  restoreSource?: string | null,
+  restoreDest?: string | null,
+): Promise<void> {
+  return invokeOrDevMock(
+    "relaunch_as_admin_cmd",
+    {
+      restoreSource: restoreSource ?? null,
+      restoreDest: restoreDest ?? null,
+    },
+    (m) => m.relaunchAsAdmin(restoreSource, restoreDest),
+  );
+}
+
+export async function consumeLaunchRestoreIntent(): Promise<LaunchRestoreIntent | null> {
+  try {
+    const result = await invokeOrDevMock(
+      "consume_launch_restore_intent_cmd",
+      undefined,
+      (m) => m.consumeLaunchRestoreIntent(),
+    );
+    return result ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function getNativeGamepadState(): Promise<GamepadStatePayload> {
+  try {
+    const result = await invokeOrDevMock(
+      "get_native_gamepad_state_cmd",
+      undefined,
+      (m) => m.getNativeGamepadState(),
+    );
+    return result ?? { connectedCount: 0, source: "xinput" };
+  } catch {
+    return { connectedCount: 0, source: "xinput" };
+  }
 }
 
 export async function fetchGameMediaGallery(

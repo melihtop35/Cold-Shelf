@@ -27,7 +27,13 @@ export type ShelfHealthStatus = "healthy" | "damaged_repairable" | "damaged_unre
 
 export type BundleScenarioKind = "franchise" | "best_fit" | "max_count" | "same_store";
 
-export type AppInfo = { name: string, version: string, coreVersion: string, specVersion: string, platform: Platform, };
+export type AppInfo = { name: string, version: string, coreVersion: string, specVersion: string, platform: Platform, isElevated: boolean, };
+
+export type LaunchRestoreIntent = { sourcePath: string, destinationDir: string | null, };
+
+export type GamepadStatePayload = { connectedCount: number, source: string, };
+
+export type GamepadActionPayload = { action: string, source: string, };
 
 export type ManualGameSpec = { title: string, installPath: string, executableRelPath?: string, versionTag?: string, };
 
@@ -115,7 +121,7 @@ export type RestorePostAction = { message: string, launchUri: string | null, };
 
 export type RestoreResult = { archiveId: string, gameTitle: string, destinationDir: string, restoredFiles: number, postAction: RestorePostAction | null, };
 
-export type RestoreTargetCandidate = { libraryRoot: string, suggestedGameDir: string, source: string, exists: boolean, freeBytes: number, isRecommended: boolean, };
+export type RestoreTargetCandidate = { libraryRoot: string, suggestedGameDir: string, source: string, exists: boolean, freeBytes: number, isRecommended: boolean, requiresElevation: boolean, };
 
 export type RestoreTargetSuggestion = { store: StoreKind, gameFolderName: string, recommendedDir: string, candidates: Array<RestoreTargetCandidate>, reason: string, };
 

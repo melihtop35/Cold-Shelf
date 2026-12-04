@@ -143,26 +143,33 @@ export function MediaRitualOverlay({
     [vaultCollageTiles.length],
   );
 
-  useGamepad((action) => {
-    if (isVault && vault && vault.games.length > 0) {
-      if (action === "left") {
-        setVaultGameIndex((idx) => (idx - 1 + vault.games.length) % vault.games.length);
-        playConsoleSelectSound(soundEnabled);
-        return;
+  useGamepad(
+    (action) => {
+      if (isVault && vault && vault.games.length > 0) {
+        if (action === "left" || action === "up") {
+          setVaultGameIndex((idx) => (idx - 1 + vault.games.length) % vault.games.length);
+          playConsoleSelectSound(soundEnabled);
+          return true;
+        }
+        if (action === "right" || action === "down") {
+          setVaultGameIndex((idx) => (idx + 1) % vault.games.length);
+          playConsoleSelectSound(soundEnabled);
+          return true;
+        }
       }
-      if (action === "right") {
-        setVaultGameIndex((idx) => (idx + 1) % vault.games.length);
-        playConsoleSelectSound(soundEnabled);
-        return;
-      }
-    }
 
-    if (action === "confirm") {
-      onRestore(selectedVaultGame?.fullPath ?? manifest?.archivePath ?? device.mountPath);
-    } else if (action === "cancel") {
-      onDismiss();
-    }
-  });
+      if (action === "confirm") {
+        onRestore(selectedVaultGame?.fullPath ?? manifest?.archivePath ?? device.mountPath);
+        return true;
+      }
+      if (action === "cancel") {
+        onDismiss();
+        return true;
+      }
+      return true;
+    },
+    { priority: 100 },
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

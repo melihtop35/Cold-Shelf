@@ -1,6 +1,7 @@
 pub mod auth_webview;
 pub mod commands;
 pub mod diagnostics;
+pub mod gamepad;
 pub mod sleep_inhibitor;
 pub mod state;
 pub mod watcher;
@@ -252,7 +253,8 @@ pub fn run() {
                     _ => {}
                 });
             }
-            watcher::spawn_media_watcher(app.handle().clone(), catalog_path, watcher_control);
+            watcher::spawn_media_watcher(app.handle().clone(), catalog_path, std::sync::Arc::clone(&watcher_control));
+            gamepad::spawn_gamepad_poller(app.handle().clone(), watcher_control);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -263,10 +265,13 @@ pub fn run() {
             diagnostics::log_frontend_error_cmd,
             diagnostics::get_log_file_path_cmd,
             commands::get_app_info,
+            commands::consume_launch_restore_intent_cmd,
+            commands::relaunch_as_admin_cmd,
             commands::get_settings,
             commands::save_settings,
             commands::cancel_job,
             commands::cancel_active_jobs_and_quit,
+            gamepad::get_native_gamepad_state_cmd,
             commands::library::scan_installed_games,
             commands::library::get_unified_library,
             commands::library::get_cached_grouped_library_cmd,
@@ -305,6 +310,8 @@ pub fn run() {
             commands::restore::list_archive_extras_cmd,
             commands::restore::read_archive_extra_preview_cmd,
             commands::restore::resolve_restore_target_cmd,
+            commands::restore::pick_restore_target_dir_cmd,
+            commands::restore::check_restore_target_writable_cmd,
             commands::accounts::get_linked_accounts,
             commands::accounts::get_oauth_urls,
             commands::accounts::start_store_webview_login_cmd,

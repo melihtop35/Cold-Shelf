@@ -52,6 +52,7 @@ export interface LibraryViewProps {
   onSplitDuplicateCopy?: (gameKey: string) => Promise<void> | void;
   gamepadTriggerSeq?: number;
   gamepadBackSeq?: number;
+  gamepadEnabled?: boolean;
   onDetailOpenChange?: (open: boolean) => void;
 }
 

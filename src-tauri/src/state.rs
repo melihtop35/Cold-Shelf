@@ -84,6 +84,54 @@ pub struct CachedInstalledScan {
     pub entries: Vec<GameEntry>,
 }
 
+/// Pending restore parameters passed via CLI arguments (e.g., after UAC elevation relaunch).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchRestoreIntent {
+    pub source_path: String,
+    pub destination_dir: Option<String>,
+}
+
+fn parse_launch_restore_intent_from_args<I: IntoIterator<Item = String>>(
+    args: I,
+) -> Option<LaunchRestoreIntent> {
+    let mut source_path: Option<String> = None;
+    let mut destination_dir: Option<String> = None;
+    let mut iter = args.into_iter();
+    while let Some(arg) = iter.next() {
+        if arg == "--restore-source" {
+            if let Some(val) = iter.next() {
+                let trimmed = val.trim();
+                if !trimmed.is_empty() {
+                    source_path = Some(trimmed.to_owned());
+                }
+            }
+        } else if let Some(val) = arg.strip_prefix("--restore-source=") {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                source_path = Some(trimmed.to_owned());
+            }
+        } else if arg == "--restore-dest" {
+            if let Some(val) = iter.next() {
+                let trimmed = val.trim();
+                if !trimmed.is_empty() {
+                    destination_dir = Some(trimmed.to_owned());
+                }
+            }
+        } else if let Some(val) = arg.strip_prefix("--restore-dest=") {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                destination_dir = Some(trimmed.to_owned());
+            }
+        }
+    }
+    source_path.map(|src| LaunchRestoreIntent {
+        source_path: src,
+        destination_dir,
+    })
+}
+
 /// Thread-safe application state shared across Tauri commands and background tasks.
 pub struct AppState {
     pub settings: Mutex<AppSettings>,
@@ -96,6 +144,7 @@ pub struct AppState {
     pub installed_scan_cache: Mutex<Option<CachedInstalledScan>>,
     pub watcher_control: Arc<WatcherControl>,
     pub quitting: Arc<AtomicBool>,
+    pub launch_restore_intent: Mutex<Option<LaunchRestoreIntent>>,
 }
 
 impl AppState {
@@ -124,6 +173,8 @@ impl AppState {
             }
         }
 
+        let launch_restore_intent = parse_launch_restore_intent_from_args(std::env::args());
+
         Self {
             settings: Mutex::new(settings),
             settings_path,
@@ -135,6 +186,7 @@ impl AppState {
             installed_scan_cache: Mutex::new(None),
             watcher_control: Arc::new(WatcherControl::default()),
             quitting: Arc::new(AtomicBool::new(false)),
+            launch_restore_intent: Mutex::new(launch_restore_intent),
         }
     }
 
@@ -252,6 +304,7 @@ mod tests {
             installed_scan_cache: Mutex::new(None),
             watcher_control: Arc::new(WatcherControl::default()),
             quitting: Arc::new(AtomicBool::new(false)),
+            launch_restore_intent: Mutex::new(None),
         };
         let account = LinkedAccountInfo {
             store: StoreKind::Epic,
@@ -287,6 +340,7 @@ mod tests {
             installed_scan_cache: Mutex::new(None),
             watcher_control: Arc::new(WatcherControl::default()),
             quitting: Arc::new(AtomicBool::new(false)),
+            launch_restore_intent: Mutex::new(None),
         };
 
         assert!(!state.has_active_jobs());

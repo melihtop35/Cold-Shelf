@@ -1,4 +1,4 @@
-import { ExternalLink, Gamepad2, Keyboard } from "lucide-react";
+import { ExternalLink, Gamepad2, Keyboard, ShieldCheck } from "lucide-react";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import type { InputMode } from "../hooks/useInputMode";
@@ -35,6 +35,12 @@ export const ConsoleHudFooter = memo(function ConsoleHudFooter({
             {t(isPad ? "hud.modeGamepad" : "hud.modeDesktop")}
           </span>
         </span>
+        {appInfo?.isElevated && (
+          <span className="inline-flex items-center gap-1 rounded-xs border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+            <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+            <span>{t("hud.adminBadge")}</span>
+          </span>
+        )}
         <span className="text-white/15">|</span>
         <span>{t(isPad ? "hud.selectGamepad" : "hud.selectDesktop")}</span>
         <span className="text-white/15">·</span>

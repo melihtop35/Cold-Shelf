@@ -12,6 +12,12 @@ import {
   type LibraryHeroRotationMode,
 } from "../../utils/libraryHero";
 import { useTaskProgress } from "../../hooks/useTaskProgress";
+import { useGamepad } from "../../hooks/useGamepad";
+import {
+  activateFocusedElement,
+  moveSpatialFocus,
+  scrollActiveScope,
+} from "../../utils/gamepadSpatialNav";
 import { matchesLibraryGameFilters, parseSearchQuery } from "../../utils/searchFilters";
 import { FixMetadataModal } from "../FixMetadataModal";
 import { GameDetailModal } from "../GameDetailModal";
@@ -53,6 +59,7 @@ export function LibraryView({
   onSplitDuplicateCopy,
   gamepadTriggerSeq,
   gamepadBackSeq,
+  gamepadEnabled = true,
   onDetailOpenChange,
 }: LibraryViewProps) {
   const { t, i18n } = useTranslation();
@@ -63,6 +70,7 @@ export function LibraryView({
   const [detailState, setDetailState] = useState<DisplayGroupItem | null>(null);
   const [fixMatchGame, setFixMatchGame] = useState<UnifiedGameEntry | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const gridRef = useRef<HTMLDivElement | null>(null);
 
   const [manualTitle, setManualTitle] = useState("");
   const [manualPath, setManualPath] = useState("");
@@ -297,6 +305,207 @@ export function LibraryView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gamepadBackSeq]);
 
+  const computeGridColumns = useCallback((): number => {
+    if (gridRef.current && typeof window.getComputedStyle === "function") {
+      const template = window.getComputedStyle(gridRef.current).gridTemplateColumns;
+      if (template && template !== "none") {
+        const tracks = template.trim().split(/\s+/).filter(Boolean);
+        if (tracks.length > 0 && tracks.every((tok) => /^\d+(\.\d+)?px$/i.test(tok))) {
+          return tracks.length;
+        }
+      }
+    }
+    const w = typeof window !== "undefined" ? window.innerWidth : 1280;
+    if (w >= 1280) return 6;
+    if (w >= 1024) return 5;
+    if (w >= 768) return 4;
+    if (w >= 640) return 3;
+    return 2;
+  }, []);
+
+  const focusCardAtIndex = useCallback(
+    (nextIdx: number) => {
+      if (filtered.length === 0) return;
+      const clamped = Math.max(0, Math.min(filtered.length - 1, nextIdx));
+      if (clamped >= visibleCount) {
+        setVisibleCount((prev) => Math.max(prev, clamped + VISIBLE_CARDS_STEP));
+      }
+      const nextItem = filtered[clamped];
+      const nextKey = gameKey(nextItem.displayCopy);
+      handleSelectKey(nextKey);
+      playConsoleSelectSound(soundEnabled);
+
+      window.requestAnimationFrame(() => {
+        const cards = gridRef.current?.querySelectorAll<HTMLElement>("[data-card-key]");
+        if (!cards) return;
+        for (const card of cards) {
+          if (card.dataset.cardKey === nextKey) {
+            if (typeof card.scrollIntoView === "function") {
+              try {
+                card.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+              } catch {
+                // jsdom fallback
+              }
+            }
+            const btn = card.querySelector<HTMLButtonElement>("button");
+            btn?.focus({ preventScroll: true });
+            break;
+          }
+        }
+      });
+    },
+    [filtered, visibleCount, handleSelectKey, soundEnabled],
+  );
+
+  useGamepad(
+    (action) => {
+      if (action === "scroll_up") {
+        scrollActiveScope(-140);
+        return true;
+      }
+      if (action === "scroll_down") {
+        scrollActiveScope(140);
+        return true;
+      }
+
+      if (action === "search") {
+        const input = searchInputRef.current;
+        if (input) {
+          input.focus({ preventScroll: true });
+          if (typeof input.scrollIntoView === "function") {
+            try {
+              input.scrollIntoView({ block: "nearest", behavior: "smooth" });
+            } catch {
+              // ignore
+            }
+          }
+          playConsoleSelectSound(soundEnabled);
+          return true;
+        }
+        return false;
+      }
+
+      const activeEl =
+        typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+
+      if (action === "cancel") {
+        if (showManualForm) {
+          setShowManualForm(false);
+          return true;
+        }
+        if (activeEl && activeEl === searchInputRef.current) {
+          activeEl.blur();
+          return true;
+        }
+        if (search.trim().length > 0) {
+          setFilters((prev) => ({ ...prev, search: "" }));
+          return true;
+        }
+        return false;
+      }
+
+      if (showManualForm) {
+        if (action === "up" || action === "down" || action === "left" || action === "right") {
+          moveSpatialFocus(action);
+          return true;
+        }
+        if (action === "confirm") {
+          return activateFocusedElement();
+        }
+        return false;
+      }
+
+      const activeInsideGrid = Boolean(activeEl && gridRef.current?.contains(activeEl));
+      const activeIsFilterControl = Boolean(
+        activeEl &&
+          !activeInsideGrid &&
+          activeEl !== document.body &&
+          document.querySelector("main")?.contains(activeEl),
+      );
+
+      if (activeIsFilterControl) {
+        if (action === "left" || action === "right" || action === "up") {
+          moveSpatialFocus(action);
+          return true;
+        }
+        if (action === "down") {
+          const prevActive = document.activeElement;
+          const moved = moveSpatialFocus("down");
+          if ((!moved || moved === prevActive) && filtered.length > 0) {
+            const idx = Math.max(
+              0,
+              filtered.findIndex((item) => gameKey(item.displayCopy) === focusedGameKey),
+            );
+            focusCardAtIndex(idx);
+          }
+          return true;
+        }
+        if (action === "confirm") {
+          return activateFocusedElement();
+        }
+        return false;
+      }
+
+      if (filtered.length === 0) {
+        if (action === "up" || action === "down" || action === "left" || action === "right") {
+          moveSpatialFocus(action);
+          return true;
+        }
+        if (action === "confirm") {
+          return activateFocusedElement();
+        }
+        return false;
+      }
+
+      const currentIdx = Math.max(
+        0,
+        filtered.findIndex((item) => gameKey(item.displayCopy) === focusedGameKey),
+      );
+      const cols = computeGridColumns();
+
+      if (action === "right") {
+        focusCardAtIndex((currentIdx + 1) % filtered.length);
+        return true;
+      }
+      if (action === "left") {
+        focusCardAtIndex((currentIdx - 1 + filtered.length) % filtered.length);
+        return true;
+      }
+      if (action === "down") {
+        if (currentIdx + cols < filtered.length) {
+          focusCardAtIndex(currentIdx + cols);
+        } else if (currentIdx < filtered.length - 1) {
+          focusCardAtIndex(filtered.length - 1);
+        }
+        return true;
+      }
+      if (action === "up") {
+        if (currentIdx - cols >= 0) {
+          focusCardAtIndex(currentIdx - cols);
+        } else {
+          const moved = moveSpatialFocus("up");
+          if (!moved) {
+            searchInputRef.current?.focus({ preventScroll: true });
+          }
+        }
+        return true;
+      }
+      if (action === "confirm" && focusedItem) {
+        setDetailState(focusedItem);
+        playConsoleSelectSound(soundEnabled);
+        return true;
+      }
+
+      return false;
+    },
+    {
+      priority: 50,
+      enabled: gamepadEnabled && !detailState && !fixMatchGame,
+    },
+  );
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -506,7 +715,7 @@ export function LibraryView({
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+          <div ref={gridRef} className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
             {visibleItems.map((item) => {
               const k = gameKey(item.displayCopy);
               return (

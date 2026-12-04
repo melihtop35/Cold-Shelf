@@ -61,7 +61,8 @@
     "searchGamepad": "Y: Ara",
     "navGamepad": "D-Pad: Gezin",
     "ariaLabel": "Konsol Kontrol Çubuğu",
-    "byMeganss": "meganss"
+    "byMeganss": "meganss",
+    "adminBadge": "Yönetici"
   },
   "language": {
     "label": "Dil",
@@ -607,6 +608,13 @@
       "extraFallback": "Ekstra",
       "pdfManualFallback": "PDF Kılavuz",
       "redetectTargetButton": "Kütüphaneyi Yeniden Ara",
+      "browseTargetButton": "Gözat",
+      "adminRequiredBadge": "Yönetici izni gerekir",
+      "protectedFolderTitle": "Bu klasör için yönetici izni gerekiyor",
+      "protectedFolderBody": "Windows, standart uygulamaların Program Files veya korunan sistem klasörlerine yazmasını engeller (os error 5). Buraya geri yüklemek için ColdShelf'i yönetici olarak yeniden başlatın veya farklı bir klasör seçin.",
+      "restartAsAdminButton": "Yönetici Olarak Yeniden Başlat",
+      "restartingAsAdmin": "Yönetici izni isteniyor...",
+      "chooseAnotherFolderButton": "Başka Klasör Seç",
       "detectedStoreBanner": "{{store}} kütüphanesi bulundu -> {{folder}}",
       "candidateFreeSpace": "{{free}} boş alan",
       "targetReasons": {
