@@ -147,7 +147,9 @@ fn unescape_html_attr(raw: &str) -> String {
         .replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&#39;", "'")
+        .replace("&#039;", "'")
         .replace("&#x27;", "'")
+        .replace("&apos;", "'")
 }
 
 /// Extracts owned games from Steam Community `games/?tab=all` HTML (`#gameslist_config` or `var rgGames = [...]`).
@@ -300,12 +302,65 @@ pub fn fetch_owned_games_with_access_token_progress(
     Ok(games)
 }
 
+fn extract_html_title(html: &str) -> Option<String> {
+    let lower = html.to_ascii_lowercase();
+    let start_tag = lower.find("<title>")?;
+    let rest_start = start_tag + "<title>".len();
+    let end_rel = lower[rest_start..].find("</title>")?;
+    let raw = &html[rest_start..rest_start + end_rel];
+    let collapsed: String = raw
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(80)
+        .collect();
+    let trimmed = collapsed.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+/// Parses a Steam community `games/?tab=all` page only after verifying that the HTML
+/// came from an authenticated session (contains game list payload markers rather than a login gate).
+pub fn parse_authenticated_steam_games_page_html(html: &str) -> Result<Vec<OwnedCloudGame>> {
+    let has_games_marker = html.contains("gameslist_config")
+        || html.contains("data-profile-gameslist")
+        || html.contains("rgGames");
+    if !has_games_marker {
+        let msg = match extract_html_title(html) {
+            Some(title) => format!(
+                "Steam community session is not authenticated for this profile (page title: '{title}')"
+            ),
+            None => "Steam community session is not authenticated for this profile".to_owned(),
+        };
+        return Err(ColdShelfError::AccountError(msg));
+    }
+    parse_steam_games_page_html(html)
+}
+
 /// Fallback: fetches owned games from `steamcommunity.com/profiles/{steam_id64}/games/?tab=all`
 /// using authenticated session cookies if `webapi_token` returns 401/403.
 pub fn fetch_owned_games_from_community_page(
     steam_id64: &str,
     cookie_header: &str,
 ) -> Result<Vec<OwnedCloudGame>> {
+    fetch_owned_games_from_community_page_progress(steam_id64, cookie_header, None)
+}
+
+/// Fetches owned Steam games from the authenticated Steam Community profile page with progress callbacks.
+pub fn fetch_owned_games_from_community_page_progress(
+    steam_id64: &str,
+    cookie_header: &str,
+    progress: Option<SyncProgressFn<'_>>,
+) -> Result<Vec<OwnedCloudGame>> {
+    emit_progress(
+        progress,
+        StoreKind::Steam,
+        "fetching_pages",
+        0,
+        None,
+        Some(1),
+        Some("Fetching Steam library from authenticated community session".to_owned()),
+    );
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
         .user_agent(STEAM_USER_AGENT)
@@ -315,16 +370,34 @@ pub fn fetch_owned_games_from_community_page(
     let resp = client
         .get(&url)
         .header("Cookie", cookie_header)
+        .header(
+            "Accept",
+            "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        )
+        .header("Accept-Language", "en-US,en;q=0.9")
+        .header("Referer", "https://steamcommunity.com/")
         .send()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
     if !resp.status().is_success() {
         return Err(ColdShelfError::AccountError(format!(
             "Steam community games page ({url}) returned HTTP {}",
             resp.status()
         )));
     }
-    let html = resp.text().map_err(|e| ColdShelfError::Http(e.to_string()))?;
-    parse_steam_games_page_html(&html)
+    let html = resp
+        .text()
+        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
+    let games = parse_authenticated_steam_games_page_html(&html)?;
+    emit_progress(
+        progress,
+        StoreKind::Steam,
+        "merging_catalog",
+        games.len(),
+        Some(games.len()),
+        Some(1),
+        None,
+    );
+    Ok(games)
 }
 
 fn fetch_owned_games_query(
@@ -425,5 +498,23 @@ mod tests {
         let script_games = parse_steam_games_page_html(html_script).unwrap();
         assert_eq!(script_games.len(), 1);
         assert_eq!(script_games[0].store_app_id, "400");
+    }
+
+    #[test]
+    fn parse_authenticated_steam_games_page_html_requires_auth_markers() {
+        let logged_out_html =
+            r#"<html><head><title>Sign In</title></head><body><div>Please log in</div></body></html>"#;
+        let err = parse_authenticated_steam_games_page_html(logged_out_html).unwrap_err();
+        assert!(err.to_string().contains("Sign In"));
+
+        let empty_authed = r#"<html><div id="gameslist_config" data-profile-gameslist="{&quot;rgGames&quot;:[]}"></div></html>"#;
+        let empty_games = parse_authenticated_steam_games_page_html(empty_authed).unwrap();
+        assert!(empty_games.is_empty());
+
+        let populated_authed = r#"<html><div id="gameslist_config" data-profile-gameslist="{&quot;rgGames&quot;:[{&quot;appid&quot;:570,&quot;name&quot;:&quot;Dota &#039;Test&#039;&quot;}]}"></div></html>"#;
+        let games = parse_authenticated_steam_games_page_html(populated_authed).unwrap();
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0].store_app_id, "570");
+        assert_eq!(games[0].title, "Dota 'Test'");
     }
 }

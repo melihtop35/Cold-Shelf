@@ -294,7 +294,7 @@ fn playstation_init_script() -> &'static str {
 pub(crate) fn store_launch_config(store: StoreKind) -> (String, Option<&'static str>) {
     match store {
         StoreKind::Steam => (
-            "https://store.steampowered.com/login/?redir=account%2F".to_owned(),
+            "https://steamcommunity.com/login/home/?goto=my%2Fgames%2F%3Ftab%3Dall".to_owned(),
             Some(steam_init_script()),
         ),
         StoreKind::Gog => (gog::authorization_url(), None),
@@ -319,6 +319,21 @@ pub(crate) fn store_launch_config(store: StoreKind) -> (String, Option<&'static 
         ),
         StoreKind::Manual => unreachable!(),
     }
+}
+
+fn sanitize_auth_log_error(err: &str) -> String {
+    let sanitized: String = err
+        .split_whitespace()
+        .map(|tok| {
+            if tok.starts_with("http://") || tok.starts_with("https://") {
+                tok.split_once('?').map_or(tok, |(base, _)| base)
+            } else {
+                tok
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    sanitized.chars().take(240).collect()
 }
 
 pub(crate) fn finalize_auth_in_background(
@@ -623,8 +638,9 @@ pub(crate) fn finalize_auth_in_background(
                     "WARN",
                     "auth_webview",
                     &format!(
-                        "{}: authentication or synchronization failed",
-                        store.as_str()
+                        "{}: authentication or synchronization failed: {}",
+                        store.as_str(),
+                        sanitize_auth_log_error(&err)
                     ),
                 );
                 emit_sync_progress(

@@ -279,31 +279,59 @@ pub fn link_steam_session_with_progress(
         let _ = keyring_store::store_secret(secret_key_steam_cookie(), c);
     }
 
-    let (mut games, complete) = if let Some(ref tok) = clean_token {
-        keyring_store::store_secret(secret_key_steam_webapi_token(), tok)?;
-        match steam::fetch_owned_games_with_access_token_progress(&id, tok, progress) {
-            Ok(fetched) if !fetched.is_empty() => (fetched, true),
-            Ok(_) | Err(_) if !fallback_games.is_empty() => (fallback_games, false),
-            Err(api_err) => {
-                if let Some(ref c) = clean_cookie {
-                    match steam::fetch_owned_games_from_community_page(&id, c) {
-                        Ok(html_games) if !html_games.is_empty() => (html_games, false),
-                        _ => return Err(api_err),
+    let (mut games, complete) = {
+        let mut resolved: Option<(Vec<OwnedCloudGame>, bool)> = None;
+        let mut comm_err: Option<ColdShelfError> = None;
+        let mut api_err: Option<ColdShelfError> = None;
+
+        if let Some(ref c) = clean_cookie {
+            match steam::fetch_owned_games_from_community_page_progress(&id, c, progress) {
+                Ok(html_games) if !html_games.is_empty() || fallback_games.is_empty() => {
+                    let _ = keyring_store::delete_secret(secret_key_steam_webapi_token());
+                    resolved = Some((html_games, true));
+                }
+                Ok(_) => {}
+                Err(e) => comm_err = Some(e),
+            }
+        }
+
+        if resolved.is_none() && !fallback_games.is_empty() {
+            let _ = keyring_store::delete_secret(secret_key_steam_webapi_token());
+            let is_complete = fallback_games.len() < 2500;
+            resolved = Some((fallback_games, is_complete));
+        }
+
+        if resolved.is_none() {
+            if let Some(ref tok) = clean_token {
+                match steam::fetch_owned_games_with_access_token_progress(&id, tok, progress) {
+                    Ok(fetched) => {
+                        keyring_store::store_secret(secret_key_steam_webapi_token(), tok)?;
+                        resolved = Some((fetched, true));
                     }
-                } else {
-                    return Err(api_err);
+                    Err(e) => {
+                        let _ = keyring_store::delete_secret(secret_key_steam_webapi_token());
+                        api_err = Some(e);
+                    }
                 }
             }
-            Ok(empty) => (empty, true),
         }
-    } else if !fallback_games.is_empty() {
-        (fallback_games, false)
-    } else if let Some(ref c) = clean_cookie {
-        (steam::fetch_owned_games_from_community_page(&id, c)?, false)
-    } else {
-        return Err(ColdShelfError::AccountError(
-            "Steam session did not yield an access token or owned games list".to_owned(),
-        ));
+
+        match resolved {
+            Some(res) => res,
+            None => {
+                return Err(match (comm_err, api_err) {
+                    (Some(ce), Some(ae)) => ColdShelfError::AccountError(format!(
+                        "{ce}; Web API fallback failed: {ae}"
+                    )),
+                    (Some(ce), None) => ce,
+                    (None, Some(ae)) => ae,
+                    (None, None) => ColdShelfError::AccountError(
+                        "Steam session did not yield an access token, cookie, or owned games list"
+                            .to_owned(),
+                    ),
+                });
+            }
+        }
     };
 
     if !complete {
@@ -1063,29 +1091,39 @@ pub fn refresh_account_with_progress(
                     ColdShelfError::AccountError("missing SteamID64 in account metadata".to_owned())
                 })?;
 
-            let (mut games, complete) = if let Some(webapi_tok) =
-                keyring_store::load_secret(secret_key_steam_webapi_token())?
+            let (mut games, complete) = if let Some(cookie) =
+                keyring_store::load_secret(secret_key_steam_cookie())?
             {
-                match steam::fetch_owned_games_with_access_token_progress(id, &webapi_tok, progress)
+                match steam::fetch_owned_games_from_community_page_progress(id, &cookie, progress)
                 {
                     Ok(g) => (g, true),
-                    Err(api_err) => {
-                        if let Some(cookie) = keyring_store::load_secret(secret_key_steam_cookie())?
+                    Err(comm_err) => {
+                        if let Some(webapi_tok) =
+                            keyring_store::load_secret(secret_key_steam_webapi_token())?
                         {
-                            (
-                                steam::fetch_owned_games_from_community_page(id, &cookie)
-                                    .map_err(|_| api_err)?,
-                                false,
-                            )
+                            match steam::fetch_owned_games_with_access_token_progress(
+                                id,
+                                &webapi_tok,
+                                progress,
+                            ) {
+                                Ok(g) => (g, true),
+                                Err(api_err) => {
+                                    return Err(ColdShelfError::AccountError(format!(
+                                        "Steam community session sync failed ({comm_err}); Web API fallback failed: {api_err}"
+                                    )));
+                                }
+                            }
                         } else {
-                            return Err(api_err);
+                            return Err(comm_err);
                         }
                     }
                 }
-            } else if let Some(cookie) = keyring_store::load_secret(secret_key_steam_cookie())? {
+            } else if let Some(webapi_tok) =
+                keyring_store::load_secret(secret_key_steam_webapi_token())?
+            {
                 (
-                    steam::fetch_owned_games_from_community_page(id, &cookie)?,
-                    false,
+                    steam::fetch_owned_games_with_access_token_progress(id, &webapi_tok, progress)?,
+                    true,
                 )
             } else {
                 let api_key =

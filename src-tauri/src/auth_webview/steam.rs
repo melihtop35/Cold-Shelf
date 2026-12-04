@@ -1,7 +1,9 @@
 //! Steam WebView session extraction script, native cookie verifier & credential finalization.
 
 use coldshelf_core::accounts::link_steam_session_with_progress;
-use coldshelf_core::accounts::steam::parse_steam_async_config_token;
+use coldshelf_core::accounts::steam::{
+    fetch_owned_games_from_community_page, fetch_owned_games_with_access_token,
+};
 use coldshelf_core::{AccountSyncProgress, ColdShelfCatalog, LinkedAccountInfo};
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -70,67 +72,95 @@ pub(crate) fn parse_client_js_token_response(
     Some((steam_id, persona, token))
 }
 
-/// Verifies WebView2 Steam session cookies against Steam's authenticated endpoints so stale
-/// pre-existing cookies never trigger a false login. Returns `(steam_id64, persona, token, cookie_header)`.
+/// Filters a full WebView2 `Cookie` header down to only the Steam auth cookies needed for
+/// community/store verification so the secret fits comfortably inside Windows Credential Manager (~2560 B).
+pub(crate) fn filter_essential_steam_cookies(raw_cookie_header: &str) -> String {
+    const KEEP: [&str; 4] = [
+        "steamLoginSecure",
+        "sessionid",
+        "steamRememberLogin",
+        "steamCountry",
+    ];
+    let mut kept = Vec::new();
+    for part in raw_cookie_header.split(';') {
+        let trimmed = part.trim();
+        if let Some((name, _)) = trimmed.split_once('=') {
+            let name = name.trim();
+            if KEEP.iter().any(|k| k.eq_ignore_ascii_case(name)) {
+                kept.push(trimmed);
+            }
+        }
+    }
+    kept.join("; ")
+}
+
+/// Verifies WebView2 Steam Community session cookies against Steam endpoints so stale
+/// pre-existing cookies never trigger a false login, and confirms actual owned-games access.
+/// Returns `(steam_id64, persona, optional_verified_token, essential_cookie_header)`.
 pub(crate) fn verify_steam_cookies_for_session(
-    store_cookie_header: &str,
     community_cookie_header: &str,
     fallback_steam_id: &str,
-) -> Option<(String, Option<String>, String, String)> {
+) -> Option<(String, Option<String>, Option<String>, String)> {
+    let essential_cookie = filter_essential_steam_cookies(community_cookie_header);
+    if essential_cookie.is_empty() {
+        return None;
+    }
+
+    let cookie_login_secure = community_cookie_header
+        .split(';')
+        .map(str::trim)
+        .find_map(|part| {
+            let (name, val) = part.split_once('=')?;
+            name.trim()
+                .eq_ignore_ascii_case("steamLoginSecure")
+                .then_some(val.trim())
+        })
+        .and_then(parse_steam_login_secure_cookie);
+
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(10))
         .user_agent(STEAM_VERIFY_UA)
         .build()
         .ok()?;
 
-    let mut store_token: Option<String> = None;
-    if !store_cookie_header.trim().is_empty() {
-        if let Ok(resp) = client
-            .get("https://store.steampowered.com/pointssummary/ajaxgetasyncconfig")
-            .header("Cookie", store_cookie_header)
-            .send()
-        {
-            if resp.status().is_success() {
-                if let Ok(body) = resp.text() {
-                    store_token = parse_steam_async_config_token(&body);
+    let mut community_identity: Option<(String, Option<String>)> = None;
+    if let Ok(resp) = client
+        .get("https://steamcommunity.com/chat/clientjstoken")
+        .header("Cookie", &essential_cookie)
+        .send()
+    {
+        if resp.status().is_success() {
+            if let Ok(body) = resp.text() {
+                if let Some((sid, persona, _chat_tok)) = parse_client_js_token_response(&body) {
+                    community_identity = Some((sid, persona));
                 }
             }
         }
     }
 
-    let mut community_session: Option<(String, Option<String>, String)> = None;
-    if !community_cookie_header.trim().is_empty() {
-        if let Ok(resp) = client
-            .get("https://steamcommunity.com/chat/clientjstoken")
-            .header("Cookie", community_cookie_header)
-            .send()
-        {
-            if resp.status().is_success() {
-                if let Ok(body) = resp.text() {
-                    community_session = parse_client_js_token_response(&body);
-                }
-            }
-        }
-    }
-
-    let token = store_token.or_else(|| community_session.as_ref().map(|s| s.2.clone()))?;
-    let steam_id = community_session
+    let steam_id = community_identity
         .as_ref()
         .map(|s| s.0.clone())
         .filter(|id| !id.is_empty())
+        .or_else(|| cookie_login_secure.as_ref().map(|(sid, _)| sid.clone()))
         .or_else(|| {
             let trimmed = fallback_steam_id.trim();
             (trimmed.len() >= 16 && trimmed.chars().all(|c| c.is_ascii_digit()))
                 .then(|| trimmed.to_owned())
         })?;
-    let persona = community_session.and_then(|s| s.1);
-    let best_cookie = if !community_cookie_header.trim().is_empty() {
-        community_cookie_header.to_owned()
-    } else {
-        store_cookie_header.to_owned()
-    };
+    let persona = community_identity.and_then(|s| s.1);
 
-    Some((steam_id, persona, token, best_cookie))
+    if fetch_owned_games_from_community_page(&steam_id, &essential_cookie).is_ok() {
+        return Some((steam_id, persona, None, essential_cookie));
+    }
+
+    if let Some((_, jwt)) = cookie_login_secure {
+        if fetch_owned_games_with_access_token(&steam_id, &jwt).is_ok() {
+            return Some((steam_id, persona, Some(jwt), essential_cookie));
+        }
+    }
+
+    None
 }
 
 pub(crate) fn steam_init_script() -> &'static str {
@@ -174,7 +204,7 @@ pub(crate) fn steam_init_script() -> &'static str {
     q.set('steamid', String(steamId));
     if (persona) q.set('persona', String(persona));
     if (token) q.set('token', String(token));
-    if (!token && gamesJson) q.set('games', String(gamesJson));
+    if (gamesJson && gamesJson.length <= 45000) q.set('games', String(gamesJson));
     window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
   }
 
@@ -248,6 +278,13 @@ pub(crate) fn steam_init_script() -> &'static str {
         }
       } catch (_) {}
     }
+    if (!gamesJson && Array.isArray(window.rgGames)) {
+      try {
+        gamesJson = JSON.stringify(
+          window.rgGames.slice(0, 2500).map(function (g) { return { appid: g.appid, name: g.name }; })
+        );
+      } catch (_) {}
+    }
 
     return { steamId: steamId, persona: persona, token: token, gamesJson: gamesJson };
   }
@@ -262,54 +299,46 @@ pub(crate) fn steam_init_script() -> &'static str {
     if (path.indexOf('/login') === 0) return;
 
     var ctx = extractPageContext();
-    if (ctx.steamId && ctx.token) {
-      emitSteam(ctx.steamId, ctx.persona, ctx.token, '');
+    var now = Date.now();
+    if (isDomain('steampowered.com')) {
+      if (ctx.steamId && !cfgInFlight && now - lastCfgAttemptMs >= 4000) {
+        cfgInFlight = true;
+        lastCfgAttemptMs = now;
+        window.location.href = 'https://steamcommunity.com/my/games/?tab=all';
+      }
       return;
     }
 
-    var now = Date.now();
-    if (isDomain('steampowered.com') && window.fetch && !cfgInFlight && now - lastCfgAttemptMs >= 2500) {
-      cfgInFlight = true;
-      lastCfgAttemptMs = now;
-      window.fetch('https://store.steampowered.com/pointssummary/ajaxgetasyncconfig', { credentials: 'include' })
-        .then(function (r) { return r.json(); })
-        .then(function (d) {
-          var tok = d && d.data && d.data.webapi_token;
-          var sid = ctx.steamId || decodeSteamIdFromJwt(tok);
-          if (sid && tok) {
-            emitSteam(sid, ctx.persona, tok, '');
-          } else if (ctx.steamId && ctx.gamesJson) {
-            emitSteam(ctx.steamId, ctx.persona, '', ctx.gamesJson);
-          } else if (ctx.steamId && path.indexOf('/account') !== 0) {
-            window.location.href = 'https://steamcommunity.com/profiles/' + ctx.steamId + '/games/?tab=all';
-          }
-        })
-        .catch(function () {})
-        .finally(function () { cfgInFlight = false; });
+    if (path.indexOf('/games') === -1) {
+      if (ctx.steamId) {
+        if (!commInFlight && now - lastCommAttemptMs >= 4000) {
+          commInFlight = true;
+          lastCommAttemptMs = now;
+          window.location.href = 'https://steamcommunity.com/my/games/?tab=all';
+        }
+      } else if (window.fetch && !commInFlight && now - lastCommAttemptMs >= 2500) {
+        commInFlight = true;
+        lastCommAttemptMs = now;
+        window.fetch('https://steamcommunity.com/chat/clientjstoken', { credentials: 'include' })
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            if (d && d.logged_in) {
+              window.location.href = 'https://steamcommunity.com/my/games/?tab=all';
+            }
+          })
+          .catch(function () {})
+          .finally(function () { commInFlight = false; });
+      }
       return;
     }
 
     if (ctx.steamId && ctx.gamesJson) {
-      emitSteam(ctx.steamId, ctx.persona, '', ctx.gamesJson);
+      emitSteam(ctx.steamId, ctx.persona, ctx.token, ctx.gamesJson);
       return;
     }
-
-    if (isDomain('steamcommunity.com') && window.fetch && !commInFlight && now - lastCommAttemptMs >= 2500) {
-      commInFlight = true;
-      lastCommAttemptMs = now;
-      window.fetch('https://steamcommunity.com/chat/clientjstoken', { credentials: 'include' })
-        .then(function (r) { return r.json(); })
-        .then(function (d) {
-          var tok = d && d.token;
-          var sid = (d && d.steamid) || ctx.steamId || decodeSteamIdFromJwt(tok);
-          if (d && d.logged_in && sid && tok) {
-            emitSteam(sid, d.account_name || ctx.persona || '', tok, '');
-          } else if (d && d.logged_in && path.indexOf('/games') === -1) {
-            window.location.href = 'https://steamcommunity.com/my/games/?tab=all';
-          }
-        })
-        .catch(function () {})
-        .finally(function () { commInFlight = false; });
+    if (ctx.steamId && document.readyState === 'complete') {
+      emitSteam(ctx.steamId, ctx.persona, ctx.token, '');
+      return;
     }
   }
   window.addEventListener('DOMContentLoaded', tryExtractSteam);
@@ -387,7 +416,18 @@ mod tests {
         let script = steam_init_script();
         assert!(script.contains("decodeSteamIdFromJwt"));
         assert!(script.contains("payload.sub"));
-        assert!(script.contains("if (!token && gamesJson)"));
+        assert!(script.contains("gamesJson.length <= 45000"));
         assert!(script.contains("lastCfgAttemptMs"));
+        assert!(!script.contains("d.token"));
+    }
+
+    #[test]
+    fn filters_essential_steam_cookies_for_keyring_budget() {
+        let raw = "browserid=12345; steamLoginSecure=76561198000000001%7C%7Ctok; timezoneOffset=10800,0; sessionid=abc999; steamCountry=TR%7Cxyz; _ga=foo; steamRememberLogin=76561198000000001%7C%7Crem";
+        let filtered = filter_essential_steam_cookies(raw);
+        assert_eq!(
+            filtered,
+            "steamLoginSecure=76561198000000001%7C%7Ctok; sessionid=abc999; steamCountry=TR%7Cxyz; steamRememberLogin=76561198000000001%7C%7Crem"
+        );
     }
 }

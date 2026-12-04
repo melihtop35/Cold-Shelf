@@ -165,12 +165,38 @@ fn read_cookie_header_and_login_secure(
     Ok((header, login_secure))
 }
 
+fn complete_steam_callback_in_background(
+    app: AppHandle,
+    label: String,
+    mut params: HashMap<String, String>,
+) {
+    tauri::async_runtime::spawn_blocking(move || {
+        thread::sleep(Duration::from_millis(80));
+        if !params.contains_key("cookie") {
+            if let Some(win) = app.get_webview_window(&label) {
+                let comm_url = Url::parse("https://steamcommunity.com/").unwrap();
+                if let Ok((hdr, _)) = read_cookie_header_and_login_secure(&win, &comm_url) {
+                    let essential = super::steam::filter_essential_steam_cookies(&hdr);
+                    if !essential.is_empty() {
+                        params.insert("cookie".to_owned(), essential);
+                    }
+                }
+            }
+        }
+        finalize_auth_in_background(app.clone(), StoreKind::Steam, params, None);
+        defer_close_webview(app, label);
+    });
+}
+
 fn watch_steam_login(app: AppHandle, label: String, handled: Arc<AtomicBool>) {
     tauri::async_runtime::spawn_blocking(move || {
         let store_url = Url::parse("https://store.steampowered.com/").unwrap();
         let community_url = Url::parse("https://steamcommunity.com/").unwrap();
+        let community_games_url =
+            Url::parse("https://steamcommunity.com/my/games/?tab=all").unwrap();
         let mut last_rejected_cookie: Option<String> = None;
         let mut consecutive_read_errors = 0u32;
+        let mut nudged_to_community = false;
 
         thread::sleep(Duration::from_millis(800));
         for _ in 0..300 {
@@ -183,10 +209,10 @@ fn watch_steam_login(app: AppHandle, label: String, handled: Arc<AtomicBool>) {
 
             let store_res = read_cookie_header_and_login_secure(&window, &store_url);
             let comm_res = read_cookie_header_and_login_secure(&window, &community_url);
-            let (store_header, store_secure, comm_header, comm_secure) = match (store_res, comm_res) {
-                (Ok((sh, ss)), Ok((ch, cs))) => {
+            let (store_secure, comm_header, comm_secure) = match (store_res, comm_res) {
+                (Ok((_, ss)), Ok((ch, cs))) => {
                     consecutive_read_errors = 0;
-                    (sh, ss, ch, cs)
+                    (ss, ch, cs)
                 }
                 _ => {
                     consecutive_read_errors += 1;
@@ -203,15 +229,26 @@ fn watch_steam_login(app: AppHandle, label: String, handled: Arc<AtomicBool>) {
                 }
             };
 
-            let secure_raw = store_secure.or(comm_secure);
-            if let Some(raw_val) = secure_raw {
+            if comm_secure.is_none() {
+                if store_secure.is_some() && !nudged_to_community {
+                    nudged_to_community = true;
+                    defer_navigate_webview(
+                        app.clone(),
+                        label.clone(),
+                        community_games_url.clone(),
+                    );
+                }
+                thread::sleep(Duration::from_secs(1));
+                continue;
+            }
+
+            if let Some(raw_val) = comm_secure {
                 if last_rejected_cookie.as_deref() != Some(raw_val.as_str()) {
                     if let Some((cookie_steam_id, _)) =
                         super::steam::parse_steam_login_secure_cookie(&raw_val)
                     {
-                        if let Some((steam_id, persona, token, best_cookie)) =
+                        if let Some((steam_id, persona, token, essential_cookie)) =
                             super::steam::verify_steam_cookies_for_session(
-                                &store_header,
                                 &comm_header,
                                 &cookie_steam_id,
                             )
@@ -221,9 +258,11 @@ fn watch_steam_login(app: AppHandle, label: String, handled: Arc<AtomicBool>) {
                             }
                             let mut params = HashMap::new();
                             params.insert("steamid".to_owned(), steam_id);
-                            params.insert("token".to_owned(), token);
-                            if !best_cookie.is_empty() {
-                                params.insert("cookie".to_owned(), best_cookie);
+                            if let Some(tok) = token {
+                                params.insert("token".to_owned(), tok);
+                            }
+                            if !essential_cookie.is_empty() {
+                                params.insert("cookie".to_owned(), essential_cookie);
                             }
                             if let Some(p) = persona {
                                 params.insert("persona".to_owned(), p);
@@ -677,24 +716,13 @@ pub(crate) async fn open_store_login_webview(
                         if let Some(generation) = generation {
                             params.insert("generation".to_owned(), generation.to_string());
                         }
-                        if store == StoreKind::Steam && !params.contains_key("cookie") {
-                            if let Some(win) = app_nav.get_webview_window(&label_nav) {
-                                let comm_url = Url::parse("https://steamcommunity.com/").unwrap();
-                                let store_url = Url::parse("https://store.steampowered.com/").unwrap();
-                                let cookie_hdr = read_cookie_header_and_login_secure(&win, &comm_url)
-                                    .ok()
-                                    .map(|(h, _)| h)
-                                    .filter(|h| !h.is_empty())
-                                    .or_else(|| {
-                                        read_cookie_header_and_login_secure(&win, &store_url)
-                                            .ok()
-                                            .map(|(h, _)| h)
-                                            .filter(|h| !h.is_empty())
-                                    });
-                                if let Some(hdr) = cookie_hdr {
-                                    params.insert("cookie".to_owned(), hdr);
-                                }
-                            }
+                        if store == StoreKind::Steam {
+                            complete_steam_callback_in_background(
+                                app_nav.clone(),
+                                label_nav.clone(),
+                                params,
+                            );
+                            return false;
                         }
                         finalize_auth_in_background(app_nav.clone(), store, params, None);
                         defer_close_webview(app_nav.clone(), label_nav.clone());
