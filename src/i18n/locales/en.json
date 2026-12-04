@@ -275,7 +275,16 @@
       "copyStatusOnShelf": "On Shelf",
       "copyStatusCloud": "Cloud",
       "copyStatusGamePass": "Game Pass catalog",
-      "gamePassNotice": "Public US PC Game Pass and EA Play catalog; membership and access are not verified. The linked account count excludes catalog-only games."
+      "gamePassNotice": "Public US PC Game Pass and EA Play catalog; membership and access are not verified. The linked account count excludes catalog-only games.",
+      "viewModes": {
+        "label": "Library Layout",
+        "grid": "Grid",
+        "card": "Card",
+        "list": "List",
+        "archiveShort": "Archive",
+        "restoreShort": "Install",
+        "multiCopyCount": "{{count}} store copies"
+      }
     },
     "shelf": {
       "title": "Physical Shelf",
@@ -1228,5 +1237,112 @@
     "topBarRestoring": "Restoring {{pct}}%",
     "topBarRestoringActive": "Restoring...",
     "dismiss": "Dismiss notification"
+  },
+  "settingsExperience": {
+    "uiModeLabel": "Interface Mode",
+    "uiModeHint": "Switch between the full Desktop studio and the play-first Console Vault shell.",
+    "uiModes": {
+      "desktop": "Desktop",
+      "console": "Console"
+    },
+    "hapticsEnabledLabel": "Controller Haptic Feedback",
+    "hapticsEnabledHint": "Gentle tactile vibration pulses when navigating, selecting, and locking in media.",
+    "hapticIntensityLabel": "Haptic Strength",
+    "hapticLevels": {
+      "subtle": "Subtle",
+      "balanced": "Balanced",
+      "strong": "Crisp"
+    },
+    "testHapticsButton": "Test Haptics",
+    "soundVolumeLabel": "UI Sound Volume",
+    "glyphStyleLabel": "Controller Button Prompts",
+    "glyphStyles": {
+      "auto": "Auto",
+      "playstation": "PlayStation",
+      "xbox": "Xbox"
+    }
+  },
+  "console": {
+    "badge": "CONSOLE DECK",
+    "enterButton": "Console Mode",
+    "enterHint": "Switch to Play-First Console Mode (Ctrl+Shift+M)",
+    "exitToDesktop": "Desktop Mode",
+    "railSignature": "ColdShelf Vault OS",
+    "searchPlaceholder": "Filter games or #year: #tag:...",
+    "emptyGamesTitle": "No Games Match Current Filter",
+    "emptyGamesBody": "Switch filters with LT/RT or connect a ColdShelf drive under Plug & Play.",
+    "nav": {
+      "ariaLabel": "Console Navigation",
+      "games": "Games",
+      "media": "Plug & Play",
+      "settings": "Settings"
+    },
+    "filters": {
+      "all": "All",
+      "installed": "Playable",
+      "shelf": "Archived",
+      "cloud": "Cloud"
+    },
+    "status": {
+      "readyToPlay": "Installed · Ready to Play",
+      "plugAndInstall": "Archived on {{media}} · Plug & Install"
+    },
+    "actions": {
+      "installFromArchive": "Install from Archive",
+      "detailsAndCopies": "Details & Copies"
+    },
+    "sheet": {
+      "developer": "Developer",
+      "releaseYear": "Release"
+    },
+    "media": {
+      "kicker": "PLUG, DETECT & PLAY",
+      "title": "ColdShelf Media & Archive Installer",
+      "subtitle": "Insert a ColdShelf USB drive, HDD, or disc to detect archived games and restore them straight to your SSD.",
+      "scanDrives": "Scan Drives",
+      "detectedHeading": "Detected Archived Games ({{count}})",
+      "connectedHardwareHeading": "Removable Drives ({{count}})",
+      "installButton": "Install to SSD",
+      "emptyTitle": "No ColdShelf Archive Detected",
+      "emptyBody": "Connect any removable drive containing a ColdShelf archive or vault, then press Scan Drives."
+    },
+    "settings": {
+      "desktopSwitchTitle": "Need Archiving or Box Art Studio?",
+      "desktopSwitchHint": "Console Mode stays focused on playing and installing games. Switch to Desktop Mode to archive installs, configure store paths, or design physical cases.",
+      "displayGroup": "Display & Library Layout",
+      "hapticsGroup": "Haptics, Audio & Controller",
+      "fullscreenLabel": "Fullscreen in Console Mode",
+      "fullscreenHint": "Automatically expand the window to fullscreen when entering Console Mode."
+    },
+    "quickDrawer": {
+      "title": "Control Center",
+      "openButton": "Quick Menu",
+      "activeRestore": "Installing from Archive",
+      "connectedDrives": "Connected Drives",
+      "libraryLayout": "Library Layout",
+      "hapticProfile": "Haptic Feedback",
+      "disabled": "Disabled",
+      "cycleLabel": "Cycle",
+      "pulseLabel": "Pulse",
+      "on": "On",
+      "off": "Off",
+      "rescanAll": "Rescan Library & Drives"
+    },
+    "hints": {
+      "navigate": "Move",
+      "select": "Select",
+      "confirm": "Confirm",
+      "close": "Back",
+      "playOrInstall": "Play / Install",
+      "details": "Details",
+      "search": "Search",
+      "filterStatus": "Filter",
+      "switchView": "Layout",
+      "quickCenter": "Control Center",
+      "installArchive": "Install Game",
+      "scanDrives": "Scan Drives",
+      "switchSection": "Switch Tab",
+      "toggle": "Toggle"
+    }
   }
 }

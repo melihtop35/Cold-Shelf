@@ -19,8 +19,12 @@ function replaceOnce(text, pattern, replacement, description) {
 
 function bump() {
   const kind = process.argv[2];
-  if (process.argv.length !== 3 || !["patch", "minor", "major"].includes(kind)) {
-    throw new Error("Usage: node scripts/bump-version.mjs <patch|minor|major>");
+  const explicitTarget = process.argv[3];
+  const validUsage =
+    (process.argv.length === 3 && ["patch", "minor", "major"].includes(kind)) ||
+    (process.argv.length === 4 && kind === "set");
+  if (!validUsage) {
+    throw new Error("Usage: node scripts/bump-version.mjs <patch|minor|major|set <x.y.z>>");
   }
 
   const pkg = JSON.parse(contents.get("package.json"));
@@ -33,13 +37,21 @@ function bump() {
     throw new Error("Package and Tauri versions are inconsistent; fix them before bumping");
   }
 
-  const parts = match.slice(1).map(Number);
-  if (parts.some((part) => !Number.isSafeInteger(part))) throw new Error("Version component is too large");
-  const index = { major: 0, minor: 1, patch: 2 }[kind];
-  if (parts[index] === Number.MAX_SAFE_INTEGER) throw new Error("Version component is too large to increment");
-  parts[index] += 1;
-  for (let i = index + 1; i < parts.length; i += 1) parts[i] = 0;
-  const next = parts.join(".");
+  let next;
+  if (kind === "set") {
+    if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(explicitTarget ?? "")) {
+      throw new Error("Target version must be a stable x.y.z version");
+    }
+    next = explicitTarget;
+  } else {
+    const parts = match.slice(1).map(Number);
+    if (parts.some((part) => !Number.isSafeInteger(part))) throw new Error("Version component is too large");
+    const index = { major: 0, minor: 1, patch: 2 }[kind];
+    if (parts[index] === Number.MAX_SAFE_INTEGER) throw new Error("Version component is too large to increment");
+    parts[index] += 1;
+    for (let i = index + 1; i < parts.length; i += 1) parts[i] = 0;
+    next = parts.join(".");
+  }
 
   let cargo = contents.get("Cargo.toml");
   const workspace = cargo.match(/^\[workspace\.package\][ \t]*\r?\n([\s\S]*?)(?=^\[|\s*$)/m);

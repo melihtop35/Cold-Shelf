@@ -1,0 +1,364 @@
+import { X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useGamepad } from "../../hooks/useGamepad";
+import { useScrollLock } from "../../hooks/useScrollLock";
+import type { BackgroundRestoreJob } from "../../types/backgroundJobs";
+import type {
+  AppInfo,
+  AppSettings,
+  GroupedGameEntry,
+  LibraryViewMode,
+  StorageDeviceDto,
+  StoreKind,
+  UnifiedGameEntry,
+} from "../../types/ipc";
+import type { RestoreJobController } from "../../types/backgroundJobs";
+import { activateFocusedElement, focusFirstInScope, moveSpatialFocus, scrollActiveScope } from "../../utils/gamepadSpatialNav";
+import { triggerFeedback } from "../../utils/haptics";
+import type { LibraryFilters } from "../library/types";
+import { RestoreWizard } from "../RestoreWizard";
+import { ConsoleActionRail, type ConsoleRailHint } from "./ConsoleActionRail";
+import { ConsoleGamesView } from "./ConsoleGamesView";
+import { ConsoleMediaView, extractDetectedArchives } from "./ConsoleMediaView";
+import { ConsoleQuickDrawer } from "./ConsoleQuickDrawer";
+import { ConsoleSettingsView } from "./ConsoleSettingsView";
+import {
+  CONSOLE_NAV_ORDER,
+  ConsoleTopDeck,
+  type ConsoleSection,
+} from "./ConsoleTopDeck";
+
+interface ConsoleShellProps {
+  appInfo: AppInfo | null;
+  settings: AppSettings;
+  groupedGames: GroupedGameEntry[];
+  unifiedGames: UnifiedGameEntry[];
+  devices: StorageDeviceDto[];
+  loadingGames: boolean;
+  filters: LibraryFilters;
+  setFilters: React.Dispatch<React.SetStateAction<LibraryFilters>>;
+  hasGamepad: boolean;
+  controllerFamily: "playstation" | "xbox" | "generic";
+  restoreJob: BackgroundRestoreJob | null;
+  restoreJobController: RestoreJobController;
+  restoreDrawerOpen: boolean;
+  restoreSourcePath: string;
+  restoreTargetDir: string;
+  externalOverlayBlocked: boolean;
+  onOpenRestore: (archivePath: string) => void;
+  onCloseRestore: () => void;
+  onRestoreCompleted: () => void;
+  onFocusGame: (
+    title: string,
+    store: StoreKind,
+    appId: string,
+    imagePath?: string | null,
+  ) => void;
+  onRefreshLibrary: () => void;
+  onRefreshDevices: () => void;
+  onUpdateSettings: (patch: Partial<AppSettings>) => void;
+  onToggleFullscreen: () => void;
+  onExitConsoleMode: () => void;
+}
+
+export function ConsoleShell({
+  appInfo,
+  settings,
+  groupedGames,
+  unifiedGames,
+  devices,
+  loadingGames,
+  filters,
+  setFilters,
+  hasGamepad,
+  controllerFamily,
+  restoreJob,
+  restoreJobController,
+  restoreDrawerOpen,
+  restoreSourcePath,
+  restoreTargetDir,
+  externalOverlayBlocked,
+  onOpenRestore,
+  onCloseRestore,
+  onRestoreCompleted,
+  onFocusGame,
+  onRefreshLibrary,
+  onRefreshDevices,
+  onUpdateSettings,
+  onToggleFullscreen,
+  onExitConsoleMode,
+}: ConsoleShellProps) {
+  const { t } = useTranslation();
+  const [section, setSection] = useState<ConsoleSection>("games");
+  const [quickDrawerOpen, setQuickDrawerOpen] = useState(false);
+  const [gamesOverlayOpen, setGamesOverlayOpen] = useState(false);
+  const restoreModalRef = useRef<HTMLDivElement | null>(null);
+  useScrollLock(restoreDrawerOpen);
+
+  const plugPlayCount = useMemo(
+    () => extractDetectedArchives(devices, unifiedGames).length,
+    [devices, unifiedGames],
+  );
+  const eligibleDriveCount = useMemo(
+    () => devices.filter((d) => d.eligibility === "eligible_removable").length,
+    [devices],
+  );
+
+  const stepSection = useCallback((delta: number) => {
+    setSection((cur) => {
+      const idx = CONSOLE_NAV_ORDER.indexOf(cur);
+      return CONSOLE_NAV_ORDER[(idx + delta + CONSOLE_NAV_ORDER.length) % CONSOLE_NAV_ORDER.length];
+    });
+    triggerFeedback("tab_switch");
+  }, []);
+
+  useEffect(() => {
+    if (restoreDrawerOpen) {
+      window.requestAnimationFrame(() => {
+        focusFirstInScope(restoreModalRef.current ?? undefined);
+      });
+    }
+  }, [restoreDrawerOpen]);
+
+  // Restore overlay gamepad trap inside Console Mode
+  useGamepad(
+    (action) => {
+      const scope = restoreModalRef.current ?? undefined;
+      if (action === "cancel") {
+        triggerFeedback("cancel");
+        onCloseRestore();
+        return true;
+      }
+      if (action === "up" || action === "down" || action === "left" || action === "right") {
+        moveSpatialFocus(action, scope);
+        triggerFeedback("focus_tick");
+        return true;
+      }
+      if (action === "confirm") {
+        activateFocusedElement(scope);
+        return true;
+      }
+      if (action === "scroll_up") {
+        scrollActiveScope(-150);
+        return true;
+      }
+      if (action === "scroll_down") {
+        scrollActiveScope(150);
+        return true;
+      }
+      return true;
+    },
+    { priority: 92, enabled: restoreDrawerOpen && !externalOverlayBlocked },
+  );
+
+  // Global Console Mode gamepad navigation (LB/RB tabs + Options/Menu quick drawer)
+  useGamepad(
+    (action) => {
+      if (action === "menu") {
+        setQuickDrawerOpen((prev) => !prev);
+        triggerFeedback("view_switch");
+        return true;
+      }
+      if (action === "lb") {
+        stepSection(-1);
+        return true;
+      }
+      if (action === "rb") {
+        stepSection(1);
+        return true;
+      }
+      return false;
+    },
+    {
+      priority: 10,
+      enabled:
+        !externalOverlayBlocked &&
+        !restoreDrawerOpen &&
+        !quickDrawerOpen &&
+        !gamesOverlayOpen,
+    },
+  );
+
+  const railHints = useMemo<ConsoleRailHint[]>(() => {
+    if (quickDrawerOpen) {
+      return [
+        { button: "dpad", label: t("console.hints.navigate") },
+        { button: "confirm", label: t("console.hints.select") },
+        { button: "cancel", label: t("console.hints.close") },
+      ];
+    }
+    if (restoreDrawerOpen) {
+      return [
+        { button: "dpad", label: t("console.hints.navigate") },
+        { button: "confirm", label: t("console.hints.confirm") },
+        { button: "cancel", label: t("console.hints.close") },
+      ];
+    }
+    if (section === "games") {
+      return [
+        { button: "dpad", label: t("console.hints.navigate") },
+        { button: "confirm", label: t("console.hints.playOrInstall") },
+        { button: "secondary", label: t("console.hints.details") },
+        { button: "search", label: t("console.hints.search") },
+        { button: "lt", label: t("console.hints.filterStatus") },
+        { button: "view", label: t("console.hints.switchView") },
+        { button: "menu", label: t("console.hints.quickCenter") },
+      ];
+    }
+    if (section === "media") {
+      return [
+        { button: "dpad", label: t("console.hints.navigate") },
+        { button: "confirm", label: t("console.hints.installArchive") },
+        { button: "secondary", label: t("console.hints.scanDrives") },
+        { button: "lb", label: t("console.hints.switchSection") },
+        { button: "menu", label: t("console.hints.quickCenter") },
+      ];
+    }
+    return [
+      { button: "dpad", label: t("console.hints.navigate") },
+      { button: "confirm", label: t("console.hints.toggle") },
+      { button: "lb", label: t("console.hints.switchSection") },
+      { button: "menu", label: t("console.hints.quickCenter") },
+    ];
+  }, [quickDrawerOpen, restoreDrawerOpen, section, t]);
+
+  const viewMode: LibraryViewMode = settings.libraryViewMode ?? "grid";
+  const glyphStyle = settings.controllerGlyphStyle ?? "auto";
+  const childGamepadEnabled =
+    !externalOverlayBlocked && !restoreDrawerOpen && !quickDrawerOpen;
+
+  return (
+    <div
+      data-testid="console-shell"
+      className="console-root flex min-h-screen flex-col"
+    >
+      <ConsoleTopDeck
+        activeSection={section}
+        onSelectSection={(next) => {
+          setSection(next);
+          triggerFeedback("tab_switch");
+        }}
+        plugPlayCount={plugPlayCount}
+        eligibleDriveCount={eligibleDriveCount}
+        hasGamepad={hasGamepad}
+        controllerFamily={controllerFamily}
+        glyphStyle={glyphStyle}
+        restoreJob={restoreJob}
+        onOpenQuickDrawer={() => {
+          setQuickDrawerOpen(true);
+          triggerFeedback("view_switch");
+        }}
+        onExitConsoleMode={onExitConsoleMode}
+        onOpenRestoreJob={() => onOpenRestore(restoreJob?.sourcePath ?? "")}
+      />
+
+      <main className="relative z-10 mx-auto w-full max-w-[1440px] flex-1 px-6 pb-20 pt-6">
+        {section === "games" && (
+          <ConsoleGamesView
+            groupedGames={groupedGames}
+            filters={filters}
+            setFilters={setFilters}
+            viewMode={viewMode}
+            onChangeViewMode={(mode) => onUpdateSettings({ libraryViewMode: mode })}
+            dynamicAmbientLighting={settings.dynamicAmbientLighting}
+            loading={loadingGames}
+            gamepadEnabled={childGamepadEnabled}
+            onFocusGame={onFocusGame}
+            onRestoreArchivePath={onOpenRestore}
+            onOverlayChange={setGamesOverlayOpen}
+          />
+        )}
+
+        {section === "media" && (
+          <ConsoleMediaView
+            devices={devices}
+            unifiedGames={unifiedGames}
+            restoreJob={restoreJob}
+            gamepadEnabled={childGamepadEnabled}
+            onRefreshDevices={onRefreshDevices}
+            onRestoreArchivePath={onOpenRestore}
+            onOpenRestoreJob={() => onOpenRestore(restoreJob?.sourcePath ?? "")}
+          />
+        )}
+
+        {section === "settings" && (
+          <ConsoleSettingsView
+            appInfo={appInfo}
+            settings={settings}
+            gamepadEnabled={childGamepadEnabled}
+            onUpdateSettings={onUpdateSettings}
+            onToggleFullscreen={onToggleFullscreen}
+            onExitConsoleMode={onExitConsoleMode}
+            onRefreshLibrary={onRefreshLibrary}
+          />
+        )}
+      </main>
+
+      {/* Console Restore Modal (Plug, Extract & Play) */}
+      {restoreDrawerOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t("views.restore.title")}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+        >
+          <div
+            ref={restoreModalRef}
+            className="console-chamfer flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden border border-white/15 bg-[#0B0D13] shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-white/[0.08] bg-[#07080B] px-6 py-4">
+              <div>
+                <h2 className="text-base font-bold text-white">{t("views.restore.title")}</h2>
+                <p className="text-xs text-zinc-400">{t("views.restore.subtitle")}</p>
+              </div>
+              <button
+                type="button"
+                onClick={onCloseRestore}
+                className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#151822] px-3 py-1.5 font-mono text-xs font-semibold text-zinc-200 hover:border-amber-400 hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                {restoreJob?.status === "running"
+                  ? t("drawer.minimizeToBackground")
+                  : t("drawer.close")}
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-6">
+              <RestoreWizard
+                initialSourcePath={restoreSourcePath}
+                initialTargetDir={restoreTargetDir}
+                isElevated={Boolean(appInfo?.isElevated)}
+                platform={appInfo?.platform}
+                onRestoreCompleted={onRestoreCompleted}
+                jobController={restoreJobController}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ConsoleQuickDrawer
+        open={quickDrawerOpen}
+        settings={settings}
+        devices={devices}
+        restoreJob={restoreJob}
+        onClose={() => setQuickDrawerOpen(false)}
+        onExitConsoleMode={onExitConsoleMode}
+        onUpdateSettings={onUpdateSettings}
+        onToggleFullscreen={onToggleFullscreen}
+        onRefreshAll={() => {
+          onRefreshLibrary();
+          onRefreshDevices();
+        }}
+        onOpenRestoreJob={() => onOpenRestore(restoreJob?.sourcePath ?? "")}
+      />
+
+      <ConsoleActionRail
+        hints={railHints}
+        glyphStyle={glyphStyle}
+        controllerFamily={controllerFamily}
+        version={appInfo?.version}
+      />
+    </div>
+  );
+}

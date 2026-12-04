@@ -34,6 +34,13 @@ const BASE_SETTINGS: AppSettings = {
   storePriorityOrder: ["gog", "steam", "epic", "amazon", "ea", "ubisoft", "xbox", "playstation", "manual"],
   includeXboxGamePass: false,
   runInBackground: true,
+  libraryViewMode: "grid",
+  uiMode: "desktop",
+  consoleFullscreen: false,
+  hapticFeedbackEnabled: true,
+  hapticIntensity: "balanced",
+  uiSoundVolume: 0.65,
+  controllerGlyphStyle: "auto",
 };
 
 describe("artworkCache invalidation and Settings clear metadata cache", () => {

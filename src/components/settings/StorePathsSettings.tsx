@@ -1,5 +1,7 @@
 import { Check, Save } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import type { ControllerGlyphStyle, HapticIntensity } from "../../types/ipc";
+import { testHapticFeedback } from "../../utils/haptics";
 
 interface StorePathsSettingsProps {
   steamText: string;
@@ -22,6 +24,14 @@ interface StorePathsSettingsProps {
   setAmbientLighting: (val: boolean) => void;
   soundEffects: boolean;
   setSoundEffects: (val: boolean) => void;
+  soundVolume?: number;
+  setSoundVolume?: (val: number) => void;
+  hapticsEnabled?: boolean;
+  setHapticsEnabled?: (val: boolean) => void;
+  hapticIntensity?: HapticIntensity;
+  setHapticIntensity?: (val: HapticIntensity) => void;
+  glyphStyle?: ControllerGlyphStyle;
+  setGlyphStyle?: (val: ControllerGlyphStyle) => void;
   savedToast: boolean;
   onSubmit: (e: React.FormEvent) => void;
 }
@@ -47,6 +57,14 @@ export function StorePathsSettings({
   setAmbientLighting,
   soundEffects,
   setSoundEffects,
+  soundVolume = 0.65,
+  setSoundVolume,
+  hapticsEnabled = true,
+  setHapticsEnabled,
+  hapticIntensity = "balanced",
+  setHapticIntensity,
+  glyphStyle = "auto",
+  setGlyphStyle,
   savedToast,
   onSubmit,
 }: StorePathsSettingsProps) {
@@ -178,6 +196,98 @@ export function StorePathsSettings({
             </span>
           </span>
         </label>
+
+        {setSoundVolume && (
+          <label className="flex items-center justify-between gap-4 pt-1 text-xs text-zinc-200">
+            <span className="font-medium">{t("settingsExperience.soundVolumeLabel")}</span>
+            <div className="flex items-center gap-2">
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                disabled={!soundEffects}
+                value={Math.round(soundVolume * 100)}
+                onChange={(e) => setSoundVolume(Number(e.target.value) / 100)}
+                className="w-28 accent-amber-500 disabled:opacity-40"
+              />
+              <span className="w-9 text-right font-mono text-[11px] text-zinc-400">
+                {Math.round(soundVolume * 100)}%
+              </span>
+            </div>
+          </label>
+        )}
+
+        {setHapticsEnabled && (
+          <label className="flex items-start gap-2.5 text-xs text-zinc-200">
+            <input
+              type="checkbox"
+              checked={hapticsEnabled}
+              onChange={(e) => setHapticsEnabled(e.target.checked)}
+              className="mt-0.5 accent-amber-500"
+            />
+            <span>
+              <span className="block font-medium">
+                {t("settingsExperience.hapticsEnabledLabel")}
+              </span>
+              <span className="text-[11px] text-zinc-400">
+                {t("settingsExperience.hapticsEnabledHint")}
+              </span>
+            </span>
+          </label>
+        )}
+
+        {setHapticIntensity && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-zinc-200">
+            <span className="font-medium">{t("settingsExperience.hapticIntensityLabel")}</span>
+            <div className="flex items-center gap-1.5">
+              {(["subtle", "balanced", "strong"] as const).map((lvl) => (
+                <button
+                  key={lvl}
+                  type="button"
+                  disabled={!hapticsEnabled}
+                  onClick={() => setHapticIntensity(lvl)}
+                  className={`rounded-sm px-2 py-1 font-mono text-[10px] font-semibold uppercase disabled:opacity-40 ${
+                    hapticIntensity === lvl
+                      ? "bg-amber-500 text-zinc-950"
+                      : "border border-white/10 bg-[#181B22] text-zinc-300"
+                  }`}
+                >
+                  {t(`settingsExperience.hapticLevels.${lvl}`)}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => testHapticFeedback()}
+                className="rounded-sm border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 font-mono text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500 hover:text-zinc-950"
+              >
+                {t("settingsExperience.testHapticsButton")}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {setGlyphStyle && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-zinc-200">
+            <span className="font-medium">{t("settingsExperience.glyphStyleLabel")}</span>
+            <div className="flex items-center gap-1.5">
+              {(["auto", "playstation", "xbox"] as const).map((style) => (
+                <button
+                  key={style}
+                  type="button"
+                  onClick={() => setGlyphStyle(style)}
+                  className={`rounded-sm px-2 py-1 font-mono text-[10px] font-semibold uppercase ${
+                    glyphStyle === style
+                      ? "bg-amber-500 text-zinc-950"
+                      : "border border-white/10 bg-[#181B22] text-zinc-300"
+                  }`}
+                >
+                  {t(`settingsExperience.glyphStyles.${style}`)}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="flex items-center gap-3">

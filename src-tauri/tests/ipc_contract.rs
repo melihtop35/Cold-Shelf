@@ -11,7 +11,10 @@ use coldshelf_app_lib::commands::{
     JobStartedDto, TaskProgressPayload, VolumeSwapRequiredPayload,
 };
 use coldshelf_app_lib::gamepad::{GamepadActionPayload, GamepadStatePayload};
-use coldshelf_app_lib::state::{AppSettings, LaunchRestoreIntent};
+use coldshelf_app_lib::state::{
+    AppSettings, ControllerGlyphStyle, HapticIntensity, LaunchRestoreIntent, LibraryViewMode,
+    UiMode,
+};
 use coldshelf_app_lib::watcher::MediaRemovedPayload;
 use coldshelf_core::{
     default_physical_specs_catalog, AccountSyncProgress, ArchiveManifest, ArchiveManifestSummary,
@@ -62,6 +65,10 @@ fn render_ipc_ts_file() -> String {
         ManualGameSpec::decl(),
         LinkedAccountInfo::decl(),
         OAuthConfigUrls::decl(),
+        LibraryViewMode::decl(),
+        UiMode::decl(),
+        HapticIntensity::decl(),
+        ControllerGlyphStyle::decl(),
         AppSettings::decl(),
         ExtraFileEntry::decl(),
         ExtraPreviewDto::decl(),

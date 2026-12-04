@@ -4,6 +4,7 @@ import type {
   GameEntry,
   GameRichMetadata,
   GroupedGameEntry,
+  LibraryViewMode,
   StoreKind,
   UnifiedGameEntry,
 } from "../../types/ipc";
@@ -28,6 +29,8 @@ export interface LibraryViewProps {
   filters: LibraryFilters;
   setFilters: Dispatch<SetStateAction<LibraryFilters>>;
   groupedGames: GroupedGameEntry[];
+  viewMode?: LibraryViewMode;
+  onChangeViewMode?: (mode: LibraryViewMode) => void;
   platform?: "windows" | "linux";
   stats: CatalogStats;
   loading: boolean;

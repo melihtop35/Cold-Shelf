@@ -1,5 +1,5 @@
-//! Native Windows XInput gamepad poller so Xbox/XInput controllers work reliably
-//! in Tauri WebView2 even when Web Gamepad API fails to enumerate already-connected devices.
+//! Native Windows XInput gamepad poller and haptic rumble controller so Xbox/XInput controllers
+//! work reliably in Tauri WebView2 even when Web Gamepad API fails to enumerate already-connected devices.
 
 use crate::watcher::WatcherControl;
 use serde::Serialize;
@@ -36,13 +36,54 @@ pub fn get_native_gamepad_state_cmd() -> GamepadStatePayload {
     }
 }
 
+/// Clamps and converts normalized rumble parameters into XInput motor speeds (`0..=65535`)
+/// and a safe pulse duration (`8..=350` ms) to prevent jarring or runaway vibration.
+pub(crate) fn clamp_rumble_params(weak: f32, strong: f32, duration_ms: u32) -> (u16, u16, u64) {
+    let norm_weak = if weak.is_finite() {
+        weak.clamp(0.0, 0.65)
+    } else {
+        0.0
+    };
+    let norm_strong = if strong.is_finite() {
+        strong.clamp(0.0, 0.55)
+    } else {
+        0.0
+    };
+    let weak_u16 = (norm_weak * 65_535.0).round() as u16;
+    let strong_u16 = (norm_strong * 65_535.0).round() as u16;
+    let clamped_ms = (duration_ms as u64).clamp(8, 350);
+    (weak_u16, strong_u16, clamped_ms)
+}
+
+#[tauri::command]
+pub fn trigger_gamepad_rumble_cmd(weak: f32, strong: f32, duration_ms: u32) -> bool {
+    let (weak_u16, strong_u16, clamped_ms) = clamp_rumble_params(weak, strong, duration_ms);
+    if weak_u16 == 0 && strong_u16 == 0 {
+        return false;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        win_xinput::trigger_native_rumble(weak_u16, strong_u16, clamped_ms)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (weak_u16, strong_u16, clamped_ms);
+        false
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct DecodedPadSnapshot {
     pub confirm: bool,
     pub cancel: bool,
+    pub secondary: bool,
     pub search: bool,
     pub lb: bool,
     pub rb: bool,
+    pub lt: bool,
+    pub rt: bool,
+    pub menu: bool,
+    pub view: bool,
     pub up: bool,
     pub down: bool,
     pub left: bool,
@@ -56,9 +97,14 @@ impl DecodedPadSnapshot {
         Self {
             confirm: self.confirm || other.confirm,
             cancel: self.cancel || other.cancel,
+            secondary: self.secondary || other.secondary,
             search: self.search || other.search,
             lb: self.lb || other.lb,
             rb: self.rb || other.rb,
+            lt: self.lt || other.lt,
+            rt: self.rt || other.rt,
+            menu: self.menu || other.menu,
+            view: self.view || other.view,
             up: self.up || other.up,
             down: self.down || other.down,
             left: self.left || other.left,
@@ -71,6 +117,8 @@ impl DecodedPadSnapshot {
 
 pub(crate) fn decode_xinput_buttons_and_axes(
     w_buttons: u16,
+    b_left_trigger: u8,
+    b_right_trigger: u8,
     thumb_lx: i16,
     thumb_ly: i16,
     thumb_ry: i16,
@@ -79,12 +127,16 @@ pub(crate) fn decode_xinput_buttons_and_axes(
     const XINPUT_DPAD_DOWN: u16 = 0x0002;
     const XINPUT_DPAD_LEFT: u16 = 0x0004;
     const XINPUT_DPAD_RIGHT: u16 = 0x0008;
+    const XINPUT_START: u16 = 0x0010;
+    const XINPUT_BACK: u16 = 0x0020;
     const XINPUT_LEFT_SHOULDER: u16 = 0x0100;
     const XINPUT_RIGHT_SHOULDER: u16 = 0x0200;
     const XINPUT_A: u16 = 0x1000;
     const XINPUT_B: u16 = 0x2000;
+    const XINPUT_X: u16 = 0x4000;
     const XINPUT_Y: u16 = 0x8000;
 
+    const TRIGGER_THRESHOLD: u8 = 140;
     const LEFT_STICK_THRESHOLD: i32 = 16_000;
     const RIGHT_STICK_THRESHOLD: i32 = 14_000;
 
@@ -95,9 +147,14 @@ pub(crate) fn decode_xinput_buttons_and_axes(
     DecodedPadSnapshot {
         confirm: (w_buttons & XINPUT_A) != 0,
         cancel: (w_buttons & XINPUT_B) != 0,
+        secondary: (w_buttons & XINPUT_X) != 0,
         search: (w_buttons & XINPUT_Y) != 0,
         lb: (w_buttons & XINPUT_LEFT_SHOULDER) != 0,
         rb: (w_buttons & XINPUT_RIGHT_SHOULDER) != 0,
+        lt: b_left_trigger >= TRIGGER_THRESHOLD,
+        rt: b_right_trigger >= TRIGGER_THRESHOLD,
+        menu: (w_buttons & XINPUT_START) != 0,
+        view: (w_buttons & XINPUT_BACK) != 0,
         up: (w_buttons & XINPUT_DPAD_UP) != 0 || ly > LEFT_STICK_THRESHOLD,
         down: (w_buttons & XINPUT_DPAD_DOWN) != 0 || ly < -LEFT_STICK_THRESHOLD,
         left: (w_buttons & XINPUT_DPAD_LEFT) != 0 || lx < -LEFT_STICK_THRESHOLD,
@@ -130,12 +187,27 @@ impl RepeatState {
 
         let mut actions = Vec::new();
 
-        // Face & shoulder buttons: strictly edge-triggered so holding a button never double-fires.
+        // Face, shoulder, trigger & menu buttons: strictly edge-triggered.
         if next.lb && !self.prev.lb {
             actions.push("lb");
         }
         if next.rb && !self.prev.rb {
             actions.push("rb");
+        }
+        if next.lt && !self.prev.lt {
+            actions.push("lt");
+        }
+        if next.rt && !self.prev.rt {
+            actions.push("rt");
+        }
+        if next.menu && !self.prev.menu {
+            actions.push("menu");
+        }
+        if next.view && !self.prev.view {
+            actions.push("view");
+        }
+        if next.secondary && !self.prev.secondary {
+            actions.push("secondary");
         }
         if next.search && !self.prev.search {
             actions.push("search");
@@ -202,6 +274,10 @@ mod win_xinput {
     use super::DecodedPadSnapshot;
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
+    use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+    use std::sync::OnceLock;
+    use std::thread;
+    use std::time::Duration;
     use windows_sys::Win32::Foundation::HMODULE;
     use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 
@@ -224,46 +300,87 @@ mod win_xinput {
         gamepad: XInputGamepad,
     }
 
-    type XInputGetStateFn = unsafe extern "system" fn(u32, *mut XInputState) -> u32;
+    #[repr(C)]
+    #[derive(Default, Clone, Copy)]
+    struct XInputVibration {
+        w_left_motor_speed: u16,
+        w_right_motor_speed: u16,
+    }
 
-    pub(super) struct XInputLoader {
+    type XInputGetStateFn = unsafe extern "system" fn(u32, *mut XInputState) -> u32;
+    type XInputSetStateFn = unsafe extern "system" fn(u32, *const XInputVibration) -> u32;
+
+    struct XInputApi {
         _module: HMODULE,
         get_state: XInputGetStateFn,
+        set_state: Option<XInputSetStateFn>,
+    }
+
+    // Safety: Function pointers loaded from the process-wide XInput DLL remain valid for the
+    // lifetime of the DLL handle held inside the static OnceLock.
+    unsafe impl Send for XInputApi {}
+    unsafe impl Sync for XInputApi {}
+
+    static XINPUT_API: OnceLock<Option<XInputApi>> = OnceLock::new();
+    static CONNECTED_SLOT_MASK: AtomicU8 = AtomicU8::new(0);
+    static RUMBLE_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+    fn get_api() -> Option<&'static XInputApi> {
+        XINPUT_API
+            .get_or_init(|| {
+                for dll in ["xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll"] {
+                    let wide: Vec<u16> = OsStr::new(dll)
+                        .encode_wide()
+                        .chain(std::iter::once(0))
+                        .collect();
+                    let module = unsafe { LoadLibraryW(wide.as_ptr()) };
+                    if !module.is_null() {
+                        let proc =
+                            unsafe { GetProcAddress(module, c"XInputGetState".as_ptr().cast()) };
+                        if let Some(func) = proc {
+                            let get_state: XInputGetStateFn = unsafe { std::mem::transmute(func) };
+                            let set_proc = unsafe {
+                                GetProcAddress(module, c"XInputSetState".as_ptr().cast())
+                            };
+                            let set_state: Option<XInputSetStateFn> =
+                                set_proc.map(|p| unsafe { std::mem::transmute(p) });
+                            return Some(XInputApi {
+                                _module: module,
+                                get_state,
+                                set_state,
+                            });
+                        }
+                    }
+                }
+                None
+            })
+            .as_ref()
+    }
+
+    pub(super) struct XInputLoader {
+        api: &'static XInputApi,
     }
 
     impl XInputLoader {
         pub(super) fn load() -> Option<Self> {
-            for dll in ["xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll"] {
-                let wide: Vec<u16> = OsStr::new(dll)
-                    .encode_wide()
-                    .chain(std::iter::once(0))
-                    .collect();
-                let module = unsafe { LoadLibraryW(wide.as_ptr()) };
-                if !module.is_null() {
-                    let proc = unsafe { GetProcAddress(module, b"XInputGetState\0".as_ptr()) };
-                    if let Some(func) = proc {
-                        let get_state: XInputGetStateFn = unsafe { std::mem::transmute(func) };
-                        return Some(Self {
-                            _module: module,
-                            get_state,
-                        });
-                    }
-                }
-            }
-            None
+            get_api().map(|api| Self { api })
         }
 
         pub(super) fn poll_all(&self) -> (u32, DecodedPadSnapshot) {
             const ERROR_SUCCESS: u32 = 0;
             let mut connected = 0u32;
+            let mut mask = 0u8;
             let mut merged = DecodedPadSnapshot::default();
             for slot in 0..4u32 {
                 let mut state = XInputState::default();
-                let rc = unsafe { (self.get_state)(slot, &mut state) };
+                let rc = unsafe { (self.api.get_state)(slot, &mut state) };
                 if rc == ERROR_SUCCESS {
                     connected += 1;
+                    mask |= 1 << slot;
                     let snap = super::decode_xinput_buttons_and_axes(
                         state.gamepad.w_buttons,
+                        state.gamepad.b_left_trigger,
+                        state.gamepad.b_right_trigger,
                         state.gamepad.s_thumb_lx,
                         state.gamepad.s_thumb_ly,
                         state.gamepad.s_thumb_ry,
@@ -271,8 +388,76 @@ mod win_xinput {
                     merged = merged.merge(snap);
                 }
             }
+            CONNECTED_SLOT_MASK.store(mask, Ordering::Relaxed);
             (connected, merged)
         }
+    }
+
+    pub(super) fn stop_native_rumble() {
+        RUMBLE_GENERATION.fetch_add(1, Ordering::SeqCst);
+        let Some(api) = get_api() else {
+            return;
+        };
+        let Some(set_state) = api.set_state else {
+            return;
+        };
+        let zero = XInputVibration {
+            w_left_motor_speed: 0,
+            w_right_motor_speed: 0,
+        };
+        for slot in 0..4u32 {
+            unsafe {
+                let _ = set_state(slot, &zero);
+            }
+        }
+    }
+
+    pub(super) fn trigger_native_rumble(weak: u16, strong: u16, duration_ms: u64) -> bool {
+        let Some(api) = get_api() else {
+            return false;
+        };
+        let Some(set_state) = api.set_state else {
+            return false;
+        };
+        let mask = CONNECTED_SLOT_MASK.load(Ordering::Relaxed);
+        if mask == 0 {
+            return false;
+        }
+        let gen = RUMBLE_GENERATION.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+        let vib = XInputVibration {
+            w_left_motor_speed: strong,
+            w_right_motor_speed: weak,
+        };
+        let mut rumbled = false;
+        for slot in 0..4u32 {
+            if (mask & (1 << slot)) != 0 {
+                let rc = unsafe { set_state(slot, &vib) };
+                if rc == 0 {
+                    rumbled = true;
+                }
+            }
+        }
+        if !rumbled {
+            return false;
+        }
+        thread::Builder::new()
+            .name("coldshelf-xinput-rumble-stop".to_owned())
+            .spawn(move || {
+                thread::sleep(Duration::from_millis(duration_ms));
+                if RUMBLE_GENERATION.load(Ordering::SeqCst) == gen {
+                    let zero = XInputVibration {
+                        w_left_motor_speed: 0,
+                        w_right_motor_speed: 0,
+                    };
+                    for slot in 0..4u32 {
+                        unsafe {
+                            let _ = set_state(slot, &zero);
+                        }
+                    }
+                }
+            })
+            .ok();
+        true
     }
 }
 
@@ -303,6 +488,7 @@ pub fn spawn_gamepad_poller(app: AppHandle, watcher_control: Arc<WatcherControl>
 
                     if !focused {
                         repeat.clear();
+                        win_xinput::stop_native_rumble();
                         thread::sleep(Duration::from_millis(250));
                         continue;
                     }
@@ -322,6 +508,7 @@ pub fn spawn_gamepad_poller(app: AppHandle, watcher_control: Arc<WatcherControl>
 
                     if connected == 0 {
                         repeat.clear();
+                        win_xinput::stop_native_rumble();
                         thread::sleep(Duration::from_millis(500));
                         continue;
                     }
@@ -355,19 +542,39 @@ mod tests {
 
     #[test]
     fn decodes_xinput_buttons_and_thumbstick_axes() {
-        let snap = decode_xinput_buttons_and_axes(0x1000 | 0x0100, 0, 20_000, -18_000);
+        let snap = decode_xinput_buttons_and_axes(
+            0x1000 | 0x0100 | 0x4000 | 0x0010,
+            200,
+            10,
+            0,
+            20_000,
+            -18_000,
+        );
         assert!(snap.confirm);
         assert!(snap.lb);
+        assert!(snap.secondary);
+        assert!(snap.menu);
+        assert!(snap.lt);
+        assert!(!snap.rt);
         assert!(snap.up);
         assert!(!snap.down);
         assert!(snap.scroll_down);
         assert!(!snap.scroll_up);
 
-        let dpad = decode_xinput_buttons_and_axes(0x0002 | 0x0008 | 0x2000 | 0x8000, 0, 0, 0);
+        let dpad = decode_xinput_buttons_and_axes(
+            0x0002 | 0x0008 | 0x2000 | 0x8000 | 0x0020,
+            0,
+            220,
+            0,
+            0,
+            0,
+        );
         assert!(dpad.down);
         assert!(dpad.right);
         assert!(dpad.cancel);
         assert!(dpad.search);
+        assert!(dpad.view);
+        assert!(dpad.rt);
     }
 
     #[test]
@@ -375,15 +582,21 @@ mod tests {
         let mut repeat = RepeatState::default();
         let held = DecodedPadSnapshot {
             confirm: true,
+            secondary: true,
+            menu: true,
+            lt: true,
             right: true,
             ..Default::default()
         };
 
-        // Initial press fires both confirm and right.
-        assert_eq!(repeat.step(held, 100), vec!["confirm", "right"]);
+        // Initial press fires edge buttons and right.
+        assert_eq!(
+            repeat.step(held, 100),
+            vec!["lt", "menu", "secondary", "confirm", "right"]
+        );
         // Before initial repeat delay (360ms): neither fires again.
         assert!(repeat.step(held, 250).is_empty());
-        // After 360ms hold: directional repeats, face button stays edge-triggered.
+        // After 360ms hold: directional repeats, edge buttons stay edge-triggered.
         assert_eq!(repeat.step(held, 460), vec!["right"]);
         // Before 115ms repeat interval: nothing.
         assert!(repeat.step(held, 520).is_empty());
@@ -402,5 +615,16 @@ mod tests {
             ),
             vec!["confirm"]
         );
+    }
+
+    #[test]
+    fn clamps_rumble_params_safely() {
+        let (w1, s1, d1) = clamp_rumble_params(f32::NAN, -0.5, 2);
+        assert_eq!((w1, s1, d1), (0, 0, 8));
+
+        let (w2, s2, d2) = clamp_rumble_params(1.0, 1.0, 2000);
+        assert_eq!(d2, 350);
+        assert!(w2 <= (0.65_f32 * 65_535.0_f32).round() as u16 + 1);
+        assert!(s2 <= (0.55_f32 * 65_535.0_f32).round() as u16 + 1);
     }
 }

@@ -11,7 +11,9 @@ import {
   openExternalUrl,
   revealPathInFolder,
   type AppInfo,
+  type LibraryViewMode,
   type StoreKind,
+  type UiMode,
 } from "../../types/ipc";
 import type { LibraryHeroRotationMode } from "../../utils/libraryHero";
 import { StoreIcon } from "../StoreIcon";
@@ -25,12 +27,18 @@ interface GeneralSettingsProps {
   runInBackground?: boolean;
   storePriorityOrder: StoreKind[];
   libraryHeroRotationMode: LibraryHeroRotationMode;
+  uiMode?: UiMode;
+  consoleFullscreen?: boolean;
+  libraryViewMode?: LibraryViewMode;
   splitOverrideCount: number;
   resetNotice: string | null;
   onToggleHideDuplicates: (value: boolean) => void;
   onToggleFuzzyMatching: (value: boolean) => void;
   onToggleXboxGamePass?: (value: boolean) => void;
   onToggleRunInBackground?: (value: boolean) => void;
+  onUiModeChange?: (mode: UiMode) => void;
+  onToggleConsoleFullscreen?: (value: boolean) => void;
+  onLibraryViewModeChange?: (mode: LibraryViewMode) => void;
   onLibraryHeroRotationModeChange: (mode: LibraryHeroRotationMode) => void;
   onMoveStorePriority: (store: StoreKind, direction: -1 | 1) => void;
   onResetSplitOverrides: () => void;
@@ -45,12 +53,18 @@ export function GeneralSettings({
   runInBackground = true,
   storePriorityOrder,
   libraryHeroRotationMode,
+  uiMode = "desktop",
+  consoleFullscreen = false,
+  libraryViewMode = "grid",
   splitOverrideCount,
   resetNotice,
   onToggleHideDuplicates,
   onToggleFuzzyMatching,
   onToggleXboxGamePass = () => {},
   onToggleRunInBackground = () => {},
+  onUiModeChange,
+  onToggleConsoleFullscreen,
+  onLibraryViewModeChange,
   onLibraryHeroRotationModeChange,
   onMoveStorePriority,
   onResetSplitOverrides,
@@ -142,6 +156,80 @@ export function GeneralSettings({
             <option value="sequential">{t("views.settings.libraryHeroSequential")}</option>
           </select>
         </label>
+
+        {onLibraryViewModeChange && (
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#090A0D] p-3">
+            <span className="text-sm font-medium text-white">
+              {t("views.library.viewModes.label")}
+            </span>
+            <div className="flex gap-1.5">
+              {(["grid", "card", "list"] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => onLibraryViewModeChange(mode)}
+                  className={`rounded-sm px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    libraryViewMode === mode
+                      ? "bg-amber-500 text-zinc-950"
+                      : "border border-white/10 bg-[#181B22] text-zinc-300 hover:text-white"
+                  }`}
+                >
+                  {t(`views.library.viewModes.${mode}`)}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {onUiModeChange && (
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#090A0D] p-3">
+            <div>
+              <span className="block text-sm font-medium text-white">
+                {t("settingsExperience.uiModeLabel")}
+              </span>
+              <span className="text-xs text-zinc-400">
+                {t("settingsExperience.uiModeHint")}
+              </span>
+            </div>
+            <div className="flex gap-1.5">
+              {(["desktop", "console"] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => onUiModeChange(mode)}
+                  className={`rounded-sm px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    uiMode === mode
+                      ? "bg-amber-500 text-zinc-950"
+                      : "border border-white/10 bg-[#181B22] text-zinc-300 hover:text-white"
+                  }`}
+                >
+                  {t(`settingsExperience.uiModes.${mode}`)}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {onToggleConsoleFullscreen && (
+          <label className="flex items-start justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#090A0D] p-3">
+            <div>
+              <span className="block text-sm font-medium text-white">
+                {t("console.settings.fullscreenLabel")}
+              </span>
+              <span className="text-xs text-zinc-400">
+                {t("console.settings.fullscreenHint")}
+              </span>
+            </div>
+            <input
+              type="checkbox"
+              role="switch"
+              aria-label={t("console.settings.fullscreenLabel")}
+              checked={consoleFullscreen}
+              onChange={(e) => onToggleConsoleFullscreen(e.target.checked)}
+              className="mt-1 h-4 w-4 accent-amber-500"
+            />
+          </label>
+        )}
       </section>
 
       <section className="space-y-4 rounded-md border border-white/[0.08] bg-[#111318] p-5">

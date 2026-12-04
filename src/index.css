@@ -468,7 +468,83 @@
 
 @media (prefers-reduced-motion: reduce) {
   .cold-progress-indeterminate,
-  .cold-progress-shimmer {
+  .cold-progress-shimmer,
+  .console-backdrop-img,
+  .console-card-tile {
     animation: none;
+    transition: none;
   }
+}
+
+/* ============================================================================
+   ColdShelf Console Mode — Matte Obsidian Hardware Vault Architecture
+   ============================================================================ */
+
+:root[data-ui-mode="console"] button:focus,
+:root[data-ui-mode="console"] a:focus,
+:root[data-ui-mode="console"] input:focus,
+:root[data-ui-mode="console"] select:focus,
+:root[data-ui-mode="console"] [tabindex]:focus {
+  outline: 2px solid #f59e0b;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.2);
+}
+
+.console-root {
+  background-color: #07080b;
+  color: #ebedf3;
+}
+
+.console-chamfer {
+  clip-path: polygon(
+    0 0,
+    calc(100% - 14px) 0,
+    100% 14px,
+    100% 100%,
+    14px 100%,
+    0 calc(100% - 14px)
+  );
+}
+
+.console-chamfer-sm {
+  clip-path: polygon(
+    0 0,
+    calc(100% - 9px) 0,
+    100% 9px,
+    100% 100%,
+    0 100%
+  );
+}
+
+.console-card-tile {
+  contain: layout style;
+  border-color: rgba(255, 255, 255, 0.09);
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms ease-out,
+    box-shadow 180ms ease-out;
+}
+
+.console-card-tile[data-focused="true"] {
+  transform: translateY(-4px) scale(1.018);
+  border-color: rgb(var(--card-primary, 245 158 11) / 0.92);
+  box-shadow:
+    0 16px 32px -12px rgba(0, 0, 0, 0.85),
+    0 0 0 2px rgb(var(--card-primary, 245 158 11) / 0.55),
+    0 10px 24px -10px rgb(var(--card-glow, 245 158 11) / 0.38);
+}
+
+.console-backdrop-img {
+  transition: opacity 420ms ease-out;
+}
+
+.console-hairline {
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.14) 22%,
+    rgba(245, 158, 11, 0.25) 50%,
+    rgba(255, 255, 255, 0.14) 78%,
+    transparent
+  );
 }

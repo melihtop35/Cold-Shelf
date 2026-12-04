@@ -41,7 +41,15 @@ export type LinkedAccountInfo = { store: StoreKind, linked: boolean, accountLabe
 
 export type OAuthConfigUrls = { gogAuthUrl: string, epicAuthUrl: string, };
 
-export type AppSettings = { language: string, steamPaths: Array<string>, gogPaths: Array<string>, epicPaths: Array<string>, amazonPaths: Array<string>, eaPaths: Array<string>, ubisoftPaths: Array<string>, manualGames: Array<ManualGameSpec>, tempDir: string, defaultCompressionLevel: number, linkedAccounts: Array<LinkedAccountInfo>, dynamicAmbientLighting: boolean, uiSoundEffects: boolean, printOutputDir: string | null, hideDuplicates: boolean, fuzzyDuplicateMatching: boolean, storePriorityOrder: Array<StoreKind>, includeXboxGamePass: boolean, runInBackground: boolean, };
+export type LibraryViewMode = "grid" | "card" | "list";
+
+export type UiMode = "desktop" | "console";
+
+export type HapticIntensity = "subtle" | "balanced" | "strong";
+
+export type ControllerGlyphStyle = "auto" | "playstation" | "xbox";
+
+export type AppSettings = { language: string, steamPaths: Array<string>, gogPaths: Array<string>, epicPaths: Array<string>, amazonPaths: Array<string>, eaPaths: Array<string>, ubisoftPaths: Array<string>, manualGames: Array<ManualGameSpec>, tempDir: string, defaultCompressionLevel: number, linkedAccounts: Array<LinkedAccountInfo>, dynamicAmbientLighting: boolean, uiSoundEffects: boolean, printOutputDir: string | null, hideDuplicates: boolean, fuzzyDuplicateMatching: boolean, storePriorityOrder: Array<StoreKind>, includeXboxGamePass: boolean, runInBackground: boolean, libraryViewMode: LibraryViewMode, uiMode: UiMode, consoleFullscreen: boolean, hapticFeedbackEnabled: boolean, hapticIntensity: HapticIntensity, uiSoundVolume: number, controllerGlyphStyle: ControllerGlyphStyle, };
 
 export type ExtraFileEntry = { relativePath: string, fileName: string, sizeBytes: number, mimeType: string, blake3: string, note?: string, };
 

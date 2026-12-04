@@ -1,6 +1,7 @@
 import {
   Archive,
   Disc3,
+  Gamepad2,
   HardDrive,
   HardDriveDownload,
   Layers,
@@ -32,6 +33,7 @@ interface TopConsoleBarProps {
   restoreJob?: BackgroundRestoreJob | null;
   onOpenArchiveJob?: () => void;
   onOpenRestoreJob?: () => void;
+  onEnterConsoleMode?: () => void;
   appInfo?: AppInfo | null;
 }
 
@@ -53,6 +55,7 @@ export const TopConsoleBar = memo(function TopConsoleBar({
   restoreJob,
   onOpenArchiveJob,
   onOpenRestoreJob,
+  onEnterConsoleMode,
   appInfo,
 }: TopConsoleBarProps) {
   const { t } = useTranslation();
@@ -261,6 +264,19 @@ export const TopConsoleBar = memo(function TopConsoleBar({
             ? t("topBar.drivesConnected", { count: eligibleDriveCount })
             : t("topBar.noDrives")}
         </span>
+
+        {onEnterConsoleMode && (
+          <button
+            type="button"
+            data-testid="enter-console-mode"
+            onClick={onEnterConsoleMode}
+            title={t("console.enterHint")}
+            className="inline-flex items-center gap-1.5 rounded-sm border border-amber-500/45 bg-amber-500/12 px-2.5 py-1 text-xs font-semibold text-amber-300 transition-colors hover:bg-amber-500 hover:text-zinc-950"
+          >
+            <Gamepad2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">{t("console.enterButton")}</span>
+          </button>
+        )}
 
         <LanguageSwitcher />
       </div>

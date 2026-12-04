@@ -244,6 +244,32 @@ export async function setWindowVisibility(visible: boolean): Promise<void> {
   }
 }
 
+export async function setWindowFullscreen(fullscreen: boolean): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    await invoke<void>("set_window_fullscreen_cmd", { fullscreen });
+  } catch {
+    // Non-critical window fullscreen hint
+  }
+}
+
+export async function triggerGamepadRumble(
+  weak: number,
+  strong: number,
+  durationMs: number,
+): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  try {
+    return await invoke<boolean>("trigger_gamepad_rumble_cmd", {
+      weak,
+      strong,
+      durationMs,
+    });
+  } catch {
+    return false;
+  }
+}
+
 export async function unmergeDuplicateCopy(gameKey: string): Promise<string[]> {
   return invokeOrDevMock("unmerge_duplicate_copy_cmd", { gameKey }, (m) =>
     m.unmergeDuplicateCopy(gameKey),

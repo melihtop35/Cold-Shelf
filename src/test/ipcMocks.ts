@@ -161,6 +161,13 @@ let mockSettings: AppSettings = {
   storePriorityOrder: DEFAULT_PRIORITY_ORDER,
   includeXboxGamePass: false,
   runInBackground: true,
+  libraryViewMode: "grid",
+  uiMode: "desktop",
+  consoleFullscreen: false,
+  hapticFeedbackEnabled: true,
+  hapticIntensity: "balanced",
+  uiSoundVolume: 0.65,
+  controllerGlyphStyle: "auto",
 };
 
 let mockDedupExclusions: string[] = [];

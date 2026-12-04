@@ -91,3 +91,27 @@ test("rejects unknown bump types without changing files", () => {
   assert.match(result.stderr, /Usage/);
   assert.equal(readFileSync(path, "utf8"), before);
 });
+
+test("set updates every workspace version to explicit target without modifying dependencies", () => {
+  const root = fixture();
+  execFileSync(process.execPath, [script, "set", "0.50.0"], { cwd: root });
+  const read = (file) => readFileSync(join(root, file), "utf8");
+  const lock = JSON.parse(read("package-lock.json"));
+  assert.equal(JSON.parse(read("package.json")).version, "0.50.0");
+  assert.equal(lock.version, "0.50.0");
+  assert.equal(lock.packages[""].version, "0.50.0");
+  assert.equal(lock.packages["node_modules/example"].version, "9.0.0");
+  assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, "0.50.0");
+  assert.match(read("Cargo.toml"), /version = "0\.50\.0"/);
+  assert.equal((read("Cargo.lock").match(/version = "0\.50\.0"/g) ?? []).length, 2);
+});
+
+test("set rejects non-semver target versions without changing files", () => {
+  const root = fixture();
+  const path = join(root, "package.json");
+  const before = readFileSync(path, "utf8");
+  const result = spawnSync(process.execPath, [script, "set", "0.50"], { cwd: root, encoding: "utf8" });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /stable x\.y\.z version/);
+  assert.equal(readFileSync(path, "utf8"), before);
+});

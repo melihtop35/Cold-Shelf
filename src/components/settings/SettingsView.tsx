@@ -19,8 +19,11 @@ import {
   type AppInfo,
   type AppSettings,
   type ClearMetadataCacheResult,
+  type ControllerGlyphStyle,
+  type HapticIntensity,
   type OAuthConfigUrls,
   type StoreKind,
+  type UiMode,
 } from "../../types/ipc";
 import { AccountsSettings } from "./AccountsSettings";
 import { GeneralSettings } from "./GeneralSettings";
@@ -33,6 +36,7 @@ interface SettingsViewProps {
   initialTab?: "general" | "accounts";
   accountSyncProgress?: Partial<Record<StoreKind, AccountSyncProgress>>;
   onSettingsSaved: (updated: AppSettings) => void;
+  onUiModeChange?: (mode: UiMode) => void;
   onLibraryChanged: () => void;
   onRefreshMetadata?: () => void;
   onClearMetadataCache?: (includeLocked?: boolean) => Promise<ClearMetadataCacheResult | void>;
@@ -44,6 +48,7 @@ export function SettingsView({
   initialTab,
   accountSyncProgress,
   onSettingsSaved,
+  onUiModeChange,
   onLibraryChanged,
   onRefreshMetadata,
   onClearMetadataCache,
@@ -68,6 +73,14 @@ export function SettingsView({
   const [printOutputDir, setPrintOutputDir] = useState(settings.printOutputDir ?? "");
   const [ambientLighting, setAmbientLighting] = useState(settings.dynamicAmbientLighting ?? true);
   const [soundEffects, setSoundEffects] = useState(settings.uiSoundEffects ?? true);
+  const [soundVolume, setSoundVolume] = useState(settings.uiSoundVolume ?? 0.65);
+  const [hapticsEnabled, setHapticsEnabled] = useState(settings.hapticFeedbackEnabled ?? true);
+  const [hapticIntensity, setHapticIntensity] = useState<HapticIntensity>(
+    settings.hapticIntensity ?? "balanced",
+  );
+  const [glyphStyle, setGlyphStyle] = useState<ControllerGlyphStyle>(
+    settings.controllerGlyphStyle ?? "auto",
+  );
   const [libraryHeroRotationMode, setHeroRotationMode] = useState(
     getLibraryHeroRotationMode,
   );
@@ -97,6 +110,10 @@ export function SettingsView({
     }
     setAmbientLighting(settings.dynamicAmbientLighting ?? true);
     setSoundEffects(settings.uiSoundEffects ?? true);
+    setSoundVolume(settings.uiSoundVolume ?? 0.65);
+    setHapticsEnabled(settings.hapticFeedbackEnabled ?? true);
+    setHapticIntensity(settings.hapticIntensity ?? "balanced");
+    setGlyphStyle(settings.controllerGlyphStyle ?? "auto");
   }, [settings]);
 
   useEffect(() => {
@@ -164,6 +181,10 @@ export function SettingsView({
       printOutputDir: printOutputDir.trim() || null,
       dynamicAmbientLighting: ambientLighting,
       uiSoundEffects: soundEffects,
+      uiSoundVolume: soundVolume,
+      hapticFeedbackEnabled: hapticsEnabled,
+      hapticIntensity,
+      controllerGlyphStyle: glyphStyle,
     });
     onSettingsSaved(updated);
     setSavedToast(true);
@@ -278,6 +299,9 @@ export function SettingsView({
             runInBackground={settings.runInBackground ?? true}
             storePriorityOrder={settings.storePriorityOrder ?? DEFAULT_STORE_PRIORITY_ORDER}
             libraryHeroRotationMode={libraryHeroRotationMode}
+            uiMode={settings.uiMode ?? "desktop"}
+            consoleFullscreen={settings.consoleFullscreen ?? false}
+            libraryViewMode={settings.libraryViewMode ?? "grid"}
             splitOverrideCount={splitOverrideCount}
             resetNotice={resetNotice}
             onToggleHideDuplicates={(value) => {
@@ -292,6 +316,13 @@ export function SettingsView({
             }}
             onToggleRunInBackground={(value) => {
               void persistDedupUpdate({ runInBackground: value });
+            }}
+            onUiModeChange={onUiModeChange}
+            onToggleConsoleFullscreen={(value) => {
+              void persistDedupUpdate({ consoleFullscreen: value });
+            }}
+            onLibraryViewModeChange={(mode) => {
+              void persistDedupUpdate({ libraryViewMode: mode });
             }}
             onLibraryHeroRotationModeChange={handleLibraryHeroRotationModeChange}
             onMoveStorePriority={handleMoveStorePriority}
@@ -318,6 +349,14 @@ export function SettingsView({
             setAmbientLighting={setAmbientLighting}
             soundEffects={soundEffects}
             setSoundEffects={setSoundEffects}
+            soundVolume={soundVolume}
+            setSoundVolume={setSoundVolume}
+            hapticsEnabled={hapticsEnabled}
+            setHapticsEnabled={setHapticsEnabled}
+            hapticIntensity={hapticIntensity}
+            setHapticIntensity={setHapticIntensity}
+            glyphStyle={glyphStyle}
+            setGlyphStyle={setGlyphStyle}
             savedToast={savedToast}
             onSubmit={(e) => void handleSave(e)}
           />

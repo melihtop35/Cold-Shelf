@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useTranslation } from "react-i18next";
 import { ArchiveWizard, isPackResult } from "./components/archive-wizard";
 import { BackgroundJobsDock } from "./components/BackgroundJobsDock";
+import { ConsoleShell } from "./components/console";
 import { ConsoleHudFooter } from "./components/ConsoleHudFooter";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { LibraryView } from "./components/LibraryView";
@@ -36,6 +37,8 @@ import {
   isStoreArchivable,
   isTauriRuntime,
   listStorageDevices,
+  saveSettings,
+  setWindowFullscreen,
   setWindowVisibility,
   startMetadataEnrichment,
   subscribeEvent,
@@ -61,6 +64,7 @@ import {
   type RestoreResult,
   type StorageDeviceDto,
   type StoreKind,
+  type UiMode,
   type UnifiedGameEntry,
   type VaultPackResult,
   type VolumeSwapEvent,
@@ -87,6 +91,7 @@ import {
 import {
   createArchivePlannerCache,
 } from "./utils/archivePlannerCache";
+import { configureHaptics, triggerFeedback } from "./utils/haptics";
 import { gamepadEngine } from "./utils/gamepadEngine";
 import {
   activateFocusedElement,
@@ -119,6 +124,13 @@ const DEFAULT_SETTINGS: AppSettings = {
   storePriorityOrder: DEFAULT_STORE_PRIORITY_ORDER,
   includeXboxGamePass: false,
   runInBackground: true,
+  libraryViewMode: "grid",
+  uiMode: "desktop",
+  consoleFullscreen: false,
+  hapticFeedbackEnabled: true,
+  hapticIntensity: "balanced",
+  uiSoundVolume: 0.65,
+  controllerGlyphStyle: "auto",
 };
 
 const EMPTY_STATS: CatalogStats = {
@@ -207,6 +219,57 @@ export function App() {
 
   useScrollLock(Boolean(drawerMode || quitConfirmJobs !== null));
   const inputMode = useInputMode();
+  const uiMode: UiMode = settings.uiMode ?? "desktop";
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+
+  useEffect(() => {
+    configureHaptics({
+      hapticEnabled: settings.hapticFeedbackEnabled ?? true,
+      intensity: settings.hapticIntensity ?? "balanced",
+      soundEnabled: settings.uiSoundEffects ?? true,
+      soundVolume: settings.uiSoundVolume ?? 0.65,
+    });
+  }, [
+    settings.hapticFeedbackEnabled,
+    settings.hapticIntensity,
+    settings.uiSoundEffects,
+    settings.uiSoundVolume,
+  ]);
+
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.dataset.uiMode = uiMode;
+    }
+  }, [uiMode]);
+
+  const persistSettingsPatch = useCallback((patch: Partial<AppSettings>) => {
+    const next = { ...settingsRef.current, ...patch };
+    setSettings(next);
+    void saveSettings(next)
+      .then((saved) => setSettings(saved))
+      .catch(() => {});
+  }, []);
+
+  const handleSetUiMode = useCallback(
+    (nextMode: UiMode) => {
+      if (nextMode === (settingsRef.current.uiMode ?? "desktop")) return;
+      triggerFeedback(nextMode === "console" ? "console_enter" : "console_exit");
+      persistSettingsPatch({ uiMode: nextMode });
+      void setWindowFullscreen(
+        nextMode === "console" ? Boolean(settingsRef.current.consoleFullscreen) : false,
+      );
+    },
+    [persistSettingsPatch],
+  );
+
+  const handleToggleConsoleFullscreen = useCallback(() => {
+    const nextFs = !Boolean(settingsRef.current.consoleFullscreen);
+    persistSettingsPatch({ consoleFullscreen: nextFs });
+    if ((settingsRef.current.uiMode ?? "desktop") === "console") {
+      void setWindowFullscreen(nextFs);
+    }
+  }, [persistSettingsPatch]);
 
   const navigateToSection = useCallback(
     (next: NavSection | ((cur: NavSection) => NavSection)) => {
@@ -502,7 +565,7 @@ export function App() {
       }
       return false;
     },
-    { priority: 0 },
+    { priority: 0, enabled: uiMode === "desktop" },
   );
 
   useEffect(() => {
@@ -517,9 +580,15 @@ export function App() {
     }
   }, [drawerMode, quitConfirmJobs]);
 
-  // Global desktop Q/E tab switching + Esc drawer dismissal
+  // Global Ctrl+Shift+M mode toggle + desktop Q/E tab switching + Esc drawer dismissal
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && (e.key === "M" || e.key === "m")) {
+        e.preventDefault();
+        handleSetUiMode(uiMode === "console" ? "desktop" : "console");
+        return;
+      }
+      if (uiMode !== "desktop") return;
       const target = e.target as HTMLElement | null;
       const isTyping =
         target?.tagName === "INPUT" ||
@@ -554,7 +623,16 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [drawerMode, ritualDevice, libraryOverlayOpen, quitConfirmJobs, cancellingForQuit, navigateToSection]);
+  }, [
+    uiMode,
+    handleSetUiMode,
+    drawerMode,
+    ritualDevice,
+    libraryOverlayOpen,
+    quitConfirmJobs,
+    cancellingForQuit,
+    navigateToSection,
+  ]);
 
   useEffect(() => {
     dynamicAmbientRef.current = settings.dynamicAmbientLighting;
@@ -671,6 +749,7 @@ export function App() {
         setPlannerCacheVersion((v) => v + 1);
       });
       if (dev && (dev.manifest || (dev.vault && dev.vault.games.length > 0))) {
+        triggerFeedback("media_lock_in", { skipSound: true });
         setRitualDevice(dev);
       }
     });
@@ -726,6 +805,7 @@ export function App() {
               : prev,
           );
           plannerCache.invalidateAll();
+          triggerFeedback("action_complete");
           void Promise.all([refreshLibrary(), refreshDevices()]).then(() => {
             setPlannerCacheVersion((v) => v + 1);
           });
@@ -745,6 +825,7 @@ export function App() {
               : prev,
           );
           plannerCache.invalidateAll();
+          triggerFeedback("action_complete");
           void Promise.all([
             getSettings().then(setSettings).catch(() => {}),
             refreshLibrary(true),
@@ -1014,254 +1095,309 @@ export function App() {
   }, [accountSyncProgress]);
 
   return (
-    <div className="cold-ambient-shell flex min-h-screen flex-col bg-[#090A0D] text-[#E6E8EE]">
-      <div
-        aria-hidden="true"
-        className="cold-ambient-wash pointer-events-none fixed inset-x-0 top-0 z-0 h-72"
-      />
-
-      <TopConsoleBar
-        activeSection={activeSection}
-        onSelect={navigateToSection}
-        eligibleDriveCount={eligibleDriveCount}
-        metadataSync={metadataSync}
-        accountSync={activeAccountSync}
-        archiveJob={archiveJob}
-        restoreJob={restoreJob}
-        onOpenArchiveJob={handleOpenBackgroundArchive}
-        onOpenRestoreJob={handleOpenBackgroundRestore}
-        appInfo={appInfo}
-      />
-
-      <main className="relative z-10 mx-auto w-full max-w-7xl flex-1 space-y-5 px-5 pb-16 pt-5">
-        <UpdateNotice />
-        {ipcError && (
+    <>
+      {uiMode === "console" ? (
+        <ConsoleShell
+          appInfo={appInfo}
+          settings={settings}
+          groupedGames={groupedGames}
+          unifiedGames={unifiedGames}
+          devices={devices}
+          loadingGames={loadingGames}
+          filters={libraryFilters}
+          setFilters={setLibraryFilters}
+          hasGamepad={gamepad.hasGamepad}
+          controllerFamily={gamepad.controllerFamily}
+          restoreJob={restoreJob}
+          restoreJobController={restoreJobController}
+          restoreDrawerOpen={drawerMode === "restore"}
+          restoreSourcePath={selectedSourceForRestore}
+          restoreTargetDir={selectedTargetForRestore}
+          externalOverlayBlocked={Boolean(ritualDevice || quitConfirmJobs !== null)}
+          onOpenRestore={handleRestoreArchivePath}
+          onCloseRestore={() => setDrawerMode(null)}
+          onRestoreCompleted={() => {
+            void getSettings().then(setSettings).catch(() => {});
+            void refreshLibrary(true);
+          }}
+          onFocusGame={handleFocusGame}
+          onRefreshLibrary={handleRefreshLibrary}
+          onRefreshDevices={() => void refreshDevices()}
+          onUpdateSettings={persistSettingsPatch}
+          onToggleFullscreen={handleToggleConsoleFullscreen}
+          onExitConsoleMode={() => handleSetUiMode("desktop")}
+        />
+      ) : (
+        <div className="cold-ambient-shell flex min-h-screen flex-col bg-[#090A0D] text-[#E6E8EE]">
           <div
-            role="alert"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200"
-          >
-            <div>
-              <p className="font-semibold text-rose-100">{t("common.ipcBridgeError")}</p>
-              <p className="mt-0.5 font-mono text-[11px] text-rose-300/90">{ipcError}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => void bootstrapApp()}
-              className="rounded-sm border border-rose-400/50 bg-rose-500/20 px-3 py-1.5 font-semibold text-rose-100 hover:bg-rose-500/30"
-            >
-              {t("common.retry")}
-            </button>
-          </div>
-        )}
-        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-white/[0.06] pb-3">
-          <h1 className="text-lg font-bold tracking-tight text-white">
-            {t(`views.${activeSection}.title`)}
-          </h1>
-          <p className="text-xs text-zinc-400">{t(`views.${activeSection}.subtitle`)}</p>
-        </div>
+            aria-hidden="true"
+            className="cold-ambient-wash pointer-events-none fixed inset-x-0 top-0 z-0 h-72"
+          />
 
-        {activeSection === "library" && (
-          <ErrorBoundary key="library" viewName={t("nav.library")}>
-            <LibraryView
-              filters={libraryFilters}
-              setFilters={setLibraryFilters}
-              groupedGames={groupedGames}
-              platform={appInfo?.platform}
-              stats={catalogStats}
-              loading={loadingGames}
-              soundEnabled={settings.uiSoundEffects}
-              dynamicAmbientLighting={settings.dynamicAmbientLighting}
-              metadataSyncing={metadataSync.syncing}
-              linkedAccountsCount={settings.linkedAccounts.filter((a) => a.linked).length}
-              onOpenAccountsSettings={() => {
-                setSettingsTab("accounts");
-                navigateToSection("settings");
-              }}
-              onRefresh={handleRefreshLibrary}
-              onSyncMetadata={handleSyncMetadata}
-              onArchiveGame={handleArchiveGame}
-              onOpenArchiveDrawer={handleOpenArchiveDrawer}
-              onFocusGame={handleFocusGame}
-              onRestoreArchivePath={handleRestoreArchivePath}
-              onPrintBoxArt={handlePrintBoxArt}
-              onMetadataMatched={handleMetadataUpdated}
-              onSplitDuplicateCopy={handleSplitDuplicateCopy}
-              gamepadTriggerSeq={gamepadTriggerSeq}
-              gamepadBackSeq={gamepadBackSeq}
-              gamepadEnabled={!drawerMode && !ritualDevice && quitConfirmJobs === null}
-              onDetailOpenChange={setLibraryOverlayOpen}
-            />
-          </ErrorBoundary>
-        )}
+          <TopConsoleBar
+            activeSection={activeSection}
+            onSelect={navigateToSection}
+            eligibleDriveCount={eligibleDriveCount}
+            metadataSync={metadataSync}
+            accountSync={activeAccountSync}
+            archiveJob={archiveJob}
+            restoreJob={restoreJob}
+            onOpenArchiveJob={handleOpenBackgroundArchive}
+            onOpenRestoreJob={handleOpenBackgroundRestore}
+            onEnterConsoleMode={() => handleSetUiMode("console")}
+            appInfo={appInfo}
+          />
 
-        {activeSection === "shelf" && (
-          <ErrorBoundary key="shelf" viewName={t("nav.shelf")}>
-            <ShelfView
-              games={unifiedGames}
-              soundEnabled={settings.uiSoundEffects}
-              dynamicAmbientLighting={settings.dynamicAmbientLighting}
-              designsVersion={shelfDesignVersion}
-              onFocusGame={handleFocusGame}
-              onRestoreArchivePath={handleRestoreArchivePath}
-              onPrintBoxArt={handlePrintBoxArt}
-              onInspectMediaPath={(path) => {
-                setInitialInspectPath(path);
-                navigateToSection("media");
-              }}
-              onShelfChanged={() => {
-                invalidatePlannerCache();
-                void refreshLibrary();
-                void refreshDevices();
-              }}
-              gamepadEnabled={!drawerMode && !ritualDevice && quitConfirmJobs === null}
-            />
-          </ErrorBoundary>
-        )}
-
-        {activeSection === "media" && (
-          <ErrorBoundary key="media" viewName={t("nav.media")}>
-            <MediaView
-              devices={devices}
-              installedGames={archivableInstalledGames}
-              defaultCompressionLevel={settings.defaultCompressionLevel}
-              initialInspectPath={initialInspectPath}
-              onRefresh={() => void refreshDevices()}
-              onRestorePath={handleRestoreArchivePath}
-              onPreviewRitual={(dev) => setRitualDevice(dev)}
-              onArchiveDeleted={() => {
-                invalidatePlannerCache();
-                void refreshDevices();
-                void refreshLibrary();
-              }}
-            />
-          </ErrorBoundary>
-        )}
-
-        {activeSection === "print" && (
-          <ErrorBoundary key="print" viewName={t("nav.print")}>
-            <PrintStudioView
-              games={unifiedGames}
-              defaultOutputDir={settings.printOutputDir ?? ""}
-              initialGame={selectedPrintGame}
-              initialDesignId={selectedPrintDesignId}
-              onReturnToShelf={
-                printStudioOrigin === "shelf"
-                  ? () => {
-                      setPrintStudioOrigin("other");
-                      navigateToSection("shelf");
-                    }
-                  : undefined
-              }
-              onDesignsChanged={() => setShelfDesignVersion((v) => v + 1)}
-              onGameMetadataResolved={handleMetadataUpdated}
-            />
-          </ErrorBoundary>
-        )}
-
-        {activeSection === "settings" && (
-          <ErrorBoundary key="settings" viewName={t("nav.settings")}>
-            <SettingsView
-              appInfo={appInfo}
-              settings={settings}
-              initialTab={settingsTab}
-              accountSyncProgress={accountSyncProgress}
-              onSettingsSaved={(updated) => {
-                setSettings(updated);
-                invalidatePlannerCache();
-                void refreshLibrary();
-              }}
-              onLibraryChanged={() => {
-                invalidatePlannerCache();
-                void refreshLibrary();
-              }}
-              onRefreshMetadata={() => void triggerMetadataSync(true)}
-              onClearMetadataCache={handleClearMetadataCache}
-            />
-          </ErrorBoundary>
-        )}
-      </main>
-
-      {/* Slide-Over Hardware Drawer for ArchiveWizard / RestoreWizard */}
-      {drawerMode && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={
-            drawerMode === "archive" ? t("drawer.archiveTitle") : t("drawer.restoreTitle")
-          }
-          className="fixed inset-0 z-40 flex justify-end overscroll-contain bg-black/75"
-        >
-          <div className="flex h-full w-full max-w-4xl flex-col border-l border-white/15 bg-[#0D0F14] shadow-2xl">
-            <div className="flex items-center justify-between gap-4 border-b border-white/[0.08] bg-[#090A0D] px-6 py-4">
-              <div>
-                <h2 className="text-base font-bold text-white">
-                  {drawerMode === "archive"
-                    ? t("views.archive.title")
-                    : t("views.restore.title")}
-                </h2>
-                <p className="text-xs text-zinc-400">
-                  {drawerMode === "archive"
-                    ? t("views.archive.subtitle")
-                    : t("views.restore.subtitle")}
-                </p>
+          <main className="relative z-10 mx-auto w-full max-w-7xl flex-1 space-y-5 px-5 pb-16 pt-5">
+            <UpdateNotice />
+            {ipcError && (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200"
+              >
+                <div>
+                  <p className="font-semibold text-rose-100">{t("common.ipcBridgeError")}</p>
+                  <p className="mt-0.5 font-mono text-[11px] text-rose-300/90">{ipcError}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void bootstrapApp()}
+                  className="rounded-sm border border-rose-400/50 bg-rose-500/20 px-3 py-1.5 font-semibold text-rose-100 hover:bg-rose-500/30"
+                >
+                  {t("common.retry")}
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setDrawerMode(null)}
-                className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3 py-1.5 font-mono text-xs font-semibold text-zinc-200 hover:border-amber-400 hover:text-white"
-              >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
-                {(drawerMode === "archive" && archiveJob?.status === "running") ||
-                (drawerMode === "restore" && restoreJob?.status === "running")
-                  ? t("drawer.minimizeToBackground")
-                  : t("drawer.close")}
-              </button>
+            )}
+            <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-white/[0.06] pb-3">
+              <h1 className="text-lg font-bold tracking-tight text-white">
+                {t(`views.${activeSection}.title`)}
+              </h1>
+              <p className="text-xs text-zinc-400">{t(`views.${activeSection}.subtitle`)}</p>
             </div>
 
-            <div className="flex-1 overflow-y-auto overscroll-contain p-6 pb-16">
-              <ErrorBoundary
-                key={drawerMode}
-                viewName={drawerMode === "archive" ? t("views.archive.title") : t("views.restore.title")}
-              >
-                {drawerMode === "archive" ? (
-                  <ArchiveWizard
-                    games={archivableInstalledGames}
-                    devices={devices}
-                    selectedGame={selectedGameForArchive}
-                    defaultCompressionLevel={settings.defaultCompressionLevel}
-                    onRefreshDevices={refreshDevices}
-                    onSelectGame={(game) => {
-                      setSelectedGameForArchive(game);
-                      if (game) handleFocusGame(game.title, game.store, game.storeAppId);
-                    }}
-                    onBackToLibrary={() => {
-                      setDrawerMode(null);
-                      navigateToSection("library");
-                    }}
-                    onArchivedSuccess={() => {
-                      invalidatePlannerCache();
-                      void refreshLibrary();
-                    }}
-                    jobController={archiveJobController}
-                    plannerCache={plannerCache}
-                    plannerCacheVersion={plannerCacheVersion}
-                  />
-                ) : (
-                  <RestoreWizard
-                    initialSourcePath={selectedSourceForRestore}
-                    initialTargetDir={selectedTargetForRestore}
-                    isElevated={Boolean(appInfo?.isElevated)}
-                    platform={appInfo?.platform}
-                    onRestoreCompleted={() => {
-                      void getSettings().then(setSettings).catch(() => {});
-                      void refreshLibrary(true);
-                    }}
-                    jobController={restoreJobController}
-                  />
-                )}
+            {activeSection === "library" && (
+              <ErrorBoundary key="library" viewName={t("nav.library")}>
+                <LibraryView
+                  filters={libraryFilters}
+                  setFilters={setLibraryFilters}
+                  groupedGames={groupedGames}
+                  viewMode={settings.libraryViewMode ?? "grid"}
+                  onChangeViewMode={(mode) => persistSettingsPatch({ libraryViewMode: mode })}
+                  platform={appInfo?.platform}
+                  stats={catalogStats}
+                  loading={loadingGames}
+                  soundEnabled={settings.uiSoundEffects}
+                  dynamicAmbientLighting={settings.dynamicAmbientLighting}
+                  metadataSyncing={metadataSync.syncing}
+                  linkedAccountsCount={settings.linkedAccounts.filter((a) => a.linked).length}
+                  onOpenAccountsSettings={() => {
+                    setSettingsTab("accounts");
+                    navigateToSection("settings");
+                  }}
+                  onRefresh={handleRefreshLibrary}
+                  onSyncMetadata={handleSyncMetadata}
+                  onArchiveGame={handleArchiveGame}
+                  onOpenArchiveDrawer={handleOpenArchiveDrawer}
+                  onFocusGame={handleFocusGame}
+                  onRestoreArchivePath={handleRestoreArchivePath}
+                  onPrintBoxArt={handlePrintBoxArt}
+                  onMetadataMatched={handleMetadataUpdated}
+                  onSplitDuplicateCopy={handleSplitDuplicateCopy}
+                  gamepadTriggerSeq={gamepadTriggerSeq}
+                  gamepadBackSeq={gamepadBackSeq}
+                  gamepadEnabled={!drawerMode && !ritualDevice && quitConfirmJobs === null}
+                  onDetailOpenChange={setLibraryOverlayOpen}
+                />
               </ErrorBoundary>
+            )}
+
+            {activeSection === "shelf" && (
+              <ErrorBoundary key="shelf" viewName={t("nav.shelf")}>
+                <ShelfView
+                  games={unifiedGames}
+                  soundEnabled={settings.uiSoundEffects}
+                  dynamicAmbientLighting={settings.dynamicAmbientLighting}
+                  designsVersion={shelfDesignVersion}
+                  onFocusGame={handleFocusGame}
+                  onRestoreArchivePath={handleRestoreArchivePath}
+                  onPrintBoxArt={handlePrintBoxArt}
+                  onInspectMediaPath={(path) => {
+                    setInitialInspectPath(path);
+                    navigateToSection("media");
+                  }}
+                  onShelfChanged={() => {
+                    invalidatePlannerCache();
+                    void refreshLibrary();
+                    void refreshDevices();
+                  }}
+                  gamepadEnabled={!drawerMode && !ritualDevice && quitConfirmJobs === null}
+                />
+              </ErrorBoundary>
+            )}
+
+            {activeSection === "media" && (
+              <ErrorBoundary key="media" viewName={t("nav.media")}>
+                <MediaView
+                  devices={devices}
+                  installedGames={archivableInstalledGames}
+                  defaultCompressionLevel={settings.defaultCompressionLevel}
+                  initialInspectPath={initialInspectPath}
+                  onRefresh={() => void refreshDevices()}
+                  onRestorePath={handleRestoreArchivePath}
+                  onPreviewRitual={(dev) => setRitualDevice(dev)}
+                  onArchiveDeleted={() => {
+                    invalidatePlannerCache();
+                    void refreshDevices();
+                    void refreshLibrary();
+                  }}
+                />
+              </ErrorBoundary>
+            )}
+
+            {activeSection === "print" && (
+              <ErrorBoundary key="print" viewName={t("nav.print")}>
+                <PrintStudioView
+                  games={unifiedGames}
+                  defaultOutputDir={settings.printOutputDir ?? ""}
+                  initialGame={selectedPrintGame}
+                  initialDesignId={selectedPrintDesignId}
+                  onReturnToShelf={
+                    printStudioOrigin === "shelf"
+                      ? () => {
+                          setPrintStudioOrigin("other");
+                          navigateToSection("shelf");
+                        }
+                      : undefined
+                  }
+                  onDesignsChanged={() => setShelfDesignVersion((v) => v + 1)}
+                  onGameMetadataResolved={handleMetadataUpdated}
+                />
+              </ErrorBoundary>
+            )}
+
+            {activeSection === "settings" && (
+              <ErrorBoundary key="settings" viewName={t("nav.settings")}>
+                <SettingsView
+                  appInfo={appInfo}
+                  settings={settings}
+                  initialTab={settingsTab}
+                  accountSyncProgress={accountSyncProgress}
+                  onSettingsSaved={(updated) => {
+                    setSettings(updated);
+                    invalidatePlannerCache();
+                    void refreshLibrary();
+                  }}
+                  onUiModeChange={handleSetUiMode}
+                  onLibraryChanged={() => {
+                    invalidatePlannerCache();
+                    void refreshLibrary();
+                  }}
+                  onRefreshMetadata={() => void triggerMetadataSync(true)}
+                  onClearMetadataCache={handleClearMetadataCache}
+                />
+              </ErrorBoundary>
+            )}
+          </main>
+
+          {/* Slide-Over Hardware Drawer for ArchiveWizard / RestoreWizard */}
+          {drawerMode && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={
+                drawerMode === "archive" ? t("drawer.archiveTitle") : t("drawer.restoreTitle")
+              }
+              className="fixed inset-0 z-40 flex justify-end overscroll-contain bg-black/75"
+            >
+              <div className="flex h-full w-full max-w-4xl flex-col border-l border-white/15 bg-[#0D0F14] shadow-2xl">
+                <div className="flex items-center justify-between gap-4 border-b border-white/[0.08] bg-[#090A0D] px-6 py-4">
+                  <div>
+                    <h2 className="text-base font-bold text-white">
+                      {drawerMode === "archive"
+                        ? t("views.archive.title")
+                        : t("views.restore.title")}
+                    </h2>
+                    <p className="text-xs text-zinc-400">
+                      {drawerMode === "archive"
+                        ? t("views.archive.subtitle")
+                        : t("views.restore.subtitle")}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDrawerMode(null)}
+                    className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3 py-1.5 font-mono text-xs font-semibold text-zinc-200 hover:border-amber-400 hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    {(drawerMode === "archive" && archiveJob?.status === "running") ||
+                    (drawerMode === "restore" && restoreJob?.status === "running")
+                      ? t("drawer.minimizeToBackground")
+                      : t("drawer.close")}
+                  </button>
+                </div>
+
+                <div className="flex-1 overflow-y-auto overscroll-contain p-6 pb-16">
+                  <ErrorBoundary
+                    key={drawerMode}
+                    viewName={drawerMode === "archive" ? t("views.archive.title") : t("views.restore.title")}
+                  >
+                    {drawerMode === "archive" ? (
+                      <ArchiveWizard
+                        games={archivableInstalledGames}
+                        devices={devices}
+                        selectedGame={selectedGameForArchive}
+                        defaultCompressionLevel={settings.defaultCompressionLevel}
+                        onRefreshDevices={refreshDevices}
+                        onSelectGame={(game) => {
+                          setSelectedGameForArchive(game);
+                          if (game) handleFocusGame(game.title, game.store, game.storeAppId);
+                        }}
+                        onBackToLibrary={() => {
+                          setDrawerMode(null);
+                          navigateToSection("library");
+                        }}
+                        onArchivedSuccess={() => {
+                          invalidatePlannerCache();
+                          void refreshLibrary();
+                        }}
+                        jobController={archiveJobController}
+                        plannerCache={plannerCache}
+                        plannerCacheVersion={plannerCacheVersion}
+                      />
+                    ) : (
+                      <RestoreWizard
+                        initialSourcePath={selectedSourceForRestore}
+                        initialTargetDir={selectedTargetForRestore}
+                        isElevated={Boolean(appInfo?.isElevated)}
+                        platform={appInfo?.platform}
+                        onRestoreCompleted={() => {
+                          void getSettings().then(setSettings).catch(() => {});
+                          void refreshLibrary(true);
+                        }}
+                        jobController={restoreJobController}
+                      />
+                    )}
+                  </ErrorBoundary>
+                </div>
+              </div>
             </div>
-          </div>
+          )}
+
+          <BackgroundJobsDock
+            archiveJob={archiveJob}
+            restoreJob={restoreJob}
+            drawerMode={drawerMode}
+            onOpenArchive={handleOpenBackgroundArchive}
+            onOpenRestore={handleOpenBackgroundRestore}
+            onDismissArchive={() => setArchiveJob(null)}
+            onDismissRestore={() => setRestoreJob(null)}
+          />
+
+          <ConsoleHudFooter
+            inputMode={inputMode}
+            hasGamepad={gamepad.hasGamepad}
+            appInfo={appInfo}
+          />
         </div>
       )}
 
@@ -1279,6 +1415,9 @@ export function App() {
           onVerifyHealth={(mountPath) => {
             setInitialInspectPath(mountPath);
             setRitualDevice(null);
+            if (uiMode === "console") {
+              handleSetUiMode("desktop");
+            }
             navigateToSection("media");
           }}
           onDismiss={() => setRitualDevice(null)}
@@ -1336,23 +1475,7 @@ export function App() {
           </div>
         </div>
       )}
-
-      <BackgroundJobsDock
-        archiveJob={archiveJob}
-        restoreJob={restoreJob}
-        drawerMode={drawerMode}
-        onOpenArchive={handleOpenBackgroundArchive}
-        onOpenRestore={handleOpenBackgroundRestore}
-        onDismissArchive={() => setArchiveJob(null)}
-        onDismissRestore={() => setRestoreJob(null)}
-      />
-
-      <ConsoleHudFooter
-        inputMode={inputMode}
-        hasGamepad={gamepad.hasGamepad}
-        appInfo={appInfo}
-      />
-    </div>
+    </>
   );
 }
 

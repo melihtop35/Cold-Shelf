@@ -1,0 +1,389 @@
+import {
+  Gamepad2,
+  Globe,
+  LayoutGrid,
+  Maximize2,
+  Monitor,
+  RefreshCw,
+  Sparkles,
+  Vibrate,
+  Volume2,
+} from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { setAppLanguage } from "../../i18n";
+import { useGamepad } from "../../hooks/useGamepad";
+import type {
+  AppInfo,
+  AppSettings,
+  ControllerGlyphStyle,
+  HapticIntensity,
+  LibraryViewMode,
+} from "../../types/ipc";
+import { activateFocusedElement, moveSpatialFocus, scrollActiveScope } from "../../utils/gamepadSpatialNav";
+import { testHapticFeedback, triggerFeedback } from "../../utils/haptics";
+
+interface ConsoleSettingsViewProps {
+  appInfo: AppInfo | null;
+  settings: AppSettings;
+  gamepadEnabled: boolean;
+  onUpdateSettings: (patch: Partial<AppSettings>) => void;
+  onToggleFullscreen: () => void;
+  onExitConsoleMode: () => void;
+  onRefreshLibrary: () => void;
+}
+
+const VIEW_MODES: LibraryViewMode[] = ["grid", "card", "list"];
+const HAPTIC_LEVELS: HapticIntensity[] = ["subtle", "balanced", "strong"];
+const GLYPH_STYLES: ControllerGlyphStyle[] = ["auto", "playstation", "xbox"];
+const VOLUME_STEPS = [0, 0.25, 0.5, 0.65, 0.8, 1];
+
+export function ConsoleSettingsView({
+  appInfo,
+  settings,
+  gamepadEnabled,
+  onUpdateSettings,
+  onToggleFullscreen,
+  onExitConsoleMode,
+  onRefreshLibrary,
+}: ConsoleSettingsViewProps) {
+  const { t, i18n } = useTranslation();
+
+  useGamepad(
+    (action) => {
+      if (action === "scroll_up") {
+        scrollActiveScope(-150);
+        return true;
+      }
+      if (action === "scroll_down") {
+        scrollActiveScope(150);
+        return true;
+      }
+      if (action === "up" || action === "down" || action === "left" || action === "right") {
+        moveSpatialFocus(action);
+        triggerFeedback("focus_tick");
+        return true;
+      }
+      if (action === "confirm") {
+        return activateFocusedElement();
+      }
+      return false;
+    },
+    { priority: 55, enabled: gamepadEnabled },
+  );
+
+  const viewMode = settings.libraryViewMode ?? "grid";
+  const hapticEnabled = settings.hapticFeedbackEnabled ?? true;
+  const hapticIntensity = settings.hapticIntensity ?? "balanced";
+  const soundEnabled = settings.uiSoundEffects ?? true;
+  const soundVolume = settings.uiSoundVolume ?? 0.65;
+  const glyphStyle = settings.controllerGlyphStyle ?? "auto";
+  const currentLang = i18n.language === "tr" ? "tr" : "en";
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-5">
+      {/* Desktop Mode Return Banner */}
+      <div className="console-chamfer flex flex-wrap items-center justify-between gap-4 border border-amber-500/35 bg-[#11131C] p-6">
+        <div className="max-w-xl">
+          <h2 className="text-lg font-extrabold text-white">
+            {t("console.settings.desktopSwitchTitle")}
+          </h2>
+          <p className="mt-1 text-sm text-zinc-400">
+            {t("console.settings.desktopSwitchHint")}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onExitConsoleMode}
+          className="console-chamfer-sm inline-flex items-center gap-2 bg-amber-500 px-5 py-2.5 text-xs font-black uppercase tracking-wider text-zinc-950 hover:bg-amber-400"
+        >
+          <Monitor className="h-4 w-4" aria-hidden="true" />
+          <span>{t("console.exitToDesktop")}</span>
+        </button>
+      </div>
+
+      {/* Display & Library Layout */}
+      <section className="space-y-3 rounded-md border border-white/[0.08] bg-[#0E1017]/95 p-5">
+        <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-amber-400">
+          {t("console.settings.displayGroup")}
+        </h3>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#07080B] px-4 py-3">
+          <div className="flex items-center gap-3">
+            <LayoutGrid className="h-4 w-4 text-amber-400" aria-hidden="true" />
+            <span className="text-sm font-semibold text-white">
+              {t("views.library.viewModes.label")}
+            </span>
+          </div>
+          <div className="flex gap-1.5">
+            {VIEW_MODES.map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => {
+                  onUpdateSettings({ libraryViewMode: mode });
+                  triggerFeedback("view_switch");
+                }}
+                className={`rounded-sm px-3 py-1.5 text-xs font-bold uppercase ${
+                  viewMode === mode
+                    ? "bg-amber-500 text-zinc-950"
+                    : "border border-white/10 bg-[#151822] text-zinc-300 hover:text-white"
+                }`}
+              >
+                {t(`views.library.viewModes.${mode}`)}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#07080B] px-4 py-3">
+          <div className="flex items-center gap-3">
+            <Maximize2 className="h-4 w-4 text-amber-400" aria-hidden="true" />
+            <div>
+              <p className="text-sm font-semibold text-white">
+                {t("console.settings.fullscreenLabel")}
+              </p>
+              <p className="text-xs text-zinc-400">{t("console.settings.fullscreenHint")}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onToggleFullscreen();
+              triggerFeedback("view_switch");
+            }}
+            className={`rounded-sm px-4 py-1.5 font-mono text-xs font-bold uppercase ${
+              settings.consoleFullscreen
+                ? "bg-emerald-500 text-zinc-950"
+                : "border border-white/15 bg-[#151822] text-zinc-300"
+            }`}
+          >
+            {settings.consoleFullscreen ? t("console.quickDrawer.on") : t("console.quickDrawer.off")}
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#07080B] px-4 py-3">
+          <div className="flex items-center gap-3">
+            <Sparkles className="h-4 w-4 text-amber-400" aria-hidden="true" />
+            <span className="text-sm font-semibold text-white">
+              {t("views.settings.ambientLightingLabel")}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onUpdateSettings({ dynamicAmbientLighting: !settings.dynamicAmbientLighting });
+              triggerFeedback("confirm");
+            }}
+            className={`rounded-sm px-4 py-1.5 font-mono text-xs font-bold uppercase ${
+              settings.dynamicAmbientLighting
+                ? "bg-emerald-500 text-zinc-950"
+                : "border border-white/15 bg-[#151822] text-zinc-300"
+            }`}
+          >
+            {settings.dynamicAmbientLighting
+              ? t("console.quickDrawer.on")
+              : t("console.quickDrawer.off")}
+          </button>
+        </div>
+      </section>
+
+      {/* Haptics, Audio & Controller Glyphs */}
+      <section className="space-y-3 rounded-md border border-white/[0.08] bg-[#0E1017]/95 p-5">
+        <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-amber-400">
+          {t("console.settings.hapticsGroup")}
+        </h3>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#07080B] px-4 py-3">
+          <div className="flex items-center gap-3">
+            <Vibrate className="h-4 w-4 text-amber-400" aria-hidden="true" />
+            <div>
+              <p className="text-sm font-semibold text-white">
+                {t("settingsExperience.hapticsEnabledLabel")}
+              </p>
+              <p className="text-xs text-zinc-400">{t("settingsExperience.hapticsEnabledHint")}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onUpdateSettings({ hapticFeedbackEnabled: !hapticEnabled });
+              triggerFeedback("confirm");
+            }}
+            className={`rounded-sm px-4 py-1.5 font-mono text-xs font-bold uppercase ${
+              hapticEnabled
+                ? "bg-emerald-500 text-zinc-950"
+                : "border border-white/15 bg-[#151822] text-zinc-300"
+            }`}
+          >
+            {hapticEnabled ? t("console.quickDrawer.on") : t("console.quickDrawer.off")}
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#07080B] px-4 py-3">
+          <span className="text-sm font-semibold text-white">
+            {t("settingsExperience.hapticIntensityLabel")}
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {HAPTIC_LEVELS.map((lvl) => (
+              <button
+                key={lvl}
+                type="button"
+                disabled={!hapticEnabled}
+                onClick={() => {
+                  onUpdateSettings({ hapticIntensity: lvl });
+                  triggerFeedback("confirm");
+                }}
+                className={`rounded-sm px-3 py-1.5 text-xs font-bold uppercase disabled:opacity-40 ${
+                  hapticIntensity === lvl
+                    ? "bg-amber-500 text-zinc-950"
+                    : "border border-white/10 bg-[#151822] text-zinc-300 hover:text-white"
+                }`}
+              >
+                {t(`settingsExperience.hapticLevels.${lvl}`)}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => testHapticFeedback()}
+              className="ml-2 rounded-sm border border-emerald-500/45 bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500 hover:text-zinc-950"
+            >
+              {t("settingsExperience.testHapticsButton")}
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#07080B] px-4 py-3">
+          <div className="flex items-center gap-3">
+            <Volume2 className="h-4 w-4 text-amber-400" aria-hidden="true" />
+            <span className="text-sm font-semibold text-white">
+              {t("settingsExperience.soundVolumeLabel")}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                onUpdateSettings({ uiSoundEffects: !soundEnabled });
+                triggerFeedback("confirm", { skipSound: soundEnabled });
+              }}
+              className={`mr-1 rounded-sm px-3 py-1.5 font-mono text-xs font-bold uppercase ${
+                soundEnabled
+                  ? "bg-emerald-500 text-zinc-950"
+                  : "border border-white/15 bg-[#151822] text-zinc-300"
+              }`}
+            >
+              {soundEnabled ? t("console.quickDrawer.on") : t("console.quickDrawer.off")}
+            </button>
+            {VOLUME_STEPS.map((vol) => {
+              const active = Math.abs(soundVolume - vol) < 0.06;
+              return (
+                <button
+                  key={vol}
+                  type="button"
+                  disabled={!soundEnabled}
+                  onClick={() => {
+                    onUpdateSettings({ uiSoundVolume: vol });
+                    triggerFeedback("focus_tick");
+                  }}
+                  className={`rounded-sm px-2 py-1 font-mono text-[11px] font-bold disabled:opacity-40 ${
+                    active
+                      ? "bg-amber-500 text-zinc-950"
+                      : "border border-white/10 bg-[#151822] text-zinc-300"
+                  }`}
+                >
+                  {Math.round(vol * 100)}%
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#07080B] px-4 py-3">
+          <div className="flex items-center gap-3">
+            <Gamepad2 className="h-4 w-4 text-amber-400" aria-hidden="true" />
+            <span className="text-sm font-semibold text-white">
+              {t("settingsExperience.glyphStyleLabel")}
+            </span>
+          </div>
+          <div className="flex gap-1.5">
+            {GLYPH_STYLES.map((style) => (
+              <button
+                key={style}
+                type="button"
+                onClick={() => {
+                  onUpdateSettings({ controllerGlyphStyle: style });
+                  triggerFeedback("confirm");
+                }}
+                className={`rounded-sm px-3 py-1.5 text-xs font-bold uppercase ${
+                  glyphStyle === style
+                    ? "bg-amber-500 text-zinc-950"
+                    : "border border-white/10 bg-[#151822] text-zinc-300 hover:text-white"
+                }`}
+              >
+                {t(`settingsExperience.glyphStyles.${style}`)}
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Language & Library Refresh */}
+      <section className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-white/[0.08] bg-[#0E1017]/95 p-5">
+        <div className="flex items-center gap-3">
+          <Globe className="h-4 w-4 text-amber-400" aria-hidden="true" />
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setAppLanguage("en");
+                onUpdateSettings({ language: "en" });
+                triggerFeedback("confirm");
+              }}
+              className={`rounded-sm px-3 py-1.5 text-xs font-bold ${
+                currentLang === "en"
+                  ? "bg-amber-500 text-zinc-950"
+                  : "border border-white/10 bg-[#151822] text-zinc-300"
+              }`}
+            >
+              {t("language.englishFull")}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAppLanguage("tr");
+                onUpdateSettings({ language: "tr" });
+                triggerFeedback("confirm");
+              }}
+              className={`rounded-sm px-3 py-1.5 text-xs font-bold ${
+                currentLang === "tr"
+                  ? "bg-amber-500 text-zinc-950"
+                  : "border border-white/10 bg-[#151822] text-zinc-300"
+              }`}
+            >
+              {t("language.turkishFull")}
+            </button>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          {appInfo && (
+            <span className="font-mono text-xs text-zinc-400">
+              v{appInfo.version}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              onRefreshLibrary();
+              triggerFeedback("confirm");
+            }}
+            className="inline-flex items-center gap-2 rounded-sm border border-white/15 bg-[#151822] px-4 py-2 text-xs font-bold uppercase tracking-wider text-zinc-200 hover:border-amber-400 hover:text-white"
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{t("common.refresh")}</span>
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}

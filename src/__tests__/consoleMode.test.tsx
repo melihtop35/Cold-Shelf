@@ -1,0 +1,313 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../i18n";
+import i18n from "../i18n";
+import { gamepadEngine, resetGamepadEngineForTests } from "../utils/gamepadEngine";
+
+const mockInvoke = vi.fn();
+const mockListen = vi.fn(async () => () => {});
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: (cmd: string, args?: unknown) => mockInvoke(cmd, args),
+}));
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: () => mockListen(),
+}));
+
+import { App } from "../App";
+
+const GAMES = [
+  {
+    title: "Cyber Arena",
+    store: "steam",
+    storeAppId: "301",
+    buildVersion: "2.0",
+    installPath: "C:\\Games\\CyberArena",
+    installDirName: "CyberArena",
+    executableRelPath: "cyber.exe",
+    sizeBytes: 4_000_000_000,
+    platform: "windows",
+    status: { installed: true, archivedOnShelf: false, ownedCloudOnly: false },
+    shelfArchives: [],
+    installedGame: {
+      title: "Cyber Arena",
+      store: "steam",
+      storeAppId: "301",
+      buildVersion: "2.0",
+      installPath: "C:\\Games\\CyberArena",
+      installDirName: "CyberArena",
+      executableRelPath: "cyber.exe",
+      sizeBytes: 4_000_000_000,
+      platform: "windows",
+    },
+    metadata: null,
+  },
+  {
+    title: "Disc Legend",
+    store: "gog",
+    storeAppId: "302",
+    buildVersion: "1.0",
+    installPath: null,
+    installDirName: null,
+    executableRelPath: null,
+    sizeBytes: 1_500_000_000,
+    platform: "windows",
+    status: { installed: false, archivedOnShelf: true, ownedCloudOnly: false },
+    shelfArchives: [
+      {
+        archiveId: "arch-302",
+        store: "gog",
+        storeAppId: "302",
+        title: "Disc Legend",
+        buildVersion: "1.0",
+        mediaLabel: "USB Vault #2",
+        shelfId: "S2",
+        volumeCount: 1,
+        originalSizeBytes: 1_500_000_000,
+        compressedSizeBytes: 900_000_000,
+        archivePath: "F:\\ColdShelf\\DiscLegend",
+        archivedAt: "2026-01-03T00:00:00Z",
+      },
+    ],
+    installedGame: null,
+    metadata: null,
+  },
+];
+
+function wrapGroups() {
+  return GAMES.map((entry) => {
+    const key = `${entry.store}:${entry.storeAppId}`;
+    return {
+      groupId: key,
+      primary: entry,
+      copies: [entry],
+      storeBadges: [
+        {
+          store: entry.store,
+          gameKey: key,
+          status: entry.status.installed ? "installed" : "archived_on_shelf",
+          isPrimary: true,
+        },
+      ],
+      hasInstalledCopy: entry.status.installed,
+      hasArchivedCopy: entry.status.archivedOnShelf,
+    };
+  });
+}
+
+describe("Play-First Console Mode", () => {
+  let savedSettings: Record<string, unknown>;
+
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+    resetGamepadEngineForTests();
+    (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {};
+
+    savedSettings = {
+      language: "en",
+      steamPaths: [],
+      gogPaths: [],
+      epicPaths: [],
+      amazonPaths: [],
+      eaPaths: [],
+      ubisoftPaths: [],
+      manualGames: [],
+      tempDir: "C:\\Temp",
+      defaultCompressionLevel: 6,
+      linkedAccounts: [],
+      dynamicAmbientLighting: true,
+      uiSoundEffects: false,
+      printOutputDir: null,
+      hideDuplicates: true,
+      fuzzyDuplicateMatching: true,
+      storePriorityOrder: ["gog", "steam", "epic", "amazon", "ea", "ubisoft", "xbox", "playstation", "manual"],
+      includeXboxGamePass: false,
+      runInBackground: true,
+      libraryViewMode: "grid",
+      uiMode: "desktop",
+      consoleFullscreen: false,
+      hapticFeedbackEnabled: true,
+      hapticIntensity: "balanced",
+      uiSoundVolume: 0.65,
+      controllerGlyphStyle: "auto",
+    };
+
+    mockInvoke.mockImplementation(async (cmd: string, args?: { settings?: Record<string, unknown> }) => {
+      switch (cmd) {
+        case "get_app_info":
+          return {
+            name: "ColdShelf",
+            version: "0.50.0",
+            coreVersion: "0.50.0",
+            specVersion: "1.0",
+            platform: "windows",
+            isElevated: false,
+          };
+        case "get_settings":
+          return savedSettings;
+        case "save_settings":
+          savedSettings = { ...savedSettings, ...(args?.settings ?? {}) };
+          return savedSettings;
+        case "get_cached_grouped_library_cmd":
+        case "get_grouped_library_cmd":
+          return wrapGroups();
+        case "get_catalog_stats_cmd":
+          return {
+            archivedCount: 1,
+            totalOriginalBytes: 1_500_000_000,
+            totalCompressedBytes: 900_000_000,
+            totalSavedBytes: 600_000_000,
+            verifiedOrParityCount: 1,
+            healthPct: 100,
+          };
+        case "list_storage_devices":
+          return [
+            {
+              mountPath: "F:\\",
+              label: "COLD_USB",
+              fileSystem: "exFAT",
+              busType: "usb",
+              osDriveType: "removable",
+              isRemovableMedia: true,
+              partitionClass: "standard_data",
+              freeBytes: 10_000_000_000,
+              totalBytes: 32_000_000_000,
+              eligibility: "eligible_removable",
+              eligibilityReason: "Ready",
+              manifest: {
+                archiveId: "arch-302",
+                archivePath: "F:\\ColdShelf\\DiscLegend",
+                gameTitle: "Disc Legend",
+                store: "gog",
+                buildVersion: "1.0",
+                volumeIndex: 1,
+                totalVolumes: 1,
+                originalSizeBytes: 1_500_000_000,
+                compressedSizeBytes: 900_000_000,
+              },
+              vault: null,
+            },
+          ];
+        case "open_game_in_store_cmd":
+          return "requested";
+        case "inspect_coldshelf_media":
+          return {
+            specVersion: "1.0",
+            archiveId: "arch-302",
+            createdAt: "2026-01-03T00:00:00Z",
+            mediaLabel: "USB Vault #2",
+            mediaPreset: "single_drive",
+            volumeIndex: 1,
+            totalVolumes: 1,
+            compression: "zstd",
+            compressionLevel: 6,
+            originalSizeBytes: 1_500_000_000,
+            compressedSizeBytes: 900_000_000,
+            fileCount: 120,
+            chunkCount: 1,
+            chunks: [],
+            game: {
+              title: "Disc Legend",
+              store: "gog",
+              store_app_id: "302",
+              build_version: "1.0",
+              install_dir_name: "DiscLegend",
+              platform: "windows",
+            },
+          };
+        case "resolve_restore_target_cmd":
+          return {
+            recommendedPath: "C:\\Games\\DiscLegend",
+            candidates: [],
+          };
+        case "list_archive_extras_cmd":
+        case "list_saved_print_designs_cmd":
+          return [];
+        case "consume_launch_restore_intent_cmd":
+          return null;
+        case "get_native_gamepad_state_cmd":
+          return { connectedCount: 1, source: "xinput" };
+        default:
+          return null;
+      }
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    resetGamepadEngineForTests();
+    delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+  });
+
+  it("enters focused play-first Console Mode, omits Print/Archive authoring, supports 3 views, plug&play media, quick drawer, and launches games", async () => {
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getAllByText("Cyber Arena").length).toBeGreaterThan(0);
+    });
+
+    // Enter Console Mode from Desktop TopConsoleBar
+    fireEvent.click(screen.getByTestId("enter-console-mode"));
+    await waitFor(() => {
+      expect(screen.getByTestId("console-shell")).toBeInTheDocument();
+    });
+
+    // Strictly play-focused navigation: Games, Plug & Play, Settings — NO Print Studio or Physical Shelf authoring
+    expect(document.querySelector('[data-console-tab="games"]')).not.toBeNull();
+    expect(document.querySelector('[data-console-tab="media"]')).not.toBeNull();
+    expect(document.querySelector('[data-console-tab="settings"]')).not.toBeNull();
+    expect(screen.queryByText("Print Box Art Studio")).not.toBeInTheDocument();
+    expect(screen.queryByText("Archive / Vault Wizard")).not.toBeInTheDocument();
+
+    // Switch between grid / card / list inside Console Mode via gamepad `view` action
+    act(() => {
+      gamepadEngine.handleNativeAction({ action: "view", source: "xinput" });
+    });
+    await waitFor(() => {
+      expect(document.querySelector('[data-console-browser-mode="card"]')).not.toBeNull();
+    });
+    act(() => {
+      gamepadEngine.handleNativeAction({ action: "view", source: "xinput" });
+    });
+    await waitFor(() => {
+      expect(document.querySelector('[data-console-browser-mode="list"]')).not.toBeNull();
+    });
+
+    // Play installed game directly with A/confirm
+    act(() => {
+      gamepadEngine.handleNativeAction({ action: "confirm", source: "xinput" });
+    });
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "open_game_in_store_cmd",
+        expect.objectContaining({ store: "steam", appId: "301", installed: true }),
+      );
+    });
+
+    // Navigate via RB to Plug & Play tab and see detected ColdShelf archive ready to install
+    act(() => {
+      gamepadEngine.handleNativeAction({ action: "rb", source: "xinput" });
+    });
+    await waitFor(() => {
+      expect(screen.getByText("ColdShelf Media & Archive Installer")).toBeInTheDocument();
+    });
+    expect(screen.getByText("Disc Legend")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Install to SSD" })).toBeInTheDocument();
+
+    // Open Control Center drawer with Start/Menu button
+    act(() => {
+      gamepadEngine.handleNativeAction({ action: "menu", source: "xinput" });
+    });
+    await waitFor(() => {
+      expect(screen.getByText("Control Center")).toBeInTheDocument();
+    });
+
+    // Return to Desktop Mode from Quick Drawer
+    const drawerDialog = screen.getByRole("dialog", { name: "Control Center" });
+    fireEvent.click(within(drawerDialog).getByRole("button", { name: "Desktop Mode" }));
+    await waitFor(() => {
+      expect(screen.queryByTestId("console-shell")).not.toBeInTheDocument();
+    });
+    expect(savedSettings.uiMode).toBe("desktop");
+  });
+});

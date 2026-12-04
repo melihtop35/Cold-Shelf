@@ -12,6 +12,49 @@ fn default_true() -> bool {
     true
 }
 
+fn default_ui_sound_volume() -> f32 {
+    0.65
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum LibraryViewMode {
+    #[default]
+    Grid,
+    Card,
+    List,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum UiMode {
+    #[default]
+    Desktop,
+    Console,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum HapticIntensity {
+    Subtle,
+    #[default]
+    Balanced,
+    Strong,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum ControllerGlyphStyle {
+    #[default]
+    Auto,
+    Playstation,
+    Xbox,
+}
+
 /// Persisted studio preferences managed by `src-tauri` (contains ZERO credentials).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -48,6 +91,20 @@ pub struct AppSettings {
     pub include_xbox_game_pass: bool,
     #[serde(default = "default_true")]
     pub run_in_background: bool,
+    #[serde(default)]
+    pub library_view_mode: LibraryViewMode,
+    #[serde(default)]
+    pub ui_mode: UiMode,
+    #[serde(default)]
+    pub console_fullscreen: bool,
+    #[serde(default = "default_true")]
+    pub haptic_feedback_enabled: bool,
+    #[serde(default)]
+    pub haptic_intensity: HapticIntensity,
+    #[serde(default = "default_ui_sound_volume")]
+    pub ui_sound_volume: f32,
+    #[serde(default)]
+    pub controller_glyph_style: ControllerGlyphStyle,
 }
 
 impl Default for AppSettings {
@@ -72,6 +129,13 @@ impl Default for AppSettings {
             store_priority_order: coldshelf_core::default_store_priority_order(),
             include_xbox_game_pass: false,
             run_in_background: true,
+            library_view_mode: LibraryViewMode::Grid,
+            ui_mode: UiMode::Desktop,
+            console_fullscreen: false,
+            haptic_feedback_enabled: true,
+            haptic_intensity: HapticIntensity::Balanced,
+            ui_sound_volume: default_ui_sound_volume(),
+            controller_glyph_style: ControllerGlyphStyle::Auto,
         }
     }
 }
@@ -369,5 +433,27 @@ mod tests {
         assert_eq!(state.active_job_count(), 0);
 
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn legacy_settings_json_deserializes_with_console_and_haptic_defaults() {
+        let legacy_json = r#"{
+            "language": "tr",
+            "steamPaths": [],
+            "gogPaths": [],
+            "epicPaths": [],
+            "manualGames": [],
+            "tempDir": "/tmp/coldshelf",
+            "defaultCompressionLevel": 6
+        }"#;
+        let parsed: AppSettings = serde_json::from_str(legacy_json).unwrap();
+        assert_eq!(parsed.language, "tr");
+        assert_eq!(parsed.library_view_mode, LibraryViewMode::Grid);
+        assert_eq!(parsed.ui_mode, UiMode::Desktop);
+        assert!(!parsed.console_fullscreen);
+        assert!(parsed.haptic_feedback_enabled);
+        assert_eq!(parsed.haptic_intensity, HapticIntensity::Balanced);
+        assert!((parsed.ui_sound_volume - 0.65).abs() < f32::EPSILON);
+        assert_eq!(parsed.controller_glyph_style, ControllerGlyphStyle::Auto);
     }
 }

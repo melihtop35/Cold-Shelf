@@ -4,9 +4,10 @@ import { useTranslation } from "react-i18next";
 import {
   addManualGame,
   mergeGroupMetadata,
+  type LibraryViewMode,
   type UnifiedGameEntry,
 } from "../../types/ipc";
-import { playConsoleSelectSound } from "../../utils/soundFx";
+import { triggerFeedback } from "../../utils/haptics";
 import {
   getLibraryHeroRotationMode,
   type LibraryHeroRotationMode,
@@ -24,7 +25,9 @@ import { GameDetailModal } from "../GameDetailModal";
 import { formatTaskProgressText, MiniProgressBar } from "../MiniProgressBar";
 import { StatsHeroStrip } from "../StatsHeroStrip";
 import { CloudConnectBanner } from "./CloudConnectBanner";
+import { GameListRow } from "./GameListRow";
 import { GamePosterCard } from "./GamePosterCard";
+import { GameShowcaseCard } from "./GameShowcaseCard";
 import { LibraryFilterBar } from "./LibraryFilterBar";
 import { LibraryHeroBanner } from "./LibraryHeroBanner";
 import {
@@ -35,11 +38,14 @@ import {
 
 const INITIAL_VISIBLE_CARDS = 60;
 const VISIBLE_CARDS_STEP = 48;
+const VIEW_MODE_ORDER: LibraryViewMode[] = ["grid", "card", "list"];
 
 export function LibraryView({
   filters,
   setFilters,
   groupedGames,
+  viewMode: controlledViewMode,
+  onChangeViewMode,
   platform,
   stats,
   loading,
@@ -64,6 +70,17 @@ export function LibraryView({
 }: LibraryViewProps) {
   const { t, i18n } = useTranslation();
   const { store: storeFilter, status: statusFilter, search, sortBy } = filters;
+  const [localViewMode, setLocalViewMode] = useState<LibraryViewMode>("grid");
+  const viewMode = controlledViewMode ?? localViewMode;
+  const handleChangeViewMode = useCallback(
+    (nextMode: LibraryViewMode) => {
+      if (nextMode === viewMode) return;
+      setLocalViewMode(nextMode);
+      onChangeViewMode?.(nextMode);
+      triggerFeedback("view_switch", { skipSound: !soundEnabled });
+    },
+    [viewMode, onChangeViewMode, soundEnabled],
+  );
   const [showManualForm, setShowManualForm] = useState(false);
   const [focusedKey, setFocusedKey] = useState<string>("");
   const [heroRotationMode] = useState(getLibraryHeroRotationMode);
@@ -306,6 +323,7 @@ export function LibraryView({
   }, [gamepadBackSeq]);
 
   const computeGridColumns = useCallback((): number => {
+    if (viewMode === "list") return 1;
     if (gridRef.current && typeof window.getComputedStyle === "function") {
       const template = window.getComputedStyle(gridRef.current).gridTemplateColumns;
       if (template && template !== "none") {
@@ -316,12 +334,17 @@ export function LibraryView({
       }
     }
     const w = typeof window !== "undefined" ? window.innerWidth : 1280;
+    if (viewMode === "card") {
+      if (w >= 1280) return 3;
+      if (w >= 768) return 2;
+      return 1;
+    }
     if (w >= 1280) return 6;
     if (w >= 1024) return 5;
     if (w >= 768) return 4;
     if (w >= 640) return 3;
     return 2;
-  }, []);
+  }, [viewMode]);
 
   const focusCardAtIndex = useCallback(
     (nextIdx: number) => {
@@ -333,7 +356,7 @@ export function LibraryView({
       const nextItem = filtered[clamped];
       const nextKey = gameKey(nextItem.displayCopy);
       handleSelectKey(nextKey);
-      playConsoleSelectSound(soundEnabled);
+      triggerFeedback("focus_tick", { skipSound: !soundEnabled });
 
       window.requestAnimationFrame(() => {
         const cards = gridRef.current?.querySelectorAll<HTMLElement>("[data-card-key]");
@@ -368,6 +391,13 @@ export function LibraryView({
         return true;
       }
 
+      if (action === "view") {
+        const idx = VIEW_MODE_ORDER.indexOf(viewMode);
+        const nextMode = VIEW_MODE_ORDER[(idx + 1) % VIEW_MODE_ORDER.length];
+        handleChangeViewMode(nextMode);
+        return true;
+      }
+
       if (action === "search") {
         const input = searchInputRef.current;
         if (input) {
@@ -379,7 +409,7 @@ export function LibraryView({
               // ignore
             }
           }
-          playConsoleSelectSound(soundEnabled);
+          triggerFeedback("focus_tick", { skipSound: !soundEnabled });
           return true;
         }
         return false;
@@ -393,14 +423,17 @@ export function LibraryView({
       if (action === "cancel") {
         if (showManualForm) {
           setShowManualForm(false);
+          triggerFeedback("cancel", { skipSound: !soundEnabled });
           return true;
         }
         if (activeEl && activeEl === searchInputRef.current) {
           activeEl.blur();
+          triggerFeedback("cancel", { skipSound: !soundEnabled });
           return true;
         }
         if (search.trim().length > 0) {
           setFilters((prev) => ({ ...prev, search: "" }));
+          triggerFeedback("cancel", { skipSound: !soundEnabled });
           return true;
         }
         return false;
@@ -409,6 +442,7 @@ export function LibraryView({
       if (showManualForm) {
         if (action === "up" || action === "down" || action === "left" || action === "right") {
           moveSpatialFocus(action);
+          triggerFeedback("focus_tick", { skipSound: !soundEnabled });
           return true;
         }
         if (action === "confirm") {
@@ -428,6 +462,7 @@ export function LibraryView({
       if (activeIsFilterControl) {
         if (action === "left" || action === "right" || action === "up") {
           moveSpatialFocus(action);
+          triggerFeedback("focus_tick", { skipSound: !soundEnabled });
           return true;
         }
         if (action === "down") {
@@ -439,6 +474,8 @@ export function LibraryView({
               filtered.findIndex((item) => gameKey(item.displayCopy) === focusedGameKey),
             );
             focusCardAtIndex(idx);
+          } else {
+            triggerFeedback("focus_tick", { skipSound: !soundEnabled });
           }
           return true;
         }
@@ -451,6 +488,7 @@ export function LibraryView({
       if (filtered.length === 0) {
         if (action === "up" || action === "down" || action === "left" || action === "right") {
           moveSpatialFocus(action);
+          triggerFeedback("focus_tick", { skipSound: !soundEnabled });
           return true;
         }
         if (action === "confirm") {
@@ -478,6 +516,8 @@ export function LibraryView({
           focusCardAtIndex(currentIdx + cols);
         } else if (currentIdx < filtered.length - 1) {
           focusCardAtIndex(filtered.length - 1);
+        } else {
+          triggerFeedback("boundary_bump", { skipSound: !soundEnabled });
         }
         return true;
       }
@@ -489,12 +529,13 @@ export function LibraryView({
           if (!moved) {
             searchInputRef.current?.focus({ preventScroll: true });
           }
+          triggerFeedback("focus_tick", { skipSound: !soundEnabled });
         }
         return true;
       }
       if (action === "confirm" && focusedItem) {
         setDetailState(focusedItem);
-        playConsoleSelectSound(soundEnabled);
+        triggerFeedback("confirm", { skipSound: !soundEnabled });
         return true;
       }
 
@@ -528,12 +569,12 @@ export function LibraryView({
         e.preventDefault();
         const next = filtered[(idx + 1) % filtered.length];
         handleSelectKey(gameKey(next.displayCopy));
-        playConsoleSelectSound(soundEnabled);
+        triggerFeedback("focus_tick", { skipSound: !soundEnabled, skipRumble: true });
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
         const prev = filtered[(idx - 1 + filtered.length) % filtered.length];
         handleSelectKey(gameKey(prev.displayCopy));
-        playConsoleSelectSound(soundEnabled);
+        triggerFeedback("focus_tick", { skipSound: !soundEnabled, skipRumble: true });
       } else if (
         e.key === "Enter" &&
         focusedItem &&
@@ -541,7 +582,7 @@ export function LibraryView({
       ) {
         e.preventDefault();
         setDetailState(focusedItem);
-        playConsoleSelectSound(soundEnabled);
+        triggerFeedback("confirm", { skipSound: !soundEnabled, skipRumble: true });
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -609,6 +650,8 @@ export function LibraryView({
         onToggleSort={() =>
           setFilters((prev) => ({ ...prev, sortBy: prev.sortBy === "title" ? "size" : "title" }))
         }
+        viewMode={viewMode}
+        onChangeViewMode={handleChangeViewMode}
         onToggleManualForm={() => setShowManualForm((v) => !v)}
         onOpenArchiveDrawer={onOpenArchiveDrawer}
         metadataSyncing={metadataSyncing}
@@ -715,12 +758,58 @@ export function LibraryView({
         </div>
       ) : (
         <>
-          <div ref={gridRef} className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+          <div
+            ref={gridRef}
+            data-library-view-mode={viewMode}
+            className={
+              viewMode === "list"
+                ? "flex flex-col gap-1.5"
+                : viewMode === "card"
+                  ? "grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
+                  : "grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
+            }
+          >
             {visibleItems.map((item) => {
               const k = gameKey(item.displayCopy);
+              const itemKey = `${item.group.groupId}:${k}`;
+              if (viewMode === "list") {
+                return (
+                  <GameListRow
+                    key={itemKey}
+                    cardKey={k}
+                    group={item.group}
+                    game={item.displayCopy}
+                    focused={focusedGameKey === k}
+                    dynamicAmbientLighting={dynamicAmbientLighting}
+                    onHoverKey={handleHoverKey}
+                    onSelectKey={handleSelectKey}
+                    onOpenDetail={setDetailState}
+                    onArchiveGame={onArchiveGame}
+                    onRestoreArchivePath={onRestoreArchivePath}
+                  />
+                );
+              }
+              if (viewMode === "card") {
+                return (
+                  <GameShowcaseCard
+                    key={itemKey}
+                    cardKey={k}
+                    group={item.group}
+                    game={item.displayCopy}
+                    focused={focusedGameKey === k}
+                    dynamicAmbientLighting={dynamicAmbientLighting}
+                    onHoverKey={handleHoverKey}
+                    onSelectKey={handleSelectKey}
+                    onOpenDetail={setDetailState}
+                    onArchiveGame={onArchiveGame}
+                    onRestoreArchivePath={onRestoreArchivePath}
+                    onPrintBoxArt={onPrintBoxArt}
+                  />
+                );
+              }
               return (
                 <GamePosterCard
-                  key={`${item.group.groupId}:${k}`}
+                  key={itemKey}
                   cardKey={k}
                   group={item.group}
                   game={item.displayCopy}

@@ -275,7 +275,16 @@
       "copyStatusOnShelf": "Rafta",
       "copyStatusCloud": "Bulutta",
       "copyStatusGamePass": "Game Pass kataloğu",
-      "gamePassNotice": "Herkese açık ABD PC Game Pass ve EA Play kataloğu; üyelik ve erişim doğrulanmaz. Bağlı hesap sayısına yalnızca katalogdan gelen oyunlar dahil değildir."
+      "gamePassNotice": "Herkese açık ABD PC Game Pass ve EA Play kataloğu; üyelik ve erişim doğrulanmaz. Bağlı hesap sayısına yalnızca katalogdan gelen oyunlar dahil değildir.",
+      "viewModes": {
+        "label": "Kütüphane Görünümü",
+        "grid": "Izgara",
+        "card": "Kart",
+        "list": "Liste",
+        "archiveShort": "Arşivle",
+        "restoreShort": "Kur",
+        "multiCopyCount": "{{count}} mağaza kopyası"
+      }
     },
     "shelf": {
       "title": "Fiziksel Raf",
@@ -1228,5 +1237,112 @@
     "topBarRestoring": "Geri Yükleniyor %{{pct}}",
     "topBarRestoringActive": "Geri Yükleniyor...",
     "dismiss": "Bildirimi kapat"
+  },
+  "settingsExperience": {
+    "uiModeLabel": "Arayüz Modu",
+    "uiModeHint": "Tam donanımlı Masaüstü stüdyosu ile oyun odaklı Konsol arayüzü arasında geçiş yapın.",
+    "uiModes": {
+      "desktop": "Masaüstü",
+      "console": "Konsol"
+    },
+    "hapticsEnabledLabel": "Oyun Kumandası Titreşim Geri Bildirimi",
+    "hapticsEnabledHint": "Gezinme, seçim ve medya algılamada rahatsız etmeyen hafif dokunsal titreşimler.",
+    "hapticIntensityLabel": "Titreşim Şiddeti",
+    "hapticLevels": {
+      "subtle": "Hafif",
+      "balanced": "Dengeli",
+      "strong": "Belirgin"
+    },
+    "testHapticsButton": "Haptik Test",
+    "soundVolumeLabel": "Arayüz Ses Düzeyi",
+    "glyphStyleLabel": "Kumanda Tuş Simgeleri",
+    "glyphStyles": {
+      "auto": "Otomatik",
+      "playstation": "PlayStation",
+      "xbox": "Xbox"
+    }
+  },
+  "console": {
+    "badge": "KONSOL GÜVERTESİ",
+    "enterButton": "Konsol Modu",
+    "enterHint": "Oyun Odaklı Konsol Moduna Geç (Ctrl+Shift+M)",
+    "exitToDesktop": "Masaüstü Modu",
+    "railSignature": "ColdShelf Kasa İşletimi",
+    "searchPlaceholder": "Oyun ara veya #year: #tag:...",
+    "emptyGamesTitle": "Bu Filtrede Oyun Bulunamadı",
+    "emptyGamesBody": "LT/RT ile filtre değiştirin veya Tak & Kur sekmesinden ColdShelf diski taratın.",
+    "nav": {
+      "ariaLabel": "Konsol Gezinme Menüsü",
+      "games": "Oyunlar",
+      "media": "Tak & Kur",
+      "settings": "Ayarlar"
+    },
+    "filters": {
+      "all": "Tümü",
+      "installed": "Oynanabilir",
+      "shelf": "Arşivde",
+      "cloud": "Bulut"
+    },
+    "status": {
+      "readyToPlay": "Kurulu · Oynamaya Hazır",
+      "plugAndInstall": "{{media}} Arşivinde · Tak ve Kur"
+    },
+    "actions": {
+      "installFromArchive": "Arşivden Kur",
+      "detailsAndCopies": "Detay ve Kopyalar"
+    },
+    "sheet": {
+      "developer": "Geliştirici",
+      "releaseYear": "Çıkış"
+    },
+    "media": {
+      "kicker": "TAK, TESPİT ET & OYNA",
+      "title": "ColdShelf Medya & Arşiv Kurucu",
+      "subtitle": "ColdShelf USB diski, harici HDD veya optik medyayı takın; algılanan arşiv oyunlarını tek tuşla SSD'ye kurup oynayın.",
+      "scanDrives": "Diskleri Tara",
+      "detectedHeading": "Algılanan Arşiv Oyunları ({{count}})",
+      "connectedHardwareHeading": "Bağlı Çıkarılabilir Diskler ({{count}})",
+      "installButton": "SSD'ye Kur",
+      "emptyTitle": "ColdShelf Arşivi Algılanmadı",
+      "emptyBody": "İçinde ColdShelf arşivi veya kasası bulunan çıkarılabilir bir diski takıp Diskleri Tara'ya basın."
+    },
+    "settings": {
+      "desktopSwitchTitle": "Arşivleme veya Kutu Tasarımı mı Lazım?",
+      "desktopSwitchHint": "Konsol Modu yalnızca oyun oynamaya ve arşivden kurmaya odaklanır. Oyun arşivlemek, mağaza yolu eklemek veya kutu tasarlamak için Masaüstü Moduna geçin.",
+      "displayGroup": "Görünüm ve Kütüphane Düzeni",
+      "hapticsGroup": "Titreşim, Ses ve Kumanda",
+      "fullscreenLabel": "Konsol Modunda Tam Ekran",
+      "fullscreenHint": "Konsol Moduna geçildiğinde pencereyi otomatik olarak tam ekran yap."
+    },
+    "quickDrawer": {
+      "title": "Kontrol Merkezi",
+      "openButton": "Hızlı Menü",
+      "activeRestore": "Arşivden Kuruluyor",
+      "connectedDrives": "Bağlı Diskler",
+      "libraryLayout": "Kütüphane Düzeni",
+      "hapticProfile": "Titreşim Profili",
+      "disabled": "Kapalı",
+      "cycleLabel": "Değiştir",
+      "pulseLabel": "Titreştir",
+      "on": "Açık",
+      "off": "Kapalı",
+      "rescanAll": "Kütüphaneyi ve Diskleri Tara"
+    },
+    "hints": {
+      "navigate": "Gezin",
+      "select": "Seç",
+      "confirm": "Onayla",
+      "close": "Geri",
+      "playOrInstall": "Oyna / Kur",
+      "details": "Detaylar",
+      "search": "Ara",
+      "filterStatus": "Filtre",
+      "switchView": "Görünüm",
+      "quickCenter": "Kontrol Merkezi",
+      "installArchive": "Oyunu Kur",
+      "scanDrives": "Diskleri Tara",
+      "switchSection": "Sekme Değiştir",
+      "toggle": "Değiştir"
+    }
   }
 }

@@ -67,6 +67,16 @@ fn set_window_visibility_cmd(state: tauri::State<'_, AppState>, visible: bool) {
 }
 
 #[tauri::command]
+fn set_window_fullscreen_cmd(app: tauri::AppHandle, fullscreen: bool) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("main") {
+        window
+            .set_fullscreen(fullscreen)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn install_deb_apt_update() -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
@@ -262,6 +272,7 @@ pub fn run() {
             install_deb_apt_update,
             latest_deb_update_version,
             set_window_visibility_cmd,
+            set_window_fullscreen_cmd,
             diagnostics::log_frontend_error_cmd,
             diagnostics::get_log_file_path_cmd,
             commands::get_app_info,
@@ -272,6 +283,7 @@ pub fn run() {
             commands::cancel_job,
             commands::cancel_active_jobs_and_quit,
             gamepad::get_native_gamepad_state_cmd,
+            gamepad::trigger_gamepad_rumble_cmd,
             commands::library::scan_installed_games,
             commands::library::get_unified_library,
             commands::library::get_cached_grouped_library_cmd,

@@ -1,7 +1,18 @@
-import { Archive, FolderPlus, HelpCircle, RefreshCw, Search, Sparkles, X } from "lucide-react";
+import {
+  Archive,
+  FolderPlus,
+  HelpCircle,
+  LayoutGrid,
+  LayoutPanelTop,
+  List,
+  RefreshCw,
+  Search,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { memo, useMemo, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import type { StoreKind } from "../../types/ipc";
+import type { LibraryViewMode, StoreKind } from "../../types/ipc";
 import {
   clearFilterTokens,
   insertFilterToken,
@@ -44,6 +55,8 @@ interface LibraryFilterBarProps {
   searchInputRef: RefObject<HTMLInputElement | null>;
   sortBy: "title" | "size";
   onToggleSort: () => void;
+  viewMode?: LibraryViewMode;
+  onChangeViewMode?: (mode: LibraryViewMode) => void;
   onToggleManualForm: () => void;
   onOpenArchiveDrawer: () => void;
   metadataSyncing: boolean;
@@ -62,6 +75,8 @@ export const LibraryFilterBar = memo(function LibraryFilterBar({
   searchInputRef,
   sortBy,
   onToggleSort,
+  viewMode = "grid",
+  onChangeViewMode,
   onToggleManualForm,
   onOpenArchiveDrawer,
   metadataSyncing,
@@ -163,6 +178,42 @@ export const LibraryFilterBar = memo(function LibraryFilterBar({
               ? t("views.library.sortByTitle")
               : t("views.library.sortBySize")}
           </button>
+          {onChangeViewMode && (
+            <div
+              role="group"
+              aria-label={t("views.library.viewModes.label")}
+              className="inline-flex items-center rounded-sm border border-white/10 bg-[#090A0D] p-0.5"
+            >
+              {(
+                [
+                  { id: "grid" as const, Icon: LayoutGrid, labelKey: "views.library.viewModes.grid" },
+                  { id: "card" as const, Icon: LayoutPanelTop, labelKey: "views.library.viewModes.card" },
+                  { id: "list" as const, Icon: List, labelKey: "views.library.viewModes.list" },
+                ] as const
+              ).map(({ id, Icon, labelKey }) => {
+                const active = viewMode === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    data-view-mode={id}
+                    aria-pressed={active}
+                    title={t(labelKey)}
+                    aria-label={t(labelKey)}
+                    onClick={() => onChangeViewMode(id)}
+                    className={`inline-flex items-center gap-1 rounded-[3px] px-2 py-1 text-[11px] font-semibold transition-colors ${
+                      active
+                        ? "bg-amber-500 text-zinc-950"
+                        : "text-zinc-400 hover:bg-[#181B22] hover:text-white"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span className="hidden xl:inline">{t(labelKey)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <button
             type="button"
             onClick={onToggleManualForm}

@@ -3,9 +3,12 @@ import type {
   GamepadStatePayload,
 } from "../types/ipc";
 
+export type ControllerFamily = "playstation" | "xbox" | "generic";
+
 export interface GamepadState {
   connectedCount: number;
   hasGamepad: boolean;
+  controllerFamily: ControllerFamily;
 }
 
 export type GamepadAction =
@@ -15,8 +18,13 @@ export type GamepadAction =
   | "down"
   | "confirm"
   | "cancel"
+  | "secondary"
   | "lb"
   | "rb"
+  | "lt"
+  | "rt"
+  | "menu"
+  | "view"
   | "search"
   | "scroll_up"
   | "scroll_down";
@@ -32,9 +40,14 @@ interface ActionSubscription {
 interface PadSnapshot {
   confirm: boolean;
   cancel: boolean;
+  secondary: boolean;
   search: boolean;
   lb: boolean;
   rb: boolean;
+  lt: boolean;
+  rt: boolean;
+  menu: boolean;
+  view: boolean;
   up: boolean;
   down: boolean;
   left: boolean;
@@ -46,9 +59,14 @@ interface PadSnapshot {
 const EMPTY_SNAPSHOT: PadSnapshot = {
   confirm: false,
   cancel: false,
+  secondary: false,
   search: false,
   lb: false,
   rb: false,
+  lt: false,
+  rt: false,
+  menu: false,
+  view: false,
   up: false,
   down: false,
   left: false,
@@ -64,8 +82,13 @@ const VALID_ACTIONS = new Set<GamepadAction>([
   "down",
   "confirm",
   "cancel",
+  "secondary",
   "lb",
   "rb",
+  "lt",
+  "rt",
+  "menu",
+  "view",
   "search",
   "scroll_up",
   "scroll_down",
@@ -76,6 +99,37 @@ const REPEAT_INTERVAL_MS = 115;
 const SCROLL_INTERVAL_MS = 55;
 const CROSS_SOURCE_DEDUP_MS = 80;
 const XINPUT_LIKE_ID_RE = /\b(xinput|xbox|x-box|standard gamepad)\b/i;
+const PLAYSTATION_ID_RE = /(dualsense|dualshock|sony|playstation|054c|wireless controller)/i;
+const XBOX_ID_RE = /\b(xinput|xbox|x-box|045e)\b/i;
+
+function isNativeXInputDuplicate(pad: Gamepad): boolean {
+  const id = pad.id || "";
+  if (PLAYSTATION_ID_RE.test(id)) return false;
+  return XINPUT_LIKE_ID_RE.test(id);
+}
+
+export function detectControllerFamily(
+  webPads: Gamepad[],
+  nativeCount: number,
+): ControllerFamily {
+  for (const pad of webPads) {
+    if (PLAYSTATION_ID_RE.test(pad.id || "")) {
+      return "playstation";
+    }
+  }
+  if (nativeCount > 0) {
+    return "xbox";
+  }
+  for (const pad of webPads) {
+    if (XBOX_ID_RE.test(pad.id || "")) {
+      return "xbox";
+    }
+  }
+  if (webPads.length > 0) {
+    return "generic";
+  }
+  return "xbox";
+}
 
 function decodeHatAxis(value: number): Pick<PadSnapshot, "up" | "down" | "left" | "right"> {
   // Standard DirectInput POV hat encoding on axes[9]:
@@ -114,9 +168,14 @@ function decodeWebGamepad(pad: Gamepad): PadSnapshot {
   return {
     confirm: Boolean(pad.buttons[0]?.pressed),
     cancel: Boolean(pad.buttons[1]?.pressed),
+    secondary: Boolean(pad.buttons[2]?.pressed),
     search: Boolean(pad.buttons[3]?.pressed),
     lb: Boolean(pad.buttons[4]?.pressed),
     rb: Boolean(pad.buttons[5]?.pressed),
+    lt: Boolean(pad.buttons[6]?.pressed) || (pad.buttons[6]?.value ?? 0) > 0.55,
+    rt: Boolean(pad.buttons[7]?.pressed) || (pad.buttons[7]?.value ?? 0) > 0.55,
+    view: Boolean(pad.buttons[8]?.pressed),
+    menu: Boolean(pad.buttons[9]?.pressed),
     left: Boolean(pad.buttons[14]?.pressed) || hat.left || axisX < -0.55,
     right: Boolean(pad.buttons[15]?.pressed) || hat.right || axisX > 0.55,
     up: Boolean(pad.buttons[12]?.pressed) || hat.up || axisY < -0.55,
@@ -135,6 +194,7 @@ class GamepadEngine {
   private running = false;
   private nativeCount = 0;
   private webCount = 0;
+  private controllerFamily: ControllerFamily = "xbox";
   private rafId = 0;
   private discoveryTimerId: number | null = null;
 
@@ -154,13 +214,24 @@ class GamepadEngine {
     return {
       connectedCount,
       hasGamepad: connectedCount > 0,
+      controllerFamily: this.controllerFamily,
     };
+  }
+
+  getWebRumblePads(): Gamepad[] {
+    const pads = readWebGamepads();
+    if (this.nativeCount > 0) {
+      return pads.filter((pad) => !isNativeXInputDuplicate(pad));
+    }
+    return pads;
   }
 
   setNativeState(payload: GamepadStatePayload | null | undefined): void {
     const next = Math.max(0, payload?.connectedCount ?? 0);
-    if (next !== this.nativeCount) {
+    const nextFamily = detectControllerFamily(readWebGamepads(), next);
+    if (next !== this.nativeCount || nextFamily !== this.controllerFamily) {
       this.nativeCount = next;
+      this.controllerFamily = nextFamily;
       this.emitState();
     }
   }
@@ -171,6 +242,7 @@ class GamepadEngine {
     }
     if (this.nativeCount === 0) {
       this.nativeCount = 1;
+      this.controllerFamily = detectControllerFamily(readWebGamepads(), 1);
       this.emitState();
     }
     this.dispatchAction(payload.action as GamepadAction, "native");
@@ -238,9 +310,12 @@ class GamepadEngine {
   }
 
   private syncWebCount = () => {
-    const next = readWebGamepads().length;
-    if (next !== this.webCount) {
+    const pads = readWebGamepads();
+    const next = pads.length;
+    const nextFamily = detectControllerFamily(pads, this.nativeCount);
+    if (next !== this.webCount || nextFamily !== this.controllerFamily) {
       this.webCount = next;
+      this.controllerFamily = nextFamily;
       this.emitState();
     }
     if (next > 0) {
@@ -265,8 +340,10 @@ class GamepadEngine {
     }
 
     const pads = readWebGamepads();
-    if (pads.length !== this.webCount) {
+    const nextFamily = detectControllerFamily(pads, this.nativeCount);
+    if (pads.length !== this.webCount || nextFamily !== this.controllerFamily) {
       this.webCount = pads.length;
+      this.controllerFamily = nextFamily;
       this.emitState();
     }
     if (pads.length === 0) {
@@ -279,7 +356,7 @@ class GamepadEngine {
     // while keeping non-XInput pads (PlayStation, Switch, DirectInput) active.
     const activePads =
       this.nativeCount > 0
-        ? pads.filter((pad) => !XINPUT_LIKE_ID_RE.test(pad.id || ""))
+        ? pads.filter((pad) => !isNativeXInputDuplicate(pad))
         : pads;
 
     if (activePads.length > 0) {
@@ -288,9 +365,14 @@ class GamepadEngine {
         const dec = decodeWebGamepad(pad);
         merged.confirm ||= dec.confirm;
         merged.cancel ||= dec.cancel;
+        merged.secondary ||= dec.secondary;
         merged.search ||= dec.search;
         merged.lb ||= dec.lb;
         merged.rb ||= dec.rb;
+        merged.lt ||= dec.lt;
+        merged.rt ||= dec.rt;
+        merged.menu ||= dec.menu;
+        merged.view ||= dec.view;
         merged.up ||= dec.up;
         merged.down ||= dec.down;
         merged.left ||= dec.left;
@@ -301,6 +383,11 @@ class GamepadEngine {
 
       if (merged.lb && !this.prevWebSnapshot.lb) this.dispatchAction("lb", "web");
       if (merged.rb && !this.prevWebSnapshot.rb) this.dispatchAction("rb", "web");
+      if (merged.lt && !this.prevWebSnapshot.lt) this.dispatchAction("lt", "web");
+      if (merged.rt && !this.prevWebSnapshot.rt) this.dispatchAction("rt", "web");
+      if (merged.menu && !this.prevWebSnapshot.menu) this.dispatchAction("menu", "web");
+      if (merged.view && !this.prevWebSnapshot.view) this.dispatchAction("view", "web");
+      if (merged.secondary && !this.prevWebSnapshot.secondary) this.dispatchAction("secondary", "web");
       if (merged.search && !this.prevWebSnapshot.search) this.dispatchAction("search", "web");
       if (merged.confirm && !this.prevWebSnapshot.confirm) this.dispatchAction("confirm", "web");
       if (merged.cancel && !this.prevWebSnapshot.cancel) this.dispatchAction("cancel", "web");
@@ -422,6 +509,7 @@ class GamepadEngine {
     }
     this.nativeCount = 0;
     this.webCount = 0;
+    this.controllerFamily = "xbox";
   }
 }
 
