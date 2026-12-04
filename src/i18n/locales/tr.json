@@ -1192,5 +1192,13 @@
       "syncingAccounts": "Mağaza hesapları eşitleniyor...",
       "preparingJob": "İşlem başlatılıyor..."
     }
+  },
+  "quitGuard": {
+    "title": "Devam Eden İşlem Var",
+    "message": "Devam eden bir arşivleme/geri yükleme işlemi var. Şimdi çıkarsanız işlem iptal edilir ve hedefte yarım dosyalar kalabilir.",
+    "activeCount": "{{count}} aktif işlem",
+    "keepRunning": "Devam Et (Kapatma)",
+    "cancelAndQuit": "İşi İptal Et ve Çık",
+    "cancelling": "İptal Ediliyor ve Çıkılıyor..."
   }
 }

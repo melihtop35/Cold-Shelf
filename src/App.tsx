@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { AlertTriangle, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArchiveWizard } from "./components/archive-wizard";
@@ -18,6 +18,7 @@ import { useGamepad } from "./hooks/useGamepad";
 import { useInputMode } from "./hooks/useInputMode";
 import { useScrollLock } from "./hooks/useScrollLock";
 import {
+  cancelActiveJobsAndQuit,
   clearMetadataCache,
   DEFAULT_STORE_PRIORITY_ORDER,
   fetchGameArtwork,
@@ -40,6 +41,7 @@ import {
   type AppSettings,
   type CatalogStats,
   type ClearMetadataCacheResult,
+  type ConfirmQuitActiveJobPayload,
   type GameEntry,
   type GameRichMetadata,
   type GroupedGameEntry,
@@ -136,6 +138,8 @@ export function App() {
   const [settingsTab, setSettingsTab] = useState<"general" | "accounts">("general");
   const [initialInspectPath, setInitialInspectPath] = useState("");
   const [ritualDevice, setRitualDevice] = useState<StorageDeviceDto | null>(null);
+  const [quitConfirmJobs, setQuitConfirmJobs] = useState<number | null>(null);
+  const [cancellingForQuit, setCancellingForQuit] = useState(false);
   const [ipcError, setIpcError] = useState<string | null>(null);
 
   const libraryRefreshInFlightRef = useRef(false);
@@ -153,9 +157,11 @@ export function App() {
   const sectionScrollRef = useRef<Partial<Record<NavSection, number>>>({});
   const suppressScrollSaveRef = useRef(false);
   const isOverlayLockedRef = useRef(false);
-  isOverlayLockedRef.current = Boolean(drawerMode || libraryOverlayOpen || ritualDevice);
+  isOverlayLockedRef.current = Boolean(
+    drawerMode || libraryOverlayOpen || ritualDevice || quitConfirmJobs !== null,
+  );
 
-  useScrollLock(Boolean(drawerMode));
+  useScrollLock(Boolean(drawerMode || quitConfirmJobs !== null));
   const inputMode = useInputMode();
 
   const navigateToSection = useCallback(
@@ -349,7 +355,7 @@ export function App() {
   }, []);
 
   const gamepad = useGamepad((action) => {
-    if (ritualDevice) return;
+    if (ritualDevice || quitConfirmJobs !== null) return;
     if (action === "cancel") {
       if (drawerMode) {
         setDrawerMode(null);
@@ -387,12 +393,19 @@ export function App() {
         target?.tagName === "INPUT" ||
         target?.tagName === "TEXTAREA" ||
         target?.tagName === "SELECT";
-      if (e.key === "Escape" && drawerMode) {
+      if (e.key === "Escape" && quitConfirmJobs !== null && !cancellingForQuit) {
+        e.preventDefault();
+        setQuitConfirmJobs(null);
+        return;
+      }
+      if (e.key === "Escape" && drawerMode && quitConfirmJobs === null) {
         e.preventDefault();
         setDrawerMode(null);
         return;
       }
-      if (isTyping || drawerMode || ritualDevice || libraryOverlayOpen) return;
+      if (isTyping || drawerMode || ritualDevice || libraryOverlayOpen || quitConfirmJobs !== null) {
+        return;
+      }
       if (e.key === "q" || e.key === "Q") {
         e.preventDefault();
         navigateToSection((cur) => {
@@ -409,7 +422,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [drawerMode, ritualDevice, libraryOverlayOpen, navigateToSection]);
+  }, [drawerMode, ritualDevice, libraryOverlayOpen, quitConfirmJobs, cancellingForQuit, navigateToSection]);
 
   useEffect(() => {
     dynamicAmbientRef.current = settings.dynamicAmbientLighting;
@@ -518,6 +531,13 @@ export function App() {
       void refreshLibrary();
       void refreshDevices();
     });
+    void register<ConfirmQuitActiveJobPayload>(
+      IPC_EVENTS.CONFIRM_QUIT_ACTIVE_JOB,
+      (payload) => {
+        setCancellingForQuit(false);
+        setQuitConfirmJobs(Math.max(1, payload?.activeJobCount ?? 1));
+      },
+    );
     void register<AccountSyncProgress>(IPC_EVENTS.ACCOUNT_SYNC_PROGRESS, (ev) => {
       setAccountSyncProgress((prev) => {
         if (ev.stage === "done" || ev.stage === "error") {
@@ -901,6 +921,58 @@ export function App() {
           }}
           onDismiss={() => setRitualDevice(null)}
         />
+      )}
+
+      {quitConfirmJobs !== null && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="quit-guard-title"
+          aria-describedby="quit-guard-desc"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-md rounded-md border border-amber-500/40 bg-[#12151C] p-6 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-amber-500/40 bg-amber-500/15 text-amber-400">
+                <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h2 id="quit-guard-title" className="text-base font-bold text-white">
+                  {t("quitGuard.title")}
+                </h2>
+                <p className="mt-1 inline-flex items-center rounded-sm border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-300">
+                  {t("quitGuard.activeCount", { count: quitConfirmJobs })}
+                </p>
+                <p id="quit-guard-desc" className="mt-3 text-sm leading-relaxed text-zinc-300">
+                  {t("quitGuard.message")}
+                </p>
+              </div>
+            </div>
+            <div className="mt-6 flex flex-wrap justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={cancellingForQuit}
+                onClick={() => setQuitConfirmJobs(null)}
+                className="rounded-sm border border-white/15 bg-[#1B1F2A] px-4 py-2 text-xs font-semibold text-zinc-200 hover:border-amber-400 hover:text-white disabled:opacity-50"
+              >
+                {t("quitGuard.keepRunning")}
+              </button>
+              <button
+                type="button"
+                disabled={cancellingForQuit}
+                onClick={() => {
+                  setCancellingForQuit(true);
+                  void cancelActiveJobsAndQuit().catch(() => {
+                    setCancellingForQuit(false);
+                  });
+                }}
+                className="rounded-sm border border-rose-500/60 bg-rose-600/85 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+              >
+                {cancellingForQuit ? t("quitGuard.cancelling") : t("quitGuard.cancelAndQuit")}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       <ConsoleHudFooter

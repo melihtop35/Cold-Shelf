@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -163,6 +163,35 @@ impl AppState {
         }
     }
 
+    /// Returns `true` if any archive, vault, or restore job is currently active.
+    pub fn has_active_jobs(&self) -> bool {
+        self.cancel_tokens
+            .lock()
+            .map(|map| !map.is_empty())
+            .unwrap_or(false)
+    }
+
+    /// Returns the number of currently active jobs tracked by `cancel_tokens`.
+    pub fn active_job_count(&self) -> usize {
+        self.cancel_tokens
+            .lock()
+            .map(|map| map.len())
+            .unwrap_or(0)
+    }
+
+    /// Signals cancellation for every active job and returns their job IDs.
+    pub fn cancel_all_active_jobs(&self) -> Vec<String> {
+        let Ok(map) = self.cancel_tokens.lock() else {
+            return Vec::new();
+        };
+        let mut ids = Vec::with_capacity(map.len());
+        for (job_id, flag) in map.iter() {
+            flag.store(true, Ordering::SeqCst);
+            ids.push(job_id.clone());
+        }
+        ids
+    }
+
     fn write_settings(&self, updated: &AppSettings) -> Result<(), String> {
         if let Some(parent) = self.settings_path.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -240,6 +269,51 @@ mod tests {
         assert!(state.settings.lock().unwrap().linked_accounts.is_empty());
         let persisted: AppSettings = serde_json::from_str(&fs::read_to_string(&state.settings_path).unwrap()).unwrap();
         assert!(persisted.linked_accounts.is_empty());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn has_active_jobs_and_cancel_all_track_tokens_accurately() {
+        let dir = std::env::temp_dir().join(format!("coldshelf-jobs-test-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let state = AppState {
+            settings: Mutex::new(AppSettings::default()),
+            settings_path: dir.join("settings.json"),
+            catalog_path: dir.join("catalog.sqlite"),
+            cache_dir: dir.join("cache"),
+            cancel_tokens: Mutex::new(HashMap::new()),
+            metadata_enrichment_running: Arc::new(AtomicBool::new(false)),
+            metadata_enrichment_generation: Arc::new(AtomicU64::new(0)),
+            installed_scan_cache: Mutex::new(None),
+            watcher_control: Arc::new(WatcherControl::default()),
+            quitting: Arc::new(AtomicBool::new(false)),
+        };
+
+        assert!(!state.has_active_jobs());
+        assert_eq!(state.active_job_count(), 0);
+
+        let tok1 = Arc::new(AtomicBool::new(false));
+        let tok2 = Arc::new(AtomicBool::new(false));
+        {
+            let mut map = state.cancel_tokens.lock().unwrap();
+            map.insert("job-1".to_owned(), Arc::clone(&tok1));
+            map.insert("job-2".to_owned(), Arc::clone(&tok2));
+        }
+        assert!(state.has_active_jobs());
+        assert_eq!(state.active_job_count(), 2);
+
+        let cancelled = state.cancel_all_active_jobs();
+        assert_eq!(cancelled.len(), 2);
+        assert!(tok1.load(Ordering::SeqCst));
+        assert!(tok2.load(Ordering::SeqCst));
+
+        {
+            let mut map = state.cancel_tokens.lock().unwrap();
+            map.clear();
+        }
+        assert!(!state.has_active_jobs());
+        assert_eq!(state.active_job_count(), 0);
+
         fs::remove_dir_all(&dir).unwrap();
     }
 }

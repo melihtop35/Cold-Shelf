@@ -10,7 +10,7 @@ use coldshelf_core::{
     MediaAdvisorReport, ShelfHealthReport, ShelfRepairReport,
 };
 use std::path::PathBuf;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, State};
 
 #[tauri::command]
 pub async fn advise_media_cmd(
@@ -42,6 +42,7 @@ pub async fn recommend_best_fit_cmd(
 
 #[tauri::command]
 pub async fn list_storage_devices(
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Vec<ClassifiedStorageVolume>, String> {
     let catalog_path = state.catalog_path.clone();
@@ -49,8 +50,11 @@ pub async fn list_storage_devices(
         let volumes = collect_storage_devices();
         if let Ok(catalog) = ColdShelfCatalog::open(&catalog_path) {
             if let Ok(reconciled) = reconcile_shelf_with_mounted_volumes(&catalog, &volumes) {
-                if !reconciled.pruned_archive_ids.is_empty() {
-                    return collect_storage_devices();
+                if reconciled.has_changes() {
+                    let _ = app.emit("coldshelf://shelf-reconciled", &reconciled);
+                    if !reconciled.pruned_archive_ids.is_empty() {
+                        return collect_storage_devices();
+                    }
                 }
             }
         }
@@ -127,6 +131,7 @@ pub async fn repair_shelf_volume_cmd(
     volume_dir: PathBuf,
 ) -> Result<ShelfRepairReport, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let _sleep_guard = crate::sleep_inhibitor::SleepInhibitor::acquire("repair_shelf_volume");
         let reporter = TauriTaskProgressReporter::new(app, "repair_volume");
         repair_shelf_volume_with_progress(&volume_dir, Some(&reporter))
     })

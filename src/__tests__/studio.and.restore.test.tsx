@@ -705,6 +705,98 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
     expect(await screen.findByText(/Physical Shelf is Empty/i)).toBeTruthy();
   });
 
+  it("App displays active-job quit confirmation modal on coldshelf://confirm-quit-active-job and handles Keep Running vs Cancel & Quit", async () => {
+    mockInvoke.mockImplementation(async (cmd: string) => {
+      switch (cmd) {
+        case "get_app_info":
+          return {
+            name: "ColdShelf",
+            version: "0.33.0",
+            coreVersion: "0.33.0",
+            specVersion: "1.0",
+            platform: "windows",
+          };
+        case "get_settings":
+          return {
+            language: "en",
+            steamPaths: [],
+            gogPaths: [],
+            epicPaths: [],
+            amazonPaths: [],
+            eaPaths: [],
+            ubisoftPaths: [],
+            manualGames: [],
+            tempDir: "C:\\Temp",
+            defaultCompressionLevel: 6,
+            linkedAccounts: [],
+            dynamicAmbientLighting: false,
+            uiSoundEffects: false,
+            printOutputDir: null,
+            hideDuplicates: true,
+            fuzzyDuplicateMatching: true,
+            storePriorityOrder: ["steam", "gog", "epic", "amazon", "ea", "ubisoft", "xbox", "playstation", "manual"],
+            includeXboxGamePass: false,
+            runInBackground: false,
+          };
+        case "get_grouped_library_cmd":
+        case "get_cached_grouped_library_cmd":
+        case "list_storage_devices":
+          return [];
+        case "get_catalog_stats_cmd":
+          return {
+            archivedCount: 0,
+            totalOriginalBytes: 0,
+            totalCompressedBytes: 0,
+            totalSavedBytes: 0,
+            verifiedOrParityCount: 0,
+            healthPct: 100,
+          };
+        case "start_metadata_enrichment_cmd":
+          return 0;
+        default:
+          return null;
+      }
+    });
+
+    render(<App />);
+    await waitFor(() => {
+      expect(eventHandlers.has("coldshelf://confirm-quit-active-job")).toBe(true);
+    });
+
+    await act(async () => {
+      eventHandlers.get("coldshelf://confirm-quit-active-job")?.({
+        payload: { activeJobCount: 2 },
+      });
+    });
+
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    expect(screen.getByText(/Active Operation in Progress/i)).toBeTruthy();
+    expect(screen.getByText(/2 active operation\(s\)/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Keep Running \(Don't Quit\)/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+    expect(mockInvoke).not.toHaveBeenCalledWith("cancel_active_jobs_and_quit", undefined);
+
+    // Trigger again and test Turkish copy + Cancel Job & Quit
+    await act(async () => {
+      await i18n.changeLanguage("tr");
+      eventHandlers.get("coldshelf://confirm-quit-active-job")?.({
+        payload: { activeJobCount: 1 },
+      });
+    });
+
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    expect(screen.getByText(/Devam Eden İşlem Var/i)).toBeTruthy();
+    expect(screen.getByText(/1 aktif işlem/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /İşi İptal Et ve Çık/i }));
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("cancel_active_jobs_and_quit", undefined);
+    });
+  });
+
   it("pickBestBackTextureCandidate prefers quality backgrounds, rejects icons/covers/small images, and only falls back to distinct non-banner hero", () => {
     const picked = pickBestBackTextureCandidate(
       [

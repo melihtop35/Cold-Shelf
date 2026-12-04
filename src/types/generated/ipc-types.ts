@@ -241,7 +241,7 @@ export type ShelfRepairReport = { volumeDir: string, repaired: boolean, repaired
 
 export type DeleteShelfArchiveResult = { archiveId: string, removedFromCatalog: boolean, deletedFromStorage: boolean, storageWasOffline: boolean, deletedPaths: Array<string>, updatedVault: boolean, };
 
-export type ReconcileShelfResult = { prunedArchiveIds: Array<string>, prunedTitles: Array<string>, };
+export type ReconcileShelfResult = { prunedArchiveIds: Array<string>, prunedTitles: Array<string>, importedArchiveIds: Array<string>, importedTitles: Array<string>, updatedArchiveIds: Array<string>, };
 
 export type ArtworkSlot = "cover" | "hero" | "logo" | "icon";
 
@@ -250,6 +250,8 @@ export type JobStartedDto = { jobId: string, };
 export type JobFinishedPayload<T> = { jobId: string, result: T, };
 
 export type JobErrorPayload = { jobId: string, error: string, };
+
+export type ConfirmQuitActiveJobPayload = { activeJobCount: number, };
 
 export type TaskProgressPayload = { task: string, stage: string, currentItem: string, current: number, total: number, done: boolean, };
 

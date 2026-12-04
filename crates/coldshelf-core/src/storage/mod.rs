@@ -10,11 +10,12 @@ mod linux;
 mod windows;
 
 use crate::error::{ColdShelfError, Result};
+use crate::manifest::ArchiveManifest;
 use crate::model::ArchiveManifestSummary;
 use crate::restore::inspect_volume;
 use crate::vault::{inspect_vault, VaultSummary, VAULT_MANIFEST_FILENAME};
 use serde::{Deserialize, Serialize};
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -295,6 +296,12 @@ pub(crate) fn probe_coldshelf_manifest(mount_root: &Path) -> Option<ArchiveManif
 /// Inspects a mounted volume for a Multi-Game Vault (`coldshelf-vault.toml`) at root,
 /// `ColdShelf/`, `ColdShelfVaults/`, or their immediate vault subdirectories.
 pub(crate) fn probe_coldshelf_vault(mount_root: &Path) -> Option<VaultSummary> {
+    probe_all_coldshelf_vaults(mount_root).into_iter().next()
+}
+
+/// Discovers all valid Multi-Game Vaults (`coldshelf-vault.toml`) on a mounted volume
+/// without mutating storage.
+pub(crate) fn probe_all_coldshelf_vaults(mount_root: &Path) -> Vec<VaultSummary> {
     let mut candidates = vec![
         mount_root.to_path_buf(),
         mount_root.join("ColdShelf"),
@@ -320,15 +327,133 @@ pub(crate) fn probe_coldshelf_vault(mount_root: &Path) -> Option<VaultSummary> {
             candidates.extend(subdirs.into_iter().take(64));
         }
     }
+    if let Ok(entries) = fs::read_dir(mount_root) {
+        let mut top_dirs: Vec<PathBuf> = entries
+            .flatten()
+            .filter_map(|e| {
+                let p = e.path();
+                if !p.is_dir() {
+                    return None;
+                }
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name.eq_ignore_ascii_case("ColdShelf")
+                    || name.eq_ignore_ascii_case("ColdShelfVaults")
+                    || should_skip_probe_dir(&name)
+                {
+                    return None;
+                }
+                Some(p)
+            })
+            .collect();
+        top_dirs.sort();
+        candidates.extend(top_dirs.into_iter().take(32));
+    }
 
+    let mut seen_vault_ids = HashSet::new();
+    let mut vaults = Vec::new();
     for candidate in candidates {
         if candidate.join(VAULT_MANIFEST_FILENAME).is_file() {
             if let Ok(summary) = inspect_vault(&candidate) {
-                return Some(summary);
+                if seen_vault_ids.insert(summary.vault_id.clone()) {
+                    vaults.push(summary);
+                }
             }
         }
     }
-    None
+    vaults
+}
+
+/// Discovers all valid standalone Volume-1 ColdShelf archives (`coldshelf.toml`)
+/// on a mounted volume (skipping vault directories handled by `probe_all_coldshelf_vaults`).
+pub(crate) fn probe_all_coldshelf_manifests(mount_root: &Path) -> Vec<(PathBuf, ArchiveManifest)> {
+    let mut found = Vec::new();
+    if mount_root.join(VAULT_MANIFEST_FILENAME).is_file() {
+        return found;
+    }
+    if mount_root.join("coldshelf.toml").is_file() {
+        if let Ok(manifest) = inspect_volume(mount_root) {
+            if manifest.volume.index == 1 {
+                found.push((mount_root.to_path_buf(), manifest));
+            }
+        }
+        return found;
+    }
+
+    const MAX_DIRS_SCANNED: usize = 256;
+    let mut visited: usize = 0;
+    let mut queue: VecDeque<(PathBuf, u8)> = VecDeque::new();
+
+    let coldshelf_dir = mount_root.join("ColdShelf");
+    if coldshelf_dir.is_dir() {
+        queue.push_back((coldshelf_dir, 3));
+    }
+
+    if let Ok(entries) = fs::read_dir(mount_root) {
+        let mut top_dirs: Vec<PathBuf> = entries
+            .flatten()
+            .filter_map(|e| {
+                let p = e.path();
+                if !p.is_dir() {
+                    return None;
+                }
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name.eq_ignore_ascii_case("ColdShelf") || should_skip_probe_dir(&name) {
+                    return None;
+                }
+                Some(p)
+            })
+            .collect();
+        top_dirs.sort();
+        for dir in top_dirs.into_iter().take(32) {
+            queue.push_back((dir, 2));
+        }
+    }
+
+    while let Some((dir, remaining_depth)) = queue.pop_front() {
+        if visited >= MAX_DIRS_SCANNED {
+            break;
+        }
+        visited += 1;
+
+        if dir.join(VAULT_MANIFEST_FILENAME).is_file() {
+            continue;
+        }
+        if dir.join("coldshelf.toml").is_file() {
+            if let Ok(manifest) = inspect_volume(&dir) {
+                if manifest.volume.index == 1 {
+                    found.push((dir, manifest));
+                }
+            }
+            continue;
+        }
+
+        if remaining_depth == 0 {
+            continue;
+        }
+
+        if let Ok(entries) = fs::read_dir(&dir) {
+            let mut children: Vec<PathBuf> = entries
+                .flatten()
+                .filter_map(|e| {
+                    let p = e.path();
+                    if !p.is_dir() {
+                        return None;
+                    }
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    if should_skip_probe_dir(&name) {
+                        return None;
+                    }
+                    Some(p)
+                })
+                .collect();
+            children.sort();
+            for child in children.into_iter().take(32) {
+                queue.push_back((child, remaining_depth - 1));
+            }
+        }
+    }
+
+    found
 }
 
 /// Enumerates and dynamically classifies all mounted volumes on the current OS (read-only).

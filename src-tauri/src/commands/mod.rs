@@ -95,6 +95,14 @@ pub struct JobErrorPayload {
     pub error: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ConfirmQuitActiveJobPayload {
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub active_job_count: usize,
+}
+
 struct ProgressTracker {
     job_started_at: Instant,
     phase: String,
@@ -381,5 +389,44 @@ pub fn cancel_job(state: State<'_, AppState>, job_id: String) -> Result<(), Stri
         &format!("Cancel requested job_id={job_id} token_found={found}"),
     );
     restore::clear_swap_waiter(&job_id);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn cancel_active_jobs_and_quit(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let cancelled_ids = state.cancel_all_active_jobs();
+    for job_id in &cancelled_ids {
+        restore::clear_swap_waiter(job_id);
+    }
+    append_log(
+        "WARN",
+        "quit_guard",
+        &format!(
+            "User confirmed quit with active jobs; signalling cancel to {} job(s): {:?}",
+            cancelled_ids.len(),
+            cancelled_ids
+        ),
+    );
+
+    if !cancelled_ids.is_empty() {
+        let app_wait = app.clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            let deadline = Instant::now() + Duration::from_millis(1500);
+            while Instant::now() < deadline {
+                if !app_wait.state::<AppState>().has_active_jobs() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        })
+        .await;
+    }
+
+    crate::sleep_inhibitor::release_all_for_exit();
+    state.quitting.store(true, Ordering::SeqCst);
+    app.exit(0);
     Ok(())
 }

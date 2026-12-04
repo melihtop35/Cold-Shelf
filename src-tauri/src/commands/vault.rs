@@ -126,6 +126,7 @@ pub async fn start_vault_archive_job(
         ),
     );
     thread::spawn(move || {
+        let _sleep_guard = crate::sleep_inhibitor::SleepInhibitor::acquire("vault_archive_job");
         let reporter =
             TauriProgressReporter::new(app.clone(), "coldshelf://archive-progress", jid.clone());
         let outcome = pack_games_into_vault(

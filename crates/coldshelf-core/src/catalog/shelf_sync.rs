@@ -3,10 +3,15 @@
 use crate::catalog::ColdShelfCatalog;
 use crate::error::{ColdShelfError, Result};
 use crate::manifest::ArchiveManifest;
+use crate::model::ShelfArchiveRecord;
 use crate::restore::inspect_volume;
-use crate::storage::{find_owning_volume, ClassifiedStorageVolume, OsDriveType};
+use crate::storage::{
+    find_owning_volume, probe_all_coldshelf_manifests, probe_all_coldshelf_vaults,
+    ClassifiedStorageVolume, OsDriveType, StorageEligibility,
+};
 use crate::vault::{find_vault_root_for_archive, remove_game_from_vault};
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -23,13 +28,29 @@ pub struct DeleteShelfArchiveResult {
     pub updated_vault: bool,
 }
 
-/// Summary of catalog entries automatically pruned because their archive was deleted on mounted storage.
+/// Summary of catalog entries automatically pruned, imported, or relocated
+/// during reconciliation with currently mounted storage volumes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ReconcileShelfResult {
     pub pruned_archive_ids: Vec<String>,
     pub pruned_titles: Vec<String>,
+    #[serde(default)]
+    pub imported_archive_ids: Vec<String>,
+    #[serde(default)]
+    pub imported_titles: Vec<String>,
+    #[serde(default)]
+    pub updated_archive_ids: Vec<String>,
+}
+
+impl ReconcileShelfResult {
+    /// Returns `true` if reconciliation pruned, imported, or updated any archive record.
+    pub fn has_changes(&self) -> bool {
+        !self.pruned_archive_ids.is_empty()
+            || !self.imported_archive_ids.is_empty()
+            || !self.updated_archive_ids.is_empty()
+    }
 }
 
 pub(crate) fn normalize_path_cmp(path: &Path) -> String {
@@ -327,14 +348,194 @@ fn confirm_missing_archive_belongs_to_mounted_volume(
     false
 }
 
+fn volume_media_label(vol: &ClassifiedStorageVolume) -> String {
+    let trimmed = vol.label.trim();
+    if trimmed.is_empty() {
+        vol.mount_path.clone()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn import_or_relocate_record(
+    catalog: &ColdShelfCatalog,
+    existing_by_id: &mut HashMap<String, ShelfArchiveRecord>,
+    archive_id: &str,
+    candidate_path: &Path,
+    media_label: &str,
+    vault_id: Option<&str>,
+    vault_label: Option<&str>,
+    build_new: impl FnOnce() -> ShelfArchiveRecord,
+    imported_archive_ids: &mut Vec<String>,
+    imported_titles: &mut Vec<String>,
+    updated_archive_ids: &mut Vec<String>,
+) -> Result<()> {
+    if let Some(existing) = existing_by_id.get(archive_id).cloned() {
+        let path_changed =
+            normalize_path_cmp(Path::new(&existing.archive_path)) != normalize_path_cmp(candidate_path);
+        let vault_changed = (vault_id.is_some() && existing.vault_id.as_deref() != vault_id)
+            || (vault_label.is_some() && existing.vault_label.as_deref() != vault_label);
+        if path_changed || vault_changed {
+            let mut updated = existing;
+            updated.archive_path = candidate_path.to_string_lossy().into_owned();
+            updated.media_label = media_label.to_owned();
+            if let Some(vid) = vault_id {
+                updated.vault_id = Some(vid.to_owned());
+            }
+            if let Some(vlabel) = vault_label {
+                updated.vault_label = Some(vlabel.to_owned());
+            }
+            catalog.upsert_shelf_archive(&updated)?;
+            existing_by_id.insert(archive_id.to_owned(), updated);
+            updated_archive_ids.push(archive_id.to_owned());
+        }
+        return Ok(());
+    }
+
+    let record = build_new();
+    let title = record.title.clone();
+    catalog.upsert_shelf_archive(&record)?;
+    existing_by_id.insert(archive_id.to_owned(), record);
+    imported_archive_ids.push(archive_id.to_owned());
+    imported_titles.push(title);
+    Ok(())
+}
+
 /// Safely reconciles cataloged Physical Shelf records with currently mounted volumes.
 ///
-/// Only prunes a missing archive if its owning storage device is confirmed mounted right now;
-/// drives that are unplugged/offline or swapped with a different medium are untouched.
+/// 1. Scans eligible mounted removable volumes for standalone archives (`coldshelf.toml`)
+///    and Multi-Game Vaults (`coldshelf-vault.toml`), automatically importing missing
+///    records and silently updating `archive_path` when a drive letter / mount point changes.
+/// 2. Prunes a missing archive only if its owning storage device is confirmed mounted right now;
+///    drives that are unplugged/offline or swapped with a different medium are untouched.
 pub fn reconcile_shelf_with_mounted_volumes(
     catalog: &ColdShelfCatalog,
     volumes: &[ClassifiedStorageVolume],
 ) -> Result<ReconcileShelfResult> {
+    let mut existing_by_id: HashMap<String, ShelfArchiveRecord> = catalog
+        .list_shelf_archives()?
+        .into_iter()
+        .map(|rec| (rec.archive_id.clone(), rec))
+        .collect();
+    let mut imported_archive_ids = Vec::new();
+    let mut imported_titles = Vec::new();
+    let mut updated_archive_ids = Vec::new();
+    let mut seen_archive_ids = HashSet::new();
+
+    for vol in volumes
+        .iter()
+        .filter(|v| v.eligibility == StorageEligibility::EligibleRemovable)
+    {
+        let mount_path = Path::new(&vol.mount_path);
+        let media_label = volume_media_label(vol);
+
+        // 1a. Multi-Game Vaults on the removable drive
+        let mut vaults = probe_all_coldshelf_vaults(mount_path);
+        if let Some(extra_vault) = &vol.vault {
+            if !vaults.iter().any(|v| v.vault_id == extra_vault.vault_id) {
+                vaults.push(extra_vault.clone());
+            }
+        }
+        for vault in vaults {
+            for game in &vault.games {
+                if !game.full_path.join("coldshelf.toml").is_file() {
+                    continue;
+                }
+                if !seen_archive_ids.insert(game.archive_id.clone()) {
+                    continue;
+                }
+                let game_path = game.full_path.clone();
+                let vid = vault.vault_id.clone();
+                let vlabel = vault.vault_label.clone();
+                let ml = media_label.clone();
+                import_or_relocate_record(
+                    catalog,
+                    &mut existing_by_id,
+                    &game.archive_id,
+                    &game_path,
+                    &ml,
+                    Some(&vid),
+                    Some(&vlabel),
+                    || {
+                        let volume_count =
+                            inspect_volume(&game_path).map(|m| m.volume.total).unwrap_or(1);
+                        ShelfArchiveRecord {
+                            archive_id: game.archive_id.clone(),
+                            store: game.store,
+                            store_app_id: game.store_app_id.clone(),
+                            title: game.title.clone(),
+                            build_version: game.build_version.clone(),
+                            media_label: ml.clone(),
+                            shelf_id: None,
+                            volume_count,
+                            original_size_bytes: game.original_size_bytes,
+                            compressed_size_bytes: game.compressed_size_bytes,
+                            archive_path: game_path.to_string_lossy().into_owned(),
+                            archived_at: game.archived_at,
+                            vault_id: Some(vid.clone()),
+                            vault_label: Some(vlabel.clone()),
+                        }
+                    },
+                    &mut imported_archive_ids,
+                    &mut imported_titles,
+                    &mut updated_archive_ids,
+                )?;
+            }
+        }
+
+        // 1b. Standalone ColdShelf archives on the removable drive
+        let mut manifests = probe_all_coldshelf_manifests(mount_path);
+        if let Some(summary_path) = vol.manifest.as_ref().and_then(|m| m.archive_path.as_ref()) {
+            if summary_path.join("coldshelf.toml").is_file() {
+                if let Ok(m) = inspect_volume(summary_path) {
+                    if m.volume.index == 1
+                        && !manifests.iter().any(|(_, found)| found.archive_id == m.archive_id)
+                    {
+                        manifests.push((summary_path.clone(), m));
+                    }
+                }
+            }
+        }
+        for (dir, manifest) in manifests {
+            if manifest.volume.index != 1 {
+                continue;
+            }
+            if !seen_archive_ids.insert(manifest.archive_id.clone()) {
+                continue;
+            }
+            let ml = media_label.clone();
+            import_or_relocate_record(
+                catalog,
+                &mut existing_by_id,
+                &manifest.archive_id,
+                &dir,
+                &ml,
+                None,
+                None,
+                || ShelfArchiveRecord {
+                    archive_id: manifest.archive_id.clone(),
+                    store: manifest.game.store,
+                    store_app_id: manifest.game.store_app_id.clone(),
+                    title: manifest.game.title.clone(),
+                    build_version: manifest.game.build_version.clone(),
+                    media_label: ml.clone(),
+                    shelf_id: None,
+                    volume_count: manifest.volume.total,
+                    original_size_bytes: manifest.archive.original_size_bytes,
+                    compressed_size_bytes: manifest.archive.compressed_size_bytes,
+                    archive_path: dir.to_string_lossy().into_owned(),
+                    archived_at: manifest.created_at,
+                    vault_id: None,
+                    vault_label: None,
+                },
+                &mut imported_archive_ids,
+                &mut imported_titles,
+                &mut updated_archive_ids,
+            )?;
+        }
+    }
+
     let records = catalog.list_shelf_archives()?;
     let mut pruned_archive_ids = Vec::new();
     let mut pruned_titles = Vec::new();
@@ -398,6 +599,9 @@ pub fn reconcile_shelf_with_mounted_volumes(
     Ok(ReconcileShelfResult {
         pruned_archive_ids,
         pruned_titles,
+        imported_archive_ids,
+        imported_titles,
+        updated_archive_ids,
     })
 }
 
@@ -512,7 +716,7 @@ size_bytes = 7
 blake3 = "0000000000000000000000000000000000000000000000000000000000000000"
 
 [store_manifest]
-format = "none"
+format = "manual_none"
 "#
             ),
         )
@@ -754,5 +958,181 @@ format = "none"
             reconcile_shelf_with_mounted_volumes(&cat, &[matching_usb, fixed_vol]).unwrap();
         assert_eq!(res_mounted.pruned_archive_ids.len(), 2);
         assert!(cat.list_shelf_archives().unwrap().is_empty());
+    }
+
+    #[test]
+    fn reconcile_auto_imports_standalone_and_vault_archives_into_fresh_catalog() {
+        let tmp = tempdir().unwrap();
+        let cat = ColdShelfCatalog::open(&tmp.path().join("fresh.sqlite")).unwrap();
+
+        let usb_mount = tmp.path().join("LegacyUsb");
+        let standalone_dir = usb_mount.join("ColdShelf").join("chrono-trigger");
+        write_minimal_manifest(&standalone_dir, "arch-standalone-1", "Chrono Trigger");
+
+        let vault_root = usb_mount.join("ColdShelfVaults").join("weekend-pack");
+        let vg1_dir = vault_root.join("games").join("hollow-knight");
+        let vg2_dir = vault_root.join("games").join("celeste");
+        write_minimal_manifest(&vg1_dir, "arch-vault-1", "Hollow Knight");
+        write_minimal_manifest(&vg2_dir, "arch-vault-2", "Celeste");
+
+        let vm = VaultManifest {
+            spec_version: VAULT_SPEC_VERSION.to_owned(),
+            vault_id: "vault-legacy-99".to_owned(),
+            vault_label: "Weekend Pack".to_owned(),
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+            created_by: "test".to_owned(),
+            games: vec![
+                VaultGameRecord {
+                    archive_id: "arch-vault-1".to_owned(),
+                    title: "Hollow Knight".to_owned(),
+                    store: StoreKind::Gog,
+                    store_app_id: "hk-1".to_owned(),
+                    build_version: "1.5".to_owned(),
+                    rel_dir: "games/hollow-knight".to_owned(),
+                    original_size_bytes: 500,
+                    compressed_size_bytes: 250,
+                    archived_at: Utc::now(),
+                },
+                VaultGameRecord {
+                    archive_id: "arch-vault-2".to_owned(),
+                    title: "Celeste".to_owned(),
+                    store: StoreKind::Steam,
+                    store_app_id: "cel-2".to_owned(),
+                    build_version: "1.4".to_owned(),
+                    rel_dir: "games/celeste".to_owned(),
+                    original_size_bytes: 300,
+                    compressed_size_bytes: 150,
+                    archived_at: Utc::now(),
+                },
+            ],
+        };
+        write_vault_manifest_atomic(&vault_root, &vm).unwrap();
+
+        // Also place a stray manifest on a non-eligible fixed drive; it must NOT be auto-imported.
+        let fixed_mount = tmp.path().join("InternalFixed");
+        let fixed_archive = fixed_mount.join("ColdShelf").join("ignored-fixed");
+        write_minimal_manifest(&fixed_archive, "arch-fixed-ignored", "Ignored Fixed");
+
+        let usb_vol = make_volume(&usb_mount, "LEGACY_USB", OsDriveType::Removable, true, None);
+        let fixed_vol = make_volume(&fixed_mount, "SYSTEM", OsDriveType::Fixed, false, None);
+
+        let res = reconcile_shelf_with_mounted_volumes(&cat, &[usb_vol.clone(), fixed_vol.clone()])
+            .unwrap();
+        assert!(res.has_changes());
+        assert!(res.pruned_archive_ids.is_empty());
+        assert!(res.updated_archive_ids.is_empty());
+        assert_eq!(res.imported_archive_ids.len(), 3);
+        assert!(res
+            .imported_archive_ids
+            .contains(&"arch-standalone-1".to_owned()));
+        assert!(res.imported_archive_ids.contains(&"arch-vault-1".to_owned()));
+        assert!(res.imported_archive_ids.contains(&"arch-vault-2".to_owned()));
+        assert!(!res
+            .imported_archive_ids
+            .contains(&"arch-fixed-ignored".to_owned()));
+
+        let all = cat.list_shelf_archives().unwrap();
+        assert_eq!(all.len(), 3);
+        let standalone = cat.get_shelf_archive("arch-standalone-1").unwrap().unwrap();
+        assert_eq!(standalone.title, "Chrono Trigger");
+        assert_eq!(standalone.media_label, "LEGACY_USB");
+        assert!(standalone.vault_id.is_none());
+
+        let vault_g1 = cat.get_shelf_archive("arch-vault-1").unwrap().unwrap();
+        assert_eq!(vault_g1.vault_id.as_deref(), Some("vault-legacy-99"));
+        assert_eq!(vault_g1.vault_label.as_deref(), Some("Weekend Pack"));
+
+        // Second reconcile with same volumes is completely idempotent
+        let res_second = reconcile_shelf_with_mounted_volumes(&cat, &[usb_vol, fixed_vol]).unwrap();
+        assert!(!res_second.has_changes());
+    }
+
+    #[test]
+    fn reconcile_updates_archive_path_silently_when_usb_drive_letter_changes() {
+        let tmp = tempdir().unwrap();
+        let cat = ColdShelfCatalog::open(&tmp.path().join("relocate.sqlite")).unwrap();
+
+        let old_usb = tmp.path().join("DriveE");
+        let new_usb = tmp.path().join("DriveF");
+
+        // Old mount had the archive at DriveE/ColdShelf/portal-2, with user-assigned shelf_id
+        let old_arch = old_usb.join("ColdShelf").join("portal-2");
+        cat.upsert_shelf_archive(&make_record(
+            "arch-relocate-1",
+            "Portal 2",
+            "ARCHIVE_USB",
+            &old_arch,
+            1,
+            None,
+        ))
+        .unwrap();
+
+        // Vault game previously recorded under DriveE
+        let old_vault_game = old_usb
+            .join("ColdShelfVaults")
+            .join("coop")
+            .join("games")
+            .join("left4dead2");
+        cat.upsert_shelf_archive(&make_record(
+            "arch-relocate-vault",
+            "Left 4 Dead 2",
+            "ARCHIVE_USB",
+            &old_vault_game,
+            1,
+            Some("vault-coop"),
+        ))
+        .unwrap();
+
+        // Now the physical USB is mounted under DriveF instead of DriveE
+        let new_arch = new_usb.join("ColdShelf").join("portal-2");
+        write_minimal_manifest(&new_arch, "arch-relocate-1", "Portal 2");
+
+        let new_vault_root = new_usb.join("ColdShelfVaults").join("coop");
+        let new_vault_game = new_vault_root.join("games").join("left4dead2");
+        write_minimal_manifest(&new_vault_game, "arch-relocate-vault", "Left 4 Dead 2");
+        write_vault_manifest_atomic(
+            &new_vault_root,
+            &VaultManifest {
+                spec_version: VAULT_SPEC_VERSION.to_owned(),
+                vault_id: "vault-coop".to_owned(),
+                vault_label: "Co-Op Vault".to_owned(),
+                created_at: Utc::now(),
+                updated_at: Utc::now(),
+                created_by: "test".to_owned(),
+                games: vec![VaultGameRecord {
+                    archive_id: "arch-relocate-vault".to_owned(),
+                    title: "Left 4 Dead 2".to_owned(),
+                    store: StoreKind::Steam,
+                    store_app_id: "550".to_owned(),
+                    build_version: "2.0".to_owned(),
+                    rel_dir: "games/left4dead2".to_owned(),
+                    original_size_bytes: 100,
+                    compressed_size_bytes: 50,
+                    archived_at: Utc::now(),
+                }],
+            },
+        )
+        .unwrap();
+
+        let mounted_f = make_volume(&new_usb, "ARCHIVE_USB", OsDriveType::Removable, true, None);
+        let res = reconcile_shelf_with_mounted_volumes(&cat, &[mounted_f]).unwrap();
+
+        assert!(res.has_changes());
+        assert!(res.pruned_archive_ids.is_empty());
+        assert!(res.imported_archive_ids.is_empty());
+        assert_eq!(res.updated_archive_ids.len(), 2);
+
+        let rec1 = cat.get_shelf_archive("arch-relocate-1").unwrap().unwrap();
+        assert_eq!(PathBuf::from(&rec1.archive_path), new_arch);
+        assert_eq!(rec1.shelf_id.as_deref(), Some("SHELF-T1"));
+
+        let rec2 = cat
+            .get_shelf_archive("arch-relocate-vault")
+            .unwrap()
+            .unwrap();
+        assert_eq!(PathBuf::from(&rec2.archive_path), new_vault_game);
+        assert_eq!(rec2.shelf_id.as_deref(), Some("SHELF-T1"));
+        assert_eq!(rec2.vault_label.as_deref(), Some("Co-Op Vault"));
     }
 }

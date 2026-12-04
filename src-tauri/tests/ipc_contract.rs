@@ -7,8 +7,8 @@ use coldshelf_app_lib::commands::media::{ArtworkSlot, CachedMediaAssetDto};
 use coldshelf_app_lib::commands::restore::{ExtraPreviewDto, RestoreJobRequest};
 use coldshelf_app_lib::commands::vault::VaultArchiveJobRequest;
 use coldshelf_app_lib::commands::{
-    AppInfo, JobErrorPayload, JobFinishedPayload, JobProgressPayload, JobStartedDto,
-    TaskProgressPayload, VolumeSwapRequiredPayload,
+    AppInfo, ConfirmQuitActiveJobPayload, JobErrorPayload, JobFinishedPayload, JobProgressPayload,
+    JobStartedDto, TaskProgressPayload, VolumeSwapRequiredPayload,
 };
 use coldshelf_app_lib::state::AppSettings;
 use coldshelf_app_lib::watcher::MediaRemovedPayload;
@@ -166,6 +166,7 @@ fn render_ipc_ts_file() -> String {
         JobStartedDto::decl(),
         JobFinishedPayload::<ts_rs::Dummy>::decl(),
         JobErrorPayload::decl(),
+        ConfirmQuitActiveJobPayload::decl(),
         TaskProgressPayload::decl(),
         MediaRemovedPayload::decl(),
         StoreHandoff::decl(),
@@ -605,6 +606,19 @@ fn serde_json_contract_round_trip_matches_camel_case_and_manifest_schemas() {
     .unwrap();
     assert_eq!(err_json["jobId"], "job-1");
     assert_eq!(err_json["error"], "boom");
+    let confirm_quit_json =
+        serde_json::to_value(ConfirmQuitActiveJobPayload { active_job_count: 2 }).unwrap();
+    assert_eq!(confirm_quit_json["activeJobCount"], 2);
+    let reconcile_json = serde_json::to_value(ReconcileShelfResult {
+        pruned_archive_ids: vec![],
+        pruned_titles: vec![],
+        imported_archive_ids: vec!["arch-1".to_owned()],
+        imported_titles: vec!["Game One".to_owned()],
+        updated_archive_ids: vec!["arch-2".to_owned()],
+    })
+    .unwrap();
+    assert_eq!(reconcile_json["importedArchiveIds"][0], "arch-1");
+    assert_eq!(reconcile_json["updatedArchiveIds"][0], "arch-2");
     let removed_json = serde_json::to_value(MediaRemovedPayload {
         mount_path: "E:\\".to_owned(),
     })

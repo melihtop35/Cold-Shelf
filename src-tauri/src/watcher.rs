@@ -215,12 +215,14 @@ pub fn spawn_media_watcher(
             if let Ok(catalog) = ColdShelfCatalog::open(&catalog_path) {
                 if let Ok(reconciled) = reconcile_shelf_with_mounted_volumes(&catalog, &current_list)
                 {
-                    if !reconciled.pruned_archive_ids.is_empty() {
+                    if reconciled.has_changes() {
                         let _ = app.emit("coldshelf://shelf-reconciled", &reconciled);
-                        current_list = collect_storage_devices();
-                        current_map.clear();
-                        for dev in &current_list {
-                            current_map.insert(dev.mount_path.clone(), dev.clone());
+                        if !reconciled.pruned_archive_ids.is_empty() {
+                            current_list = collect_storage_devices();
+                            current_map.clear();
+                            for dev in &current_list {
+                                current_map.insert(dev.mount_path.clone(), dev.clone());
+                            }
                         }
                     }
                 }

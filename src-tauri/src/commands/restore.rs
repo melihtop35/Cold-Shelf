@@ -254,6 +254,7 @@ pub fn start_restore_job(
         ),
     );
     thread::spawn(move || {
+        let _sleep_guard = crate::sleep_inhibitor::SleepInhibitor::acquire("restore_job");
         let reporter =
             TauriProgressReporter::new(app.clone(), "coldshelf://restore-progress", jid.clone());
         let provider = TauriVolumeSwapProvider {

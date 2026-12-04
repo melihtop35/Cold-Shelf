@@ -244,6 +244,7 @@ pub async fn start_archive_job(
         ),
     );
     thread::spawn(move || {
+        let _sleep_guard = crate::sleep_inhibitor::SleepInhibitor::acquire("archive_job");
         let reporter =
             TauriProgressReporter::new(app.clone(), "coldshelf://archive-progress", jid.clone());
         let opts = ArchiveJobOptions {
@@ -365,6 +366,7 @@ pub async fn run_sync_back_cmd(
         ));
     }
     tauri::async_runtime::spawn_blocking(move || {
+        let _sleep_guard = crate::sleep_inhibitor::SleepInhibitor::acquire("run_sync_back");
         let reporter = TauriTaskProgressReporter::new(app, "run_sync_back");
         apply_sync_back(
             &game,

@@ -1,15 +1,17 @@
 pub mod auth_webview;
 pub mod commands;
 pub mod diagnostics;
+pub mod sleep_inhibitor;
 pub mod state;
 pub mod watcher;
 
+use commands::ConfirmQuitActiveJobPayload;
 use state::AppState;
 use std::sync::atomic::Ordering;
 use tauri::{
     menu::{MenuBuilder, MenuItemBuilder},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Manager,
+    Emitter, Manager,
 };
 
 pub const TRAY_ID: &str = "coldshelf-tray";
@@ -177,10 +179,20 @@ pub fn run() {
                             .on_menu_event(|app, event| match event.id().as_ref() {
                                 "tray-open" => show_main_window(app),
                                 "tray-quit" => {
-                                    app.state::<AppState>()
-                                        .quitting
-                                        .store(true, Ordering::SeqCst);
-                                    app.exit(0);
+                                    let st = app.state::<AppState>();
+                                    if st.has_active_jobs() {
+                                        show_main_window(app);
+                                        let _ = app.emit(
+                                            "coldshelf://confirm-quit-active-job",
+                                            ConfirmQuitActiveJobPayload {
+                                                active_job_count: st.active_job_count(),
+                                            },
+                                        );
+                                    } else {
+                                        sleep_inhibitor::release_all_for_exit();
+                                        st.quitting.store(true, Ordering::SeqCst);
+                                        app.exit(0);
+                                    }
                                 }
                                 _ => {}
                             })
@@ -220,10 +232,21 @@ pub fn run() {
                             .lock()
                             .map(|s| s.run_in_background)
                             .unwrap_or(true);
-                        if run_in_background && !quitting {
-                            api.prevent_close();
-                            let _ = window_handle.hide();
-                            focus_control.set_visible(false);
+                        if !quitting {
+                            if run_in_background {
+                                api.prevent_close();
+                                let _ = window_handle.hide();
+                                focus_control.set_visible(false);
+                            } else if st.has_active_jobs() {
+                                api.prevent_close();
+                                show_main_window(&app_handle);
+                                let _ = app_handle.emit(
+                                    "coldshelf://confirm-quit-active-job",
+                                    ConfirmQuitActiveJobPayload {
+                                        active_job_count: st.active_job_count(),
+                                    },
+                                );
+                            }
                         }
                     }
                     _ => {}
@@ -243,6 +266,7 @@ pub fn run() {
             commands::get_settings,
             commands::save_settings,
             commands::cancel_job,
+            commands::cancel_active_jobs_and_quit,
             commands::library::scan_installed_games,
             commands::library::get_unified_library,
             commands::library::get_cached_grouped_library_cmd,

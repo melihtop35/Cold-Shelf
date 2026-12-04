@@ -110,6 +110,7 @@ export const IPC_EVENTS = {
   ACCOUNT_SYNC_PROGRESS: "coldshelf://account-sync-progress",
   METADATA_UPDATED: "coldshelf://metadata-updated",
   TASK_PROGRESS: "coldshelf://task-progress",
+  CONFIRM_QUIT_ACTIVE_JOB: "coldshelf://confirm-quit-active-job",
 } as const;
 
 export function isTauriRuntime(): boolean {
@@ -324,6 +325,10 @@ export async function confirmVolumeSwap(jobId: string, volumePath: string): Prom
 
 export async function cancelJob(jobId: string): Promise<void> {
   return invokeOrDevMock("cancel_job", { jobId }, () => undefined);
+}
+
+export async function cancelActiveJobsAndQuit(): Promise<void> {
+  return invokeOrDevMock("cancel_active_jobs_and_quit", undefined, () => undefined);
 }
 
 export async function getOAuthUrls(): Promise<OAuthConfigUrls> {
