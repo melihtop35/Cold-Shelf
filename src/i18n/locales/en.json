@@ -60,6 +60,7 @@
     "switchTabGamepad": "LB / RB: Switch Tab",
     "searchGamepad": "Y: Search",
     "navGamepad": "D-Pad: Browse",
+    "viewGamepad": "VIEW: Layout",
     "ariaLabel": "Console Controls HUD",
     "byMeganss": "by meganss",
     "adminBadge": "Admin"
@@ -1338,6 +1339,7 @@
       "search": "Search",
       "filterStatus": "Filter",
       "switchView": "Layout",
+      "scroll": "Scroll",
       "quickCenter": "Control Center",
       "installArchive": "Install Game",
       "scanDrives": "Scan Drives",

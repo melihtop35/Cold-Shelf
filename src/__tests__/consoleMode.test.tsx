@@ -129,7 +129,7 @@ describe("Play-First Console Mode", () => {
       consoleFullscreen: false,
       hapticFeedbackEnabled: true,
       hapticIntensity: "balanced",
-      uiSoundVolume: 0.65,
+      uiSoundVolume: 0.5,
       controllerGlyphStyle: "auto",
     };
 

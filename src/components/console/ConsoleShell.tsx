@@ -140,11 +140,11 @@ export function ConsoleShell({
         return true;
       }
       if (action === "scroll_up") {
-        scrollActiveScope(-150);
+        scrollActiveScope(-38);
         return true;
       }
       if (action === "scroll_down") {
-        scrollActiveScope(150);
+        scrollActiveScope(38);
         return true;
       }
       return true;
@@ -201,8 +201,9 @@ export function ConsoleShell({
         { button: "confirm", label: t("console.hints.playOrInstall") },
         { button: "secondary", label: t("console.hints.details") },
         { button: "search", label: t("console.hints.search") },
-        { button: "lt", label: t("console.hints.filterStatus") },
+        { button: "lt_rt", label: t("console.hints.filterStatus") },
         { button: "view", label: t("console.hints.switchView") },
+        { button: "rstick", label: t("console.hints.scroll") },
         { button: "menu", label: t("console.hints.quickCenter") },
       ];
     }
@@ -211,14 +212,16 @@ export function ConsoleShell({
         { button: "dpad", label: t("console.hints.navigate") },
         { button: "confirm", label: t("console.hints.installArchive") },
         { button: "secondary", label: t("console.hints.scanDrives") },
-        { button: "lb", label: t("console.hints.switchSection") },
+        { button: "lb_rb", label: t("console.hints.switchSection") },
+        { button: "rstick", label: t("console.hints.scroll") },
         { button: "menu", label: t("console.hints.quickCenter") },
       ];
     }
     return [
       { button: "dpad", label: t("console.hints.navigate") },
       { button: "confirm", label: t("console.hints.toggle") },
-      { button: "lb", label: t("console.hints.switchSection") },
+      { button: "lb_rb", label: t("console.hints.switchSection") },
+      { button: "rstick", label: t("console.hints.scroll") },
       { button: "menu", label: t("console.hints.quickCenter") },
     ];
   }, [quickDrawerOpen, restoreDrawerOpen, section, t]);
@@ -264,6 +267,8 @@ export function ConsoleShell({
             dynamicAmbientLighting={settings.dynamicAmbientLighting}
             loading={loadingGames}
             gamepadEnabled={childGamepadEnabled}
+            glyphStyle={glyphStyle}
+            controllerFamily={controllerFamily}
             onFocusGame={onFocusGame}
             onRestoreArchivePath={onOpenRestore}
             onOverlayChange={setGamesOverlayOpen}
@@ -276,6 +281,8 @@ export function ConsoleShell({
             unifiedGames={unifiedGames}
             restoreJob={restoreJob}
             gamepadEnabled={childGamepadEnabled}
+            glyphStyle={glyphStyle}
+            controllerFamily={controllerFamily}
             onRefreshDevices={onRefreshDevices}
             onRestoreArchivePath={onOpenRestore}
             onOpenRestoreJob={() => onOpenRestore(restoreJob?.sourcePath ?? "")}

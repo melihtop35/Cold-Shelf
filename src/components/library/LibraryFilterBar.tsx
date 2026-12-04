@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { memo, useMemo, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import { useGamepad } from "../../hooks/useGamepad";
 import type { LibraryViewMode, StoreKind } from "../../types/ipc";
 import {
   clearFilterTokens,
@@ -19,6 +20,7 @@ import {
   parseSearchQuery,
   removeFilterToken,
 } from "../../utils/searchFilters";
+import { GamepadGlyph } from "../console/GamepadGlyph";
 import type { StatusFilter } from "./types";
 
 const STORE_TABS: Array<"all" | StoreKind> = [
@@ -85,6 +87,7 @@ export const LibraryFilterBar = memo(function LibraryFilterBar({
   onRefresh,
 }: LibraryFilterBarProps) {
   const { t } = useTranslation();
+  const gamepadState = useGamepad();
   const [showFilterHelp, setShowFilterHelp] = useState(false);
   const parsedSearch = useMemo(() => parseSearchQuery(search), [search]);
 
@@ -184,6 +187,13 @@ export const LibraryFilterBar = memo(function LibraryFilterBar({
               aria-label={t("views.library.viewModes.label")}
               className="inline-flex items-center rounded-sm border border-white/10 bg-[#090A0D] p-0.5"
             >
+              {gamepadState.hasGamepad && (
+                <GamepadGlyph
+                  button="view"
+                  detectedFamily={gamepadState.controllerFamily}
+                  className="mx-1"
+                />
+              )}
               {(
                 [
                   { id: "grid" as const, Icon: LayoutGrid, labelKey: "views.library.viewModes.grid" },

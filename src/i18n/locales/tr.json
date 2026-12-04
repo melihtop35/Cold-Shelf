@@ -60,6 +60,7 @@
     "switchTabGamepad": "LB / RB: Sekme Değiştir",
     "searchGamepad": "Y: Ara",
     "navGamepad": "D-Pad: Gezin",
+    "viewGamepad": "VIEW: Görünüm",
     "ariaLabel": "Konsol Kontrol Çubuğu",
     "byMeganss": "meganss",
     "adminBadge": "Yönetici"
@@ -1338,6 +1339,7 @@
       "search": "Ara",
       "filterStatus": "Filtre",
       "switchView": "Görünüm",
+      "scroll": "Kaydır",
       "quickCenter": "Kontrol Merkezi",
       "installArchive": "Oyunu Kur",
       "scanDrives": "Diskleri Tara",

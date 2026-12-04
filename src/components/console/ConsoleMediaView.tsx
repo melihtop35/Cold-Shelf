@@ -5,22 +5,27 @@ import { useGamepad } from "../../hooks/useGamepad";
 import type { BackgroundRestoreJob } from "../../types/backgroundJobs";
 import {
   formatBytes,
+  type ControllerGlyphStyle,
   type StorageDeviceDto,
   type StoreKind,
   type UnifiedGameEntry,
 } from "../../types/ipc";
 import { useCachedImageDataUrl } from "../../utils/artworkCache";
+import type { ControllerFamily } from "../../utils/gamepadEngine";
 import { activateFocusedElement, moveSpatialFocus, scrollActiveScope } from "../../utils/gamepadSpatialNav";
 import { triggerFeedback } from "../../utils/haptics";
 import { localizeBusType } from "../../utils/i18nFormat";
 import { matchManifestGame, matchVaultGame, resolveCoverArtPath } from "../../utils/ritualArtwork";
 import { StoreIcon } from "../StoreIcon";
+import { GamepadGlyph } from "./GamepadGlyph";
 
 interface ConsoleMediaViewProps {
   devices: StorageDeviceDto[];
   unifiedGames: UnifiedGameEntry[];
   restoreJob?: BackgroundRestoreJob | null;
   gamepadEnabled: boolean;
+  glyphStyle?: ControllerGlyphStyle;
+  controllerFamily?: ControllerFamily;
   onRefreshDevices: () => void;
   onRestoreArchivePath: (path: string) => void;
   onOpenRestoreJob: () => void;
@@ -102,6 +107,8 @@ export function ConsoleMediaView({
   unifiedGames,
   restoreJob,
   gamepadEnabled,
+  glyphStyle = "auto",
+  controllerFamily = "xbox",
   onRefreshDevices,
   onRestoreArchivePath,
   onOpenRestoreJob,
@@ -121,11 +128,11 @@ export function ConsoleMediaView({
   useGamepad(
     (action) => {
       if (action === "scroll_up") {
-        scrollActiveScope(-150);
+        scrollActiveScope(-38);
         return true;
       }
       if (action === "scroll_down") {
-        scrollActiveScope(150);
+        scrollActiveScope(38);
         return true;
       }
       if (action === "secondary") {
@@ -175,6 +182,12 @@ export function ConsoleMediaView({
           }}
           className="console-chamfer-sm inline-flex items-center gap-2 bg-amber-500 px-5 py-2.5 text-xs font-black uppercase tracking-wider text-zinc-950 hover:bg-amber-400"
         >
+          <GamepadGlyph
+            button="secondary"
+            glyphStyle={glyphStyle}
+            detectedFamily={controllerFamily}
+            size={16}
+          />
           <RefreshCw className="h-4 w-4" aria-hidden="true" />
           <span>{t("console.media.scanDrives")}</span>
         </button>
@@ -214,6 +227,8 @@ export function ConsoleMediaView({
               <DetectedArchiveTile
                 key={item.id}
                 item={item}
+                glyphStyle={glyphStyle}
+                controllerFamily={controllerFamily}
                 onInstall={() => {
                   triggerFeedback("confirm");
                   onRestoreArchivePath(item.restorePath);
@@ -270,9 +285,13 @@ export function ConsoleMediaView({
 
 function DetectedArchiveTile({
   item,
+  glyphStyle,
+  controllerFamily,
   onInstall,
 }: {
   item: DetectedArchiveCardItem;
+  glyphStyle: ControllerGlyphStyle;
+  controllerFamily: ControllerFamily;
   onInstall: () => void;
 }) {
   const { t } = useTranslation();
@@ -313,6 +332,12 @@ function DetectedArchiveTile({
         onClick={onInstall}
         className="flex w-full items-center justify-center gap-2 border-t border-white/[0.08] bg-emerald-500/18 px-4 py-3 text-xs font-black uppercase tracking-wider text-emerald-200 transition-colors hover:bg-emerald-500 hover:text-zinc-950"
       >
+        <GamepadGlyph
+          button="confirm"
+          glyphStyle={glyphStyle}
+          detectedFamily={controllerFamily}
+          size={16}
+        />
         <HardDriveDownload className="h-4 w-4" aria-hidden="true" />
         <span>{t("console.media.installButton")}</span>
       </button>

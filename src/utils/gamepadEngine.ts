@@ -94,9 +94,11 @@ const VALID_ACTIONS = new Set<GamepadAction>([
   "scroll_down",
 ]);
 
-const INITIAL_REPEAT_DELAY_MS = 360;
-const REPEAT_INTERVAL_MS = 115;
-const SCROLL_INTERVAL_MS = 55;
+const INITIAL_REPEAT_DELAY_MS = 280;
+const REPEAT_INTERVAL_MS = 95;
+const FAST_REPEAT_AFTER_MS = 850;
+const FAST_REPEAT_INTERVAL_MS = 70;
+const SCROLL_INTERVAL_MS = 20;
 const CROSS_SOURCE_DEDUP_MS = 80;
 const XINPUT_LIKE_ID_RE = /\b(xinput|xbox|x-box|standard gamepad)\b/i;
 const PLAYSTATION_ID_RE = /(dualsense|dualshock|sony|playstation|054c|wireless controller)/i;
@@ -160,6 +162,10 @@ function decodeWebGamepad(pad: Gamepad): PadSnapshot {
   const axisX = pad.axes[0] ?? 0;
   const axisY = pad.axes[1] ?? 0;
   const rightAxisY = pad.axes[3] ?? 0;
+  const absX = Math.abs(axisX);
+  const absY = Math.abs(axisY);
+  const stickHoriz = absX > 0.45 && absX > absY * 1.15;
+  const stickVert = absY > 0.45 && !stickHoriz;
   const hat =
     pad.mapping !== "standard" && pad.axes.length >= 10
       ? decodeHatAxis(pad.axes[9] ?? 2)
@@ -176,12 +182,12 @@ function decodeWebGamepad(pad: Gamepad): PadSnapshot {
     rt: Boolean(pad.buttons[7]?.pressed) || (pad.buttons[7]?.value ?? 0) > 0.55,
     view: Boolean(pad.buttons[8]?.pressed),
     menu: Boolean(pad.buttons[9]?.pressed),
-    left: Boolean(pad.buttons[14]?.pressed) || hat.left || axisX < -0.55,
-    right: Boolean(pad.buttons[15]?.pressed) || hat.right || axisX > 0.55,
-    up: Boolean(pad.buttons[12]?.pressed) || hat.up || axisY < -0.55,
-    down: Boolean(pad.buttons[13]?.pressed) || hat.down || axisY > 0.55,
-    scroll_up: rightAxisY < -0.55,
-    scroll_down: rightAxisY > 0.55,
+    left: Boolean(pad.buttons[14]?.pressed) || hat.left || (stickHoriz && axisX < -0.45),
+    right: Boolean(pad.buttons[15]?.pressed) || hat.right || (stickHoriz && axisX > 0.45),
+    up: Boolean(pad.buttons[12]?.pressed) || hat.up || (stickVert && axisY < -0.45),
+    down: Boolean(pad.buttons[13]?.pressed) || hat.down || (stickVert && axisY > 0.45),
+    scroll_up: rightAxisY < -0.28,
+    scroll_down: rightAxisY > 0.28,
   };
 }
 
@@ -406,12 +412,17 @@ class GamepadEngine {
             this.dirHeldSinceMs[i] = ts;
             this.dirLastRepeatMs[i] = ts;
             this.dispatchAction(dirName, "web");
-          } else if (
-            ts - heldSince >= INITIAL_REPEAT_DELAY_MS &&
-            ts - this.dirLastRepeatMs[i] >= REPEAT_INTERVAL_MS
-          ) {
-            this.dirLastRepeatMs[i] = ts;
-            this.dispatchAction(dirName, "web");
+          } else {
+            const heldFor = ts - heldSince;
+            const interval =
+              heldFor >= FAST_REPEAT_AFTER_MS ? FAST_REPEAT_INTERVAL_MS : REPEAT_INTERVAL_MS;
+            if (
+              heldFor >= INITIAL_REPEAT_DELAY_MS &&
+              ts - this.dirLastRepeatMs[i] >= interval
+            ) {
+              this.dirLastRepeatMs[i] = ts;
+              this.dispatchAction(dirName, "web");
+            }
           }
         } else {
           this.dirHeldSinceMs[i] = null;

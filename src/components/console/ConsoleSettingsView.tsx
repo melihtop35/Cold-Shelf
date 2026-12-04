@@ -20,7 +20,7 @@ import type {
   LibraryViewMode,
 } from "../../types/ipc";
 import { activateFocusedElement, moveSpatialFocus, scrollActiveScope } from "../../utils/gamepadSpatialNav";
-import { testHapticFeedback, triggerFeedback } from "../../utils/haptics";
+import { configureHaptics, testHapticFeedback, triggerFeedback } from "../../utils/haptics";
 
 interface ConsoleSettingsViewProps {
   appInfo: AppInfo | null;
@@ -35,7 +35,7 @@ interface ConsoleSettingsViewProps {
 const VIEW_MODES: LibraryViewMode[] = ["grid", "card", "list"];
 const HAPTIC_LEVELS: HapticIntensity[] = ["subtle", "balanced", "strong"];
 const GLYPH_STYLES: ControllerGlyphStyle[] = ["auto", "playstation", "xbox"];
-const VOLUME_STEPS = [0, 0.25, 0.5, 0.65, 0.8, 1];
+const VOLUME_STEPS = [0, 0.25, 0.5, 0.75, 1];
 
 export function ConsoleSettingsView({
   appInfo,
@@ -51,11 +51,11 @@ export function ConsoleSettingsView({
   useGamepad(
     (action) => {
       if (action === "scroll_up") {
-        scrollActiveScope(-150);
+        scrollActiveScope(-38);
         return true;
       }
       if (action === "scroll_down") {
-        scrollActiveScope(150);
+        scrollActiveScope(38);
         return true;
       }
       if (action === "up" || action === "down" || action === "left" || action === "right") {
@@ -75,7 +75,7 @@ export function ConsoleSettingsView({
   const hapticEnabled = settings.hapticFeedbackEnabled ?? true;
   const hapticIntensity = settings.hapticIntensity ?? "balanced";
   const soundEnabled = settings.uiSoundEffects ?? true;
-  const soundVolume = settings.uiSoundVolume ?? 0.65;
+  const soundVolume = settings.uiSoundVolume ?? 0.5;
   const glyphStyle = settings.controllerGlyphStyle ?? "auto";
   const currentLang = i18n.language === "tr" ? "tr" : "en";
 
@@ -230,6 +230,7 @@ export function ConsoleSettingsView({
                 type="button"
                 disabled={!hapticEnabled}
                 onClick={() => {
+                  configureHaptics({ intensity: lvl });
                   onUpdateSettings({ hapticIntensity: lvl });
                   triggerFeedback("confirm");
                 }}
@@ -282,6 +283,7 @@ export function ConsoleSettingsView({
                   type="button"
                   disabled={!soundEnabled}
                   onClick={() => {
+                    configureHaptics({ soundVolume: vol });
                     onUpdateSettings({ uiSoundVolume: vol });
                     triggerFeedback("focus_tick");
                   }}

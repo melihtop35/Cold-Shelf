@@ -36,7 +36,7 @@ describe("Comfort-first Haptics & Shared Sound Engine", () => {
       hapticEnabled: true,
       intensity: "strong",
       soundEnabled: false,
-      soundVolume: 0.65,
+      soundVolume: 0.5,
     });
 
     // Rapid focus ticks within 45ms should collapse to a single rumble call
@@ -50,9 +50,39 @@ describe("Comfort-first Haptics & Shared Sound Engine", () => {
     expect(rumbleCalls).toHaveLength(1);
 
     const payload = rumbleCalls[0]?.[1] as { weak: number; strong: number; durationMs: number };
-    expect(payload.weak).toBeLessThanOrEqual(0.62);
-    expect(payload.strong).toBeLessThanOrEqual(0.55);
-    expect(payload.durationMs).toBeLessThanOrEqual(50);
+    expect(payload.weak).toBeLessThanOrEqual(0.96);
+    expect(payload.strong).toBeLessThanOrEqual(0.92);
+    expect(payload.durationMs).toBeLessThanOrEqual(65);
+  });
+
+  it("scales subtle, balanced, and strong tiers cleanly above the ERM motor deadzone floor", () => {
+    gamepadEngine.setNativeState({ connectedCount: 1, source: "xinput" });
+
+    const runConfirmAt = (intensity: "subtle" | "balanced" | "strong") => {
+      mockInvoke.mockClear();
+      configureHaptics({
+        hapticEnabled: true,
+        intensity,
+        soundEnabled: false,
+      });
+      triggerFeedback("confirm");
+      return mockInvoke.mock.calls.find(
+        ([cmd]) => cmd === "trigger_gamepad_rumble_cmd",
+      )?.[1] as { weak: number; strong: number; durationMs: number };
+    };
+
+    const subtle = runConfirmAt("subtle");
+    const balanced = runConfirmAt("balanced");
+    const strong = runConfirmAt("strong");
+
+    expect(subtle.weak).toBeGreaterThanOrEqual(0.22);
+    expect(subtle.strong).toBeGreaterThanOrEqual(0.22);
+    expect(strong.weak).toBeGreaterThan(balanced.weak);
+    expect(balanced.weak).toBeGreaterThan(subtle.weak);
+    expect(strong.strong).toBeGreaterThan(balanced.strong);
+    expect(balanced.strong).toBeGreaterThan(subtle.strong);
+    expect(strong.weak).toBeLessThanOrEqual(0.96);
+    expect(strong.strong).toBeLessThanOrEqual(0.92);
   });
 
   it("stays silent when hapticFeedbackEnabled is false and plays test pulse when enabled", () => {
@@ -105,7 +135,7 @@ describe("Comfort-first Haptics & Shared Sound Engine", () => {
     expect(playEffect).toHaveBeenCalledWith(
       "dual-rumble",
       expect.objectContaining({
-        duration: 36,
+        duration: 68,
       }),
     );
   });
@@ -113,6 +143,6 @@ describe("Comfort-first Haptics & Shared Sound Engine", () => {
   it("safely no-ops procedural sound when AudioContext is unavailable or muted", () => {
     expect(() => playUiSound("confirm", { enabled: false })).not.toThrow();
     expect(() => playUiSound("console_enter", { enabled: true, volume: 0 })).not.toThrow();
-    expect(() => playUiSound("focus_tick", { enabled: true, volume: 0.65 })).not.toThrow();
+    expect(() => playUiSound("focus_tick", { enabled: true, volume: 0.5 })).not.toThrow();
   });
 });

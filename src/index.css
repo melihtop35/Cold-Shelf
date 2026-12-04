@@ -516,6 +516,12 @@
   );
 }
 
+.console-card-tile,
+[data-card-key] {
+  scroll-margin-top: 96px;
+  scroll-margin-bottom: 84px;
+}
+
 .console-card-tile {
   contain: layout style;
   border-color: rgba(255, 255, 255, 0.09);

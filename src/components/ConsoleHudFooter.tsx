@@ -51,6 +51,12 @@ export const ConsoleHudFooter = memo(function ConsoleHudFooter({
         <span className="hidden sm:inline">{t(isPad ? "hud.searchGamepad" : "hud.searchDesktop")}</span>
         <span className="hidden text-white/15 md:inline">·</span>
         <span className="hidden md:inline">{t(isPad ? "hud.navGamepad" : "hud.navDesktop")}</span>
+        {isPad && (
+          <>
+            <span className="hidden text-white/15 xl:inline">·</span>
+            <span className="hidden xl:inline">{t("hud.viewGamepad")}</span>
+          </>
+        )}
       </div>
 
       <div className="hidden shrink-0 items-center gap-2 text-[10px] uppercase tracking-wider text-zinc-500 lg:flex">

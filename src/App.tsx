@@ -129,7 +129,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   consoleFullscreen: false,
   hapticFeedbackEnabled: true,
   hapticIntensity: "balanced",
-  uiSoundVolume: 0.65,
+  uiSoundVolume: 0.5,
   controllerGlyphStyle: "auto",
 };
 
@@ -228,7 +228,7 @@ export function App() {
       hapticEnabled: settings.hapticFeedbackEnabled ?? true,
       intensity: settings.hapticIntensity ?? "balanced",
       soundEnabled: settings.uiSoundEffects ?? true,
-      soundVolume: settings.uiSoundVolume ?? 0.65,
+      soundVolume: settings.uiSoundVolume ?? 0.5,
     });
   }, [
     settings.hapticFeedbackEnabled,
@@ -482,11 +482,11 @@ export function App() {
       }
 
       if (action === "scroll_up") {
-        scrollActiveScope(-140);
+        scrollActiveScope(-38);
         return true;
       }
       if (action === "scroll_down") {
-        scrollActiveScope(140);
+        scrollActiveScope(38);
         return true;
       }
 

@@ -18,6 +18,7 @@ import {
   activateFocusedElement,
   moveSpatialFocus,
   scrollActiveScope,
+  stopSmoothScroll,
 } from "../../utils/gamepadSpatialNav";
 import { matchesLibraryGameFilters, parseSearchQuery } from "../../utils/searchFilters";
 import { FixMetadataModal } from "../FixMetadataModal";
@@ -88,6 +89,7 @@ export function LibraryView({
   const [fixMatchGame, setFixMatchGame] = useState<UnifiedGameEntry | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
+  const lastCardStepAtRef = useRef(-Infinity);
 
   const [manualTitle, setManualTitle] = useState("");
   const [manualPath, setManualPath] = useState("");
@@ -349,6 +351,10 @@ export function LibraryView({
   const focusCardAtIndex = useCallback(
     (nextIdx: number) => {
       if (filtered.length === 0) return;
+      stopSmoothScroll();
+      const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+      const rapid = now - lastCardStepAtRef.current < 180;
+      lastCardStepAtRef.current = now;
       const clamped = Math.max(0, Math.min(filtered.length - 1, nextIdx));
       if (clamped >= visibleCount) {
         setVisibleCount((prev) => Math.max(prev, clamped + VISIBLE_CARDS_STEP));
@@ -365,7 +371,11 @@ export function LibraryView({
           if (card.dataset.cardKey === nextKey) {
             if (typeof card.scrollIntoView === "function") {
               try {
-                card.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+                card.scrollIntoView({
+                  block: "nearest",
+                  inline: "nearest",
+                  behavior: rapid ? "auto" : "smooth",
+                });
               } catch {
                 // jsdom fallback
               }
@@ -383,11 +393,11 @@ export function LibraryView({
   useGamepad(
     (action) => {
       if (action === "scroll_up") {
-        scrollActiveScope(-140);
+        scrollActiveScope(-38);
         return true;
       }
       if (action === "scroll_down") {
-        scrollActiveScope(140);
+        scrollActiveScope(38);
         return true;
       }
 
@@ -504,11 +514,19 @@ export function LibraryView({
       const cols = computeGridColumns();
 
       if (action === "right") {
-        focusCardAtIndex((currentIdx + 1) % filtered.length);
+        if (currentIdx < filtered.length - 1) {
+          focusCardAtIndex(currentIdx + 1);
+        } else {
+          triggerFeedback("boundary_bump", { skipSound: !soundEnabled });
+        }
         return true;
       }
       if (action === "left") {
-        focusCardAtIndex((currentIdx - 1 + filtered.length) % filtered.length);
+        if (currentIdx > 0) {
+          focusCardAtIndex(currentIdx - 1);
+        } else {
+          triggerFeedback("boundary_bump", { skipSound: !soundEnabled });
+        }
         return true;
       }
       if (action === "down") {

@@ -51,11 +51,39 @@ export function getFocusableElements(scope?: HTMLElement): HTMLElement[] {
   return candidates.filter((el) => isElementVisiblyFocusable(el, hasAnyLayout));
 }
 
+let lastFocusMoveAt = -Infinity;
+let scrollVelocity = 0;
+let scrollRafId = 0;
+let scrollLastTs = 0;
+let scrollTarget: HTMLElement | "window" | null = null;
+
+/** Cancels active right-stick momentum scrolling before discrete focus moves run. */
+export function stopSmoothScroll(): void {
+  if (
+    scrollRafId &&
+    typeof window !== "undefined" &&
+    typeof window.cancelAnimationFrame === "function"
+  ) {
+    window.cancelAnimationFrame(scrollRafId);
+  }
+  scrollRafId = 0;
+  scrollVelocity = 0;
+  scrollLastTs = 0;
+}
+
 function focusElement(el: HTMLElement): HTMLElement {
+  stopSmoothScroll();
+  const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const rapid = now - lastFocusMoveAt < 180;
+  lastFocusMoveAt = now;
   el.focus({ preventScroll: true });
   if (typeof el.scrollIntoView === "function") {
     try {
-      el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+      el.scrollIntoView({
+        block: "nearest",
+        inline: "nearest",
+        behavior: rapid ? "auto" : "smooth",
+      });
     } catch {
       // jsdom does not implement scrollIntoView options cleanly in all versions
     }
@@ -169,32 +197,85 @@ export function activateFocusedElement(scope?: HTMLElement): boolean {
   return true;
 }
 
-export function scrollActiveScope(deltaY: number): void {
-  if (typeof document === "undefined") return;
+function resolveScrollTarget(): HTMLElement | "window" {
   const scope = getActiveGamepadScope();
   const scrollables = Array.from(scope.querySelectorAll<HTMLElement>("*")).filter((el) => {
     const style = window.getComputedStyle(el);
     const canScroll = style.overflowY === "auto" || style.overflowY === "scroll";
     return canScroll && el.scrollHeight > el.clientHeight + 4;
   });
-  const target = scrollables[0];
-  if (target) {
-    if (typeof target.scrollBy === "function") {
+  return scrollables[0] ?? "window";
+}
+
+function applyInstantScrollStep(target: HTMLElement | "window", step: number): void {
+  if (target === "window") {
+    if (typeof window.scrollBy === "function") {
       try {
-        target.scrollBy({ top: deltaY, behavior: "smooth" });
+        window.scrollBy({ top: step, behavior: "auto" });
       } catch {
-        target.scrollTop += deltaY;
+        // jsdom does not implement window.scrollBy
       }
-    } else {
-      target.scrollTop += deltaY;
     }
     return;
   }
-  if (typeof window.scrollBy === "function") {
+  if (typeof target.scrollBy === "function") {
     try {
-      window.scrollBy({ top: deltaY, behavior: "smooth" });
+      target.scrollBy({ top: step, behavior: "auto" });
     } catch {
-      // jsdom does not implement window.scrollBy
+      target.scrollTop += step;
     }
+  } else {
+    target.scrollTop += step;
+  }
+}
+
+function stepSmoothScroll(ts: number): void {
+  if (!scrollTarget || typeof window === "undefined") {
+    stopSmoothScroll();
+    return;
+  }
+  const dt = scrollLastTs > 0 ? Math.min(32, Math.max(4, ts - scrollLastTs)) / 16.667 : 1;
+  scrollLastTs = ts;
+  applyInstantScrollStep(scrollTarget, scrollVelocity * dt);
+  scrollVelocity *= Math.pow(0.84, dt);
+
+  if (Math.abs(scrollVelocity) < 0.35 || typeof window.requestAnimationFrame !== "function") {
+    stopSmoothScroll();
+    return;
+  }
+  scrollRafId = window.requestAnimationFrame(stepSmoothScroll);
+}
+
+/**
+ * Feeds silky 60/120fps momentum scrolling from continuous right-stick impulses.
+ */
+export function scrollActiveScope(deltaY: number): void {
+  if (typeof document === "undefined" || !Number.isFinite(deltaY) || deltaY === 0) return;
+  const nextTarget = resolveScrollTarget();
+
+  if (typeof window === "undefined" || typeof window.requestAnimationFrame !== "function") {
+    applyInstantScrollStep(nextTarget, deltaY);
+    return;
+  }
+
+  if (
+    scrollTarget !== nextTarget ||
+    (scrollVelocity !== 0 && Math.sign(scrollVelocity) !== Math.sign(deltaY))
+  ) {
+    scrollVelocity = 0;
+  }
+  scrollTarget = nextTarget;
+
+  const targetVel = Math.max(-28, Math.min(28, deltaY * 0.42));
+  const wasIdle = Math.abs(scrollVelocity) < 0.5;
+  scrollVelocity = wasIdle ? targetVel : scrollVelocity * 0.45 + targetVel * 0.55;
+
+  if (wasIdle) {
+    applyInstantScrollStep(nextTarget, scrollVelocity * 0.5);
+  }
+
+  if (!scrollRafId) {
+    scrollLastTs = typeof performance !== "undefined" ? performance.now() : Date.now();
+    scrollRafId = window.requestAnimationFrame(stepSmoothScroll);
   }
 }

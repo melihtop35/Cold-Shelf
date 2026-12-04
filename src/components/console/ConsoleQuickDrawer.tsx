@@ -27,7 +27,7 @@ import {
   focusFirstInScope,
   moveSpatialFocus,
 } from "../../utils/gamepadSpatialNav";
-import { testHapticFeedback, triggerFeedback } from "../../utils/haptics";
+import { configureHaptics, testHapticFeedback, triggerFeedback } from "../../utils/haptics";
 
 interface ConsoleQuickDrawerProps {
   open: boolean;
@@ -121,6 +121,7 @@ export function ConsoleQuickDrawer({
   function cycleHapticIntensity() {
     const idx = HAPTIC_LEVELS.indexOf(hapticIntensity);
     const next = HAPTIC_LEVELS[(idx + 1) % HAPTIC_LEVELS.length];
+    configureHaptics({ intensity: next, hapticEnabled: true });
     onUpdateSettings({ hapticIntensity: next, hapticFeedbackEnabled: true });
     triggerFeedback("confirm");
   }

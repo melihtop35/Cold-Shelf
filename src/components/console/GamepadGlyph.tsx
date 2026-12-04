@@ -11,6 +11,9 @@ export type GlyphButton =
   | "rb"
   | "lt"
   | "rt"
+  | "lb_rb"
+  | "lt_rt"
+  | "rstick"
   | "menu"
   | "view"
   | "dpad";
@@ -63,6 +66,56 @@ export const GamepadGlyph = memo(function GamepadGlyph({
     );
   }
 
+  if (button === "rstick") {
+    const label = family === "playstation" ? "R3" : "RS";
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill="none"
+        aria-hidden="true"
+        className={`shrink-0 ${className}`}
+      >
+        <circle cx="12" cy="12" r="10" fill="#13161E" stroke="#9CA3AF" strokeOpacity="0.65" strokeWidth="1.5" />
+        <circle cx="12" cy="12" r="7" fill="#1B1F2B" stroke="#F59E0B" strokeOpacity="0.55" strokeWidth="1.1" />
+        <text
+          x="12"
+          y="15"
+          textAnchor="middle"
+          fill="#E5E7EB"
+          fontSize="8.5"
+          fontWeight="800"
+          fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+        >
+          {label}
+        </text>
+      </svg>
+    );
+  }
+
+  if (button === "lb_rb" || button === "lt_rt") {
+    const label =
+      family === "playstation"
+        ? button === "lb_rb"
+          ? "L1/R1"
+          : "L2/R2"
+        : button === "lb_rb"
+          ? "LB/RB"
+          : "LT/RT";
+    const isTrigger = button === "lt_rt";
+    return (
+      <span
+        aria-hidden="true"
+        className={`inline-flex h-5 items-center justify-center border border-zinc-400/40 bg-[#181B23] px-1.5 font-mono text-[10px] font-bold tracking-wider text-zinc-100 ${
+          isTrigger ? "rounded-b-md rounded-t-xs" : "rounded-t-md rounded-b-xs"
+        } ${className}`}
+      >
+        {label}
+      </span>
+    );
+  }
+
   if (button === "lb" || button === "rb" || button === "lt" || button === "rt") {
     const labelMap: Record<"playstation" | "xbox", Record<"lb" | "rb" | "lt" | "rt", string>> = {
       playstation: { lb: "L1", rb: "R1", lt: "L2", rt: "R2" },
@@ -86,7 +139,7 @@ export const GamepadGlyph = memo(function GamepadGlyph({
       family === "playstation"
         ? button === "menu"
           ? "OPT"
-          : "VIEW"
+          : "SHARE"
         : button === "menu"
           ? "MENU"
           : "VIEW";

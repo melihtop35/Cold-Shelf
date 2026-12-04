@@ -42,11 +42,24 @@ function ensureAudioPipeline(): { ctx: AudioContext; destination: AudioNode } | 
     if (!masterBus && typeof sharedCtx.createBiquadFilter === "function") {
       const filter = sharedCtx.createBiquadFilter();
       filter.type = "lowpass";
-      filter.frequency.value = 3400;
+      filter.frequency.value = 4600;
       filter.Q.value = 0.7;
       const gain = sharedCtx.createGain();
       gain.gain.value = 1;
-      filter.connect(gain);
+
+      if (typeof sharedCtx.createDynamicsCompressor === "function") {
+        const compressor = sharedCtx.createDynamicsCompressor();
+        compressor.threshold.value = -12;
+        compressor.knee.value = 18;
+        compressor.ratio.value = 4;
+        compressor.attack.value = 0.003;
+        compressor.release.value = 0.12;
+        filter.connect(compressor);
+        compressor.connect(gain);
+      } else {
+        filter.connect(gain);
+      }
+
       gain.connect(sharedCtx.destination);
       masterBus = { filter, gain };
     }
@@ -95,14 +108,14 @@ function scheduleTone(
  */
 export function playUiSound(cue: UiSoundCue, options?: UiSoundOptions): void {
   if (options?.enabled === false) return;
-  const rawVol = options?.volume ?? 0.65;
-  const clampedVol = Number.isFinite(rawVol) ? Math.max(0, Math.min(1, rawVol)) : 0.65;
+  const rawVol = options?.volume ?? 0.5;
+  const clampedVol = Number.isFinite(rawVol) ? Math.max(0, Math.min(1, rawVol)) : 0.5;
   if (clampedVol <= 0.01) return;
 
   const pipeline = ensureAudioPipeline();
   if (!pipeline) return;
 
-  const scale = clampedVol * (options?.softened ? 0.56 : 1.0);
+  const scale = clampedVol * (options?.softened ? 0.58 : 1.0);
   const { ctx, destination } = pipeline;
 
   try {
@@ -110,10 +123,10 @@ export function playUiSound(cue: UiSoundCue, options?: UiSoundOptions): void {
       case "focus_tick":
         scheduleTone(ctx, destination, {
           type: "sine",
-          startFreq: 460,
-          endFreq: 610,
-          duration: 0.036,
-          peakGain: 0.042 * scale,
+          startFreq: 480,
+          endFreq: 640,
+          duration: 0.044,
+          peakGain: 0.22 * scale,
           attack: 0.004,
         });
         break;
@@ -122,8 +135,8 @@ export function playUiSound(cue: UiSoundCue, options?: UiSoundOptions): void {
           type: "triangle",
           startFreq: 310,
           endFreq: 470,
-          duration: 0.065,
-          peakGain: 0.058 * scale,
+          duration: 0.072,
+          peakGain: 0.26 * scale,
         });
         break;
       case "confirm":
@@ -131,15 +144,15 @@ export function playUiSound(cue: UiSoundCue, options?: UiSoundOptions): void {
           type: "sine",
           startFreq: 440,
           endFreq: 554.37,
-          duration: 0.09,
-          peakGain: 0.075 * scale,
+          duration: 0.095,
+          peakGain: 0.3 * scale,
         });
         scheduleTone(ctx, destination, {
           type: "sine",
           startFreq: 659.25,
           delay: 0.032,
-          duration: 0.11,
-          peakGain: 0.055 * scale,
+          duration: 0.115,
+          peakGain: 0.24 * scale,
         });
         break;
       case "cancel":
@@ -147,8 +160,8 @@ export function playUiSound(cue: UiSoundCue, options?: UiSoundOptions): void {
           type: "sine",
           startFreq: 420,
           endFreq: 270,
-          duration: 0.075,
-          peakGain: 0.06 * scale,
+          duration: 0.08,
+          peakGain: 0.26 * scale,
         });
         break;
       case "view_switch":
@@ -156,16 +169,16 @@ export function playUiSound(cue: UiSoundCue, options?: UiSoundOptions): void {
           type: "triangle",
           startFreq: 240,
           endFreq: 165,
-          duration: 0.045,
-          peakGain: 0.065 * scale,
+          duration: 0.05,
+          peakGain: 0.28 * scale,
           attack: 0.004,
         });
         scheduleTone(ctx, destination, {
           type: "sine",
           startFreq: 587.33,
           delay: 0.03,
-          duration: 0.085,
-          peakGain: 0.05 * scale,
+          duration: 0.09,
+          peakGain: 0.22 * scale,
         });
         break;
       case "boundary_bump":
@@ -173,8 +186,8 @@ export function playUiSound(cue: UiSoundCue, options?: UiSoundOptions): void {
           type: "triangle",
           startFreq: 135,
           endFreq: 88,
-          duration: 0.05,
-          peakGain: 0.05 * scale,
+          duration: 0.058,
+          peakGain: 0.24 * scale,
           attack: 0.004,
         });
         break;
@@ -183,7 +196,7 @@ export function playUiSound(cue: UiSoundCue, options?: UiSoundOptions): void {
           type: "sine",
           startFreq: 261.63,
           duration: 0.24,
-          peakGain: 0.065 * scale,
+          peakGain: 0.26 * scale,
           attack: 0.015,
         });
         scheduleTone(ctx, destination, {
@@ -191,7 +204,7 @@ export function playUiSound(cue: UiSoundCue, options?: UiSoundOptions): void {
           startFreq: 392.0,
           delay: 0.06,
           duration: 0.28,
-          peakGain: 0.06 * scale,
+          peakGain: 0.24 * scale,
           attack: 0.015,
         });
         scheduleTone(ctx, destination, {
@@ -199,7 +212,7 @@ export function playUiSound(cue: UiSoundCue, options?: UiSoundOptions): void {
           startFreq: 523.25,
           delay: 0.12,
           duration: 0.34,
-          peakGain: 0.055 * scale,
+          peakGain: 0.22 * scale,
           attack: 0.015,
         });
         break;
@@ -209,7 +222,7 @@ export function playUiSound(cue: UiSoundCue, options?: UiSoundOptions): void {
           startFreq: 440,
           endFreq: 293.66,
           duration: 0.16,
-          peakGain: 0.055 * scale,
+          peakGain: 0.24 * scale,
         });
         break;
       case "action_complete":
@@ -217,21 +230,21 @@ export function playUiSound(cue: UiSoundCue, options?: UiSoundOptions): void {
           type: "sine",
           startFreq: 523.25,
           duration: 0.14,
-          peakGain: 0.07 * scale,
+          peakGain: 0.28 * scale,
         });
         scheduleTone(ctx, destination, {
           type: "sine",
           startFreq: 659.25,
           delay: 0.07,
           duration: 0.2,
-          peakGain: 0.075 * scale,
+          peakGain: 0.3 * scale,
         });
         scheduleTone(ctx, destination, {
           type: "sine",
           startFreq: 783.99,
           delay: 0.14,
           duration: 0.28,
-          peakGain: 0.065 * scale,
+          peakGain: 0.26 * scale,
         });
         break;
       case "media_lock_in":
@@ -239,8 +252,8 @@ export function playUiSound(cue: UiSoundCue, options?: UiSoundOptions): void {
           type: "triangle",
           startFreq: 160,
           endFreq: 55,
-          duration: 0.065,
-          peakGain: 0.11 * scale,
+          duration: 0.072,
+          peakGain: 0.38 * scale,
           attack: 0.004,
         });
         scheduleTone(ctx, destination, {
@@ -248,7 +261,7 @@ export function playUiSound(cue: UiSoundCue, options?: UiSoundOptions): void {
           startFreq: 523.25,
           delay: 0.07,
           duration: 0.32,
-          peakGain: 0.075 * scale,
+          peakGain: 0.28 * scale,
           attack: 0.02,
         });
         scheduleTone(ctx, destination, {
@@ -256,7 +269,7 @@ export function playUiSound(cue: UiSoundCue, options?: UiSoundOptions): void {
           startFreq: 659.25,
           delay: 0.125,
           duration: 0.34,
-          peakGain: 0.075 * scale,
+          peakGain: 0.28 * scale,
           attack: 0.02,
         });
         break;
@@ -266,7 +279,7 @@ export function playUiSound(cue: UiSoundCue, options?: UiSoundOptions): void {
           startFreq: 220,
           endFreq: 185,
           duration: 0.11,
-          peakGain: 0.07 * scale,
+          peakGain: 0.28 * scale,
         });
         break;
     }

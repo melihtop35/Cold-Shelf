@@ -11,42 +11,44 @@ export interface HapticPulseStep {
   strong: number;
 }
 
+// Sony PS5 DualSense Medium haptic baseline translated cleanly for PC ERM/XInput motors
 const HAPTIC_PROFILES: Record<HapticCue, HapticPulseStep[]> = {
-  focus_tick: [{ delayMs: 0, durationMs: 14, weak: 0.08, strong: 0 }],
-  tab_switch: [{ delayMs: 0, durationMs: 26, weak: 0.14, strong: 0.05 }],
-  confirm: [{ delayMs: 0, durationMs: 32, weak: 0.22, strong: 0.12 }],
-  cancel: [{ delayMs: 0, durationMs: 20, weak: 0.11, strong: 0.04 }],
-  view_switch: [{ delayMs: 0, durationMs: 36, weak: 0.2, strong: 0.14 }],
-  boundary_bump: [{ delayMs: 0, durationMs: 18, weak: 0.04, strong: 0.12 }],
+  focus_tick: [{ delayMs: 0, durationMs: 42, weak: 0.34, strong: 0.08 }],
+  tab_switch: [{ delayMs: 0, durationMs: 60, weak: 0.48, strong: 0.24 }],
+  confirm: [{ delayMs: 0, durationMs: 70, weak: 0.58, strong: 0.36 }],
+  cancel: [{ delayMs: 0, durationMs: 52, weak: 0.42, strong: 0.18 }],
+  view_switch: [{ delayMs: 0, durationMs: 68, weak: 0.54, strong: 0.34 }],
+  boundary_bump: [{ delayMs: 0, durationMs: 58, weak: 0.18, strong: 0.48 }],
   console_enter: [
-    { delayMs: 0, durationMs: 28, weak: 0.16, strong: 0.08 },
-    { delayMs: 85, durationMs: 38, weak: 0.22, strong: 0.14 },
+    { delayMs: 0, durationMs: 65, weak: 0.45, strong: 0.28 },
+    { delayMs: 115, durationMs: 95, weak: 0.65, strong: 0.48 },
   ],
-  console_exit: [{ delayMs: 0, durationMs: 24, weak: 0.12, strong: 0.06 }],
+  console_exit: [{ delayMs: 0, durationMs: 60, weak: 0.44, strong: 0.28 }],
   action_complete: [
-    { delayMs: 0, durationMs: 24, weak: 0.18, strong: 0.1 },
-    { delayMs: 90, durationMs: 44, weak: 0.28, strong: 0.18 },
+    { delayMs: 0, durationMs: 65, weak: 0.55, strong: 0.35 },
+    { delayMs: 120, durationMs: 115, weak: 0.72, strong: 0.56 },
   ],
   media_lock_in: [
-    { delayMs: 0, durationMs: 26, weak: 0.2, strong: 0.12 },
-    { delayMs: 85, durationMs: 42, weak: 0.28, strong: 0.16 },
+    { delayMs: 0, durationMs: 70, weak: 0.58, strong: 0.42 },
+    { delayMs: 120, durationMs: 125, weak: 0.76, strong: 0.6 },
   ],
   warning: [
-    { delayMs: 0, durationMs: 22, weak: 0.12, strong: 0.16 },
-    { delayMs: 75, durationMs: 24, weak: 0.12, strong: 0.16 },
+    { delayMs: 0, durationMs: 75, weak: 0.45, strong: 0.52 },
+    { delayMs: 125, durationMs: 85, weak: 0.45, strong: 0.56 },
   ],
 };
 
-const INTENSITY_MULTIPLIER: Record<HapticIntensity, number> = {
-  subtle: 0.55,
-  balanced: 1.0,
-  strong: 1.45,
+const INTENSITY_SCALING: Record<HapticIntensity, { mag: number; dur: number }> = {
+  subtle: { mag: 0.68, dur: 0.82 },
+  balanced: { mag: 1.0, dur: 1.0 },
+  strong: { mag: 1.38, dur: 1.22 },
 };
 
 const FOCUS_COOLDOWN_MS = 45;
 const RAPID_SOFTEN_WINDOW_MS = 145;
-const MAX_WEAK_MAGNITUDE = 0.62;
-const MAX_STRONG_MAGNITUDE = 0.55;
+const MAX_WEAK_MAGNITUDE = 0.96;
+const MAX_STRONG_MAGNITUDE = 0.92;
+const MIN_ACTIVE_MOTOR = 0.22;
 
 interface HapticsConfig {
   hapticEnabled: boolean;
@@ -59,7 +61,7 @@ let currentConfig: HapticsConfig = {
   hapticEnabled: true,
   intensity: "balanced",
   soundEnabled: true,
-  soundVolume: 0.65,
+  soundVolume: 0.5,
 };
 
 let lastFocusTickAt = -Infinity;
@@ -121,6 +123,33 @@ function dispatchSinglePulse(weak: number, strong: number, durationMs: number): 
   }
 }
 
+function scaleMotor(base: number, mult: number, max: number, floor: number): number {
+  if (base <= 0) return 0;
+  return Math.min(max, Math.max(floor, base * mult));
+}
+
+function dispatchProfileSteps(
+  steps: HapticPulseStep[],
+  magMult: number,
+  durMult: number,
+  minFloor: number,
+): void {
+  for (const step of steps) {
+    const weak = scaleMotor(step.weak, magMult, MAX_WEAK_MAGNITUDE, minFloor);
+    const strong = scaleMotor(step.strong, magMult, MAX_STRONG_MAGNITUDE, minFloor);
+    const durationMs = Math.max(15, Math.min(450, Math.round(step.durationMs * durMult)));
+    if (step.delayMs <= 0) {
+      dispatchSinglePulse(weak, strong, durationMs);
+    } else if (typeof window !== "undefined") {
+      const timerId = window.setTimeout(() => {
+        activeTimers.delete(timerId);
+        dispatchSinglePulse(weak, strong, durationMs);
+      }, step.delayMs);
+      activeTimers.add(timerId);
+    }
+  }
+}
+
 export interface TriggerFeedbackOptions {
   skipRumble?: boolean;
   skipSound?: boolean;
@@ -154,22 +183,11 @@ export function triggerFeedback(cue: HapticCue, options?: TriggerFeedbackOptions
     currentConfig.hapticEnabled &&
     gamepadEngine.getState().connectedCount > 0
   ) {
-    const mult =
-      (INTENSITY_MULTIPLIER[currentConfig.intensity] ?? 1.0) * (softened ? 0.55 : 1.0);
-    const steps = HAPTIC_PROFILES[cue] ?? [];
-    for (const step of steps) {
-      const weak = Math.min(MAX_WEAK_MAGNITUDE, Math.max(0, step.weak * mult));
-      const strong = Math.min(MAX_STRONG_MAGNITUDE, Math.max(0, step.strong * mult));
-      if (step.delayMs <= 0) {
-        dispatchSinglePulse(weak, strong, step.durationMs);
-      } else if (typeof window !== "undefined") {
-        const timerId = window.setTimeout(() => {
-          activeTimers.delete(timerId);
-          dispatchSinglePulse(weak, strong, step.durationMs);
-        }, step.delayMs);
-        activeTimers.add(timerId);
-      }
-    }
+    const tier = INTENSITY_SCALING[currentConfig.intensity] ?? INTENSITY_SCALING.balanced;
+    const magMult = tier.mag * (softened ? 0.68 : 1.0);
+    const durMult = tier.dur * (softened ? 0.85 : 1.0);
+    const floor = softened ? 0.2 : MIN_ACTIVE_MOTOR;
+    dispatchProfileSteps(HAPTIC_PROFILES[cue] ?? [], magMult, durMult, floor);
   }
 }
 
@@ -181,21 +199,8 @@ export function testHapticFeedback(): void {
     });
   }
   if (currentConfig.hapticEnabled) {
-    const mult = INTENSITY_MULTIPLIER[currentConfig.intensity] ?? 1.0;
-    const steps = HAPTIC_PROFILES.action_complete;
-    for (const step of steps) {
-      const weak = Math.min(MAX_WEAK_MAGNITUDE, step.weak * mult);
-      const strong = Math.min(MAX_STRONG_MAGNITUDE, step.strong * mult);
-      if (step.delayMs <= 0) {
-        dispatchSinglePulse(weak, strong, step.durationMs);
-      } else if (typeof window !== "undefined") {
-        const timerId = window.setTimeout(() => {
-          activeTimers.delete(timerId);
-          dispatchSinglePulse(weak, strong, step.durationMs);
-        }, step.delayMs);
-        activeTimers.add(timerId);
-      }
-    }
+    const tier = INTENSITY_SCALING[currentConfig.intensity] ?? INTENSITY_SCALING.balanced;
+    dispatchProfileSteps(HAPTIC_PROFILES.action_complete, tier.mag, tier.dur, MIN_ACTIVE_MOTOR);
   }
 }
 
@@ -211,6 +216,6 @@ export function resetHapticsForTests(): void {
     hapticEnabled: true,
     intensity: "balanced",
     soundEnabled: true,
-    soundVolume: 0.65,
+    soundVolume: 0.5,
   };
 }

@@ -13,7 +13,7 @@ fn default_true() -> bool {
 }
 
 fn default_ui_sound_volume() -> f32 {
-    0.65
+    0.5
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -453,7 +453,7 @@ mod tests {
         assert!(!parsed.console_fullscreen);
         assert!(parsed.haptic_feedback_enabled);
         assert_eq!(parsed.haptic_intensity, HapticIntensity::Balanced);
-        assert!((parsed.ui_sound_volume - 0.65).abs() < f32::EPSILON);
+        assert!((parsed.ui_sound_volume - 0.5).abs() < f32::EPSILON);
         assert_eq!(parsed.controller_glyph_style, ControllerGlyphStyle::Auto);
     }
 }

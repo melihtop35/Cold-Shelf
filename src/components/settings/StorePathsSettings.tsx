@@ -1,7 +1,7 @@
 import { Check, Save } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ControllerGlyphStyle, HapticIntensity } from "../../types/ipc";
-import { testHapticFeedback } from "../../utils/haptics";
+import { configureHaptics, testHapticFeedback, triggerFeedback } from "../../utils/haptics";
 
 interface StorePathsSettingsProps {
   steamText: string;
@@ -57,7 +57,7 @@ export function StorePathsSettings({
   setAmbientLighting,
   soundEffects,
   setSoundEffects,
-  soundVolume = 0.65,
+  soundVolume = 0.5,
   setSoundVolume,
   hapticsEnabled = true,
   setHapticsEnabled,
@@ -208,7 +208,11 @@ export function StorePathsSettings({
                 step={5}
                 disabled={!soundEffects}
                 value={Math.round(soundVolume * 100)}
-                onChange={(e) => setSoundVolume(Number(e.target.value) / 100)}
+                onChange={(e) => {
+                  const nextVol = Number(e.target.value) / 100;
+                  configureHaptics({ soundVolume: nextVol });
+                  setSoundVolume(nextVol);
+                }}
                 className="w-28 accent-amber-500 disabled:opacity-40"
               />
               <span className="w-9 text-right font-mono text-[11px] text-zinc-400">
@@ -246,7 +250,11 @@ export function StorePathsSettings({
                   key={lvl}
                   type="button"
                   disabled={!hapticsEnabled}
-                  onClick={() => setHapticIntensity(lvl)}
+                  onClick={() => {
+                    configureHaptics({ intensity: lvl });
+                    setHapticIntensity(lvl);
+                    triggerFeedback("confirm");
+                  }}
                   className={`rounded-sm px-2 py-1 font-mono text-[10px] font-semibold uppercase disabled:opacity-40 ${
                     hapticIntensity === lvl
                       ? "bg-amber-500 text-zinc-950"

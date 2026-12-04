@@ -37,21 +37,21 @@ pub fn get_native_gamepad_state_cmd() -> GamepadStatePayload {
 }
 
 /// Clamps and converts normalized rumble parameters into XInput motor speeds (`0..=65535`)
-/// and a safe pulse duration (`8..=350` ms) to prevent jarring or runaway vibration.
+/// and a tactile pulse duration (`15..=450` ms) to avoid runaway vibration while letting ERM motors spin up cleanly.
 pub(crate) fn clamp_rumble_params(weak: f32, strong: f32, duration_ms: u32) -> (u16, u16, u64) {
     let norm_weak = if weak.is_finite() {
-        weak.clamp(0.0, 0.65)
+        weak.clamp(0.0, 0.96)
     } else {
         0.0
     };
     let norm_strong = if strong.is_finite() {
-        strong.clamp(0.0, 0.55)
+        strong.clamp(0.0, 0.92)
     } else {
         0.0
     };
     let weak_u16 = (norm_weak * 65_535.0).round() as u16;
     let strong_u16 = (norm_strong * 65_535.0).round() as u16;
-    let clamped_ms = (duration_ms as u64).clamp(8, 350);
+    let clamped_ms = (duration_ms as u64).clamp(15, 450);
     (weak_u16, strong_u16, clamped_ms)
 }
 
@@ -137,12 +137,16 @@ pub(crate) fn decode_xinput_buttons_and_axes(
     const XINPUT_Y: u16 = 0x8000;
 
     const TRIGGER_THRESHOLD: u8 = 140;
-    const LEFT_STICK_THRESHOLD: i32 = 16_000;
-    const RIGHT_STICK_THRESHOLD: i32 = 14_000;
+    const LEFT_STICK_THRESHOLD: i32 = 14_000;
+    const RIGHT_STICK_THRESHOLD: i32 = 9_500;
 
     let lx = thumb_lx as i32;
     let ly = thumb_ly as i32;
     let ry = thumb_ry as i32;
+    let abs_lx = lx.abs();
+    let abs_ly = ly.abs();
+    let stick_horiz = abs_lx > LEFT_STICK_THRESHOLD && (abs_lx as f32) > (abs_ly as f32) * 1.15;
+    let stick_vert = abs_ly > LEFT_STICK_THRESHOLD && !stick_horiz;
 
     DecodedPadSnapshot {
         confirm: (w_buttons & XINPUT_A) != 0,
@@ -155,10 +159,10 @@ pub(crate) fn decode_xinput_buttons_and_axes(
         rt: b_right_trigger >= TRIGGER_THRESHOLD,
         menu: (w_buttons & XINPUT_START) != 0,
         view: (w_buttons & XINPUT_BACK) != 0,
-        up: (w_buttons & XINPUT_DPAD_UP) != 0 || ly > LEFT_STICK_THRESHOLD,
-        down: (w_buttons & XINPUT_DPAD_DOWN) != 0 || ly < -LEFT_STICK_THRESHOLD,
-        left: (w_buttons & XINPUT_DPAD_LEFT) != 0 || lx < -LEFT_STICK_THRESHOLD,
-        right: (w_buttons & XINPUT_DPAD_RIGHT) != 0 || lx > LEFT_STICK_THRESHOLD,
+        up: (w_buttons & XINPUT_DPAD_UP) != 0 || (stick_vert && ly > LEFT_STICK_THRESHOLD),
+        down: (w_buttons & XINPUT_DPAD_DOWN) != 0 || (stick_vert && ly < -LEFT_STICK_THRESHOLD),
+        left: (w_buttons & XINPUT_DPAD_LEFT) != 0 || (stick_horiz && lx < -LEFT_STICK_THRESHOLD),
+        right: (w_buttons & XINPUT_DPAD_RIGHT) != 0 || (stick_horiz && lx > LEFT_STICK_THRESHOLD),
         scroll_up: ry > RIGHT_STICK_THRESHOLD,
         scroll_down: ry < -RIGHT_STICK_THRESHOLD,
     }
@@ -181,9 +185,11 @@ impl RepeatState {
     }
 
     pub(crate) fn step(&mut self, next: DecodedPadSnapshot, now_ms: u64) -> Vec<&'static str> {
-        const INITIAL_REPEAT_DELAY_MS: u64 = 360;
-        const REPEAT_INTERVAL_MS: u64 = 115;
-        const SCROLL_INTERVAL_MS: u64 = 55;
+        const INITIAL_REPEAT_DELAY_MS: u64 = 280;
+        const REPEAT_INTERVAL_MS: u64 = 95;
+        const FAST_REPEAT_AFTER_MS: u64 = 850;
+        const FAST_REPEAT_INTERVAL_MS: u64 = 70;
+        const SCROLL_INTERVAL_MS: u64 = 20;
 
         let mut actions = Vec::new();
 
@@ -238,8 +244,13 @@ impl RepeatState {
                         let elapsed_since_press = now_ms.saturating_sub(held_since);
                         let elapsed_since_repeat =
                             now_ms.saturating_sub(self.dir_last_repeat_ms[idx]);
+                        let interval = if elapsed_since_press >= FAST_REPEAT_AFTER_MS {
+                            FAST_REPEAT_INTERVAL_MS
+                        } else {
+                            REPEAT_INTERVAL_MS
+                        };
                         if elapsed_since_press >= INITIAL_REPEAT_DELAY_MS
-                            && elapsed_since_repeat >= REPEAT_INTERVAL_MS
+                            && elapsed_since_repeat >= interval
                         {
                             self.dir_last_repeat_ms[idx] = now_ms;
                             actions.push(name);
@@ -575,6 +586,15 @@ mod tests {
         assert!(dpad.search);
         assert!(dpad.view);
         assert!(dpad.rt);
+
+        // Diagonal Left Stick favors dominant axis cleanly so grid navigation doesn't double-fire.
+        let diag_down = decode_xinput_buttons_and_axes(0, 0, 0, 16_000, -24_000, 0);
+        assert!(diag_down.down);
+        assert!(!diag_down.right);
+
+        let diag_right = decode_xinput_buttons_and_axes(0, 0, 0, 24_000, -15_000, 0);
+        assert!(diag_right.right);
+        assert!(!diag_right.down);
     }
 
     #[test]
@@ -594,24 +614,27 @@ mod tests {
             repeat.step(held, 100),
             vec!["lt", "menu", "secondary", "confirm", "right"]
         );
-        // Before initial repeat delay (360ms): neither fires again.
+        // Before initial repeat delay (280ms): neither fires again.
         assert!(repeat.step(held, 250).is_empty());
-        // After 360ms hold: directional repeats, edge buttons stay edge-triggered.
-        assert_eq!(repeat.step(held, 460), vec!["right"]);
-        // Before 115ms repeat interval: nothing.
-        assert!(repeat.step(held, 520).is_empty());
-        // At 115ms later: directional repeats again.
-        assert_eq!(repeat.step(held, 575), vec!["right"]);
+        // After 280ms hold: directional repeats, edge buttons stay edge-triggered.
+        assert_eq!(repeat.step(held, 380), vec!["right"]);
+        // Before 95ms repeat interval: nothing.
+        assert!(repeat.step(held, 430).is_empty());
+        // At 95ms later: directional repeats again.
+        assert_eq!(repeat.step(held, 475), vec!["right"]);
+        // After 850ms hold: cadence accelerates to 70ms.
+        assert_eq!(repeat.step(held, 960), vec!["right"]);
+        assert_eq!(repeat.step(held, 1030), vec!["right"]);
 
         // Releasing and pressing confirm again fires confirm once.
-        assert!(repeat.step(DecodedPadSnapshot::default(), 600).is_empty());
+        assert!(repeat.step(DecodedPadSnapshot::default(), 1060).is_empty());
         assert_eq!(
             repeat.step(
                 DecodedPadSnapshot {
                     confirm: true,
                     ..Default::default()
                 },
-                620
+                1080
             ),
             vec!["confirm"]
         );
@@ -620,11 +643,11 @@ mod tests {
     #[test]
     fn clamps_rumble_params_safely() {
         let (w1, s1, d1) = clamp_rumble_params(f32::NAN, -0.5, 2);
-        assert_eq!((w1, s1, d1), (0, 0, 8));
+        assert_eq!((w1, s1, d1), (0, 0, 15));
 
         let (w2, s2, d2) = clamp_rumble_params(1.0, 1.0, 2000);
-        assert_eq!(d2, 350);
-        assert!(w2 <= (0.65_f32 * 65_535.0_f32).round() as u16 + 1);
-        assert!(s2 <= (0.55_f32 * 65_535.0_f32).round() as u16 + 1);
+        assert_eq!(d2, 450);
+        assert!(w2 <= (0.96_f32 * 65_535.0_f32).round() as u16 + 1);
+        assert!(s2 <= (0.92_f32 * 65_535.0_f32).round() as u16 + 1);
     }
 }
