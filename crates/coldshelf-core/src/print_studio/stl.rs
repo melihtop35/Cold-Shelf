@@ -484,7 +484,7 @@ pub(super) mod tests {
                     &holder_bytes[80..],
                     "{template:?} {holder:?}"
                 );
-                for x in [-2.7, 0.0, 2.7] {
+                for x in [-2.55, 0.0, 2.55] {
                     for y in [-7.5, 0.0, 7.5] {
                         assert!(!bottom_face_covers(&holder_bytes, x, y), "{template:?} {holder:?}: blocked channel at ({x}, {y})");
                     }
@@ -663,7 +663,7 @@ pub(super) mod tests {
                 assert!(result.min_z_mm.abs() < 0.001);
                 assert_binary_stl_valid_and_watertight(&path);
                 let bytes = fs::read(&path).unwrap();
-                for x in [-2.7, 0.0, 2.7] {
+                for x in [-2.55, 0.0, 2.55] {
                     for y in [-7.5, 0.0, 7.5] {
                         assert!(
                             !bottom_face_covers(&bytes, x, y),

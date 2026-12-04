@@ -285,19 +285,21 @@ fn dovetail_base() -> Manifold {
 
 fn cut_dovetail_channel(holder: Manifold) -> Manifold {
     // Female 45° dovetail channel open through -Y and closed by a solid rear stop wall at +Y = +8.3 mm.
-    // Strictly convex CCW profile crossing Z = 0.0 cleanly at X = ±2.85 (5.70 mm base, 0.35 mm side clearance),
-    // flaring at 45° to X = ±4.85 (9.70 mm width) across Z = 2.0..2.30 (0.30 mm ceiling clearance),
-    // leaving a 0.90 mm solid roof (Z = 2.30..3.20) and >= 2.35 mm thick side walls.
+    // Strictly convex CCW profile crossing Z = 0.0 cleanly at X = ±2.70 (5.40 mm base, 0.20 mm horizontal /
+    // 0.14 mm normal clearance), flaring at 45° to X = ±4.70 (9.40 mm width) across Z = 2.0..2.20 (0.20 mm
+    // ceiling clearance), leaving a 1.00 mm solid roof (Z = 2.20..3.20) and >= 2.50 mm thick side walls,
+    // with a 0.15 mm front-entry retention strip descending from the ceiling at Z = 2.05..2.21.
     let profile = [
-        [-2.35, -0.5],
-        [2.35, -0.5],
-        [4.85, 2.0],
-        [4.85, 2.3],
-        [-4.85, 2.3],
-        [-4.85, 2.0],
+        [-2.2, -0.5],
+        [2.2, -0.5],
+        [4.7, 2.0],
+        [4.7, 2.2],
+        [-4.7, 2.2],
+        [-4.7, 2.0],
     ];
     let cutter = extrude_xz_polygon_along_y(&profile, -40.0, 8.3);
-    holder.difference(&cutter)
+    let retention_strip = block(-3.0, -7.5, 2.05, 6.0, 1.0, 0.16);
+    Manifold::batch_union(&[holder.difference(&cutter), retention_strip])
 }
 
 fn optical_holder() -> Manifold {
@@ -527,21 +529,28 @@ mod tests {
     fn all_holders_clear_the_common_receiver_including_double_micro_sd() {
         let male_rail = local_male_dovetail_rail();
         let cutter_profile = [
-            [-2.35, -0.5],
-            [2.35, -0.5],
-            [4.85, 2.0],
-            [4.85, 2.3],
-            [-4.85, 2.3],
-            [-4.85, 2.0],
+            [-2.2, -0.5],
+            [2.2, -0.5],
+            [4.7, 2.0],
+            [4.7, 2.2],
+            [-4.7, 2.2],
+            [-4.7, 2.0],
         ];
-        let female_channel_cutter = extrude_xz_polygon_along_y(&cutter_profile, -40.0, 8.3);
-        let solid_roof = block(-7.2, -8.0, 2.3, 14.4, 20.0, 0.9);
-        let rear_stop = block(-4.85, 8.3, 0.0, 9.7, 3.7, 3.2);
+        let retention_strip = block(-3.0, -7.5, 2.05, 6.0, 1.0, 0.15);
+        let strip_gap = block(-3.0, -7.5, 2.0, 6.0, 1.0, 0.05);
+        let female_channel_clearance =
+            extrude_xz_polygon_along_y(&cutter_profile, -40.0, 8.3).difference(&retention_strip);
+        let solid_roof = block(-7.2, -8.0, 2.2, 14.4, 20.0, 1.0);
+        let rear_stop = block(-4.7, 8.3, 0.0, 9.4, 3.7, 3.2);
         let side_walls = [
-            block(-7.2, -12.0, 0.0, 2.35, 24.0, 2.5),
-            block(4.85, -12.0, 0.0, 2.35, 24.0, 2.5),
-            block(-7.2, -8.0, 0.0, 2.35, 20.0, 3.2),
-            block(4.85, -8.0, 0.0, 2.35, 20.0, 3.2),
+            block(-7.2, -12.0, 0.0, 2.5, 24.0, 2.5),
+            block(4.7, -12.0, 0.0, 2.5, 24.0, 2.5),
+            block(-7.2, -8.0, 0.0, 2.5, 20.0, 3.2),
+            block(4.7, -8.0, 0.0, 2.5, 20.0, 3.2),
+        ];
+        let tightened_base_walls = [
+            block(-2.85, -8.0, 0.0, 0.09, 16.0, 0.05),
+            block(2.76, -8.0, 0.0, 0.09, 16.0, 0.05),
         ];
 
         for kind in [
@@ -557,7 +566,7 @@ mod tests {
                 assert_eq!(holder.decompose().len(), 1, "{kind:?}, backup={backup}");
                 assert!(
                     solid_roof.difference(&holder).volume().abs() < 1e-5,
-                    "{kind:?}, backup={backup}: missing 0.90 mm dovetail roof"
+                    "{kind:?}, backup={backup}: missing 1.00 mm dovetail roof"
                 );
                 assert!(
                     rear_stop.difference(&holder).volume().abs() < 1e-5,
@@ -566,15 +575,29 @@ mod tests {
                 for wall in &side_walls {
                     assert!(
                         wall.difference(&holder).volume().abs() < 1e-5,
-                        "{kind:?}, backup={backup}: missing >= 2.35 mm dovetail side wall"
+                        "{kind:?}, backup={backup}: missing >= 2.50 mm dovetail side wall"
                     );
                 }
+                for wall in &tightened_base_walls {
+                    assert!(
+                        wall.difference(&holder).volume().abs() < 1e-5,
+                        "{kind:?}, backup={backup}: missing tightened 5.40 mm dovetail base flank"
+                    );
+                }
+                assert!(
+                    retention_strip.difference(&holder).volume().abs() < 1e-5,
+                    "{kind:?}, backup={backup}: missing 0.15 mm front retention strip"
+                );
+                assert!(
+                    holder.intersection(&strip_gap).volume().abs() < 1e-5,
+                    "{kind:?}, backup={backup}: obstructed 0.05 mm gap below front retention strip"
+                );
                 assert!(
                     holder.intersection(&male_rail).volume().abs() < 1e-5,
                     "{kind:?}, backup={backup}: collision with male 45-degree dovetail rail"
                 );
                 assert!(
-                    holder.intersection(&female_channel_cutter).volume().abs() < 1e-5,
+                    holder.intersection(&female_channel_clearance).volume().abs() < 1e-5,
                     "{kind:?}, backup={backup}: obstructed female dovetail clearance"
                 );
             }
@@ -1324,6 +1347,11 @@ mod tests {
             assert!(
                 past_stop.intersection(&male_rail).volume() > 5.0,
                 "{kind:?}, backup={backup}: failed to hit +Y rear stop wall at Y=-2.0"
+            );
+            let pressed_rail = male_rail.translate(0.0, 0.0, 0.10);
+            assert!(
+                (holder.intersection(&pressed_rail).volume() - 0.30).abs() < 1e-4,
+                "{kind:?}, backup={backup}: front retention strip did not engage +Z=0.10 lift"
             );
             let lifted_half = holder.translate(0.0, 0.0, 0.5);
             assert!(
