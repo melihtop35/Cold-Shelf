@@ -1,7 +1,8 @@
 import { AlertTriangle, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArchiveWizard } from "./components/archive-wizard";
+import { ArchiveWizard, isPackResult } from "./components/archive-wizard";
+import { BackgroundJobsDock } from "./components/BackgroundJobsDock";
 import { ConsoleHudFooter } from "./components/ConsoleHudFooter";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { LibraryView } from "./components/LibraryView";
@@ -19,6 +20,7 @@ import { useInputMode } from "./hooks/useInputMode";
 import { useScrollLock } from "./hooks/useScrollLock";
 import {
   cancelActiveJobsAndQuit,
+  cancelJob,
   clearMetadataCache,
   DEFAULT_STORE_PRIORITY_ORDER,
   fetchGameArtwork,
@@ -45,13 +47,26 @@ import {
   type GameEntry,
   type GameRichMetadata,
   type GroupedGameEntry,
+  type JobErrorPayload,
+  type JobFinishedPayload,
+  type JobProgressEvent,
   type MediaRemovedPayload,
   type MetadataUpdatedPayload,
+  type PackResult,
   type ReconcileShelfResult,
+  type RestoreResult,
   type StorageDeviceDto,
   type StoreKind,
   type UnifiedGameEntry,
+  type VaultPackResult,
+  type VolumeSwapEvent,
 } from "./types/ipc";
+import type {
+  ArchiveJobController,
+  BackgroundArchiveJob,
+  BackgroundRestoreJob,
+  RestoreJobController,
+} from "./types/backgroundJobs";
 import {
   applyAmbientPalette,
   clearAmbientPaletteCache,
@@ -65,6 +80,9 @@ import {
   invalidateArtworkPaths,
   resolveCachedImageDataUrl,
 } from "./utils/artworkCache";
+import {
+  createArchivePlannerCache,
+} from "./utils/archivePlannerCache";
 import {
   mergeGroupedLibraryDiff,
   patchGroupedMetadataDiff,
@@ -140,7 +158,21 @@ export function App() {
   const [ritualDevice, setRitualDevice] = useState<StorageDeviceDto | null>(null);
   const [quitConfirmJobs, setQuitConfirmJobs] = useState<number | null>(null);
   const [cancellingForQuit, setCancellingForQuit] = useState(false);
+  const [archiveJob, setArchiveJob] = useState<BackgroundArchiveJob | null>(null);
+  const [restoreJob, setRestoreJob] = useState<BackgroundRestoreJob | null>(null);
+  const [plannerCache] = useState(() => createArchivePlannerCache());
+  const [plannerCacheVersion, setPlannerCacheVersion] = useState(0);
   const [ipcError, setIpcError] = useState<string | null>(null);
+
+  const invalidatePlannerCache = useCallback(() => {
+    plannerCache.invalidateAll();
+    setPlannerCacheVersion((v) => v + 1);
+  }, [plannerCache]);
+
+  const archiveJobRef = useRef<BackgroundArchiveJob | null>(null);
+  archiveJobRef.current = archiveJob;
+  const restoreJobRef = useRef<BackgroundRestoreJob | null>(null);
+  restoreJobRef.current = restoreJob;
 
   const libraryRefreshInFlightRef = useRef(false);
   const cachedPrefetchStartedRef = useRef(false);
@@ -504,6 +536,9 @@ export function App() {
         invalidateArtworkPaths(invalidatedPaths);
         invalidateAmbientPalettePaths(invalidatedPaths);
         setGroupedGames((prev) => patchGroupedMetadataDiff(prev, batch));
+        if (!syncState || !syncState.syncing) {
+          invalidatePlannerCache();
+        }
       }
     };
 
@@ -519,17 +554,25 @@ export function App() {
     };
 
     void register<StorageDeviceDto>(IPC_EVENTS.MEDIA_MOUNTED, (dev) => {
-      void refreshDevices();
+      plannerCache.invalidateAll();
+      void refreshDevices().then(() => {
+        setPlannerCacheVersion((v) => v + 1);
+      });
       if (dev && (dev.manifest || (dev.vault && dev.vault.games.length > 0))) {
         setRitualDevice(dev);
       }
     });
     void register<MediaRemovedPayload>(IPC_EVENTS.MEDIA_REMOVED, () => {
-      void refreshDevices();
+      plannerCache.invalidateAll();
+      void refreshDevices().then(() => {
+        setPlannerCacheVersion((v) => v + 1);
+      });
     });
     void register<ReconcileShelfResult>(IPC_EVENTS.SHELF_RECONCILED, () => {
-      void refreshLibrary();
-      void refreshDevices();
+      plannerCache.invalidateAll();
+      void Promise.all([refreshLibrary(), refreshDevices()]).then(() => {
+        setPlannerCacheVersion((v) => v + 1);
+      });
     });
     void register<ConfirmQuitActiveJobPayload>(
       IPC_EVENTS.CONFIRM_QUIT_ACTIVE_JOB,
@@ -538,6 +581,90 @@ export function App() {
         setQuitConfirmJobs(Math.max(1, payload?.activeJobCount ?? 1));
       },
     );
+    void register<JobProgressEvent>(IPC_EVENTS.ARCHIVE_PROGRESS, (ev) => {
+      setArchiveJob((prev) =>
+        prev && prev.jobId === ev.jobId ? { ...prev, progress: ev } : prev,
+      );
+    });
+    void register<JobProgressEvent>(IPC_EVENTS.RESTORE_PROGRESS, (ev) => {
+      setRestoreJob((prev) =>
+        prev && prev.jobId === ev.jobId ? { ...prev, progress: ev } : prev,
+      );
+    });
+    void register<VolumeSwapEvent>(IPC_EVENTS.VOLUME_SWAP_REQUIRED, (ev) => {
+      setRestoreJob((prev) =>
+        prev && prev.jobId === ev.jobId ? { ...prev, swapPrompt: ev } : prev,
+      );
+    });
+    void register<JobFinishedPayload<PackResult | VaultPackResult | RestoreResult>>(
+      IPC_EVENTS.JOB_FINISHED,
+      (ev) => {
+        if (archiveJobRef.current?.jobId === ev.jobId) {
+          const payload = ev.result as PackResult | VaultPackResult;
+          const isSingle = isPackResult(payload);
+          setArchiveJob((prev) =>
+            prev && prev.jobId === ev.jobId
+              ? {
+                  ...prev,
+                  status: "completed",
+                  cancelling: false,
+                  singleResult: isSingle ? payload : null,
+                  vaultResult: isSingle ? null : payload,
+                }
+              : prev,
+          );
+          plannerCache.invalidateAll();
+          void Promise.all([refreshLibrary(), refreshDevices()]).then(() => {
+            setPlannerCacheVersion((v) => v + 1);
+          });
+          return;
+        }
+        if (restoreJobRef.current?.jobId === ev.jobId) {
+          const res = ev.result as RestoreResult;
+          setRestoreJob((prev) =>
+            prev && prev.jobId === ev.jobId
+              ? {
+                  ...prev,
+                  status: "completed",
+                  cancelling: false,
+                  swapPrompt: null,
+                  result: res,
+                }
+              : prev,
+          );
+          plannerCache.invalidateAll();
+          void Promise.all([
+            getSettings().then(setSettings).catch(() => {}),
+            refreshLibrary(true),
+          ]).then(() => {
+            setPlannerCacheVersion((v) => v + 1);
+          });
+        }
+      },
+    );
+    void register<JobErrorPayload>(IPC_EVENTS.JOB_ERROR, (ev) => {
+      if (archiveJobRef.current?.jobId === ev.jobId) {
+        setArchiveJob((prev) =>
+          prev && prev.jobId === ev.jobId
+            ? { ...prev, status: "error", cancelling: false, error: ev.error }
+            : prev,
+        );
+        return;
+      }
+      if (restoreJobRef.current?.jobId === ev.jobId) {
+        setRestoreJob((prev) =>
+          prev && prev.jobId === ev.jobId
+            ? {
+                ...prev,
+                status: "error",
+                cancelling: false,
+                swapPrompt: null,
+                error: ev.error,
+              }
+            : prev,
+        );
+      }
+    });
     void register<AccountSyncProgress>(IPC_EVENTS.ACCOUNT_SYNC_PROGRESS, (ev) => {
       setAccountSyncProgress((prev) => {
         if (ev.stage === "done" || ev.stage === "error") {
@@ -581,7 +708,7 @@ export function App() {
           un();
         }
       };
-    }, [bootstrapApp, refreshDevices, refreshLibrary]);
+    }, [bootstrapApp, invalidatePlannerCache, plannerCache, refreshDevices, refreshLibrary]);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -604,8 +731,9 @@ export function App() {
   }, [refreshDevices]);
 
   const handleRefreshLibrary = useCallback(() => {
+    invalidatePlannerCache();
     void refreshLibrary(true);
-  }, [refreshLibrary]);
+  }, [invalidatePlannerCache, refreshLibrary]);
 
   const handleSyncMetadata = useCallback(() => {
     void triggerMetadataSync(true);
@@ -617,16 +745,20 @@ export function App() {
       clearArtworkCache();
       clearAmbientPaletteCache();
       artworkLookupCacheRef.current.clear();
+      invalidatePlannerCache();
       await refreshLibrary();
       void triggerMetadataSync(true);
       return res;
     },
-    [refreshLibrary, triggerMetadataSync],
+    [invalidatePlannerCache, refreshLibrary, triggerMetadataSync],
   );
 
   const handleArchiveGame = useCallback(
     (game: GameEntry) => {
       if (!isStoreArchivable(game.store)) return;
+      if (archiveJobRef.current && archiveJobRef.current.status !== "running") {
+        setArchiveJob(null);
+      }
       setSelectedGameForArchive(game);
       handleFocusGame(game.title, game.store, game.storeAppId);
       setDrawerMode("archive");
@@ -635,13 +767,97 @@ export function App() {
   );
 
   const handleOpenArchiveDrawer = useCallback(() => {
+    if (archiveJobRef.current && archiveJobRef.current.status !== "running") {
+      setArchiveJob(null);
+    }
     setDrawerMode("archive");
   }, []);
 
   const handleRestoreArchivePath = useCallback((path: string) => {
+    if (restoreJobRef.current && restoreJobRef.current.status !== "running") {
+      setRestoreJob(null);
+    }
     setSelectedSourceForRestore(path);
     setDrawerMode("restore");
   }, []);
+
+  const handleOpenBackgroundArchive = useCallback(() => {
+    const cur = archiveJobRef.current;
+    if (cur?.kind === "single" && cur.game) {
+      setSelectedGameForArchive(cur.game);
+    }
+    setDrawerMode("archive");
+  }, []);
+
+  const handleOpenBackgroundRestore = useCallback(() => {
+    const cur = restoreJobRef.current;
+    if (cur?.sourcePath) {
+      setSelectedSourceForRestore(cur.sourcePath);
+    }
+    setDrawerMode("restore");
+  }, []);
+
+  const archiveJobController = useMemo<ArchiveJobController>(
+    () => ({
+      job: archiveJob,
+      onJobStarted: ({ jobId, kind, label, game }) => {
+        setArchiveJob({
+          jobId,
+          kind,
+          label,
+          game,
+          status: "running",
+          cancelling: false,
+          progress: null,
+          singleResult: null,
+          vaultResult: null,
+          error: null,
+        });
+      },
+      onCancelJob: (jobId) => {
+        setArchiveJob((prev) =>
+          prev && prev.jobId === jobId ? { ...prev, cancelling: true } : prev,
+        );
+        void cancelJob(jobId);
+      },
+      onClearFinished: () => {
+        setArchiveJob((prev) => (prev?.status === "running" ? prev : null));
+      },
+    }),
+    [archiveJob],
+  );
+
+  const restoreJobController = useMemo<RestoreJobController>(
+    () => ({
+      job: restoreJob,
+      onJobStarted: ({ jobId, label, sourcePath }) => {
+        setRestoreJob({
+          jobId,
+          label,
+          sourcePath,
+          status: "running",
+          cancelling: false,
+          progress: null,
+          swapPrompt: null,
+          result: null,
+          error: null,
+        });
+      },
+      onCancelJob: (jobId) => {
+        setRestoreJob((prev) =>
+          prev && prev.jobId === jobId ? { ...prev, cancelling: true } : prev,
+        );
+        void cancelJob(jobId);
+      },
+      onSwapConfirmed: () => {
+        setRestoreJob((prev) => (prev ? { ...prev, swapPrompt: null } : prev));
+      },
+      onClearFinished: () => {
+        setRestoreJob((prev) => (prev?.status === "running" ? prev : null));
+      },
+    }),
+    [restoreJob],
+  );
 
   const handleMetadataUpdated = useCallback((meta: GameRichMetadata) => {
     artworkLookupCacheRef.current.delete(meta.gameKey);
@@ -650,7 +866,8 @@ export function App() {
     invalidateAmbientPalettePaths(paths);
     const batch = new Map([[meta.gameKey, meta]]);
     setGroupedGames((prev) => patchGroupedMetadataDiff(prev, batch));
-  }, []);
+    invalidatePlannerCache();
+  }, [invalidatePlannerCache]);
 
   const handleSplitDuplicateCopy = useCallback(
     async (gameKey: string) => {
@@ -690,6 +907,10 @@ export function App() {
         eligibleDriveCount={eligibleDriveCount}
         metadataSync={metadataSync}
         accountSync={activeAccountSync}
+        archiveJob={archiveJob}
+        restoreJob={restoreJob}
+        onOpenArchiveJob={handleOpenBackgroundArchive}
+        onOpenRestoreJob={handleOpenBackgroundRestore}
         appInfo={appInfo}
       />
 
@@ -768,6 +989,7 @@ export function App() {
                 navigateToSection("media");
               }}
               onShelfChanged={() => {
+                invalidatePlannerCache();
                 void refreshLibrary();
                 void refreshDevices();
               }}
@@ -786,6 +1008,7 @@ export function App() {
               onRestorePath={handleRestoreArchivePath}
               onPreviewRitual={(dev) => setRitualDevice(dev)}
               onArchiveDeleted={() => {
+                invalidatePlannerCache();
                 void refreshDevices();
                 void refreshLibrary();
               }}
@@ -823,9 +1046,13 @@ export function App() {
               accountSyncProgress={accountSyncProgress}
               onSettingsSaved={(updated) => {
                 setSettings(updated);
+                invalidatePlannerCache();
                 void refreshLibrary();
               }}
-              onLibraryChanged={() => void refreshLibrary()}
+              onLibraryChanged={() => {
+                invalidatePlannerCache();
+                void refreshLibrary();
+              }}
               onRefreshMetadata={() => void triggerMetadataSync(true)}
               onClearMetadataCache={handleClearMetadataCache}
             />
@@ -863,7 +1090,10 @@ export function App() {
                 className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3 py-1.5 font-mono text-xs font-semibold text-zinc-200 hover:border-amber-400 hover:text-white"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
-                {t("drawer.close")}
+                {(drawerMode === "archive" && archiveJob?.status === "running") ||
+                (drawerMode === "restore" && restoreJob?.status === "running")
+                  ? t("drawer.minimizeToBackground")
+                  : t("drawer.close")}
               </button>
             </div>
 
@@ -887,7 +1117,13 @@ export function App() {
                       setDrawerMode(null);
                       navigateToSection("library");
                     }}
-                    onArchivedSuccess={() => void refreshLibrary()}
+                    onArchivedSuccess={() => {
+                      invalidatePlannerCache();
+                      void refreshLibrary();
+                    }}
+                    jobController={archiveJobController}
+                    plannerCache={plannerCache}
+                    plannerCacheVersion={plannerCacheVersion}
                   />
                 ) : (
                   <RestoreWizard
@@ -896,6 +1132,7 @@ export function App() {
                       void getSettings().then(setSettings).catch(() => {});
                       void refreshLibrary(true);
                     }}
+                    jobController={restoreJobController}
                   />
                 )}
               </ErrorBoundary>
@@ -974,6 +1211,16 @@ export function App() {
           </div>
         </div>
       )}
+
+      <BackgroundJobsDock
+        archiveJob={archiveJob}
+        restoreJob={restoreJob}
+        drawerMode={drawerMode}
+        onOpenArchive={handleOpenBackgroundArchive}
+        onOpenRestore={handleOpenBackgroundRestore}
+        onDismissArchive={() => setArchiveJob(null)}
+        onDismissRestore={() => setRestoreJob(null)}
+      />
 
       <ConsoleHudFooter
         inputMode={inputMode}

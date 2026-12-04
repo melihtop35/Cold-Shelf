@@ -1,3 +1,5 @@
+import type { ArchiveJobController } from "../../types/backgroundJobs";
+import type { ArchivePlannerCache } from "../../utils/archivePlannerCache";
 import {
   type GameEntry,
   type MediaPreset,
@@ -15,6 +17,9 @@ export interface ArchiveWizardProps {
   onSelectGame: (game: GameEntry | null) => void;
   onBackToLibrary: () => void;
   onArchivedSuccess: () => void;
+  jobController?: ArchiveJobController;
+  plannerCache?: ArchivePlannerCache;
+  plannerCacheVersion?: number;
 }
 
 export const PRESET_ORDER: MediaPreset[] = [

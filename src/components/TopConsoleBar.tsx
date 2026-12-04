@@ -1,6 +1,20 @@
-import { Disc3, HardDrive, Layers, Library, Printer, RefreshCw, Settings } from "lucide-react";
+import {
+  Archive,
+  Disc3,
+  HardDrive,
+  HardDriveDownload,
+  Layers,
+  Library,
+  Printer,
+  RefreshCw,
+  Settings,
+} from "lucide-react";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
+import type {
+  BackgroundArchiveJob,
+  BackgroundRestoreJob,
+} from "../types/backgroundJobs";
 import type { AccountSyncProgress, AppInfo } from "../types/ipc";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 
@@ -14,6 +28,10 @@ interface TopConsoleBarProps {
   eligibleDriveCount: number;
   metadataSync: { syncing: boolean; completed: number; total: number };
   accountSync?: AccountSyncProgress | null;
+  archiveJob?: BackgroundArchiveJob | null;
+  restoreJob?: BackgroundRestoreJob | null;
+  onOpenArchiveJob?: () => void;
+  onOpenRestoreJob?: () => void;
   appInfo?: AppInfo | null;
 }
 
@@ -31,11 +49,29 @@ export const TopConsoleBar = memo(function TopConsoleBar({
   eligibleDriveCount,
   metadataSync,
   accountSync,
+  archiveJob,
+  restoreJob,
+  onOpenArchiveJob,
+  onOpenRestoreJob,
   appInfo,
 }: TopConsoleBarProps) {
   const { t } = useTranslation();
   const versionText = appInfo?.version?.trim();
   const badgeText = versionText ? `v${versionText}` : t("app.studioSubtitle");
+  const archivePct =
+    archiveJob?.progress && archiveJob.progress.totalBytes > 0
+      ? Math.min(
+          100,
+          Math.round((archiveJob.progress.bytesProcessed / archiveJob.progress.totalBytes) * 100),
+        )
+      : null;
+  const restorePct =
+    restoreJob?.progress && restoreJob.progress.totalBytes > 0
+      ? Math.min(
+          100,
+          Math.round((restoreJob.progress.bytesProcessed / restoreJob.progress.totalBytes) * 100),
+        )
+      : null;
 
   function stepTab(delta: number) {
     const idx = NAV_ORDER.indexOf(activeSection);
@@ -113,6 +149,65 @@ export const TopConsoleBar = memo(function TopConsoleBar({
 
       {/* Right Status Cluster */}
       <div className="flex items-center gap-2.5">
+        {archiveJob?.status === "running" && (
+          <button
+            type="button"
+            onClick={onOpenArchiveJob}
+            title={archiveJob.label}
+            className="flex min-w-36 flex-col gap-1 rounded-sm border border-amber-500/45 bg-amber-500/15 px-2.5 py-1 text-left font-mono text-[11px] text-amber-200 transition-colors hover:border-amber-400 hover:bg-amber-500/25"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Archive className="h-3 w-3 shrink-0 animate-pulse text-amber-400" aria-hidden="true" />
+              <span className="truncate">
+                {archivePct !== null
+                  ? t("backgroundJobs.topBarArchiving", { pct: archivePct })
+                  : t("backgroundJobs.topBarArchivingActive")}
+              </span>
+            </span>
+            <div className="h-1 w-full overflow-hidden rounded-full bg-amber-950/60">
+              {archivePct !== null ? (
+                <div
+                  className="h-full rounded-full bg-amber-400 transition-[width] duration-200 cold-progress-shimmer"
+                  style={{ width: `${archivePct}%` }}
+                />
+              ) : (
+                <div className="h-full rounded-full bg-amber-400 cold-progress-indeterminate" />
+              )}
+            </div>
+          </button>
+        )}
+
+        {restoreJob?.status === "running" && (
+          <button
+            type="button"
+            onClick={onOpenRestoreJob}
+            title={restoreJob.label}
+            className="flex min-w-36 flex-col gap-1 rounded-sm border border-emerald-500/45 bg-emerald-500/15 px-2.5 py-1 text-left font-mono text-[11px] text-emerald-200 transition-colors hover:border-emerald-400 hover:bg-emerald-500/25"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <HardDriveDownload
+                className="h-3 w-3 shrink-0 animate-pulse text-emerald-400"
+                aria-hidden="true"
+              />
+              <span className="truncate">
+                {restorePct !== null
+                  ? t("backgroundJobs.topBarRestoring", { pct: restorePct })
+                  : t("backgroundJobs.topBarRestoringActive")}
+              </span>
+            </span>
+            <div className="h-1 w-full overflow-hidden rounded-full bg-emerald-950/60">
+              {restorePct !== null ? (
+                <div
+                  className="h-full rounded-full bg-emerald-400 transition-[width] duration-200 cold-progress-shimmer"
+                  style={{ width: `${restorePct}%` }}
+                />
+              ) : (
+                <div className="h-full rounded-full bg-emerald-400 cold-progress-indeterminate" />
+              )}
+            </div>
+          </button>
+        )}
+
         {accountSync && (
           <div
             role="status"

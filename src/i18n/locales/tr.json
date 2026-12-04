@@ -44,7 +44,8 @@
   "drawer": {
     "archiveTitle": "Arşivleme Sihirbazı — Donanım Kasası",
     "restoreTitle": "Geri Yükleme Sihirbazı — Doğrula ve Çıkar",
-    "close": "Kapat [Esc]"
+    "close": "Kapat [Esc]",
+    "minimizeToBackground": "Arka Plana Al [Esc]"
   },
   "hud": {
     "modeDesktop": "Klavye + Fare",
@@ -1200,5 +1201,24 @@
     "keepRunning": "Devam Et (Kapatma)",
     "cancelAndQuit": "İşi İptal Et ve Çık",
     "cancelling": "İptal Ediliyor ve Çıkılıyor..."
+  },
+  "backgroundJobs": {
+    "dockAriaLabel": "Arka plan işlemleri",
+    "archiving": "Arşivleniyor",
+    "vaultArchiving": "Kasa Arşivleniyor",
+    "restoring": "Geri Yükleniyor",
+    "cancelling": "İptal ediliyor...",
+    "swapRequired": "Disk Değişimi Gerekli",
+    "archiveCompleted": "Arşivleme Tamamlandı",
+    "restoreCompleted": "Geri Yükleme Tamamlandı",
+    "archiveFailed": "Arşivleme Başarısız",
+    "restoreFailed": "Geri Yükleme Başarısız",
+    "clickToOpen": "Canlı durumu açmak için tıkla",
+    "clickToViewDetails": "Detayları görmek için tıkla",
+    "topBarArchiving": "Arşivleniyor %{{pct}}",
+    "topBarArchivingActive": "Arşivleniyor...",
+    "topBarRestoring": "Geri Yükleniyor %{{pct}}",
+    "topBarRestoringActive": "Geri Yükleniyor...",
+    "dismiss": "Bildirimi kapat"
   }
 }

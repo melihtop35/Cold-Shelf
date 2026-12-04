@@ -44,7 +44,8 @@
   "drawer": {
     "archiveTitle": "Archive Wizard — Hardware Vault",
     "restoreTitle": "Restore Wizard — Verify & Extract",
-    "close": "Close [Esc]"
+    "close": "Close [Esc]",
+    "minimizeToBackground": "Hide to Background [Esc]"
   },
   "hud": {
     "modeDesktop": "KB + Mouse",
@@ -1200,5 +1201,24 @@
     "keepRunning": "Keep Running (Don't Quit)",
     "cancelAndQuit": "Cancel Job & Quit",
     "cancelling": "Cancelling & Quitting..."
+  },
+  "backgroundJobs": {
+    "dockAriaLabel": "Background operations",
+    "archiving": "Archiving",
+    "vaultArchiving": "Vault Archiving",
+    "restoring": "Restoring",
+    "cancelling": "Cancelling...",
+    "swapRequired": "Disc Swap Required",
+    "archiveCompleted": "Archive Completed",
+    "restoreCompleted": "Restore Completed",
+    "archiveFailed": "Archive Failed",
+    "restoreFailed": "Restore Failed",
+    "clickToOpen": "Click to view live status",
+    "clickToViewDetails": "Click to view details",
+    "topBarArchiving": "Archiving {{pct}}%",
+    "topBarArchivingActive": "Archiving...",
+    "topBarRestoring": "Restoring {{pct}}%",
+    "topBarRestoringActive": "Restoring...",
+    "dismiss": "Dismiss notification"
   }
 }

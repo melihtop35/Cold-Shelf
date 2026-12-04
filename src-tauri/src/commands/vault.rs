@@ -14,7 +14,8 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::thread;
-use tauri::{AppHandle, Emitter, State};
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager, State};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -46,11 +47,18 @@ pub async fn plan_vault_bundles_cmd(
         .map_err(|e| e.to_string())?;
     let cfg = scan_config_from_settings(&settings);
     let catalog_path = state.catalog_path.clone();
+    let cached_installed = state.cached_installed_games(Duration::from_secs(60));
 
     tauri::async_runtime::spawn_blocking(move || {
-        let reporter = TauriTaskProgressReporter::new(app, "plan_vault");
-        reporter.emit_stage("scanning_library", 0, 0, "");
-        let installed = scan_all_games(&cfg);
+        let reporter = TauriTaskProgressReporter::new(app.clone(), "plan_vault");
+        let installed = if let Some(entries) = cached_installed {
+            entries
+        } else {
+            reporter.emit_stage("scanning_library", 0, 0, "");
+            let entries = scan_all_games(&cfg);
+            app.state::<AppState>().store_installed_games(entries.clone());
+            entries
+        };
         let metadata_map = ColdShelfCatalog::open(&catalog_path)
             .and_then(|c| c.list_all_game_metadata())
             .unwrap_or_default();

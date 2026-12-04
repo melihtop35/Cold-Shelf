@@ -25,6 +25,14 @@ import {
   type VaultBundlePlan,
   type VaultPackResult,
 } from "../../types/ipc";
+import {
+  buildBestFitCacheKey,
+  buildGamesSignature,
+  buildStorageSignature,
+  buildVaultPlanCacheKey,
+  createArchivePlannerCache,
+  type ArchivePlannerCache,
+} from "../../utils/archivePlannerCache";
 import { localizeBundleScenario } from "../../utils/i18nFormat";
 import { ArchiveProgressPanel } from "./ArchiveProgressPanel";
 import {
@@ -52,9 +60,22 @@ export function ArchiveWizard({
   onSelectGame,
   onBackToLibrary,
   onArchivedSuccess,
+  jobController,
+  plannerCache,
+  plannerCacheVersion = 0,
 }: ArchiveWizardProps) {
   const { t } = useTranslation();
-  const [wizardMode, setWizardMode] = useState<"single" | "vault">("single");
+  const tRef = useRef(t);
+  tRef.current = t;
+  const localPlannerCacheRef = useRef<ArchivePlannerCache | null>(null);
+  if (!plannerCache && !localPlannerCacheRef.current) {
+    localPlannerCacheRef.current = createArchivePlannerCache();
+  }
+  const activePlannerCache = plannerCache ?? localPlannerCacheRef.current!;
+
+  const [wizardMode, setWizardMode] = useState<"single" | "vault">(
+    () => jobController?.job?.kind ?? "single",
+  );
 
   const [outputDir, setOutputDir] = useState("");
   const [emitIso, setEmitIso] = useState(false);
@@ -89,6 +110,14 @@ export function ArchiveWizard({
     () => effectiveDevices.filter((d) => d.eligibility === "eligible_removable"),
     [effectiveDevices],
   );
+  const storageSignature = useMemo(
+    () => buildStorageSignature(effectiveDevices),
+    [effectiveDevices],
+  );
+  const gamesSignature = useMemo(
+    () => buildGamesSignature(archivableGames),
+    [archivableGames],
+  );
   const [vaultDriveMount, setVaultDriveMount] = useState("");
   const [vaultLabel, setVaultLabel] = useState(() => t("views.archive.vaultNamePlaceholder"));
   const [companionPlan, setCompanionPlan] = useState<VaultBundlePlan | null>(null);
@@ -101,12 +130,30 @@ export function ArchiveWizard({
   const advisingProgress = useTaskProgress("advise_media", advising);
   const vaultProgress = useTaskProgress("plan_vault", planningBundles || planningCompanion);
 
-  const [activeJobId, setActiveJobId] = useState<string | null>(null);
-  const [cancelling, setCancelling] = useState(false);
-  const [progress, setProgress] = useState<JobProgressEvent | null>(null);
-  const [singleResult, setSingleResult] = useState<PackResult | null>(null);
-  const [vaultResult, setVaultResult] = useState<VaultPackResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [localActiveJobId, setLocalActiveJobId] = useState<string | null>(null);
+  const [localCancelling, setLocalCancelling] = useState(false);
+  const [localProgress, setLocalProgress] = useState<JobProgressEvent | null>(null);
+  const [localSingleResult, setLocalSingleResult] = useState<PackResult | null>(null);
+  const [localVaultResult, setLocalVaultResult] = useState<VaultPackResult | null>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  const liftedJob = jobController?.job ?? null;
+  const activeJobId = jobController
+    ? liftedJob?.status === "running"
+      ? liftedJob.jobId
+      : null
+    : localActiveJobId;
+  const cancelling = jobController ? Boolean(liftedJob?.cancelling) : localCancelling;
+  const progress = jobController ? (liftedJob?.progress ?? null) : localProgress;
+  const singleResult = jobController ? (liftedJob?.singleResult ?? null) : localSingleResult;
+  const vaultResult = jobController ? (liftedJob?.vaultResult ?? null) : localVaultResult;
+  const error = jobController ? (localError ?? liftedJob?.error ?? null) : localError;
+
+  useEffect(() => {
+    if (liftedJob?.status === "running" && wizardMode !== liftedJob.kind) {
+      setWizardMode(liftedJob.kind);
+    }
+  }, [liftedJob?.status, liftedJob?.kind, wizardMode]);
 
   useEffect(() => {
     if (!vaultDriveMount && eligibleDevices.length > 0) {
@@ -125,10 +172,9 @@ export function ArchiveWizard({
   }, [bestFit, extrasTotalBytes, enableParity, parityPct]);
 
   useEffect(() => {
-    setBestFit(null);
     setCompanionPlan(null);
-    setSingleResult(null);
-    setError(null);
+    setLocalSingleResult(null);
+    setLocalError(null);
     setParityTouchedByUser(false);
     setParityAutoReason(null);
     setStagedExtras([]);
@@ -136,37 +182,62 @@ export function ArchiveWizard({
     setEmitIso(false);
     setPreset("single_drive");
     setShowAdvancedOptical(false);
-    if (!selectedGame) return;
+    if (!selectedGame) {
+      setBestFit(null);
+      setAdvising(false);
+      return;
+    }
     if (!selectedGame.installPath) {
-      setError(t("views.archive.missingInstallPathError"));
+      setBestFit(null);
+      setAdvising(false);
+      setLocalError(tRef.current("views.archive.missingInstallPathError"));
+      return;
+    }
+
+    const applyRecommendation = (rec: BestFitRecommendation) => {
+      setBestFit(rec);
+      const decision = evaluateSmartParityDefault(rec, 0, 10);
+      setEnableParity(decision.autoEnable);
+      setParityAutoReason(decision.reason);
+      const recMount = rec.recommendedMountPath;
+      if (recMount) {
+        setOutputDir(joinArchiveSubdir(recMount, selectedGame.title));
+        setVaultDriveMount(recMount);
+      } else {
+        const firstEligible = rec.candidates.find(
+          (c) => c.volume.eligibility === "eligible_removable",
+        );
+        if (firstEligible) {
+          setOutputDir(joinArchiveSubdir(firstEligible.volume.mountPath, selectedGame.title));
+        }
+      }
+    };
+
+    const bestFitKey = buildBestFitCacheKey({
+      game: selectedGame,
+      compressionLevel,
+      storageSignature,
+    });
+    const cached = activePlannerCache.getBestFit(bestFitKey);
+    if (cached) {
+      setAdvising(false);
+      applyRecommendation(cached);
       return;
     }
 
     let cancelled = false;
+    setBestFit(null);
     setAdvising(true);
-    void recommendBestFit(selectedGame.installPath, compressionLevel)
+    void activePlannerCache
+      .getOrFetchBestFit(bestFitKey, () =>
+        recommendBestFit(selectedGame.installPath, compressionLevel),
+      )
       .then((rec) => {
-        if (cancelled) return;
-        setBestFit(rec);
-        const decision = evaluateSmartParityDefault(rec, 0, 10);
-        setEnableParity(decision.autoEnable);
-        setParityAutoReason(decision.reason);
-        const recMount = rec.recommendedMountPath;
-        if (recMount) {
-          setOutputDir(joinArchiveSubdir(recMount, selectedGame.title));
-          setVaultDriveMount(recMount);
-        } else {
-          const firstEligible = rec.candidates.find(
-            (c) => c.volume.eligibility === "eligible_removable",
-          );
-          if (firstEligible) {
-            setOutputDir(joinArchiveSubdir(firstEligible.volume.mountPath, selectedGame.title));
-          }
-        }
+        if (!cancelled) applyRecommendation(rec);
       })
       .catch((err) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : String(err));
+          setLocalError(err instanceof Error ? err.message : String(err));
         }
       })
       .finally(() => {
@@ -176,7 +247,7 @@ export function ArchiveWizard({
     return () => {
       cancelled = true;
     };
-  }, [selectedGame, compressionLevel, t]);
+  }, [selectedGame, compressionLevel, storageSignature, activePlannerCache, plannerCacheVersion]);
 
   useEffect(() => {
     if (!bestFit || parityTouchedByUser) return;
@@ -192,14 +263,34 @@ export function ArchiveWizard({
       setPlanningCompanion(false);
       return;
     }
+
+    const parityParam = enableParity ? parityPct : null;
+    const companionKey = buildVaultPlanCacheKey({
+      targetMountPath: recMount,
+      anchorGameKey: gameKeyStr(selectedGame),
+      compressionLevel,
+      parityRedundancyPct: parityParam,
+      storageSignature,
+      gamesSignature,
+    });
+    const cached = activePlannerCache.getVaultPlan(companionKey);
+    if (cached) {
+      setCompanionPlan(cached);
+      setPlanningCompanion(false);
+      return;
+    }
+
     let cancelled = false;
     setPlanningCompanion(true);
-    void planVaultBundles(
-      recMount,
-      gameKeyStr(selectedGame),
-      compressionLevel,
-      enableParity ? parityPct : null,
-    )
+    void activePlannerCache
+      .getOrFetchVaultPlan(companionKey, () =>
+        planVaultBundles(
+          recMount,
+          gameKeyStr(selectedGame),
+          compressionLevel,
+          parityParam,
+        ),
+      )
       .then((bp) => {
         if (!cancelled) setCompanionPlan(bp);
       })
@@ -217,28 +308,50 @@ export function ArchiveWizard({
     enableParity,
     parityPct,
     driveRefreshTick,
+    storageSignature,
+    gamesSignature,
+    activePlannerCache,
+    plannerCacheVersion,
   ]);
 
   useEffect(() => {
     if (wizardMode !== "vault" || !vaultDriveMount) return;
+
+    const applyVaultPlan = (bp: VaultBundlePlan) => {
+      setVaultPlan(bp);
+      if (bp.scenarios.length > 0 && initializedVaultDriveRef.current !== vaultDriveMount) {
+        initializedVaultDriveRef.current = vaultDriveMount;
+        const top = bp.scenarios[0];
+        const localized = localizeBundleScenario(tRef.current, top, bp.targetLabel);
+        setSelectedVaultKeys(top.games.map((g) => gameKeyStr(g.game)));
+        setVaultLabel(localized.suggestedVaultLabel);
+      }
+    };
+
+    const parityParam = enableParity ? parityPct : null;
+    const vaultKey = buildVaultPlanCacheKey({
+      targetMountPath: vaultDriveMount,
+      anchorGameKey: null,
+      compressionLevel,
+      parityRedundancyPct: parityParam,
+      storageSignature,
+      gamesSignature,
+    });
+    const cached = activePlannerCache.getVaultPlan(vaultKey);
+    if (cached) {
+      applyVaultPlan(cached);
+      setPlanningBundles(false);
+      return;
+    }
+
     let cancelled = false;
     setPlanningBundles(true);
-    void planVaultBundles(
-      vaultDriveMount,
-      null,
-      compressionLevel,
-      enableParity ? parityPct : null,
-    )
+    void activePlannerCache
+      .getOrFetchVaultPlan(vaultKey, () =>
+        planVaultBundles(vaultDriveMount, null, compressionLevel, parityParam),
+      )
       .then((bp) => {
-        if (cancelled) return;
-        setVaultPlan(bp);
-        if (bp.scenarios.length > 0 && initializedVaultDriveRef.current !== vaultDriveMount) {
-          initializedVaultDriveRef.current = vaultDriveMount;
-          const top = bp.scenarios[0];
-          const localized = localizeBundleScenario(t, top, bp.targetLabel);
-          setSelectedVaultKeys(top.games.map((g) => gameKeyStr(g.game)));
-          setVaultLabel(localized.suggestedVaultLabel);
-        }
+        if (!cancelled) applyVaultPlan(bp);
       })
       .catch(() => {})
       .finally(() => {
@@ -248,10 +361,21 @@ export function ArchiveWizard({
     return () => {
       cancelled = true;
     };
-  }, [wizardMode, vaultDriveMount, compressionLevel, enableParity, parityPct, driveRefreshTick, t]);
+  }, [
+    wizardMode,
+    vaultDriveMount,
+    compressionLevel,
+    enableParity,
+    parityPct,
+    driveRefreshTick,
+    storageSignature,
+    gamesSignature,
+    activePlannerCache,
+    plannerCacheVersion,
+  ]);
 
   useEffect(() => {
-    if (!activeJobId) return;
+    if (jobController || !localActiveJobId) return;
     let disposed = false;
     const unlisteners: Array<() => void> = [];
 
@@ -267,28 +391,28 @@ export function ArchiveWizard({
     };
 
     void register<JobProgressEvent>(IPC_EVENTS.ARCHIVE_PROGRESS, (ev) => {
-      if (ev.jobId === activeJobId) setProgress(ev);
+      if (ev.jobId === localActiveJobId) setLocalProgress(ev);
     });
     void register<JobFinishedPayload<PackResult | VaultPackResult>>(
       IPC_EVENTS.JOB_FINISHED,
       (ev) => {
-        if (ev.jobId === activeJobId) {
+        if (ev.jobId === localActiveJobId) {
           if (isPackResult(ev.result)) {
-            setSingleResult(ev.result);
+            setLocalSingleResult(ev.result);
           } else {
-            setVaultResult(ev.result);
+            setLocalVaultResult(ev.result);
           }
-          setCancelling(false);
-          setActiveJobId(null);
+          setLocalCancelling(false);
+          setLocalActiveJobId(null);
           onArchivedSuccess();
         }
       },
     );
     void register<JobErrorPayload>(IPC_EVENTS.JOB_ERROR, (ev) => {
-      if (ev.jobId === activeJobId) {
-        setError(ev.error);
-        setCancelling(false);
-        setActiveJobId(null);
+      if (ev.jobId === localActiveJobId) {
+        setLocalError(ev.error);
+        setLocalCancelling(false);
+        setLocalActiveJobId(null);
       }
     });
 
@@ -298,12 +422,12 @@ export function ArchiveWizard({
         un();
       }
     };
-  }, [activeJobId, onArchivedSuccess]);
+  }, [jobController, localActiveJobId, onArchivedSuccess]);
 
   async function handleRefreshDrives() {
     if (refreshingDrives) return;
     setRefreshingDrives(true);
-    setError(null);
+    setLocalError(null);
     try {
       let freshDevices: StorageDeviceDto[] | null = null;
       if (onRefreshDevices) {
@@ -315,12 +439,21 @@ export function ArchiveWizard({
       if (!freshDevices) {
         freshDevices = await listStorageDevices();
       }
+      const nextStorageSig = buildStorageSignature(freshDevices);
       setLiveDevicesOverride(freshDevices);
       let nextRecMount: string | null = null;
       setBestFit((prev) => {
         if (!prev) return prev;
         const merged = mergeLiveDevicesIntoBestFit(prev, freshDevices);
         nextRecMount = merged.recommendedMountPath;
+        if (selectedGame) {
+          const nextKey = buildBestFitCacheKey({
+            game: selectedGame,
+            compressionLevel,
+            storageSignature: nextStorageSig,
+          });
+          activePlannerCache.setBestFit(nextKey, merged);
+        }
         return merged;
       });
       if (selectedGame && !emitIso && !outputDir.trim() && nextRecMount) {
@@ -332,9 +465,10 @@ export function ArchiveWizard({
           setVaultDriveMount(firstEligible.mountPath);
         }
       }
+      activePlannerCache.invalidateVaultPlans();
       setDriveRefreshTick((n) => n + 1);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setLocalError(err instanceof Error ? err.message : String(err));
     } finally {
       setRefreshingDrives(false);
     }
@@ -343,20 +477,31 @@ export function ArchiveWizard({
   async function handleRunAdvisor() {
     if (!selectedGame) return;
     if (!selectedGame.installPath) {
-      setError(t("views.archive.missingInstallPathError"));
+      setLocalError(t("views.archive.missingInstallPathError"));
       return;
     }
     setAdvising(true);
-    setError(null);
+    setLocalError(null);
     void onRefreshDevices?.();
     try {
-      const rec = await recommendBestFit(selectedGame.installPath, compressionLevel);
+      const bestFitKey = buildBestFitCacheKey({
+        game: selectedGame,
+        compressionLevel,
+        storageSignature,
+      });
+      const rec = await activePlannerCache.getOrFetchBestFit(
+        bestFitKey,
+        () => recommendBestFit(selectedGame.installPath, compressionLevel),
+        true,
+      );
       setBestFit(rec);
       if (rec.recommendedMountPath && !emitIso) {
         setOutputDir(joinArchiveSubdir(rec.recommendedMountPath, selectedGame.title));
       }
+      activePlannerCache.invalidateVaultPlans();
+      setDriveRefreshTick((n) => n + 1);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setLocalError(err instanceof Error ? err.message : String(err));
     } finally {
       setAdvising(false);
     }
@@ -370,7 +515,10 @@ export function ArchiveWizard({
     const localized = localizeBundleScenario(t, scenario, vaultPlan?.targetLabel);
     setVaultLabel(localized.suggestedVaultLabel);
     setSelectedVaultKeys(scenario.games.map((g) => gameKeyStr(g.game)));
-    setVaultResult(null);
+    setLocalVaultResult(null);
+    if (jobController && liftedJob?.status !== "running") {
+      jobController.onClearFinished();
+    }
   }
 
   function toggleVaultKey(key: string) {
@@ -451,11 +599,11 @@ export function ArchiveWizard({
     ) {
       return;
     }
-    setError(null);
-    setSingleResult(null);
-    setVaultResult(null);
-    setProgress(null);
-    setCancelling(false);
+    setLocalError(null);
+    setLocalSingleResult(null);
+    setLocalVaultResult(null);
+    setLocalProgress(null);
+    setLocalCancelling(false);
     const effectivePreset = emitIso ? (preset === "single_drive" ? "dvd5" : preset) : "single_drive";
     try {
       const started = await startArchiveJob({
@@ -473,9 +621,18 @@ export function ArchiveWizard({
           stagedExtras.filter((item) => extraNotes[item.path]?.trim()).map((item) => [item.path, extraNotes[item.path]]),
         ),
       });
-      setActiveJobId(started.jobId);
+      if (jobController) {
+        jobController.onJobStarted({
+          jobId: started.jobId,
+          kind: "single",
+          label: selectedGame.title,
+          game: selectedGame,
+        });
+      } else {
+        setLocalActiveJobId(started.jobId);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setLocalError(err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -486,28 +643,42 @@ export function ArchiveWizard({
       activeVaultDrive && selectedVaultEstBytes > activeVaultDrive.freeBytes,
     );
     if (chosenGames.length === 0 || !vaultDriveMount || isVaultOverflow) return;
-    setError(null);
-    setSingleResult(null);
-    setVaultResult(null);
-    setProgress(null);
-    setCancelling(false);
+    setLocalError(null);
+    setLocalSingleResult(null);
+    setLocalVaultResult(null);
+    setLocalProgress(null);
+    setLocalCancelling(false);
+    const resolvedVaultLabel = vaultLabel.trim() || t("views.archive.defaultVaultLabel");
     try {
       const started = await startVaultArchiveJob({
         vaultRoot: joinVaultRoot(vaultDriveMount, vaultLabel),
-        vaultLabel: vaultLabel.trim() || t("views.archive.defaultVaultLabel"),
+        vaultLabel: resolvedVaultLabel,
         games: chosenGames,
         compressionLevel,
         parityRedundancyPct: enableParity ? parityPct : undefined,
       });
-      setActiveJobId(started.jobId);
+      if (jobController) {
+        jobController.onJobStarted({
+          jobId: started.jobId,
+          kind: "vault",
+          label: resolvedVaultLabel,
+          game: null,
+        });
+      } else {
+        setLocalActiveJobId(started.jobId);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setLocalError(err instanceof Error ? err.message : String(err));
     }
   }
 
   function handleCancelJob(id: string) {
-    setCancelling(true);
-    void cancelJob(id);
+    if (jobController) {
+      jobController.onCancelJob(id);
+    } else {
+      setLocalCancelling(true);
+      void cancelJob(id);
+    }
   }
 
   const companionScenarios = useMemo(
@@ -594,6 +765,19 @@ export function ArchiveWizard({
         </button>
       </div>
 
+      {(activeJobId || singleResult || vaultResult || error) && (
+        <ArchiveProgressPanel
+          activeJobId={activeJobId}
+          jobLabel={liftedJob?.label ?? selectedGame?.title ?? null}
+          cancelling={cancelling}
+          onCancelJob={handleCancelJob}
+          progress={progress}
+          error={error}
+          singleResult={singleResult}
+          vaultResult={vaultResult}
+        />
+      )}
+
       {wizardMode === "vault" ? (
         <VaultPlannerPanel
           games={archivableGames}
@@ -677,13 +861,6 @@ export function ArchiveWizard({
       {wizardMode === "vault" && (
         <p className="text-xs text-zinc-300">{t("views.archive.automaticCompression")}</p>
       )}
-      <ArchiveProgressPanel
-        activeJobId={activeJobId}
-        progress={progress}
-        error={error}
-        singleResult={singleResult}
-        vaultResult={vaultResult}
-      />
     </div>
   );
 }
