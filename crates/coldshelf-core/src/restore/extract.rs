@@ -337,7 +337,17 @@ fn clear_readonly_if_needed(dest_root: &Path, relative: &Path) -> io::Result<()>
     let meta = fs::symlink_metadata(&target)?;
     let mut perms = meta.permissions();
     if perms.readonly() {
-        perms.set_readonly(false);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            perms.set_mode(perms.mode() | 0o200);
+        }
+        #[cfg(windows)]
+        {
+            // Windows uses a read-only attribute, not Unix permission bits.
+            #[allow(clippy::permissions_set_readonly_false)]
+            perms.set_readonly(false);
+        }
         fs::set_permissions(&target, perms)?;
     }
     Ok(())
@@ -443,11 +453,46 @@ fn install_staged_files(
     Ok(())
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
     use std::os::unix::fs::MetadataExt;
 
+    #[cfg(unix)]
+    #[test]
+    fn clearing_readonly_only_adds_owner_write_permission() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let destination = tempfile::tempdir().unwrap();
+        let target = destination.path().join("data");
+        fs::write(&target, b"old").unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o444)).unwrap();
+
+        clear_readonly_if_needed(destination.path(), Path::new("data")).unwrap();
+
+        assert_eq!(
+            fs::metadata(target).unwrap().permissions().mode() & 0o777,
+            0o644
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn clearing_readonly_removes_windows_attribute() {
+        let destination = tempfile::tempdir().unwrap();
+        let target = destination.path().join("data");
+        fs::write(&target, b"old").unwrap();
+        let mut permissions = fs::metadata(&target).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&target, permissions).unwrap();
+
+        clear_readonly_if_needed(destination.path(), Path::new("data")).unwrap();
+
+        assert!(!fs::metadata(target).unwrap().permissions().readonly());
+    }
+
+    #[cfg(target_os = "linux")]
     #[test]
     fn installs_across_filesystems_when_available() {
         let Ok(destination) = tempfile::tempdir_in("/dev/shm") else {

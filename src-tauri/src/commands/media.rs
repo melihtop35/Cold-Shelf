@@ -1097,8 +1097,8 @@ mod screenshot_index_tests {
             width: None,
             height: None,
         };
-        write_console_screenshot_index(&index, &[asset.clone()]).unwrap();
-        write_console_screenshot_index(&index, &[asset.clone()]).unwrap();
+        write_console_screenshot_index(&index, std::slice::from_ref(&asset)).unwrap();
+        write_console_screenshot_index(&index, std::slice::from_ref(&asset)).unwrap();
         let input = MetadataResolveInput {
             title: "Game".to_owned(),
             store: StoreKind::Steam,
