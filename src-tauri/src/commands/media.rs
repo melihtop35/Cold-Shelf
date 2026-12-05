@@ -464,6 +464,97 @@ pub async fn fetch_game_media_gallery_cmd(
 }
 
 #[tauri::command]
+pub async fn fetch_console_screenshots_cmd(
+    state: State<'_, AppState>,
+    title: String,
+    store: StoreKind,
+    store_app_id: String,
+    install_path: Option<PathBuf>,
+) -> Result<Vec<MediaAssetOption>, String> {
+    let catalog_path = state.catalog_path.clone();
+    let cache_dir = state.cache_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let key = metadata_game_key(store, &store_app_id);
+        let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        let existing = catalog.get_game_metadata(&key).map_err(|e| e.to_string())?;
+        let cached: Vec<_> = existing.as_ref().into_iter()
+            .flat_map(|meta| &meta.gallery_assets)
+            .filter(|asset| asset.kind == MediaAssetKind::Screenshot
+                && !asset.label.starts_with("Steam Trailer Still ")
+                && asset.local_path.as_ref().is_some_and(|path| path.is_file()))
+            .take(8).cloned().collect();
+        if !cached.is_empty() {
+            return Ok(cached);
+        }
+
+        let input = MetadataResolveInput { title: title.clone(), store, store_app_id, install_path };
+        let gallery = harvest_game_media_gallery_for_kind(
+            &input, &cache_dir, existing.as_ref(), Some(MediaAssetKind::Screenshot),
+        ).map_err(|e| e.to_string())?;
+        let mut screenshots = Vec::new();
+        let mut last_error = None;
+        for mut asset in gallery.into_iter().filter(|a|
+            a.kind == MediaAssetKind::Screenshot && !a.label.starts_with("Steam Trailer Still ")
+        ) {
+            if screenshots.len() >= 8 { break; }
+            if !asset.local_path.as_ref().is_some_and(|path| path.is_file()) {
+                let Some(url) = asset.url.as_deref() else { continue };
+                match cache_remote_media_asset(&key, url, "console_screenshot", &cache_dir) {
+                    Ok(path) => asset.local_path = Some(path),
+                    Err(err) => {
+                        eprintln!("Console screenshot download failed: {err}");
+                        last_error = Some(err.to_string());
+                        continue;
+                    }
+                }
+            }
+            screenshots.push(asset);
+        }
+        if screenshots.is_empty() {
+            if let Some(err) = last_error { return Err(err); }
+            return Ok(screenshots);
+        }
+        let mut updated = catalog.get_game_metadata(&key).map_err(|e| e.to_string())?
+            .unwrap_or_else(|| GameRichMetadata {
+                game_key: key,
+                title,
+                description: None,
+                developer: None,
+                publisher: None,
+                franchise: None,
+                canonical_id: None,
+                release_year: None,
+                genres: Vec::new(),
+                cover_path: None,
+                cover_aspect: None,
+                cover_width: None,
+                cover_height: None,
+                hero_path: None,
+                logo_path: None,
+                icon_path: None,
+                gallery_assets: Vec::new(),
+                source: "gallery_harvest".to_owned(),
+                match_confidence: None,
+                user_locked: false,
+                schema_version: coldshelf_core::CURRENT_METADATA_SCHEMA_VERSION,
+                updated_at: Utc::now(),
+            });
+        for screenshot in &screenshots {
+            if let Some(item) = updated.gallery_assets.iter_mut().find(|item|
+                item.id == screenshot.id && item.provider == screenshot.provider
+            ) {
+                *item = screenshot.clone();
+            } else {
+                updated.gallery_assets.push(screenshot.clone());
+            }
+        }
+        updated.updated_at = Utc::now();
+        catalog.upsert_game_metadata(&updated).map_err(|e| e.to_string())?;
+        Ok(screenshots)
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 pub async fn cache_remote_media_asset_cmd(
     state: State<'_, AppState>,
     game_key: String,

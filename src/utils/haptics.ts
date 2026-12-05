@@ -72,6 +72,7 @@ export function configureHaptics(next: Partial<HapticsConfig>): void {
     ...currentConfig,
     ...next,
   };
+  if (!currentConfig.hapticEnabled && typeof window !== "undefined") cancelPendingSteps();
 }
 
 export function getHapticsConfig(): HapticsConfig {
@@ -150,6 +151,13 @@ function dispatchProfileSteps(
   }
 }
 
+function cancelPendingSteps(): void {
+  for (const id of activeTimers) {
+    window.clearTimeout(id);
+  }
+  activeTimers.clear();
+}
+
 export interface TriggerFeedbackOptions {
   skipRumble?: boolean;
   skipSound?: boolean;
@@ -184,10 +192,8 @@ export function triggerFeedback(cue: HapticCue, options?: TriggerFeedbackOptions
     gamepadEngine.getState().connectedCount > 0
   ) {
     const tier = INTENSITY_SCALING[currentConfig.intensity] ?? INTENSITY_SCALING.balanced;
-    const magMult = tier.mag * (softened ? 0.68 : 1.0);
-    const durMult = tier.dur * (softened ? 0.85 : 1.0);
-    const floor = softened ? 0.2 : MIN_ACTIVE_MOTOR;
-    dispatchProfileSteps(HAPTIC_PROFILES[cue] ?? [], magMult, durMult, floor);
+    cancelPendingSteps();
+    dispatchProfileSteps(HAPTIC_PROFILES[cue], tier.mag, tier.dur, MIN_ACTIVE_MOTOR);
   }
 }
 
@@ -200,18 +206,14 @@ export function testHapticFeedback(): void {
   }
   if (currentConfig.hapticEnabled) {
     const tier = INTENSITY_SCALING[currentConfig.intensity] ?? INTENSITY_SCALING.balanced;
+    cancelPendingSteps();
     dispatchProfileSteps(HAPTIC_PROFILES.action_complete, tier.mag, tier.dur, MIN_ACTIVE_MOTOR);
   }
 }
 
 export function resetHapticsForTests(): void {
   lastFocusTickAt = -Infinity;
-  for (const id of activeTimers) {
-    if (typeof window !== "undefined") {
-      window.clearTimeout(id);
-    }
-  }
-  activeTimers.clear();
+  if (typeof window !== "undefined") cancelPendingSteps();
   currentConfig = {
     hapticEnabled: true,
     intensity: "balanced",

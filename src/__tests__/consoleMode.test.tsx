@@ -238,7 +238,46 @@ describe("Play-First Console Mode", () => {
   afterEach(() => {
     cleanup();
     resetGamepadEngineForTests();
+    vi.restoreAllMocks();
     delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+  });
+
+  it("keeps the latest gamepad focus during rapid moves and scroll-induced hover", async () => {
+    render(<App />);
+    await screen.findAllByText("Cyber Arena");
+    fireEvent.click(screen.getByTestId("enter-console-mode"));
+    await screen.findByTestId("console-shell");
+    const cards = Array.from(document.querySelectorAll<HTMLElement>("[data-console-card-key]"));
+    expect(cards).toHaveLength(2);
+    act(() => cards[0].querySelector("button")!.focus());
+    const frames = new Map<number, FrameRequestCallback>();
+    let nextFrame = 0;
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      frames.set(++nextFrame, callback);
+      return nextFrame;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => { frames.delete(id); });
+    act(() => {
+      gamepadEngine.handleNativeAction({ action: "right", source: "xinput" });
+      gamepadEngine.handleNativeAction({ action: "left", source: "xinput" });
+    });
+    expect(cards[0]).toHaveAttribute("data-focused", "true");
+    fireEvent.mouseEnter(cards[1]);
+    expect(cards[0]).toHaveAttribute("data-focused", "true");
+    act(() => {
+      for (const callback of Array.from(frames.values())) callback(performance.now());
+    });
+    expect(cards[0]).toHaveAttribute("data-focused", "true");
+    vi.spyOn(cards[0], "getBoundingClientRect").mockReturnValue({
+      x: 10, y: -300, left: 10, top: -300, right: 110, bottom: -100,
+      width: 100, height: 200, toJSON: () => ({}),
+    });
+    vi.spyOn(cards[1], "getBoundingClientRect").mockReturnValue({
+      x: 10, y: 100, left: 10, top: 100, right: 110, bottom: 300,
+      width: 100, height: 200, toJSON: () => ({}),
+    });
+    act(() => gamepadEngine.handleNativeAction({ action: "right", source: "xinput" }));
+    expect(cards[1]).toHaveAttribute("data-focused", "true");
   });
 
   it("enters focused play-first Console Mode, omits Print/Archive authoring, supports 2 views, plug&play media, quick drawer, and launches games", async () => {

@@ -342,7 +342,7 @@ mod win_xinput {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
-    use std::sync::OnceLock;
+    use std::sync::{Mutex, OnceLock};
     use std::thread;
     use std::time::Duration;
     use windows_sys::Win32::Foundation::HMODULE;
@@ -391,6 +391,7 @@ mod win_xinput {
     static XINPUT_API: OnceLock<Option<XInputApi>> = OnceLock::new();
     static CONNECTED_SLOT_MASK: AtomicU8 = AtomicU8::new(0);
     static RUMBLE_GENERATION: AtomicU64 = AtomicU64::new(0);
+    static RUMBLE_LOCK: Mutex<()> = Mutex::new(());
 
     fn get_api() -> Option<&'static XInputApi> {
         XINPUT_API
@@ -461,6 +462,7 @@ mod win_xinput {
     }
 
     pub(super) fn stop_native_rumble() {
+        let _guard = RUMBLE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         RUMBLE_GENERATION.fetch_add(1, Ordering::SeqCst);
         let Some(api) = get_api() else {
             return;
@@ -480,6 +482,7 @@ mod win_xinput {
     }
 
     pub(super) fn trigger_native_rumble(weak: u16, strong: u16, duration_ms: u64) -> bool {
+        let _guard = RUMBLE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let Some(api) = get_api() else {
             return false;
         };
@@ -511,6 +514,7 @@ mod win_xinput {
             .name("coldshelf-xinput-rumble-stop".to_owned())
             .spawn(move || {
                 thread::sleep(Duration::from_millis(duration_ms));
+                let _guard = RUMBLE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
                 if RUMBLE_GENERATION.load(Ordering::SeqCst) == gen {
                     let zero = XInputVibration {
                         w_left_motor_speed: 0,

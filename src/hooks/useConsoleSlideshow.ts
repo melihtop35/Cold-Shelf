@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  fetchGameMediaGallery,
+  fetchConsoleScreenshots,
   type GameRichMetadata,
   type MediaAssetOption,
   type UnifiedGameEntry,
@@ -11,38 +11,15 @@ export interface ConsoleSlideItem {
   src: string | null;
   localPath: string | null;
   label: string;
-  kind: "hero" | "screenshot" | "background" | "cover";
+  kind: "screenshot";
 }
 
-const MAX_GALLERY_CACHE_ENTRIES = 80;
 const gallerySessionCache = new Map<string, MediaAssetOption[]>();
+const inflight = new Map<string, Promise<MediaAssetOption[]>>();
 
-function rememberGalleryCache(key: string, items: MediaAssetOption[]): void {
-  if (gallerySessionCache.has(key)) {
-    gallerySessionCache.delete(key);
-  }
-  while (gallerySessionCache.size >= MAX_GALLERY_CACHE_ENTRIES) {
-    const oldest = gallerySessionCache.keys().next().value;
-    if (!oldest) break;
-    gallerySessionCache.delete(oldest);
-  }
-  gallerySessionCache.set(key, items);
-}
-
-function isLandscapePreferred(asset: MediaAssetOption): number {
-  if (asset.width && asset.height) {
-    return asset.width >= asset.height ? 0 : 1;
-  }
-  return 0;
-}
-
-/**
- * Collects per-game wide artwork & screenshots for Console Slider View,
- * lazily fetching additional media gallery slides when fewer than 3 wide slides exist.
- */
 export function useConsoleSlideshow(
   game: UnifiedGameEntry | null,
-  meta: GameRichMetadata | null,
+  _meta: GameRichMetadata | null,
   enabled: boolean,
 ): {
   slides: ConsoleSlideItem[];
@@ -52,120 +29,61 @@ export function useConsoleSlideshow(
 } {
   const gameKey = game ? `${game.store}:${game.storeAppId}` : "";
   const [activeIndex, setActiveIndex] = useState(0);
-  const [loadingGallery, setLoadingGallery] = useState(false);
-  const [galleryVersion, setGalleryVersion] = useState(0);
+  const [result, setResult] = useState<{ key: string; items: MediaAssetOption[] }>({ key: "", items: [] });
+  const [loadingKey, setLoadingKey] = useState("");
 
   useEffect(() => {
     setActiveIndex(0);
   }, [gameKey]);
 
-  const slides = useMemo<ConsoleSlideItem[]>(() => {
-    // Subscribe to cache updates for the focused game cleanly.
-    void galleryVersion;
-    const out: ConsoleSlideItem[] = [];
-    const seen = new Set<string>();
-
-    const pushUnique = (item: ConsoleSlideItem) => {
-      const dedupeKey = item.localPath || item.src || item.id;
-      if (!dedupeKey || seen.has(dedupeKey)) return;
-      seen.add(dedupeKey);
-      out.push(item);
-    };
-
-    if (meta?.heroPath) {
-      pushUnique({
-        id: "hero-primary",
-        src: null,
-        localPath: meta.heroPath,
-        label: "Key Art",
-        kind: "hero",
-      });
-    }
-
-    const candidates = [
-      ...(meta?.galleryAssets ?? []),
-      ...(gameKey ? gallerySessionCache.get(gameKey) ?? [] : []),
-    ]
-      .filter(
-        (asset) =>
-          (asset.kind === "screenshot" ||
-            asset.kind === "background" ||
-            asset.kind === "hero") &&
-          Boolean(asset.localPath || asset.url),
-      )
-      .sort((a, b) => isLandscapePreferred(a) - isLandscapePreferred(b));
-
-    for (const asset of candidates) {
-      if (out.length >= 8) break;
-      pushUnique({
-        id: asset.id || `${asset.kind}-${out.length}`,
-        src: asset.url ?? null,
-        localPath: asset.localPath ?? null,
-        label: asset.label || "Screenshot",
-        kind: asset.kind === "hero" || asset.kind === "background" ? asset.kind : "screenshot",
-      });
-    }
-
-    if (out.length === 0 && meta?.coverPath) {
-      pushUnique({
-        id: "cover-fallback",
-        src: null,
-        localPath: meta.coverPath,
-        label: "Cover Art",
-        kind: "cover",
-      });
-    }
-
-    return out;
-  }, [gameKey, meta, galleryVersion]);
-
-  const wideSlidesCount = slides.filter((s) => s.kind !== "cover").length;
-
   useEffect(() => {
-    if (!enabled || !game || !gameKey) {
-      setLoadingGallery(false);
-      return;
-    }
-    if (wideSlidesCount >= 3 || gallerySessionCache.has(gameKey)) {
-      setLoadingGallery(false);
+    if (!enabled || !game || !gameKey) return;
+    const cached = gallerySessionCache.get(gameKey);
+    if (cached) {
+      setLoadingKey("");
+      setResult({ key: gameKey, items: cached });
       return;
     }
 
     let cancelled = false;
-    setLoadingGallery(true);
+    setLoadingKey(gameKey);
     const timer = window.setTimeout(() => {
-      void Promise.resolve(
-        fetchGameMediaGallery(
-          game.title,
-          game.store,
-          game.storeAppId,
-          game.installPath,
-          "screenshot",
-        ),
-      )
-        .then((items) => {
-          if (cancelled) return;
-          rememberGalleryCache(gameKey, Array.isArray(items) ? items : []);
-          setGalleryVersion((v) => v + 1);
-        })
-        .catch(() => {
-          if (!cancelled) {
-            rememberGalleryCache(gameKey, []);
+      let request = inflight.get(gameKey);
+      if (!request) {
+        request = fetchConsoleScreenshots(game.title, game.store, game.storeAppId, game.installPath);
+        inflight.set(gameKey, request);
+        void request.then((items) => {
+          gallerySessionCache.set(gameKey, Array.isArray(items) ? items : []);
+          if (gallerySessionCache.size > 80) {
+            const oldest = gallerySessionCache.keys().next().value;
+            if (oldest) gallerySessionCache.delete(oldest);
           }
-        })
-        .finally(() => {
-          if (!cancelled) {
-            setLoadingGallery(false);
-          }
-        });
+        }, () => {}).finally(() => inflight.delete(gameKey));
+      }
+      void request.then((items) => {
+        if (!cancelled) setResult({ key: gameKey, items: Array.isArray(items) ? items : [] });
+      }).catch((error: unknown) => {
+        console.error("Failed to load console screenshots", error);
+      }).finally(() => {
+        if (!cancelled) setLoadingKey("");
+      });
     }, 420);
-
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
-      setLoadingGallery(false);
     };
-  }, [enabled, game, gameKey, wideSlidesCount]);
+  }, [enabled, game, gameKey]);
+
+  const slides = useMemo(() => (result.key === gameKey ? result.items : [])
+    .filter((asset) => asset.kind === "screenshot" && Boolean(asset.localPath))
+    .slice(0, 8)
+    .map((asset) => ({
+      id: asset.id,
+      src: null,
+      localPath: asset.localPath ?? null,
+      label: asset.label || "Screenshot",
+      kind: "screenshot" as const,
+    })), [gameKey, result]);
 
   useEffect(() => {
     if (!enabled || slides.length <= 1) return;
@@ -175,12 +93,10 @@ export function useConsoleSlideshow(
     return () => window.clearInterval(timer);
   }, [enabled, slides.length, gameKey]);
 
-  const safeIndex = slides.length > 0 ? Math.min(activeIndex, slides.length - 1) : 0;
-
   return {
     slides,
-    activeIndex: safeIndex,
+    activeIndex: slides.length > 0 ? Math.min(activeIndex, slides.length - 1) : 0,
     setActiveIndex,
-    loadingGallery,
+    loadingGallery: enabled && loadingKey === gameKey,
   };
 }

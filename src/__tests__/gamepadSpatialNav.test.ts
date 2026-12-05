@@ -32,4 +32,30 @@ describe("right-stick scrolling", () => {
     expect(styleReadsAfterStart).toBeGreaterThan(0);
     expect(getComputedStyle).toHaveBeenCalledTimes(styleReadsAfterStart);
   });
+
+  it("accelerates enough to traverse a large library while retaining low-speed control", () => {
+    document.body.innerHTML = `<main><div id="scroll-area" style="overflow-y: auto"></div></main>`;
+    const scrollArea = document.querySelector<HTMLElement>("#scroll-area")!;
+    Object.defineProperties(scrollArea, {
+      scrollHeight: { configurable: true, value: 200000 },
+      clientHeight: { configurable: true, value: 1000 },
+    });
+    let callback: FrameRequestCallback = () => {};
+    let distance = 0;
+    vi.spyOn(performance, "now").mockReturnValue(1000);
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((next) => {
+      callback = next;
+      return 1;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    scrollArea.scrollBy = ((options: ScrollToOptions) => { distance += options.top ?? 0; }) as typeof scrollArea.scrollBy;
+    setRightStickScrollAxis(1);
+    for (let ms = 16; ms <= 15000; ms += 16) callback(1000 + ms);
+    expect(distance).toBeGreaterThan(100000);
+    stopSmoothScroll();
+    distance = 0;
+    setRightStickScrollAxis(0.2);
+    for (let ms = 16; ms <= 1000; ms += 16) callback(1000 + ms);
+    expect(distance).toBeLessThan(1000);
+  });
 });

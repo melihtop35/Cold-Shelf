@@ -11,7 +11,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { useConsoleSlideshow, type ConsoleSlideItem } from "../../hooks/useConsoleSlideshow";
 import { useGamepad } from "../../hooks/useGamepad";
@@ -19,6 +19,7 @@ import {
   formatBytes,
   mergeGroupMetadata,
   openGameInStore,
+  readLocalImageDataUrl,
   type ConsoleViewMode,
   type ControllerGlyphStyle,
   type GroupedGameEntry,
@@ -87,6 +88,35 @@ function itemKey(entry: UnifiedGameEntry): string {
   return `${entry.store}:${entry.storeAppId}:${entry.installPath ?? "cloud"}`;
 }
 
+const visibilityCallbacks = new WeakMap<Element, () => void>();
+let visibilityObserver: IntersectionObserver | null = null;
+
+function useNearViewport() {
+  const ref = useRef<HTMLElement | null>(null);
+  const [visible, setVisible] = useState(() => typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    const node = ref.current;
+    if (visible || !node || typeof IntersectionObserver === "undefined") return;
+    visibilityObserver ??= new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) visibilityCallbacks.get(entry.target)?.();
+      }
+    }, { rootMargin: "240px" });
+    const observer = visibilityObserver;
+    visibilityCallbacks.set(node, () => {
+      setVisible(true);
+      observer.unobserve(node);
+      visibilityCallbacks.delete(node);
+    });
+    observer.observe(node);
+    return () => {
+      observer.unobserve(node);
+      visibilityCallbacks.delete(node);
+    };
+  }, [visible]);
+  return { ref, visible };
+}
+
 function SlideImage({
   slide,
   alt,
@@ -96,8 +126,17 @@ function SlideImage({
   alt: string;
   className?: string;
 }) {
-  const cached = useCachedImageDataUrl(slide.localPath);
-  const src = cached ?? slide.src;
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    setSrc(null);
+    if (slide.localPath) {
+      void readLocalImageDataUrl(slide.localPath).then((url) => {
+        if (!cancelled) setSrc(url);
+      }).catch((error: unknown) => console.error("Failed to read console screenshot", error));
+    }
+    return () => { cancelled = true; };
+  }, [slide.localPath]);
   if (!src) return null;
   return <img key={src} src={src} alt={alt} decoding="async" className={className} />;
 }
@@ -129,6 +168,8 @@ export function ConsoleGamesView({
   const browserRef = useRef<HTMLDivElement | null>(null);
   const stageActionsRef = useRef<HTMLDivElement | null>(null);
   const lastFocusStepAtRef = useRef(-Infinity);
+  const pendingFocusFrameRef = useRef(0);
+  const focusedKeyRef = useRef("");
 
   useEffect(() => {
     onOverlayChange?.(Boolean(detailItem || keyboardOpen));
@@ -203,9 +244,15 @@ export function ConsoleGamesView({
   );
   const focusedGame = focusedItem?.displayCopy ?? null;
   const focusedKeyActive = focusedGame ? itemKey(focusedGame) : "";
-  const focusedMeta = focusedItem
-    ? mergeGroupMetadata(focusedItem.displayCopy, focusedItem.group.copies)
-    : null;
+  const focusedMeta = useMemo(
+    () => focusedItem ? mergeGroupMetadata(focusedItem.displayCopy, focusedItem.group.copies) : null,
+    [focusedItem],
+  );
+  focusedKeyRef.current = focusedKeyActive;
+
+  useEffect(() => () => {
+    if (pendingFocusFrameRef.current) window.cancelAnimationFrame(pendingFocusFrameRef.current);
+  }, []);
 
   useEffect(() => {
     if (!focusedItem) return;
@@ -261,6 +308,17 @@ export function ConsoleGamesView({
     [onRestoreArchivePath, t],
   );
 
+  const handleTileFocus = useCallback((key: string) => {
+    focusedKeyRef.current = key;
+    setFocusedKey(key);
+  }, []);
+  const handleTileHover = useCallback((key: string) => {
+    if (performance.now() - lastFocusStepAtRef.current >= 250) handleTileFocus(key);
+  }, [handleTileFocus]);
+  const handleTileActivate = useCallback((item: DisplayGroupItem) => {
+    void runPrimaryPlayAction(item);
+  }, [runPrimaryPlayAction]);
+
   const computeCols = useCallback(() => {
     if (viewMode === "slider") return filtered.length || 1;
     if (browserRef.current && typeof window.getComputedStyle === "function") {
@@ -286,11 +344,15 @@ export function ConsoleGamesView({
       const clamped = Math.max(0, Math.min(filtered.length - 1, idx));
       const next = filtered[clamped];
       const nextK = itemKey(next.displayCopy);
+      focusedKeyRef.current = nextK;
       setFocusedKey(nextK);
       setHandoffNotice(null);
       triggerFeedback("focus_tick");
 
-      window.requestAnimationFrame(() => {
+      if (pendingFocusFrameRef.current) window.cancelAnimationFrame(pendingFocusFrameRef.current);
+      pendingFocusFrameRef.current = window.requestAnimationFrame(() => {
+        pendingFocusFrameRef.current = 0;
+        if (focusedKeyRef.current !== nextK) return;
         const cards = browserRef.current?.querySelectorAll<HTMLElement>("[data-console-card-key]");
         if (!cards) return;
         for (const el of cards) {
@@ -373,7 +435,7 @@ export function ConsoleGamesView({
         } else if (filtered.length > 1) {
           const curRandomBase = Math.max(
             0,
-            filtered.findIndex((item) => itemKey(item.displayCopy) === focusedKeyActive),
+            filtered.findIndex((item) => itemKey(item.displayCopy) === focusedKeyRef.current),
           );
           let randomIdx = Math.floor(Math.random() * filtered.length);
           if (randomIdx === curRandomBase) randomIdx = (randomIdx + 1) % filtered.length;
@@ -407,12 +469,41 @@ export function ConsoleGamesView({
 
       const curIdx = Math.max(
         0,
-        filtered.findIndex((item) => itemKey(item.displayCopy) === focusedKeyActive),
+        filtered.findIndex((item) => itemKey(item.displayCopy) === focusedKeyRef.current),
       );
       const activeEl =
         typeof document !== "undefined" && document.activeElement instanceof HTMLElement
           ? document.activeElement
           : null;
+
+      if (
+        activeEl && browserRef.current?.contains(activeEl) &&
+        (action === "left" || action === "right" || action === "up" || action === "down")
+      ) {
+        const card = activeEl.closest<HTMLElement>("[data-console-card-key]");
+        const rect = card?.getBoundingClientRect();
+        if (rect && (rect.width > 0 || rect.height > 0) &&
+          (rect.bottom <= 0 || rect.top >= window.innerHeight ||
+            rect.right <= 0 || rect.left >= window.innerWidth)) {
+          let closestKey: string | undefined;
+          let closestDistance = Infinity;
+          for (const candidate of browserRef.current.querySelectorAll<HTMLElement>("[data-console-card-key]")) {
+            const r = candidate.getBoundingClientRect();
+            if (r.bottom <= 0 || r.top >= window.innerHeight || r.right <= 0 || r.left >= window.innerWidth) continue;
+            const distance = Math.abs(r.top + r.height / 2 - window.innerHeight / 2)
+              + Math.abs(r.left + r.width / 2 - window.innerWidth / 2);
+            if (distance < closestDistance) {
+              closestDistance = distance;
+              closestKey = candidate.dataset.consoleCardKey;
+            }
+          }
+          const visibleIndex = filtered.findIndex((item) => itemKey(item.displayCopy) === closestKey);
+          if (visibleIndex >= 0) {
+            focusItemAtIndex(visibleIndex);
+            return true;
+          }
+        }
+      }
 
       if (activeEl && stageActionsRef.current?.contains(activeEl)) {
         if (viewMode === "slider" && action === "up") {
@@ -957,8 +1048,9 @@ export function ConsoleGamesView({
                 dynamicAmbientLighting={dynamicAmbientLighting}
                 glyphStyle={glyphStyle}
                 controllerFamily={controllerFamily}
-                onFocus={() => setFocusedKey(itemKey(item.displayCopy))}
-                onActivate={() => void runPrimaryPlayAction(item)}
+                onFocus={handleTileFocus}
+                onHover={handleTileHover}
+                onActivate={handleTileActivate}
               />
             ))}
           </div>
@@ -1103,8 +1195,9 @@ export function ConsoleGamesView({
               dynamicAmbientLighting={dynamicAmbientLighting}
               glyphStyle={glyphStyle}
               controllerFamily={controllerFamily}
-              onFocus={() => setFocusedKey(itemKey(item.displayCopy))}
-              onActivate={() => void runPrimaryPlayAction(item)}
+              onFocus={handleTileFocus}
+              onHover={handleTileHover}
+              onActivate={handleTileActivate}
             />
           ))}
         </div>
@@ -1140,24 +1233,27 @@ interface ConsoleTileProps {
   dynamicAmbientLighting: boolean;
   glyphStyle: ControllerGlyphStyle;
   controllerFamily: ControllerFamily;
-  onFocus: () => void;
-  onActivate: () => void;
+  onFocus: (key: string) => void;
+  onHover: (key: string) => void;
+  onActivate: (item: DisplayGroupItem) => void;
 }
 
-function ConsoleSliderCartridge({
+const ConsoleSliderCartridge = memo(function ConsoleSliderCartridge({
   item,
   focused,
   dynamicAmbientLighting,
   glyphStyle,
   controllerFamily,
   onFocus,
+  onHover,
   onActivate,
 }: ConsoleTileProps) {
+  const { ref, visible } = useNearViewport();
   const game = item.displayCopy;
   const k = itemKey(game);
   const meta = mergeGroupMetadata(game, item.group.copies);
   const artPath = meta?.heroPath ?? meta?.coverPath ?? null;
-  const artUrl = useCachedImageDataUrl(artPath);
+  const artUrl = useCachedImageDataUrl(visible ? artPath : null);
   const palette = getCachedAmbientPalette(artPath);
   const firstShelf = game.shelfArchives[0];
 
@@ -1177,11 +1273,12 @@ function ConsoleSliderCartridge({
 
   return (
     <article
+      ref={ref}
       style={tileStyle}
       data-console-card-key={k}
       data-focused={focused ? "true" : undefined}
-      onMouseEnter={onFocus}
-      onFocus={onFocus}
+      onMouseEnter={() => onHover(k)}
+      onFocus={() => onFocus(k)}
       className={`console-card-tile console-slider-tile console-chamfer-sm relative shrink-0 overflow-hidden border bg-[#0E1017]/95 transition-[width] duration-150 ${
         focused ? "w-56" : "w-44"
       }`}
@@ -1189,8 +1286,8 @@ function ConsoleSliderCartridge({
       <button
         type="button"
         onClick={() => {
-          onFocus();
-          onActivate();
+          onFocus(k);
+          onActivate(item);
         }}
         className="flex w-full flex-col text-left focus:outline-none"
       >
@@ -1242,23 +1339,25 @@ function ConsoleSliderCartridge({
       </button>
     </article>
   );
-}
+});
 
-function ConsoleGridTile({
+const ConsoleGridTile = memo(function ConsoleGridTile({
   item,
   focused,
   dynamicAmbientLighting,
   glyphStyle,
   controllerFamily,
   onFocus,
+  onHover,
   onActivate,
 }: ConsoleTileProps) {
+  const { ref, visible } = useNearViewport();
   const { t } = useTranslation();
   const game = item.displayCopy;
   const k = itemKey(game);
   const meta = mergeGroupMetadata(game, item.group.copies);
   const artPath = meta?.coverPath ?? meta?.heroPath ?? null;
-  const artUrl = useCachedImageDataUrl(artPath);
+  const artUrl = useCachedImageDataUrl(visible ? artPath : null);
   const palette = getCachedAmbientPalette(artPath);
   const firstShelf = game.shelfArchives[0];
 
@@ -1272,18 +1371,19 @@ function ConsoleGridTile({
 
   return (
     <article
+      ref={ref}
       style={tileStyle}
       data-console-card-key={k}
       data-focused={focused ? "true" : undefined}
-      onMouseEnter={onFocus}
-      onFocus={onFocus}
+      onMouseEnter={() => onHover(k)}
+      onFocus={() => onFocus(k)}
       className="console-card-tile console-grid-tile console-chamfer-sm relative overflow-hidden border bg-[#0E1017]/92"
     >
       <button
         type="button"
         onClick={() => {
-          onFocus();
-          onActivate();
+          onFocus(k);
+          onActivate(item);
         }}
         className="flex h-full w-full flex-col text-left focus:outline-none"
       >
@@ -1361,4 +1461,4 @@ function ConsoleGridTile({
       </button>
     </article>
   );
-}
+});

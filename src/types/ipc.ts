@@ -835,6 +835,19 @@ export async function fetchGameMediaGallery(
   );
 }
 
+export async function fetchConsoleScreenshots(
+  title: string,
+  store: StoreKind,
+  storeAppId: string,
+  installPath?: string | null,
+): Promise<MediaAssetOption[]> {
+  return invokeOrDevMock(
+    "fetch_console_screenshots_cmd",
+    { title, store, storeAppId, installPath: installPath ?? null },
+    () => [],
+  );
+}
+
 export async function cacheRemoteMediaAsset(
   gameKey: string,
   url: string,

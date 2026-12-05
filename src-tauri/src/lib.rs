@@ -349,6 +349,7 @@ pub fn run() {
             commands::media::reveal_path_in_folder_cmd,
             commands::media::read_local_image_data_url_cmd,
             commands::media::fetch_game_media_gallery_cmd,
+            commands::media::fetch_console_screenshots_cmd,
             commands::media::cache_remote_media_asset_cmd,
             commands::media::save_uploaded_media_asset_cmd,
             commands::media::set_game_artwork_slot_cmd,

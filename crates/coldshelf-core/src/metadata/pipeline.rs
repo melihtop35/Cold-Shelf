@@ -1769,7 +1769,7 @@ pub fn harvest_game_media_gallery_for_kind(
                     {
                         if let Some(details) = parse_steam_appdetails_json(&body, &cand.provider_id)
                         {
-                            for (idx, ss_url) in details.screenshots.into_iter().take(4).enumerate()
+                            for (idx, ss_url) in details.screenshots.into_iter().enumerate()
                             {
                                 merge_gallery_asset(
                                     &mut gallery,
@@ -1821,7 +1821,7 @@ pub fn harvest_game_media_gallery_for_kind(
                                 .filter(|r| r.status().is_success())
                                 .and_then(|r| r.text().ok())
                             {
-                                let limit = if Some(kind) == preferred_kind { 12 } else { 4 };
+                                let limit = if Some(kind) == preferred_kind { 50 } else { 4 };
                                 for (idx, (asset_u, w, h)) in parse_steamgriddb_asset_urls(&json, limit)
                                     .into_iter()
                                     .enumerate()

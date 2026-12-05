@@ -55,6 +55,27 @@ describe("Comfort-first Haptics & Shared Sound Engine", () => {
     expect(payload.durationMs).toBeLessThanOrEqual(65);
   });
 
+  it("keeps repeated focus pulses consistent and cancels older delayed patterns", () => {
+    vi.useFakeTimers();
+    try {
+      gamepadEngine.setNativeState({ connectedCount: 1, source: "xinput" });
+      configureHaptics({ hapticEnabled: true, intensity: "balanced", soundEnabled: false });
+      triggerFeedback("focus_tick");
+      vi.advanceTimersByTime(100);
+      triggerFeedback("focus_tick");
+      const calls = mockInvoke.mock.calls.filter(([cmd]) => cmd === "trigger_gamepad_rumble_cmd");
+      expect(calls[0][1]).toEqual(calls[1][1]);
+
+      mockInvoke.mockClear();
+      triggerFeedback("warning");
+      triggerFeedback("confirm");
+      vi.advanceTimersByTime(200);
+      expect(mockInvoke.mock.calls.filter(([cmd]) => cmd === "trigger_gamepad_rumble_cmd")).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("scales subtle, balanced, and strong tiers cleanly above the ERM motor deadzone floor", () => {
     gamepadEngine.setNativeState({ connectedCount: 1, source: "xinput" });
 

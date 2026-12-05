@@ -253,10 +253,10 @@ function stepMobileScroll(ts: number): void {
       holdSeconds = 0;
       velPxPerSec *= 0.25;
     }
-    holdSeconds = Math.min(2.0, holdSeconds + dtSec);
+    holdSeconds = Math.min(8, holdSeconds + dtSec);
     const mag = Math.abs(stickAxisY);
     const curved = 0.25 * mag + 0.75 * mag * mag;
-    const accel = 1 + Math.min(2.4, holdSeconds * 1.85);
+    const accel = 1 + holdSeconds * 2;
     const targetVel = Math.sign(stickAxisY) * curved * 950 * accel;
     velPxPerSec += (targetVel - velPxPerSec) * (1 - Math.exp(-12 * dtSec));
   } else {
