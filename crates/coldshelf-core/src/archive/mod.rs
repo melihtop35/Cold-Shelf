@@ -712,6 +712,13 @@ pub fn pack_archive(
             options.source_dir.display()
         )));
     }
+    let source = crate::storage::resolve_archive_path(&options.source_dir)?;
+    let output = crate::storage::resolve_archive_path(&options.output_dir)?;
+    if output == source || output.starts_with(&source) {
+        return Err(ColdShelfError::InvalidPath(
+            "Archive output cannot be inside the source game directory.".to_owned(),
+        ));
+    }
 
     let check_cancel = || -> Result<()> {
         if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
@@ -854,8 +861,19 @@ pub fn pack_archive(
     } else {
         options.output_dir.join(&slug)
     };
-    if staging_root != options.output_dir && staging_root.exists() {
-        fs::remove_dir_all(&staging_root)?;
+    let resolved_staging = crate::storage::resolve_archive_path(&staging_root)?;
+    if source.starts_with(&resolved_staging) || resolved_staging.starts_with(&source) {
+        return Err(ColdShelfError::InvalidPath(
+            "Archive output overlaps the source game directory.".to_owned(),
+        ));
+    }
+    if staging_root.exists()
+        && (!staging_root.is_dir() || fs::read_dir(&staging_root)?.next().is_some())
+    {
+        return Err(ColdShelfError::InvalidPath(format!(
+            "Archive destination is not empty: {}",
+            staging_root.display()
+        )));
     }
     fs::create_dir_all(&staging_root)?;
 
@@ -1675,5 +1693,45 @@ mod tests {
         assert_eq!(res.output_paths, vec![out.clone()]);
         assert!(out.join("coldshelf.toml").is_file());
         assert!(!out.join("nested-avoid-test").exists());
+    }
+
+    #[test]
+    fn pack_rejects_source_overlap_and_preserves_existing_destination() {
+        let tmp = tempdir().unwrap();
+        let source = tmp.path().join("game");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(source.join("game.bin"), b"game").unwrap();
+        let game = GameEntry {
+            title: "Test Game".to_owned(),
+            store: StoreKind::Manual,
+            store_app_id: "test".to_owned(),
+            build_version: "1".to_owned(),
+            install_path: source.clone(),
+            install_dir_name: "game".to_owned(),
+            executable_rel_path: None,
+            size_bytes: 4,
+            platform: Platform::current(),
+        };
+        let mut options = ArchiveJobOptions {
+            source_dir: source.clone(),
+            output_dir: source.join("archive"),
+            media_preset: MediaPreset::SingleDrive,
+            custom_volume_bytes: None,
+            max_chunk_bytes: None,
+            compression_level: 1,
+            emit_iso: false,
+            parity_redundancy_pct: None,
+            extra_files: Vec::new(),
+            extra_notes: Default::default(),
+        };
+        assert!(pack_archive(&game, &options, None, None).is_err());
+        assert!(!options.output_dir.exists());
+
+        options.output_dir = tmp.path().join("archives");
+        let occupied = options.output_dir.join("test-game");
+        fs::create_dir_all(&occupied).unwrap();
+        fs::write(occupied.join("personal.txt"), b"keep").unwrap();
+        assert!(pack_archive(&game, &options, None, None).is_err());
+        assert_eq!(fs::read(occupied.join("personal.txt")).unwrap(), b"keep");
     }
 }

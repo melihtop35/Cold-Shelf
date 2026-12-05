@@ -304,6 +304,8 @@ pub fn run() {
             commands::storage::advise_media_cmd,
             commands::storage::recommend_best_fit_cmd,
             commands::storage::list_storage_devices,
+            commands::storage::inspect_archive_folder_cmd,
+            commands::storage::archive_available_cmd,
             commands::storage::delete_shelf_archive_cmd,
             commands::storage::delete_archive_from_storage_cmd,
             commands::storage::inspect_coldshelf_media,

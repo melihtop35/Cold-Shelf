@@ -308,6 +308,18 @@ export async function listStorageDevices(): Promise<StorageDeviceDto[]> {
   return invokeOrDevMock("list_storage_devices", undefined, (m) => m.listStorageDevices());
 }
 
+export async function inspectArchiveFolder(path: string): Promise<StorageDeviceDto> {
+  return invokeOrDevMock("inspect_archive_folder_cmd", { path }, (m) => {
+    const volume = m.listStorageDevices()[0];
+    if (!volume) throw new Error("No storage device available");
+    return { ...volume, mountPath: path };
+  });
+}
+
+export async function archiveAvailable(path: string): Promise<boolean> {
+  return invokeOrDevMock("archive_available_cmd", { path }, () => true);
+}
+
 export async function inspectColdShelfMedia(path: string): Promise<ArchiveManifest> {
   return invokeOrDevMock("inspect_coldshelf_media", { path }, (m) => m.inspectColdShelfMedia());
 }

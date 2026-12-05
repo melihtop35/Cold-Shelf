@@ -1,5 +1,5 @@
 use coldshelf_core::{
-    list_classified_storage_volumes, reconcile_shelf_with_mounted_volumes, ClassifiedStorageVolume,
+    list_classified_storage_volumes, reconcile_shelf_with_archive_folders, ClassifiedStorageVolume,
     ColdShelfCatalog,
 };
 use serde::Serialize;
@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -174,6 +174,7 @@ pub fn spawn_media_watcher(
         let mut seen_seq: u64 = 0;
         let mut last_sig = fast_mount_signature();
         let mut last_full_scan = Instant::now();
+        let mut last_folder_scan: Option<Instant> = None;
 
         loop {
             let currently_visible = control.is_visible();
@@ -206,25 +207,39 @@ pub fn spawn_media_watcher(
                 current_map.insert(dev.mount_path.clone(), dev.clone());
             }
 
-            if !topology_changed(&known, &current_map) {
+            let folders = match app.state::<crate::state::AppState>().settings.lock() {
+                Ok(settings) => settings.archive_folders.clone(),
+                Err(err) => {
+                    crate::diagnostics::append_log("ERROR", "watcher", &err.to_string());
+                    Vec::new()
+                }
+            };
+            let folder_scan_due = !folders.is_empty()
+                && (woken || last_folder_scan.is_none_or(|last| last.elapsed() >= Duration::from_secs(30)));
+            if !topology_changed(&known, &current_map) && !folder_scan_due {
                 consecutive_idle = consecutive_idle.saturating_add(1);
                 continue;
             }
 
             consecutive_idle = 0;
+            if !folders.is_empty() {
+                last_folder_scan = Some(Instant::now());
+            }
             if let Ok(catalog) = ColdShelfCatalog::open(&catalog_path) {
-                if let Ok(reconciled) = reconcile_shelf_with_mounted_volumes(&catalog, &current_list)
-                {
-                    if reconciled.has_changes() {
-                        let _ = app.emit("coldshelf://shelf-reconciled", &reconciled);
-                        if !reconciled.pruned_archive_ids.is_empty() {
-                            current_list = collect_storage_devices();
-                            current_map.clear();
-                            for dev in &current_list {
-                                current_map.insert(dev.mount_path.clone(), dev.clone());
+                match reconcile_shelf_with_archive_folders(&catalog, &current_list, &folders) {
+                    Ok(reconciled) => {
+                        if reconciled.has_changes() {
+                            let _ = app.emit("coldshelf://shelf-reconciled", &reconciled);
+                            if !reconciled.pruned_archive_ids.is_empty() {
+                                current_list = collect_storage_devices();
+                                current_map.clear();
+                                for dev in &current_list {
+                                    current_map.insert(dev.mount_path.clone(), dev.clone());
+                                }
                             }
                         }
                     }
+                    Err(err) => crate::diagnostics::append_log("ERROR", "watcher", &err.to_string()),
                 }
             }
 

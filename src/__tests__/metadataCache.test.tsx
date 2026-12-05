@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useState } from "react";
 import { SettingsView } from "../components/settings/SettingsView";
+import { ArchiveFoldersSettings } from "../components/settings/ArchiveFoldersSettings";
 import type { AppSettings } from "../types/ipc";
 import {
   clearArtworkCache,
@@ -24,6 +26,7 @@ const BASE_SETTINGS: AppSettings = {
   ubisoftPaths: [],
   manualGames: [],
   tempDir: "C:\\Temp",
+  archiveFolders: [],
   defaultCompressionLevel: 6,
   linkedAccounts: [],
   dynamicAmbientLighting: true,
@@ -100,5 +103,32 @@ describe("artworkCache invalidation and Settings clear metadata cache", () => {
     expect(
       await screen.findByText(/Cleared 16 metadata record\(s\) and 42 cached artwork file\(s\)/i),
     ).toBeInTheDocument();
+  });
+
+  it("persists added archive folders and removes only the setting", async () => {
+    const folder = "C:\\Users\\Me\\Nextcloud\\GAMES";
+    mockInvoke.mockImplementation(async (cmd: string, args?: { settings?: AppSettings }) => {
+      if (cmd === "pick_archive_output_dir_cmd") return folder;
+      if (cmd === "inspect_archive_folder_cmd") return { mountPath: folder };
+      if (cmd === "save_settings") return args?.settings;
+      return null;
+    });
+    function SettingsHarness() {
+      const [settings, setSettings] = useState(BASE_SETTINGS);
+      return <ArchiveFoldersSettings settings={settings} onSettingsSaved={setSettings} />;
+    }
+    render(<SettingsHarness />);
+    fireEvent.click(screen.getByRole("button", { name: /Add folder/i }));
+    expect(await screen.findByText(folder)).toBeInTheDocument();
+    expect(mockInvoke).toHaveBeenCalledWith(
+      "save_settings",
+      expect.objectContaining({ settings: expect.objectContaining({ archiveFolders: [folder] }) }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Remove$/i }));
+    await waitFor(() => expect(screen.queryByText(folder)).not.toBeInTheDocument());
+    expect(mockInvoke).toHaveBeenLastCalledWith(
+      "save_settings",
+      expect.objectContaining({ settings: expect.objectContaining({ archiveFolders: [] }) }),
+    );
   });
 });

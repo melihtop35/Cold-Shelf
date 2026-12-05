@@ -161,6 +161,87 @@ describe("ArchiveWizard redesigned UX", () => {
     delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
   });
 
+  it("uses saved local folders for single-game archives and temporary folders for vault planning", async () => {
+    const saved = "C:\\Users\\Me\\Nextcloud\\GAMES";
+    const temporary = "C:\\Users\\Me\\Nextcloud\\Other";
+    const device = makeDevice("F:\\", "USB", 200 * GIB, 256 * GIB);
+    mockInvoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "recommend_best_fit_cmd") return makeBestFit(40 * GIB, 200 * GIB);
+      if (cmd === "inspect_archive_folder_cmd") {
+        return { ...device, mountPath: args?.path, eligibility: "blocked_internal_fixed" };
+      }
+      if (cmd === "pick_archive_output_dir_cmd") return temporary;
+      if (cmd === "plan_vault_bundles_cmd") {
+        return {
+          targetMountPath: args?.targetMountPath,
+          targetLabel: "Local",
+          availableFreeBytes: 200 * GIB,
+          anchorGameKey: null,
+          scenarios: [],
+          allFittingCandidates: [],
+        };
+      }
+      if (cmd === "start_archive_job") return { jobId: "job-local" };
+      return null;
+    });
+
+    render(
+      <ArchiveWizard
+        games={[SAMPLE_GAME]}
+        devices={[device]}
+        archiveFolders={[saved]}
+        selectedGame={SAMPLE_GAME}
+        defaultCompressionLevel={6}
+        onSelectGame={() => {}}
+        onBackToLibrary={() => {}}
+        onArchivedSuccess={() => {}}
+      />,
+    );
+    await screen.findByRole("button", { name: saved });
+    fireEvent.click(screen.getByRole("button", { name: /Multi-Game Vault/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Choose a folder for this vault/i }));
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith(
+      "plan_vault_bundles_cmd",
+      expect.objectContaining({ targetMountPath: temporary }),
+    ));
+    fireEvent.click(screen.getByRole("button", { name: /Single Game/i }));
+    fireEvent.click(await screen.findByRole("button", { name: saved }));
+    fireEvent.click(screen.getByRole("button", { name: /Start Cold Storage Archive/i }));
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith(
+      "start_archive_job",
+      expect.objectContaining({ request: expect.objectContaining({ outputDir: saved, preserveMissing: true }) }),
+    ));
+    expect(mockInvoke).not.toHaveBeenCalledWith("save_settings", expect.anything());
+  });
+
+  it("blocks a selected local folder when its volume lacks enough space", async () => {
+    const folder = "C:\\Nextcloud\\GAMES";
+    const usb = makeDevice("F:\\", "USB", 200 * GIB, 256 * GIB);
+    mockInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "recommend_best_fit_cmd") return makeBestFit(40 * GIB, 200 * GIB);
+      if (cmd === "inspect_archive_folder_cmd") {
+        return { ...usb, mountPath: folder, freeBytes: 10 * GIB, eligibility: "blocked_internal_fixed" };
+      }
+      if (cmd === "plan_vault_bundles_cmd") {
+        return {
+          targetMountPath: "F:\\", targetLabel: "USB", availableFreeBytes: 200 * GIB,
+          anchorGameKey: null, scenarios: [], allFittingCandidates: [],
+        };
+      }
+      return null;
+    });
+    render(
+      <ArchiveWizard
+        games={[SAMPLE_GAME]} devices={[usb]} archiveFolders={[folder]} selectedGame={SAMPLE_GAME}
+        defaultCompressionLevel={6} onSelectGame={() => {}} onBackToLibrary={() => {}}
+        onArchivedSuccess={() => {}}
+      />,
+    );
+    await screen.findByText(/Auto-Enabled/i);
+    fireEvent.click(await screen.findByRole("button", { name: folder }));
+    expect(screen.getByRole("button", { name: /Start Cold Storage Archive/i })).toBeDisabled();
+  });
+
   it("enforces psychological tiers, hides optical preset by default, handles tight-space parity, and recalculates extras live", async () => {
     const tightBestFit = makeBestFit(100 * GIB, 114 * GIB);
     const startRequests: unknown[] = [];

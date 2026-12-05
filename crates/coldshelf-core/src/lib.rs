@@ -87,7 +87,7 @@ pub use advisor::{
 pub use archive::{pack_archive, ArchiveJobOptions, PackResult};
 pub use catalog::{
     delete_archive_from_storage_with_volumes, delete_shelf_archive_with_volumes,
-    reconcile_shelf_with_mounted_volumes, ColdShelfCatalog, DeleteShelfArchiveResult,
+    reconcile_shelf_with_archive_folders, reconcile_shelf_with_mounted_volumes, ColdShelfCatalog, DeleteShelfArchiveResult,
     ReconcileShelfResult,
 };
 pub use dedup::{
@@ -120,7 +120,7 @@ pub use restore::{
     VerifyReport, VolumeProvider,
 };
 pub use storage::{
-    assert_eligible_archive_target, list_classified_storage_volumes, ClassifiedStorageVolume,
+    assert_eligible_archive_target, assert_removable_archive_target, list_classified_storage_volumes, ClassifiedStorageVolume,
     OsDriveType, PartitionClass, StorageBusType, StorageEligibility, MIN_ELIGIBLE_VOLUME_BYTES,
 };
 pub use stores::{

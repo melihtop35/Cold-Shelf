@@ -121,7 +121,7 @@ src-tauri/src/
 ├── lib.rs            # Tauri v2 builder, panic hook setup, protocol-asset & async command registration
 ├── diagnostics.rs    # Panic hook & rotating local crash/frontend error log (<app_log_dir>/coldshelf.log)
 ├── state.rs          # Persisted AppSettings, 15s installed_scan_cache & WatcherControl
-├── watcher.rs        # Adaptive visibility-aware removable media & ISO watcher (`5s->10s->15s` active, `30s` hidden; topology-gated SQLite reconciliation)
+├── watcher.rs        # Adaptive removable-media watcher and periodic registered-folder reconciliation
 ├── auth_webview/     # Modular per-store WebviewWindow OAuth/Session broker (mod.rs, window.rs, steam.rs, oauth_stores.rs)
 └── commands/         # Async spawn_blocking IPC handlers (mod.rs, library.rs, launcher.rs, archive.rs, restore.rs, vault.rs, storage.rs, accounts.rs, media.rs)
 ```
@@ -172,10 +172,11 @@ Each store adapter implements:
 - **3-Tier Matching:** (1) Identical resolved `canonical_id` or high-confidence `(normalized meta title + release_year)`; (2) exact normalized base title after trademark/punctuation cleanup & trailing edition stripping; (3) guarded fuzzy matching (`0.5 * Jaro-Winkler + 0.5 * token Jaccard >= 0.90` with `<= 2` year delta when known), plus Union-Find disjoint-store enforcement and persistent SQLite `dedup_exclusions` unmerge overrides.
 - **Deterministic Primary Selection:** Prefers archivable `Installed` copies -> `ArchivedOnShelf` -> `OwnedCloudOnly`, breaking ties via configurable `storePriorityOrder` (default: `GOG -> Steam -> Epic -> Amazon -> EA -> Ubisoft -> Xbox -> PlayStation -> Manual`).
 
-### 3.5 Strict Dynamic Removable Media Policy (Phase 2.1)
+### 3.5 Storage Targets and Archive Folders
 - ColdShelf NEVER hardcodes drive letters, mount paths, or volume labels.
 - Storage volumes are classified dynamically via OS hardware & partition APIs (`GetDriveTypeW` + `IOCTL_STORAGE_QUERY_PROPERTY` + `IOCTL_DISK_GET_PARTITION_INFO_EX` on Windows; `/sys/block/*` transport & mount flags on Linux).
-- Only `EligibleRemovable` volumes (`BusType::Usb`, `Sd`, `Mmc`, `FireWire1394`, or hardware-flagged removable non-fixed media >= `256 MiB` and non-ESP/non-Recovery) may be targeted for Cold Storage archiving. Internal fixed drives, EFI System Partitions, Recovery partitions, optical read-only drives, and tiny `< 256 MiB` partitions are automatically blocked/filtered.
+- Eligible removable volumes may still be targeted at their roots. Explicit local fixed-disk subfolders are also valid, but fixed-disk roots, EFI/Recovery, optical, network, virtual and tiny partitions remain blocked. Canonical path resolution checks the owning volume, and source/destination overlap or a nonempty new archive destination is rejected.
+- `AppSettings.archiveFolders` stores the registered folders. The watcher and storage refresh scan registered folder trees to depth four for standalone archives and Vaults; missing folder and fixed-disk archive records are preserved instead of automatically pruned. A one-off wizard selection is not registered. Nextcloud and other sync clients remain responsible for hydration and remote upload.
 
 ---
 
@@ -193,6 +194,8 @@ Each store adapter implements:
 | **1** | `confirm_volume_swap` | `{ jobId: string, volumePath: string }` | `void` | Resumes paused multi-volume restore with next mounted volume path. |
 | **1** | `cancel_job` | `{ jobId: string }` | `void` | Signals cooperative cancellation to active job. |
 | **1** | `list_storage_devices` | *(none)* | `StorageDevice[]` | Lists mounted drives/volumes and detected ColdShelf archives. |
+| **1** | `inspect_archive_folder_cmd` | `{ path }` | `StorageDevice` | Validates an existing archive folder and reports its owning volume capacity. |
+| **1** | `archive_available_cmd` | `{ path }` | `boolean` | Checks whether an archive manifest or ISO is locally accessible. |
 | **1** | `inspect_coldshelf_media` | `{ path: string }` | `ArchiveManifestDto` | Parses `coldshelf.toml` at a given root path. |
 | **1** | `get_settings` / `save_settings` | `AppSettings` | `AppSettings` | Persists language, store overrides and temp dir; the legacy compression field is retained for compatibility. |
 | **2.1** | `get_unified_library` | *(none)* | `UnifiedGameEntry[]` | Merges installed games, SQLite shelf archives, and linked cloud-owned titles. |
@@ -204,8 +207,8 @@ Each store adapter implements:
 | **2.5** | `list_archive_extras_cmd` | `{ volumeOnePath }` | `ExtraFileEntry[]` | Lists optional manuals, maps, screenshots, and artwork bundled in `.coldshelf/extras/` or `.coldshelf/artwork/`. |
 | **2.5** | `read_archive_extra_preview_cmd` | `{ volumeOnePath, relativePath }` | `ExtraPreviewDto` | Reads safe text or base64 data URL preview from a directory archive or `Disk1.iso`. |
 | **2.5** | `read_local_image_data_url_cmd` | `{ path }` | `string \| null` | Encodes a local cached artwork image to a data URL for Canvas ambient palette sampling. |
-| **2.6** | `plan_vault_bundles_cmd` | `{ targetMountPath, anchorGameKey?, compressionLevel }` | `VaultBundlePlan` | Computes Auto Best-Fit or Anchor Companion bundle scenarios for an eligible removable drive. |
-| **2.6** | `start_vault_archive_job` | `VaultArchiveJobRequest` | `{ jobId: string }` | Enforces strict removable policy and sequentially packs selected games into a Multi-Game Vault. |
+| **2.6** | `plan_vault_bundles_cmd` | `{ targetMountPath, anchorGameKey?, compressionLevel }` | `VaultBundlePlan` | Computes bundle scenarios using the selected drive or folder's available capacity. |
+| **2.6** | `start_vault_archive_job` | `VaultArchiveJobRequest` | `{ jobId: string }` | Validates the target and sequentially packs selected games into a Multi-Game Vault. |
 | **2.6** | `inspect_coldshelf_vault_cmd` | `{ path }` | `VaultSummary` | Parses `coldshelf-vault.toml` and returns contained game entries. |
 | **2.7** | `start_metadata_enrichment_cmd` | `{ forceRefresh? }` | `number` | Starts background 3-tier keyless metadata & artwork resolution, emitting `coldshelf://metadata-updated` progressively. |
 | **2.7** | `get_game_metadata_cmd` | `{ gameKey }` | `GameRichMetadata \| null` | Reads cached rich metadata and local artwork paths for a game key from SQLite. |

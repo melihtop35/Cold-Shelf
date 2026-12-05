@@ -167,7 +167,7 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<()> {
 
 /// Updates a writable ColdShelf archive volume in-place via safe staging next to `archive_vol1_dir`.
 ///
-/// If `enforce_removable_policy` is true (default for live GUI jobs), rejects internal fixed drives.
+/// If `enforce_removable_policy` is true, validates removable targets or local fixed-disk subfolders.
 pub fn apply_sync_back(
     game: &GameEntry,
     archive_vol1_dir: &Path,

@@ -456,6 +456,43 @@ pub(crate) fn probe_all_coldshelf_manifests(mount_root: &Path) -> Vec<(PathBuf, 
     found
 }
 
+/// Scans only a user-selected folder and its bounded directory hierarchy.
+/// Symlinks and junctions are not traversed.
+pub(crate) fn scan_archive_folder(
+    root: &Path,
+) -> Result<(Vec<(PathBuf, ArchiveManifest)>, Vec<VaultSummary>)> {
+    let mut manifests = Vec::new();
+    let mut vaults = Vec::new();
+    let mut queue = VecDeque::from([(root.to_path_buf(), 0u8)]);
+    while let Some((dir, depth)) = queue.pop_front() {
+        if dir.join(VAULT_MANIFEST_FILENAME).try_exists()? {
+            vaults.push(inspect_vault(&dir)?);
+            continue;
+        }
+        if dir.join("coldshelf.toml").try_exists()? {
+            let manifest = inspect_volume(&dir)?;
+            if manifest.volume.index == 1 {
+                manifests.push((dir, manifest));
+            }
+            continue;
+        }
+        if depth == 4 {
+            continue;
+        }
+        for entry in fs::read_dir(&dir)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if entry.file_type()?.is_dir()
+                && (name.eq_ignore_ascii_case("ColdShelfVaults") || !should_skip_probe_dir(&name))
+            {
+                queue.push_back((entry.path(), depth + 1));
+            }
+        }
+    }
+    Ok((manifests, vaults))
+}
+
 /// Enumerates and dynamically classifies all mounted volumes on the current OS (read-only).
 pub fn list_classified_storage_volumes() -> Vec<ClassifiedStorageVolume> {
     #[cfg(target_os = "windows")]
@@ -493,26 +530,76 @@ fn normalize_mount_cmp(s: &str) -> String {
     lower.trim_end_matches('/').to_owned() + "/"
 }
 
-/// Enforces the Strict Removable Media Policy before writing loose cold-storage archives.
+/// Resolves a path, including a not-yet-created suffix, without silently ignoring
+/// canonicalization failures or unresolved parent components.
+pub fn resolve_archive_path(path: &Path) -> Result<PathBuf> {
+    let absolute = if path.is_absolute() { path.to_path_buf() } else { std::env::current_dir()?.join(path) };
+    let mut existing = absolute.as_path();
+    let mut suffix = Vec::new();
+    loop {
+        match fs::symlink_metadata(existing) {
+            Ok(_) => break,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                let name = existing.file_name().ok_or_else(|| {
+                    ColdShelfError::InvalidPath(format!("Cannot resolve archive path: {}", path.display()))
+                })?;
+                suffix.push(name.to_os_string());
+                existing = existing.parent().ok_or_else(|| {
+                    ColdShelfError::InvalidPath(format!("Cannot resolve archive path: {}", path.display()))
+                })?;
+            }
+            Err(err) => return Err(err.into()),
+        }
+    }
+    let mut resolved = strip_win_verbatim(&existing.canonicalize()?);
+    for component in suffix.iter().rev() {
+        resolved.push(component);
+    }
+    Ok(resolved)
+}
+
+/// Validates a removable volume or an explicitly selected local fixed-disk subdirectory.
 pub fn assert_eligible_archive_target(output_dir: &Path) -> Result<ClassifiedStorageVolume> {
     let volumes = list_classified_storage_volumes();
-    let probe_path = if output_dir.exists() {
-        output_dir.canonicalize().unwrap_or_else(|_| output_dir.to_path_buf())
-    } else if let Some(parent) = output_dir.parent().filter(|p| p.exists()) {
-        parent.canonicalize().unwrap_or_else(|_| parent.to_path_buf())
-    } else {
-        output_dir.to_path_buf()
-    };
+    assert_archive_target_with_volumes(output_dir, &volumes)
+}
 
-    let clean_probe = strip_win_verbatim(&probe_path);
-    let owning = find_owning_volume(&clean_probe, &volumes).ok_or_else(|| {
+/// Enforces the CLI's explicit removable-only policy.
+pub fn assert_removable_archive_target(output_dir: &Path) -> Result<ClassifiedStorageVolume> {
+    let absolute = if output_dir.is_absolute() {
+        output_dir.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(output_dir)
+    };
+    let volume = assert_eligible_archive_target(&absolute)?;
+    if volume.eligibility != StorageEligibility::EligibleRemovable {
+        return Err(ColdShelfError::IneligibleStorageTarget(volume.eligibility_reason.clone()));
+    }
+    Ok(volume)
+}
+
+fn assert_archive_target_with_volumes(
+    output_dir: &Path,
+    volumes: &[ClassifiedStorageVolume],
+) -> Result<ClassifiedStorageVolume> {
+    if !output_dir.is_absolute() {
+        return Err(ColdShelfError::InvalidPath(format!(
+            "Archive target must be absolute: {}", output_dir.display()
+        )));
+    }
+    let clean_probe = resolve_archive_path(output_dir)?;
+    let owning = find_owning_volume(&clean_probe, volumes).ok_or_else(|| {
         ColdShelfError::IneligibleStorageTarget(format!(
             "could not determine physical storage volume for '{}'",
             output_dir.display()
         ))
     })?;
 
-    if owning.eligibility != StorageEligibility::EligibleRemovable {
+    let fixed_subdirectory = owning.eligibility == StorageEligibility::BlockedInternalFixed
+        && owning.os_drive_type == OsDriveType::Fixed
+        && normalize_mount_cmp(&clean_probe.to_string_lossy())
+            != normalize_mount_cmp(&owning.mount_path);
+    if owning.eligibility != StorageEligibility::EligibleRemovable && !fixed_subdirectory {
         return Err(ColdShelfError::IneligibleStorageTarget(format!(
             "{} ({}): {}",
             owning.mount_path, owning.label, owning.eligibility_reason
@@ -534,6 +621,36 @@ fn strip_win_verbatim(p: &Path) -> std::path::PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fixed_volume_root_is_blocked_but_local_subfolders_are_accepted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = strip_win_verbatim(&tmp.path().canonicalize().unwrap());
+        let volume = ClassifiedStorageVolume {
+            mount_path: root.to_string_lossy().into_owned(),
+            label: "test".to_owned(),
+            file_system: "test".to_owned(),
+            bus_type: StorageBusType::Nvme,
+            os_drive_type: OsDriveType::Fixed,
+            is_removable_media: false,
+            partition_class: PartitionClass::StandardData,
+            free_bytes: 1_000_000_000,
+            total_bytes: 2_000_000_000,
+            eligibility: StorageEligibility::BlockedInternalFixed,
+            eligibility_reason: "fixed".to_owned(),
+            manifest: None,
+            vault: None,
+        };
+        assert!(assert_archive_target_with_volumes(&root, &[volume.clone()]).is_err());
+        fs::create_dir(root.join("existing")).unwrap();
+        assert!(assert_archive_target_with_volumes(&root.join("existing").join(".."), &[volume.clone()]).is_err());
+        assert!(assert_archive_target_with_volumes(&root.join("existing").join("..").join("safe"), &[volume.clone()]).is_ok());
+        assert!(assert_archive_target_with_volumes(&root.join("Nextcloud").join("Games"), &[volume.clone()]).is_ok());
+        let mut network = volume;
+        network.eligibility = StorageEligibility::BlockedNetworkOrVirtual;
+        network.os_drive_type = OsDriveType::Remote;
+        assert!(assert_archive_target_with_volumes(&root.join("Games"), &[network]).is_err());
+    }
 
     #[test]
     fn policy_classifies_usb_and_external_drives_as_eligible() {

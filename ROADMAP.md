@@ -79,7 +79,8 @@
 
 ### Phase 2.1 — Amazon Games Adapter, Strict Dynamic Removable Storage Policy & Unified Library State
 - [x] **Amazon Games Local Scanner (`coldshelf-core::stores::amazon`):** Clean-room parser for Windows Amazon Games local SQLite databases (`GameInstallInfo.sqlite` / `ProductDetails.sqlite`) to detect installed Amazon Games titles, install paths, IDs, and sizes, plus safe standalone restore support.
-- [x] **Strict Dynamic Removable Media Enforcement (`coldshelf-core::storage` & `src-tauri`):** OS-level bus, device, and partition classification (Windows `GetDriveTypeW` + `IOCTL_STORAGE_QUERY_PROPERTY` + `IOCTL_DISK_GET_PARTITION_INFO_EX`; Linux `/sys/block`), dynamically blocking internal fixed drives and filtering EFI/Recovery/utility/`< 256 MiB` partitions with zero hardcoded drive letters, mount paths, or labels.
+- [x] **Dynamic Storage Enforcement (`coldshelf-core::storage` & `src-tauri`):** Classifies storage with OS hardware and partition APIs, blocks fixed-drive roots and unsafe device classes, and supports explicitly selected local fixed-disk subfolders.
+- [x] **Registered Local Archive Folders:** Add multiple folders in Settings, choose temporary folders for individual single-game or Vault jobs, discover their archives, and preserve missing fixed-disk records during synchronization.
 - [x] **Best-Fit Single-Media Recommender (`coldshelf-core::advisor` + Archive Wizard UI):** Automatically pick and highlight the smallest eligible connected removable volume with enough free space for the compressed archive (+ overhead margin), lock ineligible internal fixed drives, and show purchase/Split ISO fallback when none fits.
 - [x] **Unified Game Status Model & Local Catalog (`coldshelf-core::catalog`):** SQLite ColdShelf Catalog tracking `Installed`, `ArchivedOnShelf`, and `OwnedCloudOnly` states per game.
 

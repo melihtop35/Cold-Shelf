@@ -41,6 +41,23 @@ fn row_to_shelf_archive(row: &rusqlite::Row<'_>) -> rusqlite::Result<ShelfArchiv
 }
 
 impl ColdShelfCatalog {
+    /// Marks an archive whose absence can be caused by folder synchronization.
+    pub fn preserve_missing_folder_archive(&self, archive_id: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO folder_archive_ids (archive_id) VALUES (?1)",
+            [archive_id],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn is_folder_archive(&self, archive_id: &str) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM folder_archive_ids WHERE archive_id = ?1)",
+            [archive_id],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Inserts or updates a physical shelf archive record.
     pub fn upsert_shelf_archive(&self, record: &ShelfArchiveRecord) -> Result<()> {
         self.conn.execute(

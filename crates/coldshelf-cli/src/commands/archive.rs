@@ -114,6 +114,14 @@ pub fn handle_sync_back(args: SyncBackArgs) -> coldshelf_core::Result<()> {
             diff.unchanged_count
         );
     } else {
+        let archive_vol1 = if args.enforce_removable && !args.archive_vol1.is_absolute() {
+            std::env::current_dir()?.join(&args.archive_vol1)
+        } else {
+            args.archive_vol1.clone()
+        };
+        if args.enforce_removable {
+            coldshelf_core::assert_removable_archive_target(&archive_vol1)?;
+        }
         let dir_name = args
             .source
             .file_name()
@@ -135,7 +143,7 @@ pub fn handle_sync_back(args: SyncBackArgs) -> coldshelf_core::Result<()> {
         let progress = CliProgress::new();
         let res = apply_sync_back(
             &game,
-            &args.archive_vol1,
+            &archive_vol1,
             args.level,
             args.parity,
             args.enforce_removable,

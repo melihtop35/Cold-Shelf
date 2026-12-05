@@ -106,6 +106,14 @@ pub fn handle_pack_vault(
     parity: Option<u8>,
     enforce_removable: bool,
 ) -> coldshelf_core::Result<()> {
+    let output = if enforce_removable && !output.is_absolute() {
+        std::env::current_dir()?.join(output)
+    } else {
+        output
+    };
+    if enforce_removable {
+        coldshelf_core::assert_removable_archive_target(&output)?;
+    }
     let discovered = scan_all_games(&ScanConfig::default());
     let mut games = Vec::with_capacity(sources.len());
     for src in sources {

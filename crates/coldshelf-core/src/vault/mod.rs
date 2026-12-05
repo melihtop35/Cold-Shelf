@@ -271,6 +271,23 @@ pub fn pack_games_into_vault(
         assert_eligible_archive_target(vault_root)?;
     }
 
+    let resolved_root = crate::storage::resolve_archive_path(vault_root)?;
+    for game in games {
+        let source = crate::storage::resolve_archive_path(&game.install_path)?;
+        if resolved_root.starts_with(&source) || source.starts_with(&resolved_root) {
+            return Err(ColdShelfError::InvalidPath(
+                "Vault destination overlaps a source game directory.".to_owned(),
+            ));
+        }
+    }
+    if vault_root.exists()
+        && !vault_root.join(VAULT_MANIFEST_FILENAME).is_file()
+        && (!vault_root.is_dir() || fs::read_dir(vault_root)?.next().is_some())
+    {
+        return Err(ColdShelfError::InvalidPath(format!(
+            "Vault destination is not empty: {}", vault_root.display()
+        )));
+    }
     fs::create_dir_all(vault_root.join("games"))?;
 
     let mut manifest = if vault_root.join(VAULT_MANIFEST_FILENAME).is_file() {

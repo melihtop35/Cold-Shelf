@@ -185,6 +185,9 @@ pub struct ArchiveJobRequest {
     pub emit_iso: bool,
     #[serde(default)]
     #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    pub preserve_missing: Option<bool>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub parity_redundancy_pct: Option<u8>,
     #[serde(default)]
     #[cfg_attr(feature = "ts-bindings", ts(optional))]
@@ -206,7 +209,7 @@ pub async fn start_archive_job(
             request.game.store.as_str()
         ));
     }
-    // Enforce Strict Removable Media Policy off the main UI thread!
+    // Validate storage off the main UI thread.
     let emit_iso = request.emit_iso;
     let output_dir_check = request.output_dir.clone();
     let media_preset = request.media_preset;
@@ -276,13 +279,14 @@ pub async fn start_archive_job(
                         result.compressed_size_bytes
                     ),
                 );
-                if let Ok(catalog) = ColdShelfCatalog::open(&catalog_path) {
+                let registration = (|| -> Result<(), String> {
+                    let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
                     let archive_path = result
                         .output_paths
                         .first()
                         .map(|p| p.to_string_lossy().into_owned())
                         .unwrap_or_default();
-                    let _ = catalog.upsert_shelf_archive(&ShelfArchiveRecord {
+                    catalog.upsert_shelf_archive(&ShelfArchiveRecord {
                         archive_id: result.archive_id.clone(),
                         store: request.game.store,
                         store_app_id: request.game.store_app_id.clone(),
@@ -297,7 +301,21 @@ pub async fn start_archive_job(
                         archived_at: Utc::now(),
                         vault_id: None,
                         vault_label: None,
+                    }).map_err(|e| e.to_string())?;
+                    if request.preserve_missing.unwrap_or(false) {
+                        catalog.preserve_missing_folder_archive(&result.archive_id)
+                            .map_err(|e| e.to_string())?;
+                    }
+                    Ok(())
+                })();
+                if let Err(err) = registration {
+                    let message = format!("Archive was created, but catalog registration failed: {err}");
+                    append_log("ERROR", "archive_job", &message);
+                    let _ = app.emit("coldshelf://job-error", JobErrorPayload {
+                        job_id: jid,
+                        error: message,
                     });
+                    return;
                 }
                 let _ = app.emit(
                     "coldshelf://job-finished",

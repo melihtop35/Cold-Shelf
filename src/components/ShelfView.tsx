@@ -25,6 +25,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { useGamepad } from "../hooks/useGamepad";
 import {
+  archiveAvailable,
   deleteShelfArchive,
   formatBytes,
   listSavedPrintDesigns,
@@ -576,6 +577,21 @@ export function ShelfView({
   const backBgUrl = useCachedImageDataUrl(selectedDesign?.backBgImagePath ?? null);
 
   const activeArchive = selectedGame?.shelfArchives[0] ?? null;
+  const [archiveAvailability, setArchiveAvailability] = useState<boolean | null>(null);
+  const [availabilityError, setAvailabilityError] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    setArchiveAvailability(null);
+    setAvailabilityError(null);
+    if (inspectorOpen && activeArchive) {
+      void archiveAvailable(activeArchive.archivePath).then((available) => {
+        if (active) setArchiveAvailability(available);
+      }).catch((err: unknown) => {
+        if (active) setAvailabilityError(err instanceof Error ? err.message : String(err));
+      });
+    }
+    return () => { active = false; };
+  }, [inspectorOpen, activeArchive?.archivePath]);
   const vaultSiblings = useMemo(() => {
     if (!activeArchive?.vaultId) return [];
     return shelfGames.filter((g) =>
@@ -1186,6 +1202,12 @@ export function ShelfView({
                 <p className="mt-1 truncate font-mono text-xs text-zinc-400">
                   {activeArchive.archivePath}
                 </p>
+                {(archiveAvailability === false || availabilityError) && (
+                  <p role="status" className="mt-1 text-xs text-amber-300">
+                    {t("views.shelf.archiveUnavailable")}
+                    {availabilityError && `: ${availabilityError}`}
+                  </p>
+                )}
               </div>
               <button
                 type="button"

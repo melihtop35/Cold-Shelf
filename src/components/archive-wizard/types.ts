@@ -11,6 +11,7 @@ import {
 export interface ArchiveWizardProps {
   games: GameEntry[];
   devices: StorageDeviceDto[];
+  archiveFolders?: string[];
   selectedGame: GameEntry | null;
   defaultCompressionLevel: number;
   onRefreshDevices?: () => Promise<StorageDeviceDto[] | void | null> | void;

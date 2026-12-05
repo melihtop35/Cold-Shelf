@@ -6,6 +6,7 @@ import {
   cancelJob,
   IPC_EVENTS,
   isStoreArchivable,
+  inspectArchiveFolder,
   listStorageDevices,
   pickArchiveOutputDir,
   planVaultBundles,
@@ -55,6 +56,7 @@ import { VaultPlannerPanel } from "./VaultPlannerPanel";
 export function ArchiveWizard({
   games,
   devices,
+  archiveFolders,
   selectedGame,
   onRefreshDevices,
   onSelectGame,
@@ -94,6 +96,25 @@ export function ArchiveWizard({
   const [refreshingDrives, setRefreshingDrives] = useState(false);
   const [liveDevicesOverride, setLiveDevicesOverride] = useState<StorageDeviceDto[] | null>(null);
   const [driveRefreshTick, setDriveRefreshTick] = useState(0);
+  const [folderTargets, setFolderTargets] = useState<StorageDeviceDto[]>([]);
+  const [temporaryFolders, setTemporaryFolders] = useState<StorageDeviceDto[]>([]);
+  const [singleFolder, setSingleFolder] = useState<StorageDeviceDto | null>(null);
+  const manuallySelectedTarget = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.all((archiveFolders ?? []).map(async (path) => {
+      try {
+        return await inspectArchiveFolder(path);
+      } catch (err) {
+        if (active) setLocalError(`${path}: ${err instanceof Error ? err.message : String(err)}`);
+        return null;
+      }
+    })).then((folders) => {
+      if (active) setFolderTargets(folders.filter((folder): folder is StorageDeviceDto => folder !== null));
+    });
+    return () => { active = false; };
+  }, [archiveFolders]);
 
   useEffect(() => {
     setLiveDevicesOverride(null);
@@ -107,8 +128,12 @@ export function ArchiveWizard({
   );
 
   const eligibleDevices = useMemo(
-    () => effectiveDevices.filter((d) => d.eligibility === "eligible_removable"),
-    [effectiveDevices],
+    () => [
+      ...effectiveDevices.filter((d) => d.eligibility === "eligible_removable"),
+      ...folderTargets,
+      ...temporaryFolders.filter((folder) => !folderTargets.some((f) => f.mountPath === folder.mountPath)),
+    ],
+    [effectiveDevices, folderTargets, temporaryFolders],
   );
   const storageSignature = useMemo(
     () => buildStorageSignature(effectiveDevices),
@@ -200,10 +225,10 @@ export function ArchiveWizard({
       setEnableParity(decision.autoEnable);
       setParityAutoReason(decision.reason);
       const recMount = rec.recommendedMountPath;
-      if (recMount) {
+      if (recMount && !manuallySelectedTarget.current) {
         setOutputDir(joinArchiveSubdir(recMount, selectedGame.title));
         setVaultDriveMount(recMount);
-      } else {
+      } else if (!manuallySelectedTarget.current) {
         const firstEligible = rec.candidates.find(
           (c) => c.volume.eligibility === "eligible_removable",
         );
@@ -495,7 +520,7 @@ export function ArchiveWizard({
         true,
       );
       setBestFit(rec);
-      if (rec.recommendedMountPath && !emitIso) {
+      if (rec.recommendedMountPath && !emitIso && !manuallySelectedTarget.current) {
         setOutputDir(joinArchiveSubdir(rec.recommendedMountPath, selectedGame.title));
       }
       activePlannerCache.invalidateVaultPlans();
@@ -542,9 +567,33 @@ export function ArchiveWizard({
   }
 
   async function handleBrowseOutputDir() {
-    const picked = await pickArchiveOutputDir(outputDir.trim() || null);
-    if (picked) {
-      setOutputDir(picked);
+    try {
+      const picked = await pickArchiveOutputDir(outputDir.trim() || null);
+      if (picked) {
+        if (!emitIso) {
+          const folder = await inspectArchiveFolder(picked);
+          manuallySelectedTarget.current = true;
+          setSingleFolder(folder);
+        }
+        setOutputDir(picked);
+      }
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handleBrowseVaultFolder() {
+    try {
+      const picked = await pickArchiveOutputDir(vaultDriveMount || null);
+      if (!picked) return;
+      const folder = await inspectArchiveFolder(picked);
+      manuallySelectedTarget.current = true;
+      setTemporaryFolders((current) => [...current.filter((f) => f.mountPath !== folder.mountPath), folder]);
+      initializedVaultDriveRef.current = null;
+      setVaultDriveMount(folder.mountPath);
+      setSelectedVaultKeys([]);
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -599,6 +648,11 @@ export function ArchiveWizard({
     ) {
       return;
     }
+    if (!emitIso && singleFolder && effectiveSizing &&
+        effectiveSizing.requiredBytesWithMargin > singleFolder.freeBytes) {
+      setLocalError(t("views.archive.tooSmallDrive"));
+      return;
+    }
     setLocalError(null);
     setLocalSingleResult(null);
     setLocalVaultResult(null);
@@ -614,6 +668,7 @@ export function ArchiveWizard({
           emitIso && effectivePreset === "custom" ? customMb * 1024 * 1024 : undefined,
         compressionLevel,
         emitIso,
+        preserveMissing: !emitIso && singleFolder !== null,
         parityRedundancyPct: enableParity ? parityPct : undefined,
         extraFiles:
           stagedExtras.length > 0 ? stagedExtras.map((item) => item.path) : undefined,
@@ -652,6 +707,10 @@ export function ArchiveWizard({
     try {
       const started = await startVaultArchiveJob({
         vaultRoot: joinVaultRoot(vaultDriveMount, vaultLabel),
+        targetBase: vaultDriveMount,
+        preserveMissing: [...folderTargets, ...temporaryFolders].some(
+          (folder) => folder.mountPath === vaultDriveMount,
+        ),
         vaultLabel: resolvedVaultLabel,
         games: chosenGames,
         compressionLevel,
@@ -779,12 +838,18 @@ export function ArchiveWizard({
       )}
 
       {wizardMode === "vault" ? (
+        <>
+        <button type="button" onClick={() => void handleBrowseVaultFolder()}
+          className="rounded border border-amber-500/40 px-3 py-2 text-sm text-amber-200">
+          {t("views.archive.chooseFolder")}
+        </button>
         <VaultPlannerPanel
           games={archivableGames}
           eligibleDevices={eligibleDevices}
           vaultDriveMount={vaultDriveMount}
           onChangeVaultDriveMount={(mount) => {
             initializedVaultDriveRef.current = null;
+            manuallySelectedTarget.current = true;
             setVaultDriveMount(mount);
             setSelectedVaultKeys([]);
           }}
@@ -812,7 +877,26 @@ export function ArchiveWizard({
           onStartVault={handleStartVault}
           onCancelJob={handleCancelJob}
         />
+        </>
       ) : (
+        <>
+        {folderTargets.length > 0 && (
+          <section className="space-y-2 rounded-md border border-white/10 p-4">
+            <p className="text-sm text-zinc-300">{t("views.archive.savedFolders")}</p>
+            {folderTargets.map((folder) => (
+              <button key={folder.mountPath} type="button"
+                onClick={() => {
+                  manuallySelectedTarget.current = true;
+                  setSingleFolder(folder);
+                  setEmitIso(false);
+                  setOutputDir(folder.mountPath);
+                }}
+                className="mr-2 rounded border border-white/15 px-3 py-2 text-xs text-zinc-200">
+                {folder.mountPath}
+              </button>
+            ))}
+          </section>
+        )}
         <DriveAndIsoSelector
           games={archivableGames}
           selectedGame={selectedGame}
@@ -829,7 +913,12 @@ export function ArchiveWizard({
           customMb={customMb}
           setCustomMb={setCustomMb}
           outputDir={outputDir}
-          setOutputDir={setOutputDir}
+          selectedFolder={singleFolder}
+          setOutputDir={(path) => {
+            manuallySelectedTarget.current = true;
+            setSingleFolder(null);
+            setOutputDir(path);
+          }}
           onBrowseOutputDir={handleBrowseOutputDir}
           enableParity={enableParity}
           onToggleParity={handleToggleParity}
@@ -856,6 +945,7 @@ export function ArchiveWizard({
           onStartSingle={(e) => void handleStartSingle(e)}
           onCancelJob={handleCancelJob}
         />
+        </>
       )}
 
       {wizardMode === "vault" && (

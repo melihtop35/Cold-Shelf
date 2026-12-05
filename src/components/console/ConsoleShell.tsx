@@ -58,6 +58,7 @@ interface ConsoleShellProps {
   onRefreshLibrary: () => void;
   onRefreshDevices: () => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
+  onSettingsSaved: (settings: AppSettings) => void;
   onToggleFullscreen: () => void;
   onExitConsoleMode: () => void;
 }
@@ -86,6 +87,7 @@ export function ConsoleShell({
   onRefreshLibrary,
   onRefreshDevices,
   onUpdateSettings,
+  onSettingsSaved,
   onToggleFullscreen,
   onExitConsoleMode,
 }: ConsoleShellProps) {
@@ -294,6 +296,7 @@ export function ConsoleShell({
 
         {section === "settings" && (
           <ConsoleSettingsView
+            onSettingsSaved={onSettingsSaved}
             appInfo={appInfo}
             settings={settings}
             gamepadEnabled={childGamepadEnabled}

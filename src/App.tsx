@@ -117,6 +117,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   ubisoftPaths: [],
   manualGames: [],
   tempDir: "",
+  archiveFolders: [],
   defaultCompressionLevel: 6,
   linkedAccounts: [],
   dynamicAmbientLighting: true,
@@ -1140,6 +1141,11 @@ export function App() {
           onRefreshLibrary={handleRefreshLibrary}
           onRefreshDevices={() => void refreshDevices()}
           onUpdateSettings={persistSettingsPatch}
+          onSettingsSaved={(updated) => {
+            setSettings(updated);
+            void refreshDevices();
+            void refreshLibrary();
+          }}
           onToggleFullscreen={handleToggleConsoleFullscreen}
           onExitConsoleMode={() => handleSetUiMode("desktop")}
         />
@@ -1301,6 +1307,7 @@ export function App() {
                   onSettingsSaved={(updated) => {
                     setSettings(updated);
                     invalidatePlannerCache();
+                    void refreshDevices();
                     void refreshLibrary();
                   }}
                   onUiModeChange={handleSetUiMode}
@@ -1361,6 +1368,7 @@ export function App() {
                       <ArchiveWizard
                         games={archivableInstalledGames}
                         devices={devices}
+                        archiveFolders={settings.archiveFolders}
                         selectedGame={selectedGameForArchive}
                         defaultCompressionLevel={settings.defaultCompressionLevel}
                         onRefreshDevices={refreshDevices}

@@ -5,7 +5,7 @@ use super::{
 use crate::diagnostics::append_log;
 use crate::state::AppState;
 use coldshelf_core::{
-    assert_eligible_archive_target, inspect_vault, list_classified_storage_volumes,
+    assert_eligible_archive_target, inspect_vault,
     pack_games_into_vault, plan_vault_bundles_with_progress, scan_all_games, ColdShelfCatalog,
     GameEntry, ShelfArchiveRecord, VaultBundlePlan, VaultPackOptions, VaultSummary,
 };
@@ -23,6 +23,12 @@ use uuid::Uuid;
 #[serde(rename_all = "camelCase")]
 pub struct VaultArchiveJobRequest {
     pub vault_root: PathBuf,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    pub target_base: Option<PathBuf>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    pub preserve_missing: Option<bool>,
     pub vault_label: String,
     pub games: Vec<GameEntry>,
     pub compression_level: i32,
@@ -62,17 +68,15 @@ pub async fn plan_vault_bundles_cmd(
         let metadata_map = ColdShelfCatalog::open(&catalog_path)
             .and_then(|c| c.list_all_game_metadata())
             .unwrap_or_default();
-        let volumes = list_classified_storage_volumes();
-
-        let norm = |s: &str| s.replace('\\', "/").trim_end_matches('/').to_ascii_lowercase();
-        let target_norm = norm(&target_mount_path);
-        let target_volume = volumes
-            .iter()
-            .find(|v| norm(&v.mount_path) == target_norm)
-            .ok_or_else(|| format!("Removable volume '{}' not found.", target_mount_path))?;
+        let target = PathBuf::from(&target_mount_path);
+        if !target.is_dir() {
+            return Err(format!("Archive folder is not available: {}", target.display()));
+        }
+        let mut target_volume = assert_eligible_archive_target(&target).map_err(|e| e.to_string())?;
+        target_volume.mount_path = target_mount_path.clone();
 
         Ok(plan_vault_bundles_with_progress(
-            target_volume,
+            &target_volume,
             &installed,
             &metadata_map,
             anchor_game_key.as_deref(),
@@ -106,7 +110,18 @@ pub async fn start_vault_archive_job(
         ));
     }
     let vault_root_check = request.vault_root.clone();
+    let target_base = request.target_base.clone();
     let vol = tauri::async_runtime::spawn_blocking(move || {
+        if let Some(base) = target_base {
+            assert_eligible_archive_target(&base).map_err(|e| e.to_string())?;
+            let resolved_base = coldshelf_core::storage::resolve_archive_path(&base)
+                .map_err(|e| e.to_string())?;
+            let resolved_root = coldshelf_core::storage::resolve_archive_path(&vault_root_check)
+                .map_err(|e| e.to_string())?;
+            if !resolved_root.starts_with(&resolved_base) || resolved_root == resolved_base {
+                return Err("Vault must be inside the selected archive folder.".to_owned());
+            }
+        }
         assert_eligible_archive_target(&vault_root_check).map_err(|e| e.to_string())
     })
     .await
@@ -164,9 +179,10 @@ pub async fn start_vault_archive_job(
                         result.total_compressed_bytes
                     ),
                 );
-                if let Ok(catalog) = ColdShelfCatalog::open(&catalog_path) {
+                let registration = (|| -> Result<(), String> {
+                    let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
                     for g in &result.packed_games {
-                        let _ = catalog.upsert_shelf_archive(&ShelfArchiveRecord {
+                        catalog.upsert_shelf_archive(&ShelfArchiveRecord {
                             archive_id: g.archive_id.clone(),
                             store: g.store,
                             store_app_id: g.store_app_id.clone(),
@@ -181,8 +197,22 @@ pub async fn start_vault_archive_job(
                             archived_at: g.archived_at,
                             vault_id: Some(result.vault_id.clone()),
                             vault_label: Some(result.vault_label.clone()),
-                        });
+                        }).map_err(|e| e.to_string())?;
+                        if request.preserve_missing.unwrap_or(false) {
+                            catalog.preserve_missing_folder_archive(&g.archive_id)
+                                .map_err(|e| e.to_string())?;
+                        }
                     }
+                    Ok(())
+                })();
+                if let Err(err) = registration {
+                    let message = format!("Vault was created, but catalog registration failed: {err}");
+                    append_log("ERROR", "vault_job", &message);
+                    let _ = app.emit("coldshelf://job-error", JobErrorPayload {
+                        job_id: jid,
+                        error: message,
+                    });
+                    return;
                 }
                 let _ = app.emit(
                     "coldshelf://job-finished",

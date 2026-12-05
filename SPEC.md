@@ -211,7 +211,7 @@ In-place incremental/delta synchronization (`coldshelf-core::syncback`) updates 
 - **Eligibility Constraints:**
   - Rejects `.iso` targets (ISO images are immutable).
   - Rejects multi-volume archives (`volume.total > 1`).
-  - Rejects non-archivable titles (PlayStation, protected UWP Xbox packages) and enforces removable-drive policy (`assert_eligible_archive_target`) on live GUI runs.
+  - Rejects non-archivable titles (PlayStation, protected UWP Xbox packages) and validates the writable removable volume or local fixed-disk archive subfolder (`assert_eligible_archive_target`) on live GUI runs.
 - **Atomic Staging & Preservation:**
   - Packs the live install into `<parent_dir>/.coldshelf_sync_stage_<archive_id>`.
   - Preserves existing `.coldshelf/artwork/` assets before swapping `.coldshelf/`, `payload/`, and `coldshelf.toml`.

@@ -81,6 +81,8 @@ pub struct AppSettings {
     pub ubisoft_paths: Vec<PathBuf>,
     pub manual_games: Vec<ManualGameSpec>,
     pub temp_dir: PathBuf,
+    #[serde(default)]
+    pub archive_folders: Vec<PathBuf>,
     pub default_compression_level: i32,
     #[serde(default)]
     pub linked_accounts: Vec<LinkedAccountInfo>,
@@ -130,6 +132,7 @@ impl Default for AppSettings {
             ubisoft_paths: Vec::new(),
             manual_games: Vec::new(),
             temp_dir: std::env::temp_dir().join("coldshelf"),
+            archive_folders: Vec::new(),
             default_compression_level: 6,
             linked_accounts: Vec::new(),
             dynamic_ambient_lighting: true,
@@ -336,6 +339,7 @@ impl AppState {
         *guard = updated.clone();
         drop(guard);
         self.invalidate_scan_cache();
+        self.watcher_control.wake();
         Ok(updated)
     }
 

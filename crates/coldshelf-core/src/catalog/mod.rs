@@ -12,7 +12,7 @@ mod tests;
 
 pub use shelf_sync::{
     delete_archive_from_storage_with_volumes, delete_shelf_archive_with_volumes,
-    reconcile_shelf_with_mounted_volumes, DeleteShelfArchiveResult, ReconcileShelfResult,
+    reconcile_shelf_with_archive_folders, reconcile_shelf_with_mounted_volumes, DeleteShelfArchiveResult, ReconcileShelfResult,
 };
 
 use crate::error::Result;
@@ -81,6 +81,14 @@ impl ColdShelfCatalog {
                 archive_path TEXT NOT NULL,
                 archived_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS folder_archive_ids (
+                archive_id TEXT PRIMARY KEY
+            );
+            CREATE TRIGGER IF NOT EXISTS delete_folder_archive_marker
+            AFTER DELETE ON shelf_archives
+            BEGIN
+                DELETE FROM folder_archive_ids WHERE archive_id = OLD.archive_id;
+            END;
             CREATE TABLE IF NOT EXISTS owned_games (
                 store TEXT NOT NULL,
                 store_app_id TEXT NOT NULL,

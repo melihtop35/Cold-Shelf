@@ -26,6 +26,7 @@ import {
   type UiMode,
 } from "../../types/ipc";
 import { AccountsSettings } from "./AccountsSettings";
+import { ArchiveFoldersSettings } from "./ArchiveFoldersSettings";
 import { GeneralSettings } from "./GeneralSettings";
 import { MetadataSettings } from "./MetadataSettings";
 import { StorePathsSettings } from "./StorePathsSettings";
@@ -290,6 +291,7 @@ export function SettingsView({
 
       {tab === "general" ? (
         <div className="grid gap-6 lg:grid-cols-2">
+          <ArchiveFoldersSettings settings={settings} onSettingsSaved={onSettingsSaved} />
           <GeneralSettings
             appInfo={appInfo}
             currentLang={currentLang}

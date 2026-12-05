@@ -2,15 +2,47 @@ use super::TauriTaskProgressReporter;
 use crate::state::AppState;
 use crate::watcher::collect_storage_devices;
 use coldshelf_core::{
-    advise_media, advise_media_with_progress, delete_archive_from_storage_with_volumes,
+    advise_media, advise_media_with_progress, assert_eligible_archive_target, delete_archive_from_storage_with_volumes,
     delete_shelf_archive_with_volumes, inspect_volume, list_classified_storage_volumes,
-    recommend_best_fit_device, reconcile_shelf_with_mounted_volumes,
+    recommend_best_fit_device, reconcile_shelf_with_archive_folders,
     repair_shelf_volume_with_progress, scan_shelf_health_with_progress, ArchiveManifest,
     BestFitRecommendation, ClassifiedStorageVolume, ColdShelfCatalog, DeleteShelfArchiveResult,
     MediaAdvisorReport, ShelfHealthReport, ShelfRepairReport,
 };
 use std::path::PathBuf;
 use tauri::{AppHandle, Emitter, State};
+
+#[tauri::command]
+pub async fn inspect_archive_folder_cmd(path: PathBuf) -> Result<ClassifiedStorageVolume, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if !path.is_dir() {
+            return Err(format!("Archive folder is not available: {}", path.display()));
+        }
+        let mut volume = assert_eligible_archive_target(&path).map_err(|e| e.to_string())?;
+        volume.mount_path = coldshelf_core::storage::resolve_archive_path(&path)
+            .map_err(|e| e.to_string())?.to_string_lossy().into_owned();
+        Ok(volume)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn archive_available_cmd(path: PathBuf) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("iso")) {
+            path.try_exists().map_err(|e| e.to_string())
+        } else {
+            match std::fs::File::open(path.join("coldshelf.toml")) {
+                Ok(_) => Ok(true),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+                Err(err) => Err(err.to_string()),
+            }
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
 
 #[tauri::command]
 pub async fn advise_media_cmd(
@@ -46,22 +78,22 @@ pub async fn list_storage_devices(
     state: State<'_, AppState>,
 ) -> Result<Vec<ClassifiedStorageVolume>, String> {
     let catalog_path = state.catalog_path.clone();
+    let folders = state.settings.lock().map_err(|e| e.to_string())?.archive_folders.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let volumes = collect_storage_devices();
-        if let Ok(catalog) = ColdShelfCatalog::open(&catalog_path) {
-            if let Ok(reconciled) = reconcile_shelf_with_mounted_volumes(&catalog, &volumes) {
-                if reconciled.has_changes() {
-                    let _ = app.emit("coldshelf://shelf-reconciled", &reconciled);
-                    if !reconciled.pruned_archive_ids.is_empty() {
-                        return collect_storage_devices();
-                    }
-                }
+        let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        let reconciled = reconcile_shelf_with_archive_folders(&catalog, &volumes, &folders)
+            .map_err(|e| e.to_string())?;
+        if reconciled.has_changes() {
+            let _ = app.emit("coldshelf://shelf-reconciled", &reconciled);
+            if !reconciled.pruned_archive_ids.is_empty() {
+                return Ok(collect_storage_devices());
             }
         }
-        volumes
+        Ok(volumes)
     })
     .await
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

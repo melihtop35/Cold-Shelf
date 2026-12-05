@@ -151,6 +151,7 @@ let mockSettings: AppSettings = {
   ubisoftPaths: [],
   manualGames: [],
   tempDir: "/tmp/coldshelf",
+  archiveFolders: [],
   defaultCompressionLevel: 6,
   linkedAccounts: [],
   dynamicAmbientLighting: true,

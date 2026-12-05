@@ -21,12 +21,14 @@ import type {
 } from "../../types/ipc";
 import { activateFocusedElement, moveSpatialFocus, scrollActiveScope } from "../../utils/gamepadSpatialNav";
 import { configureHaptics, testHapticFeedback, triggerFeedback } from "../../utils/haptics";
+import { ArchiveFoldersSettings } from "../settings/ArchiveFoldersSettings";
 
 interface ConsoleSettingsViewProps {
   appInfo: AppInfo | null;
   settings: AppSettings;
   gamepadEnabled: boolean;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
+  onSettingsSaved: (settings: AppSettings) => void;
   onToggleFullscreen: () => void;
   onExitConsoleMode: () => void;
   onRefreshLibrary: () => void;
@@ -42,6 +44,7 @@ export function ConsoleSettingsView({
   settings,
   gamepadEnabled,
   onUpdateSettings,
+  onSettingsSaved,
   onToggleFullscreen,
   onExitConsoleMode,
   onRefreshLibrary,
@@ -81,6 +84,7 @@ export function ConsoleSettingsView({
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
+      <ArchiveFoldersSettings settings={settings} onSettingsSaved={onSettingsSaved} />
       {/* Desktop Mode Return Banner */}
       <div className="console-chamfer flex flex-wrap items-center justify-between gap-4 border border-amber-500/35 bg-[#11131C] p-6">
         <div className="max-w-xl">

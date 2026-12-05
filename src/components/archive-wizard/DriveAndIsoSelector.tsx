@@ -22,6 +22,7 @@ import {
   type GameEntry,
   type MediaPreset,
   type StagedExtraItemDto,
+  type StorageDeviceDto,
   type TaskProgressPayload,
   type VaultBundlePlan,
 } from "../../types/ipc";
@@ -64,6 +65,7 @@ interface DriveAndIsoSelectorProps {
   customMb: number;
   setCustomMb: (value: number) => void;
   outputDir: string;
+  selectedFolder: StorageDeviceDto | null;
   setOutputDir: (value: string) => void;
   onBrowseOutputDir: () => Promise<void>;
   enableParity: boolean;
@@ -139,6 +141,7 @@ export function DriveAndIsoSelector({
   customMb,
   setCustomMb,
   outputDir,
+  selectedFolder,
   setOutputDir,
   onBrowseOutputDir,
   enableParity,
@@ -190,32 +193,32 @@ export function DriveAndIsoSelector({
         return normalizedOut.startsWith(m);
       })
     : undefined;
-  const isDriveInsufficient =
-    !emitIso &&
-    selectedDriveCandidate !== undefined &&
-    selectedDriveCandidate.volume.eligibility === "eligible_removable" &&
-    !selectedDriveCandidate.fitsSingleMedium;
+  const selectedFreeBytes = selectedFolder?.freeBytes ??
+    (selectedDriveCandidate?.volume.eligibility === "eligible_removable"
+      ? selectedDriveCandidate.volume.freeBytes : null);
+  const isDriveInsufficient = !emitIso && selectedFreeBytes !== null &&
+    displayRequiredMarginBytes > 0 && selectedFreeBytes < displayRequiredMarginBytes;
   const selectedDriveOverflow = enableParity && isDriveInsufficient;
   const driveDeficitBytes =
-    isDriveInsufficient && selectedDriveCandidate
-      ? Math.max(1, displayRequiredMarginBytes - selectedDriveCandidate.volume.freeBytes)
+    isDriveInsufficient && selectedFreeBytes !== null
+      ? Math.max(1, displayRequiredMarginBytes - selectedFreeBytes)
       : 0;
+  const selectedRemaining = selectedFreeBytes === null ? null : selectedFreeBytes - displayRequiredMarginBytes;
   const isDriveTightMargin =
     !emitIso &&
-    selectedDriveCandidate !== undefined &&
-    selectedDriveCandidate.fitsSingleMedium &&
-    selectedDriveCandidate.remainingAfterArchiveBytes !== null &&
+    selectedFreeBytes !== null &&
+    selectedRemaining !== null && selectedRemaining >= 0 &&
     isTightCapacityMargin(
-      selectedDriveCandidate.volume.freeBytes,
+      selectedFreeBytes,
       displayRequiredMarginBytes,
       displayTotalBytes,
     );
   const safeMaxParityPct =
-    !emitIso && selectedDriveCandidate && bestFit
+    !emitIso && selectedFreeBytes !== null && bestFit
       ? maxFittingParityPct(
           bestFit.advisor.estimatedCompressedBytes,
           effectiveSizing?.extrasBytes ?? 0,
-          selectedDriveCandidate.volume.freeBytes,
+          selectedFreeBytes,
         )
       : null;
 
@@ -855,15 +858,13 @@ export function DriveAndIsoSelector({
             </div>
           )}
 
-          {isDriveTightMargin &&
-            selectedDriveCandidate?.remainingAfterArchiveBytes !== null &&
-            selectedDriveCandidate?.remainingAfterArchiveBytes !== undefined && (
+          {isDriveTightMargin && selectedRemaining !== null && (
               <div
                 role="status"
                 className="rounded-sm border border-amber-500/50 bg-amber-950/30 px-3.5 py-2.5 text-xs font-medium text-amber-200"
               >
                 {t("views.archive.tightCapacityWarning", {
-                  remaining: formatBytes(selectedDriveCandidate.remainingAfterArchiveBytes),
+                  remaining: formatBytes(selectedRemaining),
                 })}
               </div>
             )}

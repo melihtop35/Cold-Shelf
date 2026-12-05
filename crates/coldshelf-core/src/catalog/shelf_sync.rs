@@ -7,7 +7,7 @@ use crate::model::ShelfArchiveRecord;
 use crate::restore::inspect_volume;
 use crate::storage::{
     find_owning_volume, probe_all_coldshelf_manifests, probe_all_coldshelf_vaults,
-    ClassifiedStorageVolume, OsDriveType, StorageEligibility,
+    scan_archive_folder, ClassifiedStorageVolume, OsDriveType, StorageEligibility,
 };
 use crate::vault::{find_vault_root_for_archive, remove_game_from_vault};
 use serde::{Deserialize, Serialize};
@@ -413,6 +413,48 @@ pub fn reconcile_shelf_with_mounted_volumes(
     catalog: &ColdShelfCatalog,
     volumes: &[ClassifiedStorageVolume],
 ) -> Result<ReconcileShelfResult> {
+    reconcile_shelf_with_archive_folders(catalog, volumes, &[])
+}
+
+/// Reconciles removable volumes and explicitly registered local archive folders.
+pub fn reconcile_shelf_with_archive_folders(
+    catalog: &ColdShelfCatalog,
+    volumes: &[ClassifiedStorageVolume],
+    folders: &[PathBuf],
+) -> Result<ReconcileShelfResult> {
+    let mut scan_volumes = volumes.to_vec();
+    let mut folder_paths = HashSet::new();
+    let mut protected_folders = HashSet::new();
+    for folder in folders {
+        protected_folders.insert(normalize_path_cmp(folder));
+        if !folder.is_dir() {
+            continue;
+        }
+        let resolved = crate::storage::resolve_archive_path(folder)?;
+        protected_folders.insert(normalize_path_cmp(&resolved));
+        let owning = find_owning_volume(&resolved, volumes).ok_or_else(|| {
+            ColdShelfError::InvalidPath(format!("Storage volume not found for {}", folder.display()))
+        })?;
+        if owning.eligibility != StorageEligibility::EligibleRemovable
+            && !(owning.eligibility == StorageEligibility::BlockedInternalFixed
+                && owning.os_drive_type == OsDriveType::Fixed
+                && normalize_path_cmp(&resolved) != normalize_path_cmp(Path::new(&owning.mount_path)))
+        {
+            return Err(ColdShelfError::IneligibleStorageTarget(format!(
+                "Archive folder is not eligible: {}", folder.display()
+            )));
+        }
+        let key = normalize_path_cmp(&resolved);
+        if folder_paths.insert(key) {
+            let mut folder_volume = owning.clone();
+            folder_volume.mount_path = resolved.to_string_lossy().into_owned();
+            folder_volume.label = folder.to_string_lossy().into_owned();
+            folder_volume.eligibility = StorageEligibility::EligibleRemovable;
+            folder_volume.manifest = None;
+            folder_volume.vault = None;
+            scan_volumes.push(folder_volume);
+        }
+    }
     let mut existing_by_id: HashMap<String, ShelfArchiveRecord> = catalog
         .list_shelf_archives()?
         .into_iter()
@@ -423,15 +465,22 @@ pub fn reconcile_shelf_with_mounted_volumes(
     let mut updated_archive_ids = Vec::new();
     let mut seen_archive_ids = HashSet::new();
 
-    for vol in volumes
+    for vol in scan_volumes
         .iter()
         .filter(|v| v.eligibility == StorageEligibility::EligibleRemovable)
     {
         let mount_path = Path::new(&vol.mount_path);
         let media_label = volume_media_label(vol);
+        let registered_folder = folder_paths.contains(&normalize_path_cmp(mount_path));
+        let folder_contents = if registered_folder {
+            Some(scan_archive_folder(mount_path)?)
+        } else {
+            None
+        };
 
         // 1a. Multi-Game Vaults on the removable drive
-        let mut vaults = probe_all_coldshelf_vaults(mount_path);
+        let mut vaults = folder_contents.as_ref().map(|(_, v)| v.clone())
+            .unwrap_or_else(|| probe_all_coldshelf_vaults(mount_path));
         if let Some(extra_vault) = &vol.vault {
             if !vaults.iter().any(|v| v.vault_id == extra_vault.vault_id) {
                 vaults.push(extra_vault.clone());
@@ -441,6 +490,9 @@ pub fn reconcile_shelf_with_mounted_volumes(
             for game in &vault.games {
                 if !game.full_path.join("coldshelf.toml").is_file() {
                     continue;
+                }
+                if registered_folder {
+                    catalog.preserve_missing_folder_archive(&game.archive_id)?;
                 }
                 if !seen_archive_ids.insert(game.archive_id.clone()) {
                     continue;
@@ -485,7 +537,8 @@ pub fn reconcile_shelf_with_mounted_volumes(
         }
 
         // 1b. Standalone ColdShelf archives on the removable drive
-        let mut manifests = probe_all_coldshelf_manifests(mount_path);
+        let mut manifests = folder_contents.map(|(m, _)| m)
+            .unwrap_or_else(|| probe_all_coldshelf_manifests(mount_path));
         if let Some(summary_path) = vol.manifest.as_ref().and_then(|m| m.archive_path.as_ref()) {
             if summary_path.join("coldshelf.toml").is_file() {
                 if let Ok(m) = inspect_volume(summary_path) {
@@ -500,6 +553,9 @@ pub fn reconcile_shelf_with_mounted_volumes(
         for (dir, manifest) in manifests {
             if manifest.volume.index != 1 {
                 continue;
+            }
+            if registered_folder {
+                catalog.preserve_missing_folder_archive(&manifest.archive_id)?;
             }
             if !seen_archive_ids.insert(manifest.archive_id.clone()) {
                 continue;
@@ -544,6 +600,10 @@ pub fn reconcile_shelf_with_mounted_volumes(
         let p = Path::new(&rec.archive_path);
         let is_iso = rec.archive_path.to_ascii_lowercase().ends_with(".iso");
 
+        if catalog.is_folder_archive(&rec.archive_id)? {
+            continue;
+        }
+
         if is_iso {
             if p.is_file() {
                 continue;
@@ -565,6 +625,21 @@ pub fn reconcile_shelf_with_mounted_volumes(
             // Storage device is unplugged / offline -> preserve catalog record.
             continue;
         };
+
+        let archive_path = normalize_path_cmp(p);
+        if protected_folders.iter().any(|folder| {
+            archive_path == *folder
+                || archive_path.strip_prefix(folder).is_some_and(|suffix| suffix.starts_with('/'))
+        }) {
+            continue;
+        }
+        // A missing file on a fixed disk may be a temporarily unavailable
+        // cloud placeholder. Do not treat it as proof of deletion.
+        if !is_iso && vol.os_drive_type == OsDriveType::Fixed && !vol.is_removable_media
+            && vol.eligibility != StorageEligibility::EligibleRemovable
+        {
+            continue;
+        }
 
         if !confirm_missing_archive_belongs_to_mounted_volume(
             p,
@@ -721,6 +796,68 @@ format = "manual_none"
             ),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn registered_fixed_folder_imports_all_archives_and_preserves_missing_records() {
+        let tmp = tempdir().unwrap();
+        let cat = ColdShelfCatalog::open(&tmp.path().join("cat.sqlite")).unwrap();
+        let root = tmp.path().join("sync");
+        for index in 0..40 {
+            write_minimal_manifest(
+                &root.join("ColdShelf").join(format!("game-{index}")),
+                &format!("archive-{index}"),
+                &format!("Game {index}"),
+            );
+        }
+        let vault_root = root.join("ColdShelfVaults").join("local-vault");
+        write_minimal_manifest(&vault_root.join("games").join("vault-game"), "vault-game", "Vault Game");
+        write_vault_manifest_atomic(&vault_root, &VaultManifest {
+            spec_version: VAULT_SPEC_VERSION.to_owned(),
+            vault_id: "local-vault".to_owned(),
+            vault_label: "Local Vault".to_owned(),
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+            created_by: "test".to_owned(),
+            games: vec![VaultGameRecord {
+                archive_id: "vault-game".to_owned(),
+                title: "Vault Game".to_owned(),
+                store: StoreKind::Manual,
+                store_app_id: "vault-game".to_owned(),
+                build_version: "1".to_owned(),
+                rel_dir: "games/vault-game".to_owned(),
+                original_size_bytes: 100,
+                compressed_size_bytes: 50,
+                archived_at: Utc::now(),
+            }],
+        }).unwrap();
+        let fixed = make_volume(tmp.path(), "Fixed", OsDriveType::Fixed, false, None);
+        let result = reconcile_shelf_with_archive_folders(&cat, &[fixed.clone()], &[root.clone()]).unwrap();
+        assert_eq!(result.imported_archive_ids.len(), 41);
+        assert_eq!(cat.get_shelf_archive("vault-game").unwrap().unwrap().vault_id.as_deref(), Some("local-vault"));
+        fs::remove_file(root.join("ColdShelf").join("game-0").join("coldshelf.toml")).unwrap();
+        let result = reconcile_shelf_with_archive_folders(&cat, &[fixed], &[root]).unwrap();
+        assert!(result.pruned_archive_ids.is_empty());
+        assert!(cat.get_shelf_archive("archive-0").unwrap().is_some());
+        assert_eq!(cat.list_shelf_archives().unwrap().len(), 41);
+    }
+
+    #[test]
+    fn folder_archive_on_removable_media_stays_when_folder_is_unregistered_and_missing() {
+        let tmp = tempdir().unwrap();
+        let cat = ColdShelfCatalog::open(&tmp.path().join("cat.sqlite")).unwrap();
+        let drive = tmp.path().join("usb");
+        let folder = drive.join("sync");
+        let archive = folder.join("game");
+        write_minimal_manifest(&archive, "folder-usb", "Folder USB");
+        let volume = make_volume(&drive, "USB", OsDriveType::Removable, true, None);
+        reconcile_shelf_with_archive_folders(&cat, &[volume.clone()], &[folder]).unwrap();
+        fs::remove_file(archive.join("coldshelf.toml")).unwrap();
+        let result = reconcile_shelf_with_mounted_volumes(&cat, &[volume]).unwrap();
+        assert!(result.pruned_archive_ids.is_empty());
+        assert!(cat.get_shelf_archive("folder-usb").unwrap().is_some());
+        cat.delete_shelf_archive("folder-usb").unwrap();
+        assert!(!cat.is_folder_archive("folder-usb").unwrap());
     }
 
     #[test]
