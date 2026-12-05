@@ -842,6 +842,15 @@ export function App() {
       },
     );
     void register<JobErrorPayload>(IPC_EVENTS.JOB_ERROR, (ev) => {
+      // User-initiated cancellation is not an error: just dismiss the job.
+      if (/^operation cancelled$/i.test(ev.error.trim())) {
+        if (archiveJobRef.current?.jobId === ev.jobId) {
+          setArchiveJob(null);
+        } else if (restoreJobRef.current?.jobId === ev.jobId) {
+          setRestoreJob(null);
+        }
+        return;
+      }
       if (archiveJobRef.current?.jobId === ev.jobId) {
         setArchiveJob((prev) =>
           prev && prev.jobId === ev.jobId

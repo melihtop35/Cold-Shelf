@@ -1,4 +1,4 @@
-import { Archive, ArrowLeft, Layers } from "lucide-react";
+import { Archive, ArrowLeft, FolderOpen, Layers } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTaskProgress } from "../../hooks/useTaskProgress";
@@ -891,7 +891,8 @@ export function ArchiveWizard({
                   setEmitIso(false);
                   setOutputDir(folder.mountPath);
                 }}
-                className="mr-2 rounded border border-white/15 px-3 py-2 text-xs text-zinc-200">
+                className="mr-2 mb-1 inline-flex cursor-pointer items-center gap-2 rounded-sm border border-white/15 bg-[#181B22] px-3 py-2 text-xs text-zinc-200 transition-all duration-150 hover:-translate-y-0.5 hover:border-amber-400 hover:bg-amber-500/10 hover:text-white hover:shadow-lg hover:shadow-amber-500/10 active:translate-y-0 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400">
+                <FolderOpen className="h-4 w-4 text-amber-400" aria-hidden="true" />
                 {folder.mountPath}
               </button>
             ))}
