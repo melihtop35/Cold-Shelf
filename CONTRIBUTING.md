@@ -35,10 +35,12 @@ ColdShelf is a 100% original, clean-room Rust and TypeScript implementation:
 
 1. Fork the repository and create a focused branch from `main` (e.g., `feat/steam-vdf-parser`).
 2. Keep documentation up to date (`ROADMAP.md` / `PROGRESS.md` when completing roadmap items).
-3. Ensure **all** verification gates pass cleanly before opening or merging a PR:
+3. Install the dependency-free Git `pre-push` hook with `npm run hooks:install`. The hook runs `node scripts/ci-local.mjs --changed-only` before every push and skips expensive checks for documentation-only changes.
+4. Run `npm run ci:local` before opening a Pull Request for the full Windows + Linux Docker CI sequence. If Docker is intentionally unavailable, use `npm run ci:local:fast` for the frontend and local Rust checks only.
+5. Ensure **all** verification gates pass cleanly before opening or merging a PR:
    - `cargo test --workspace`
    - `cargo clippy --workspace --all-targets -- -D warnings`
    - `npm run typecheck` (`tsc --noEmit`)
    - `npm test`
    - `npm run build`
-4. Open a Pull Request clearly describing the change, tests run, and any spec impacts.
+6. Open a Pull Request clearly describing the change, tests run, and any spec impacts.

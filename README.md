@@ -173,6 +173,16 @@ npm run tauri dev
 npm run tauri build
 ```
 
+### Automatic Local CI
+
+Install the repository-provided Git hook once (no extra dependency or Husky required), then every push automatically runs the local CI checks selected for the changed files:
+
+```bash
+npm run hooks:install
+```
+
+Run the same full local CI manually with `npm run ci:local`. It runs the frontend checks, local Rust tests and Clippy, and then the Rust checks in the Linux Docker Compose `dev` service. Use `npm run ci:local:fast` or `node scripts/ci-local.mjs --skip-docker` when Docker is intentionally unavailable; run `node scripts/ci-local.mjs --help` for all options.
+
 For an opt-in Windows Steam handoff check, choose a game you have permission to
 open or install. This sends a real request to Steam; the test only verifies that
 Windows accepted it, so check the resulting Steam or game window separately.

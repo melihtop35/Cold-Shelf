@@ -72,10 +72,12 @@ fn is_volume_root(path: &Path, volumes: &[ClassifiedStorageVolume]) -> bool {
     if path.parent().is_none() {
         return true;
     }
-    let norm = normalize_path_cmp(path);
-    volumes
-        .iter()
-        .any(|v| normalize_path_cmp(Path::new(&v.mount_path)) == norm)
+    let norm = normalize_path_cmp(&crate::storage::resolve_for_volume_match(path));
+    volumes.iter().any(|v| {
+        normalize_path_cmp(&crate::storage::resolve_for_volume_match(Path::new(
+            &v.mount_path,
+        ))) == norm
+    })
 }
 
 fn iso_sibling_path(first_iso: &Path, vol_index: u32) -> Option<PathBuf> {
@@ -427,6 +429,9 @@ pub fn reconcile_shelf_with_archive_folders(
     let mut protected_folders = HashSet::new();
     for folder in folders {
         protected_folders.insert(normalize_path_cmp(folder));
+        protected_folders.insert(normalize_path_cmp(&crate::storage::resolve_for_volume_match(
+            folder,
+        )));
         if !folder.is_dir() {
             continue;
         }
@@ -435,10 +440,11 @@ pub fn reconcile_shelf_with_archive_folders(
         let owning = find_owning_volume(&resolved, volumes).ok_or_else(|| {
             ColdShelfError::InvalidPath(format!("Storage volume not found for {}", folder.display()))
         })?;
+        let owning_mount = crate::storage::resolve_for_volume_match(Path::new(&owning.mount_path));
         if owning.eligibility != StorageEligibility::EligibleRemovable
             && !(owning.eligibility == StorageEligibility::BlockedInternalFixed
                 && owning.os_drive_type == OsDriveType::Fixed
-                && normalize_path_cmp(&resolved) != normalize_path_cmp(Path::new(&owning.mount_path)))
+                && normalize_path_cmp(&resolved) != normalize_path_cmp(&owning_mount))
         {
             return Err(ColdShelfError::IneligibleStorageTarget(format!(
                 "Archive folder is not eligible: {}", folder.display()
@@ -626,7 +632,7 @@ pub fn reconcile_shelf_with_archive_folders(
             continue;
         };
 
-        let archive_path = normalize_path_cmp(p);
+        let archive_path = normalize_path_cmp(&crate::storage::resolve_for_volume_match(p));
         if protected_folders.iter().any(|folder| {
             archive_path == *folder
                 || archive_path.strip_prefix(folder).is_some_and(|suffix| suffix.starts_with('/'))
@@ -832,7 +838,12 @@ format = "manual_none"
             }],
         }).unwrap();
         let fixed = make_volume(tmp.path(), "Fixed", OsDriveType::Fixed, false, None);
-        let result = reconcile_shelf_with_archive_folders(&cat, &[fixed.clone()], &[root.clone()]).unwrap();
+        let result = reconcile_shelf_with_archive_folders(
+            &cat,
+            std::slice::from_ref(&fixed),
+            std::slice::from_ref(&root),
+        )
+        .unwrap();
         assert_eq!(result.imported_archive_ids.len(), 41);
         assert_eq!(cat.get_shelf_archive("vault-game").unwrap().unwrap().vault_id.as_deref(), Some("local-vault"));
         fs::remove_file(root.join("ColdShelf").join("game-0").join("coldshelf.toml")).unwrap();
@@ -851,13 +862,35 @@ format = "manual_none"
         let archive = folder.join("game");
         write_minimal_manifest(&archive, "folder-usb", "Folder USB");
         let volume = make_volume(&drive, "USB", OsDriveType::Removable, true, None);
-        reconcile_shelf_with_archive_folders(&cat, &[volume.clone()], &[folder]).unwrap();
+        reconcile_shelf_with_archive_folders(&cat, std::slice::from_ref(&volume), &[folder]).unwrap();
         fs::remove_file(archive.join("coldshelf.toml")).unwrap();
         let result = reconcile_shelf_with_mounted_volumes(&cat, &[volume]).unwrap();
         assert!(result.pruned_archive_ids.is_empty());
         assert!(cat.get_shelf_archive("folder-usb").unwrap().is_some());
         cat.delete_shelf_archive("folder-usb").unwrap();
         assert!(!cat.is_folder_archive("folder-usb").unwrap());
+    }
+
+    #[test]
+    fn reconcile_matches_non_canonical_mount_paths_with_resolved_folders() {
+        let tmp = tempdir().unwrap();
+        let cat = ColdShelfCatalog::open(&tmp.path().join("cat.sqlite")).unwrap();
+        let alias = tmp.path().join("alias");
+        let drive = tmp.path().join("usb");
+        fs::create_dir_all(&alias).unwrap();
+        let folder = drive.join("sync");
+        let archive = folder.join("game");
+        write_minimal_manifest(&archive, "alias-usb", "Alias USB");
+
+        let non_canonical_mount = alias.join("..").join("usb");
+        let volume = make_volume(&non_canonical_mount, "USB", OsDriveType::Removable, true, None);
+        let result = reconcile_shelf_with_archive_folders(
+            &cat,
+            std::slice::from_ref(&volume),
+            &[folder],
+        )
+        .unwrap();
+        assert_eq!(result.imported_archive_ids, vec!["alias-usb"]);
     }
 
     #[test]

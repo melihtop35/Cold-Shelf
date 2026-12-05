@@ -456,11 +456,11 @@ pub(crate) fn probe_all_coldshelf_manifests(mount_root: &Path) -> Vec<(PathBuf, 
     found
 }
 
+pub(crate) type ScannedArchiveFolder = (Vec<(PathBuf, ArchiveManifest)>, Vec<VaultSummary>);
+
 /// Scans only a user-selected folder and its bounded directory hierarchy.
 /// Symlinks and junctions are not traversed.
-pub(crate) fn scan_archive_folder(
-    root: &Path,
-) -> Result<(Vec<(PathBuf, ArchiveManifest)>, Vec<VaultSummary>)> {
+pub(crate) fn scan_archive_folder(root: &Path) -> Result<ScannedArchiveFolder> {
     let mut manifests = Vec::new();
     let mut vaults = Vec::new();
     let mut queue = VecDeque::from([(root.to_path_buf(), 0u8)]);
@@ -505,19 +505,34 @@ pub fn list_classified_storage_volumes() -> Vec<ClassifiedStorageVolume> {
     }
 }
 
+pub(crate) fn resolve_for_volume_match(path: &Path) -> PathBuf {
+    if path.is_absolute() {
+        resolve_archive_path(path).unwrap_or_else(|_| path.to_path_buf())
+    } else {
+        path.to_path_buf()
+    }
+}
+
 /// Resolves which classified volume owns `target_path` by longest canonical mount prefix match.
 pub fn find_owning_volume<'a>(
     target_path: &Path,
     volumes: &'a [ClassifiedStorageVolume],
 ) -> Option<&'a ClassifiedStorageVolume> {
-    let target_norm = normalize_mount_cmp(&target_path.to_string_lossy());
+    let resolved_target = resolve_for_volume_match(target_path);
+    let target_norm = normalize_mount_cmp(&resolved_target.to_string_lossy());
     volumes
         .iter()
-        .filter(|v| {
-            let mount_norm = normalize_mount_cmp(&v.mount_path);
-            !mount_norm.is_empty() && target_norm.starts_with(&mount_norm)
+        .filter_map(|v| {
+            if v.mount_path.trim().is_empty() {
+                return None;
+            }
+            let resolved_mount = resolve_for_volume_match(Path::new(&v.mount_path));
+            let mount_norm = normalize_mount_cmp(&resolved_mount.to_string_lossy());
+            (!mount_norm.is_empty() && target_norm.starts_with(&mount_norm))
+                .then_some((v, mount_norm.len()))
         })
-        .max_by_key(|v| normalize_mount_cmp(&v.mount_path).len())
+        .max_by_key(|(_, len)| *len)
+        .map(|(v, _)| v)
 }
 
 fn normalize_mount_cmp(s: &str) -> String {
@@ -595,10 +610,11 @@ fn assert_archive_target_with_volumes(
         ))
     })?;
 
+    let owning_mount = resolve_for_volume_match(Path::new(&owning.mount_path));
     let fixed_subdirectory = owning.eligibility == StorageEligibility::BlockedInternalFixed
         && owning.os_drive_type == OsDriveType::Fixed
         && normalize_mount_cmp(&clean_probe.to_string_lossy())
-            != normalize_mount_cmp(&owning.mount_path);
+            != normalize_mount_cmp(&owning_mount.to_string_lossy());
     if owning.eligibility != StorageEligibility::EligibleRemovable && !fixed_subdirectory {
         return Err(ColdShelfError::IneligibleStorageTarget(format!(
             "{} ({}): {}",
@@ -641,11 +657,11 @@ mod tests {
             manifest: None,
             vault: None,
         };
-        assert!(assert_archive_target_with_volumes(&root, &[volume.clone()]).is_err());
+        assert!(assert_archive_target_with_volumes(&root, std::slice::from_ref(&volume)).is_err());
         fs::create_dir(root.join("existing")).unwrap();
-        assert!(assert_archive_target_with_volumes(&root.join("existing").join(".."), &[volume.clone()]).is_err());
-        assert!(assert_archive_target_with_volumes(&root.join("existing").join("..").join("safe"), &[volume.clone()]).is_ok());
-        assert!(assert_archive_target_with_volumes(&root.join("Nextcloud").join("Games"), &[volume.clone()]).is_ok());
+        assert!(assert_archive_target_with_volumes(&root.join("existing").join(".."), std::slice::from_ref(&volume)).is_err());
+        assert!(assert_archive_target_with_volumes(&root.join("existing").join("..").join("safe"), std::slice::from_ref(&volume)).is_ok());
+        assert!(assert_archive_target_with_volumes(&root.join("Nextcloud").join("Games"), std::slice::from_ref(&volume)).is_ok());
         let mut network = volume;
         network.eligibility = StorageEligibility::BlockedNetworkOrVirtual;
         network.os_drive_type = OsDriveType::Remote;
