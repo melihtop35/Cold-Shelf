@@ -1,9 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { setRightStickScrollAxis, stopSmoothScroll } from "../utils/gamepadSpatialNav";
+import {
+  setRightStickHorizontalTarget,
+  setRightStickScrollAxes,
+  setRightStickScrollAxis,
+  stopSmoothScroll,
+} from "../utils/gamepadSpatialNav";
 
 describe("right-stick scrolling", () => {
   afterEach(() => {
     stopSmoothScroll();
+    setRightStickHorizontalTarget(null);
     vi.restoreAllMocks();
     document.body.innerHTML = "";
   });
@@ -57,5 +63,42 @@ describe("right-stick scrolling", () => {
     setRightStickScrollAxis(0.2);
     for (let ms = 16; ms <= 1000; ms += 16) callback(1000 + ms);
     expect(distance).toBeLessThan(1000);
+  });
+
+  it("uses only the horizontal axis for the slider and restores vertical scrolling in dialogs", () => {
+    document.body.innerHTML = `<main><div id="rail"></div></main>`;
+    const rail = document.querySelector<HTMLElement>("#rail")!;
+    const scrollRail = vi.fn();
+    rail.scrollBy = scrollRail;
+    let callback: FrameRequestCallback = () => {};
+    vi.spyOn(performance, "now").mockReturnValue(1000);
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((next) => {
+      callback = next;
+      return 1;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    setRightStickHorizontalTarget(rail);
+
+    setRightStickScrollAxes(0, 1);
+    expect(raf).not.toHaveBeenCalled();
+    setRightStickScrollAxes(1, 1);
+    callback(1016);
+    expect(scrollRail).toHaveBeenCalledWith(expect.objectContaining({ left: expect.any(Number) }));
+    expect(scrollRail.mock.calls[0][0].left).toBeGreaterThan(0);
+    setRightStickScrollAxes(-1, 0);
+    callback(1032);
+    expect(scrollRail.mock.calls.at(-1)?.[0].left).toBeLessThan(0);
+
+    document.body.insertAdjacentHTML("beforeend", `<div role="dialog" aria-modal="true"><div id="modal-scroll" style="overflow-y: auto"></div></div>`);
+    const modalScroll = document.querySelector<HTMLElement>("#modal-scroll")!;
+    Object.defineProperties(modalScroll, {
+      scrollHeight: { configurable: true, value: 400 },
+      clientHeight: { configurable: true, value: 100 },
+    });
+    modalScroll.scrollBy = vi.fn();
+    setRightStickScrollAxes(1, 1);
+    callback(1048);
+    expect(modalScroll.scrollBy).toHaveBeenCalledWith(expect.objectContaining({ top: expect.any(Number) }));
+    expect(scrollRail).toHaveBeenCalledTimes(2);
   });
 });

@@ -59,6 +59,8 @@ let subpixelCarry = 0;
 let scrollRafId = 0;
 let scrollLastTs = 0;
 let scrollTarget: HTMLElement | "window" | null = null;
+let horizontalScrollTarget: HTMLElement | null = null;
+let scrollHorizontal = false;
 
 /** Cancels active right-stick momentum scrolling before discrete focus moves run. */
 export function stopSmoothScroll(): void {
@@ -71,6 +73,7 @@ export function stopSmoothScroll(): void {
   }
   scrollRafId = 0;
   scrollTarget = null;
+  scrollHorizontal = false;
   stickAxisY = 0;
   velPxPerSec = 0;
   holdSeconds = 0;
@@ -214,11 +217,14 @@ function resolveScrollTarget(): HTMLElement | "window" {
   return scrollables[0] ?? "window";
 }
 
-function applyInstantScrollStep(target: HTMLElement | "window", step: number): void {
+function applyInstantScrollStep(target: HTMLElement | "window", step: number, horizontal = false): void {
+  const options: ScrollToOptions = horizontal
+    ? { left: step, behavior: "auto" }
+    : { top: step, behavior: "auto" };
   if (target === "window") {
     if (typeof window.scrollBy === "function") {
       try {
-        window.scrollBy({ top: step, behavior: "auto" });
+        window.scrollBy(options);
       } catch {
         // jsdom does not implement window.scrollBy
       }
@@ -227,12 +233,14 @@ function applyInstantScrollStep(target: HTMLElement | "window", step: number): v
   }
   if (typeof target.scrollBy === "function") {
     try {
-      target.scrollBy({ top: step, behavior: "auto" });
+      target.scrollBy(options);
     } catch {
-      target.scrollTop += step;
+      if (horizontal) target.scrollLeft += step;
+      else target.scrollTop += step;
     }
   } else {
-    target.scrollTop += step;
+    if (horizontal) target.scrollLeft += step;
+    else target.scrollTop += step;
   }
 }
 
@@ -242,6 +250,11 @@ function stepMobileScroll(ts: number): void {
     return;
   }
   const activeTarget = scrollTarget ?? resolveScrollTarget();
+  if (scrollHorizontal && (!horizontalScrollTarget ||
+    !horizontalScrollTarget.isConnected || !getActiveGamepadScope().contains(horizontalScrollTarget))) {
+    stopSmoothScroll();
+    return;
+  }
   scrollTarget = activeTarget;
 
   const dtSec =
@@ -268,7 +281,7 @@ function stepMobileScroll(ts: number): void {
   const wholePx = Math.trunc(rawMove);
   subpixelCarry = rawMove - wholePx;
   if (wholePx !== 0) {
-    applyInstantScrollStep(activeTarget, wholePx);
+    applyInstantScrollStep(activeTarget, wholePx, scrollHorizontal);
   }
 
   if (Math.abs(stickAxisY) <= 0.01 && Math.abs(velPxPerSec) < 12) {
@@ -291,9 +304,21 @@ function stepMobileScroll(ts: number): void {
 /**
  * Drives continuous, mobile-inertia VSync scrolling from the right analog stick (`-1..1`).
  */
-export function setRightStickScrollAxis(axisY: number): void {
+export function setRightStickHorizontalTarget(target: HTMLElement | null): void {
+  if (horizontalScrollTarget !== target) {
+    stopSmoothScroll();
+    horizontalScrollTarget = target;
+  }
+}
+
+export function setRightStickScrollAxes(axisX: number, axisY: number): void {
   if (typeof document === "undefined") return;
-  const clamped = Number.isFinite(axisY) ? Math.max(-1, Math.min(1, axisY)) : 0;
+  const horizontal = horizontalScrollTarget?.isConnected &&
+    getActiveGamepadScope().contains(horizontalScrollTarget) ? horizontalScrollTarget : null;
+  if (scrollRafId && (scrollHorizontal !== Boolean(horizontal) ||
+    (horizontal && scrollTarget !== horizontal))) stopSmoothScroll();
+  const raw = horizontal ? axisX : axisY;
+  const clamped = Number.isFinite(raw) ? Math.max(-1, Math.min(1, raw)) : 0;
   const normalized = Math.abs(clamped) < 0.01 ? 0 : clamped;
   stickAxisY = normalized;
 
@@ -302,18 +327,24 @@ export function setRightStickScrollAxis(axisY: number): void {
   }
 
   if (typeof window === "undefined" || typeof window.requestAnimationFrame !== "function") {
-    scrollTarget = resolveScrollTarget();
+    scrollTarget = horizontal ?? resolveScrollTarget();
+    scrollHorizontal = Boolean(horizontal);
     if (normalized !== 0) {
-      applyInstantScrollStep(scrollTarget, Math.round(normalized * 36));
+      applyInstantScrollStep(scrollTarget, Math.round(normalized * 36), scrollHorizontal);
     }
     return;
   }
 
   if (!scrollRafId) {
-    scrollTarget = resolveScrollTarget();
+    scrollTarget = horizontal ?? resolveScrollTarget();
+    scrollHorizontal = Boolean(horizontal);
     scrollLastTs = typeof performance !== "undefined" ? performance.now() : Date.now();
     scrollRafId = window.requestAnimationFrame(stepMobileScroll);
   }
+}
+
+export function setRightStickScrollAxis(axisY: number): void {
+  setRightStickScrollAxes(0, axisY);
 }
 
 /**
@@ -322,6 +353,7 @@ export function setRightStickScrollAxis(axisY: number): void {
 export function scrollActiveScope(deltaY: number): void {
   if (typeof document === "undefined" || !Number.isFinite(deltaY) || deltaY === 0) return;
   const nextTarget = resolveScrollTarget();
+  if (scrollHorizontal) stopSmoothScroll();
 
   if (typeof window === "undefined" || typeof window.requestAnimationFrame !== "function") {
     applyInstantScrollStep(nextTarget, deltaY);

@@ -202,13 +202,7 @@ export function ConsoleShell({
         { button: "secondary", label: t("console.hints.details") },
         { button: "dpad_lr", label: t("console.hints.filterStore") },
         { button: "dpad_up", label: t("console.hints.toggleSort") },
-        {
-          button: "dpad_down",
-          label:
-            (settings.consoleViewMode ?? "slider") === "slider"
-              ? t("console.hints.nextSlide")
-              : t("console.hints.randomGame"),
-        },
+        { button: "dpad_down", label: t("console.hints.backToStart") },
         { button: "lt_rt", label: t("console.hints.filterStatus") },
         { button: "view", label: t("console.hints.switchView") },
         { button: "search", label: t("console.hints.search") },

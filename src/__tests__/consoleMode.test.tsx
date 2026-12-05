@@ -280,6 +280,52 @@ describe("Play-First Console Mode", () => {
     expect(cards[1]).toHaveAttribute("data-focused", "true");
   });
 
+  it.each(["slider", "grid"] as const)("returns to the first game with D-pad down in %s view", async (mode) => {
+    render(<App />);
+    await screen.findAllByText("Cyber Arena");
+    fireEvent.click(screen.getByTestId("enter-console-mode"));
+    await screen.findByTestId("console-shell");
+    if (mode === "grid") {
+      act(() => gamepadEngine.handleNativeAction({ action: "view", source: "xinput" }));
+      await waitFor(() => expect(document.querySelector('[data-console-browser-mode="grid"]')).not.toBeNull());
+    }
+    const cards = Array.from(document.querySelectorAll<HTMLElement>("[data-console-card-key]"));
+    expect(cards).toHaveLength(2);
+    const scrollIntoView = vi.fn();
+    cards[0].scrollIntoView = scrollIntoView;
+    act(() => cards[1].querySelector("button")!.focus());
+    expect(cards[1]).toHaveAttribute("data-focused", "true");
+    act(() => gamepadEngine.handleNativeAction({ action: "dpad_down", source: "xinput" }));
+    expect(cards[0]).toHaveAttribute("data-focused", "true");
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith(
+      expect.objectContaining({ behavior: "auto" }),
+    ));
+    expect(screen.getByText("Back to Start")).toBeInTheDocument();
+  });
+
+  it("routes native right-stick horizontal input to the slider rail", async () => {
+    render(<App />);
+    await screen.findAllByText("Cyber Arena");
+    fireEvent.click(screen.getByTestId("enter-console-mode"));
+    await screen.findByTestId("console-shell");
+    const rail = document.querySelector<HTMLElement>('[data-console-browser-mode="slider"]')!;
+    const scrollBy = vi.fn();
+    rail.scrollBy = scrollBy;
+    let frame: FrameRequestCallback = () => {};
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      frame = callback;
+      return 1;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    act(() => gamepadEngine.handleNativeScroll({ axisX: 0, axisY: 1, source: "xinput" }));
+    expect(scrollBy).not.toHaveBeenCalled();
+    act(() => {
+      gamepadEngine.handleNativeScroll({ axisX: 1, axisY: 0, source: "xinput" });
+      frame(performance.now() + 16);
+    });
+    expect(scrollBy).toHaveBeenCalledWith(expect.objectContaining({ left: expect.any(Number) }));
+  });
+
   it("enters focused play-first Console Mode, omits Print/Archive authoring, supports 2 views, plug&play media, quick drawer, and launches games", async () => {
     render(<App />);
     await waitFor(() => {

@@ -34,6 +34,7 @@ import {
   activateFocusedElement,
   moveSpatialFocus,
   scrollActiveScope,
+  setRightStickHorizontalTarget,
   stopSmoothScroll,
 } from "../../utils/gamepadSpatialNav";
 import { triggerFeedback } from "../../utils/haptics";
@@ -235,6 +236,13 @@ export function ConsoleGamesView({
     );
   }, [groupedGames, statusFilter, storeFilter, search, sortBy, i18n.language]);
 
+  useEffect(() => {
+    if (gamepadEnabled && viewMode === "slider" && !detailItem && !keyboardOpen) {
+      setRightStickHorizontalTarget(browserRef.current);
+      return () => setRightStickHorizontalTarget(null);
+    }
+  }, [gamepadEnabled, viewMode, detailItem, keyboardOpen, filtered.length]);
+
   const focusedItem = useMemo(
     () =>
       filtered.find((item) => itemKey(item.displayCopy) === focusedKey) ??
@@ -335,7 +343,7 @@ export function ConsoleGamesView({
   }, [filtered.length, viewMode]);
 
   const focusItemAtIndex = useCallback(
-    (idx: number) => {
+    (idx: number, instant = false) => {
       if (filtered.length === 0) return;
       stopSmoothScroll();
       const now = typeof performance !== "undefined" ? performance.now() : Date.now();
@@ -362,7 +370,7 @@ export function ConsoleGamesView({
                 el.scrollIntoView({
                   block: "nearest",
                   inline: viewMode === "slider" ? "center" : "nearest",
-                  behavior: rapid ? "auto" : "smooth",
+                  behavior: rapid || instant ? "auto" : "smooth",
                 });
               } catch {
                 // jsdom fallback
@@ -425,22 +433,8 @@ export function ConsoleGamesView({
         return true;
       }
       if (action === "dpad_down") {
-        if (viewMode === "slider") {
-          if (slideshow.slides.length > 1) {
-            slideshow.setActiveIndex((slideshow.activeIndex + 1) % slideshow.slides.length);
-            triggerFeedback("focus_tick");
-          } else {
-            triggerFeedback("boundary_bump");
-          }
-        } else if (filtered.length > 1) {
-          const curRandomBase = Math.max(
-            0,
-            filtered.findIndex((item) => itemKey(item.displayCopy) === focusedKeyRef.current),
-          );
-          let randomIdx = Math.floor(Math.random() * filtered.length);
-          if (randomIdx === curRandomBase) randomIdx = (randomIdx + 1) % filtered.length;
-          focusItemAtIndex(randomIdx);
-          triggerFeedback("view_switch");
+        if (filtered.length > 0) {
+          focusItemAtIndex(0, true);
         } else {
           triggerFeedback("boundary_bump");
         }
@@ -1137,14 +1131,6 @@ export function ConsoleGamesView({
                     </span>
                     {slideshow.slides.length > 0 && (
                       <span className="inline-flex items-center gap-1.5 rounded-xs bg-black/70 px-2 py-0.5 font-bold text-amber-300">
-                        {slideshow.slides.length > 1 && (
-                          <GamepadGlyph
-                            button="dpad_down"
-                            glyphStyle={glyphStyle}
-                            detectedFamily={controllerFamily}
-                            size={14}
-                          />
-                        )}
                         {slideshow.activeIndex + 1} / {slideshow.slides.length}
                       </span>
                     )}

@@ -33,6 +33,7 @@ pub struct GamepadActionPayload {
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct GamepadScrollPayload {
+    pub axis_x: f32,
     pub axis_y: f32,
     pub source: String,
 }
@@ -101,6 +102,7 @@ pub(crate) struct DecodedPadSnapshot {
     pub dpad_down: bool,
     pub dpad_left: bool,
     pub dpad_right: bool,
+    pub right_axis_x: f32,
     pub right_axis_y: f32,
 }
 
@@ -125,6 +127,11 @@ impl DecodedPadSnapshot {
             dpad_down: self.dpad_down || other.dpad_down,
             dpad_left: self.dpad_left || other.dpad_left,
             dpad_right: self.dpad_right || other.dpad_right,
+            right_axis_x: if other.right_axis_x.abs() > self.right_axis_x.abs() {
+                other.right_axis_x
+            } else {
+                self.right_axis_x
+            },
             right_axis_y: if other.right_axis_y.abs() > self.right_axis_y.abs() {
                 other.right_axis_y
             } else {
@@ -140,6 +147,7 @@ pub(crate) fn decode_xinput_buttons_and_axes(
     b_right_trigger: u8,
     thumb_lx: i16,
     thumb_ly: i16,
+    thumb_rx: i16,
     thumb_ry: i16,
 ) -> DecodedPadSnapshot {
     const XINPUT_DPAD_UP: u16 = 0x0001;
@@ -161,19 +169,20 @@ pub(crate) fn decode_xinput_buttons_and_axes(
 
     let lx = thumb_lx as i32;
     let ly = thumb_ly as i32;
-    let ry = thumb_ry as i32;
     let abs_lx = lx.abs();
     let abs_ly = ly.abs();
     let stick_horiz = abs_lx > LEFT_STICK_THRESHOLD && (abs_lx as f32) > (abs_ly as f32) * 1.15;
     let stick_vert = abs_ly > LEFT_STICK_THRESHOLD && !stick_horiz;
 
-    let abs_ry = ry.abs();
-    let right_axis_y = if abs_ry <= RIGHT_STICK_DEADZONE {
-        0.0
-    } else {
-        let span = (32_767 - RIGHT_STICK_DEADZONE) as f32;
-        let mag = ((abs_ry - RIGHT_STICK_DEADZONE) as f32 / span).clamp(0.0, 1.0);
-        if ry > 0 { -mag } else { mag }
+    let normalize_right = |raw: i16| {
+        let value = raw as i32;
+        if value.abs() <= RIGHT_STICK_DEADZONE {
+            0.0
+        } else {
+            let span = (32_767 - RIGHT_STICK_DEADZONE) as f32;
+            let mag = ((value.abs() - RIGHT_STICK_DEADZONE) as f32 / span).clamp(0.0, 1.0);
+            if value < 0 { -mag } else { mag }
+        }
     };
 
     DecodedPadSnapshot {
@@ -195,7 +204,8 @@ pub(crate) fn decode_xinput_buttons_and_axes(
         dpad_down: (w_buttons & XINPUT_DPAD_DOWN) != 0,
         dpad_left: (w_buttons & XINPUT_DPAD_LEFT) != 0,
         dpad_right: (w_buttons & XINPUT_DPAD_RIGHT) != 0,
-        right_axis_y,
+        right_axis_x: normalize_right(thumb_rx),
+        right_axis_y: -normalize_right(thumb_ry),
     }
 }
 
@@ -451,6 +461,7 @@ mod win_xinput {
                         state.gamepad.b_right_trigger,
                         state.gamepad.s_thumb_lx,
                         state.gamepad.s_thumb_ly,
+                        state.gamepad.s_thumb_rx,
                         state.gamepad.s_thumb_ry,
                     );
                     merged = merged.merge(snap);
@@ -548,7 +559,7 @@ pub fn spawn_gamepad_poller(app: AppHandle, watcher_control: Arc<WatcherControl>
                 let started_at = Instant::now();
                 let mut repeat = RepeatState::default();
                 let mut last_connected: u32 = u32::MAX;
-                let mut last_scroll_axis: f32 = 0.0;
+                let mut last_scroll_axes = (0.0_f32, 0.0_f32);
 
                 loop {
                     let visible = watcher_control.is_visible();
@@ -560,11 +571,12 @@ pub fn spawn_gamepad_poller(app: AppHandle, watcher_control: Arc<WatcherControl>
 
                     if !focused {
                         repeat.clear();
-                        if last_scroll_axis != 0.0 {
-                            last_scroll_axis = 0.0;
+                        if last_scroll_axes != (0.0, 0.0) {
+                            last_scroll_axes = (0.0, 0.0);
                             let _ = app.emit(
                                 GAMEPAD_SCROLL_EVENT,
                                 GamepadScrollPayload {
+                                    axis_x: 0.0,
                                     axis_y: 0.0,
                                     source: "xinput".to_owned(),
                                 },
@@ -590,11 +602,12 @@ pub fn spawn_gamepad_poller(app: AppHandle, watcher_control: Arc<WatcherControl>
 
                     if connected == 0 {
                         repeat.clear();
-                        if last_scroll_axis != 0.0 {
-                            last_scroll_axis = 0.0;
+                        if last_scroll_axes != (0.0, 0.0) {
+                            last_scroll_axes = (0.0, 0.0);
                             let _ = app.emit(
                                 GAMEPAD_SCROLL_EVENT,
                                 GamepadScrollPayload {
+                                    axis_x: 0.0,
                                     axis_y: 0.0,
                                     source: "xinput".to_owned(),
                                 },
@@ -616,13 +629,16 @@ pub fn spawn_gamepad_poller(app: AppHandle, watcher_control: Arc<WatcherControl>
                         );
                     }
 
-                    if (snap.right_axis_y - last_scroll_axis).abs() >= 0.015
-                        || (snap.right_axis_y == 0.0 && last_scroll_axis != 0.0)
+                    if (snap.right_axis_x - last_scroll_axes.0).abs() >= 0.015
+                        || (snap.right_axis_y - last_scroll_axes.1).abs() >= 0.015
+                        || (snap.right_axis_x == 0.0 && last_scroll_axes.0 != 0.0)
+                        || (snap.right_axis_y == 0.0 && last_scroll_axes.1 != 0.0)
                     {
-                        last_scroll_axis = snap.right_axis_y;
+                        last_scroll_axes = (snap.right_axis_x, snap.right_axis_y);
                         let _ = app.emit(
                             GAMEPAD_SCROLL_EVENT,
                             GamepadScrollPayload {
+                                axis_x: snap.right_axis_x,
                                 axis_y: snap.right_axis_y,
                                 source: "xinput".to_owned(),
                             },
@@ -653,6 +669,7 @@ mod tests {
             10,
             0,
             20_000,
+            20_000,
             -18_000,
         );
         assert!(snap.confirm);
@@ -665,6 +682,7 @@ mod tests {
         assert!(!snap.down);
         assert!(!snap.dpad_up);
         assert!(snap.right_axis_y > 0.4);
+        assert!(snap.right_axis_x > 0.4);
 
         let dpad = decode_xinput_buttons_and_axes(
             0x0002 | 0x0008 | 0x2000 | 0x8000 | 0x0020,
@@ -672,6 +690,7 @@ mod tests {
             220,
             0,
             0,
+            -20_000,
             2_000,
         );
         assert!(dpad.dpad_down);
@@ -683,13 +702,14 @@ mod tests {
         assert!(dpad.view);
         assert!(dpad.rt);
         assert_eq!(dpad.right_axis_y, 0.0);
+        assert!(dpad.right_axis_x < -0.4);
 
         // Diagonal Left Stick favors dominant axis cleanly so grid navigation doesn't double-fire.
-        let diag_down = decode_xinput_buttons_and_axes(0, 0, 0, 16_000, -24_000, 0);
+        let diag_down = decode_xinput_buttons_and_axes(0, 0, 0, 16_000, -24_000, 0, 0);
         assert!(diag_down.down);
         assert!(!diag_down.right);
 
-        let diag_right = decode_xinput_buttons_and_axes(0, 0, 0, 24_000, -15_000, 0);
+        let diag_right = decode_xinput_buttons_and_axes(0, 0, 0, 24_000, -15_000, 0, 0);
         assert!(diag_right.right);
         assert!(!diag_right.down);
     }

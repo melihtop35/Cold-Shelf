@@ -35,7 +35,7 @@ export type GamepadStatePayload = { connectedCount: number, source: string, };
 
 export type GamepadActionPayload = { action: string, source: string, };
 
-export type GamepadScrollPayload = { axisY: number, source: string, };
+export type GamepadScrollPayload = { axisX: number, axisY: number, source: string, };
 
 export type ManualGameSpec = { title: string, installPath: string, executableRelPath?: string, versionTag?: string, };
 

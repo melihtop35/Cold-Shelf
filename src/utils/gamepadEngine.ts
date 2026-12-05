@@ -3,7 +3,7 @@ import type {
   GamepadScrollPayload,
   GamepadStatePayload,
 } from "../types/ipc";
-import { setRightStickScrollAxis } from "./gamepadSpatialNav";
+import { setRightStickScrollAxes } from "./gamepadSpatialNav";
 
 export type ControllerFamily = "playstation" | "xbox" | "generic";
 
@@ -62,6 +62,7 @@ interface PadSnapshot {
   dpad_down: boolean;
   dpad_left: boolean;
   dpad_right: boolean;
+  rightAxisX: number;
   rightAxisY: number;
 }
 
@@ -84,6 +85,7 @@ const EMPTY_SNAPSHOT: PadSnapshot = {
   dpad_down: false,
   dpad_left: false,
   dpad_right: false,
+  rightAxisX: 0,
   rightAxisY: 0,
 };
 
@@ -193,6 +195,7 @@ function decodeWebGamepad(pad: Gamepad): PadSnapshot {
   const axisX = pad.axes[0] ?? 0;
   const axisY = pad.axes[1] ?? 0;
   const rawRightAxisY = pad.axes[3] ?? 0;
+  const rawRightAxisX = pad.axes[2] ?? 0;
   const absX = Math.abs(axisX);
   const absY = Math.abs(axisY);
   const stickHoriz = absX > 0.45 && absX > absY * 1.15;
@@ -221,6 +224,7 @@ function decodeWebGamepad(pad: Gamepad): PadSnapshot {
     dpad_right: Boolean(pad.buttons[15]?.pressed) || hat.right,
     dpad_up: Boolean(pad.buttons[12]?.pressed) || hat.up,
     dpad_down: Boolean(pad.buttons[13]?.pressed) || hat.down,
+    rightAxisX: normalizeAnalogAxis(rawRightAxisX, 0.16),
     rightAxisY: normalizeAnalogAxis(rawRightAxisY, 0.16),
   };
 }
@@ -253,7 +257,8 @@ class GamepadEngine {
     null,
   ];
   private dpadLastRepeatMs: [number, number, number, number] = [0, 0, 0, 0];
-  private lastNativeScrollAxis = 0;
+  private lastNativeScrollAxisX = 0;
+  private lastNativeScrollAxisY = 0;
   private lastDispatchedByAction = new Map<GamepadAction, { source: "native" | "web"; at: number }>();
 
   getState(): GamepadState {
@@ -296,10 +301,13 @@ class GamepadEngine {
   }
 
   handleNativeScroll(payload: GamepadScrollPayload | null | undefined): void {
-    const raw = payload?.axisY ?? 0;
-    const axis = Number.isFinite(raw) ? Math.max(-1, Math.min(1, raw)) : 0;
-    this.lastNativeScrollAxis = axis;
-    if (Math.abs(axis) > 0.01) {
+    const rawX = payload?.axisX ?? 0;
+    const rawY = payload?.axisY ?? 0;
+    const axisX = Number.isFinite(rawX) ? Math.max(-1, Math.min(1, rawX)) : 0;
+    const axisY = Number.isFinite(rawY) ? Math.max(-1, Math.min(1, rawY)) : 0;
+    this.lastNativeScrollAxisX = axisX;
+    this.lastNativeScrollAxisY = axisY;
+    if (Math.abs(axisX) > 0.01 || Math.abs(axisY) > 0.01) {
       if (this.nativeCount === 0) {
         this.nativeCount = 1;
         this.controllerFamily = detectControllerFamily(readWebGamepads(), 1);
@@ -307,7 +315,10 @@ class GamepadEngine {
       }
       this.notifyActivity();
     }
-    setRightStickScrollAxis(axis);
+    setRightStickScrollAxes(
+      Math.abs(axisX) > 0.01 ? axisX : this.prevWebSnapshot.rightAxisX,
+      Math.abs(axisY) > 0.01 ? axisY : this.prevWebSnapshot.rightAxisY,
+    );
   }
 
   subscribeAction(handler: GamepadActionHandler, priority = 0): () => void {
@@ -404,9 +415,7 @@ class GamepadEngine {
     this.dirLastRepeatMs = [0, 0, 0, 0];
     this.dpadHeldSinceMs = [null, null, null, null];
     this.dpadLastRepeatMs = [0, 0, 0, 0];
-    if (Math.abs(this.lastNativeScrollAxis) <= 0.01) {
-      setRightStickScrollAxis(0);
-    }
+    setRightStickScrollAxes(this.lastNativeScrollAxisX, this.lastNativeScrollAxisY);
   }
 
   private stepDirectionRepeats(
@@ -490,6 +499,9 @@ class GamepadEngine {
         merged.dpad_down ||= dec.dpad_down;
         merged.dpad_left ||= dec.dpad_left;
         merged.dpad_right ||= dec.dpad_right;
+        if (Math.abs(dec.rightAxisX) > Math.abs(merged.rightAxisX)) {
+          merged.rightAxisX = dec.rightAxisX;
+        }
         if (Math.abs(dec.rightAxisY) > Math.abs(merged.rightAxisY)) {
           merged.rightAxisY = dec.rightAxisY;
         }
@@ -536,12 +548,13 @@ class GamepadEngine {
         DPAD_REPEAT_INTERVAL_MS,
       );
 
-      if (Math.abs(this.lastNativeScrollAxis) <= 0.01) {
-        if (Math.abs(merged.rightAxisY) > 0.01) {
-          this.notifyActivity();
-        }
-        setRightStickScrollAxis(merged.rightAxisY);
+      if (Math.abs(merged.rightAxisX) > 0.01 || Math.abs(merged.rightAxisY) > 0.01) {
+        this.notifyActivity();
       }
+      setRightStickScrollAxes(
+        Math.abs(this.lastNativeScrollAxisX) > 0.01 ? this.lastNativeScrollAxisX : merged.rightAxisX,
+        Math.abs(this.lastNativeScrollAxisY) > 0.01 ? this.lastNativeScrollAxisY : merged.rightAxisY,
+      );
 
       this.prevWebSnapshot = merged;
     } else {
@@ -629,8 +642,9 @@ class GamepadEngine {
     this.nativeCount = 0;
     this.webCount = 0;
     this.controllerFamily = "xbox";
-    this.lastNativeScrollAxis = 0;
-    setRightStickScrollAxis(0);
+    this.lastNativeScrollAxisX = 0;
+    this.lastNativeScrollAxisY = 0;
+    setRightStickScrollAxes(0, 0);
   }
 }
 
