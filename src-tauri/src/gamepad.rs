@@ -5,7 +5,9 @@ use crate::watcher::WatcherControl;
 use serde::Serialize;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::AppHandle;
+#[cfg(target_os = "windows")]
+use tauri::{Emitter, Manager};
 
 pub const GAMEPAD_STATE_EVENT: &str = "coldshelf://gamepad-state";
 pub const GAMEPAD_ACTION_EVENT: &str = "coldshelf://gamepad-action";
@@ -83,6 +85,7 @@ pub fn trigger_gamepad_rumble_cmd(weak: f32, strong: f32, duration_ms: u32) -> b
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[cfg(any(target_os = "windows", test))]
 pub(crate) struct DecodedPadSnapshot {
     pub confirm: bool,
     pub cancel: bool,
@@ -106,7 +109,9 @@ pub(crate) struct DecodedPadSnapshot {
     pub right_axis_y: f32,
 }
 
+#[cfg(any(target_os = "windows", test))]
 impl DecodedPadSnapshot {
+    #[cfg(target_os = "windows")]
     pub(crate) fn merge(self, other: Self) -> Self {
         Self {
             confirm: self.confirm || other.confirm,
@@ -141,6 +146,7 @@ impl DecodedPadSnapshot {
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
 pub(crate) fn decode_xinput_buttons_and_axes(
     w_buttons: u16,
     b_left_trigger: u8,
@@ -210,6 +216,7 @@ pub(crate) fn decode_xinput_buttons_and_axes(
 }
 
 #[derive(Debug, Default)]
+#[cfg(any(target_os = "windows", test))]
 pub(crate) struct RepeatState {
     prev: DecodedPadSnapshot,
     dir_held_since_ms: [Option<u64>; 4],
@@ -219,6 +226,7 @@ pub(crate) struct RepeatState {
 }
 
 #[allow(clippy::too_many_arguments)]
+#[cfg(any(target_os = "windows", test))]
 fn step_directional_repeat(
     held_since: &mut [Option<u64>; 4],
     last_repeat: &mut [u64; 4],
@@ -257,7 +265,9 @@ fn step_directional_repeat(
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
 impl RepeatState {
+    #[cfg(target_os = "windows")]
     pub(crate) fn clear(&mut self) {
         self.prev = DecodedPadSnapshot::default();
         self.dir_held_since_ms = [None; 4];

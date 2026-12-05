@@ -358,7 +358,7 @@ pub(crate) fn is_process_elevated() -> bool {
     }
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 fn quote_windows_arg(arg: &str) -> Result<String, String> {
     if arg.contains('\0') || arg.contains('\r') || arg.contains('\n') {
         return Err("Launch argument contains disallowed control characters".to_owned());
@@ -391,7 +391,7 @@ fn quote_windows_arg(arg: &str) -> Result<String, String> {
     Ok(out)
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 fn build_relaunch_parameters(
     restore_source: Option<&str>,
     restore_dest: Option<&str>,
