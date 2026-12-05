@@ -287,7 +287,6 @@ describe("Physical Shelf Studio integration, ArchivePath ritual, and Background 
     const onToggleRunInBackground = vi.fn();
     render(
       <GeneralSettings
-        currentLang="en"
         hideDuplicates={true}
         fuzzyDuplicateMatching={true}
         runInBackground={true}

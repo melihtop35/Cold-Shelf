@@ -9,10 +9,9 @@ import { UPDATE_CHECK_REQUEST_EVENT } from "../utils/updates";
 const mocks = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 
-function renderGeneralSettings() {
+function renderGeneralSettings(onLanguageChange = vi.fn()) {
   return render(
     <GeneralSettings
-      currentLang="en"
       hideDuplicates
       fuzzyDuplicateMatching
       storePriorityOrder={[...DEFAULT_STORE_PRIORITY_ORDER]}
@@ -21,6 +20,7 @@ function renderGeneralSettings() {
       resetNotice={null}
       onToggleHideDuplicates={vi.fn()}
       onToggleFuzzyMatching={vi.fn()}
+      onLanguageChange={onLanguageChange}
       onLibraryHeroRotationModeChange={vi.fn()}
       onMoveStorePriority={vi.fn()}
       onResetSplitOverrides={vi.fn()}
@@ -58,5 +58,41 @@ describe("general settings update controls", () => {
 
     await waitFor(() => expect(screen.getByText(/Automatic updates are not available/)).toBeInTheDocument());
     expect(screen.queryByRole("button", { name: "Check for updates" })).not.toBeInTheDocument();
+  });
+
+  it("selects and persists a language from the multilingual selector", () => {
+    const onLanguageChange = vi.fn();
+    renderGeneralSettings(onLanguageChange);
+
+    const selector = screen.getByRole("combobox", { name: "Language" });
+    expect(selector).toHaveValue("en");
+
+    fireEvent.change(selector, { target: { value: "tr" } });
+
+    expect(i18n.language).toBe("tr");
+    expect(onLanguageChange).toHaveBeenCalledWith("tr");
+  });
+
+  it("offers every supported language and enables right-to-left layout for Arabic", () => {
+    renderGeneralSettings();
+
+    const selector = screen.getByRole("combobox", { name: "Language" });
+    const labels = Array.from(selector.querySelectorAll("option"), (option) => option.textContent);
+    expect(labels).toEqual([
+      "English",
+      "Türkçe",
+      "Español",
+      "Français",
+      "Deutsch",
+      "Português",
+      "简体中文",
+      "Русский",
+      "日本語",
+      "العربية",
+    ]);
+
+    fireEvent.change(selector, { target: { value: "ar" } });
+    expect(document.documentElement.lang).toBe("ar");
+    expect(document.documentElement.dir).toBe("rtl");
   });
 });

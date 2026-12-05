@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { BackgroundRestoreJob } from "../../types/backgroundJobs";
 import type { ControllerGlyphStyle } from "../../types/ipc";
 import type { ControllerFamily } from "../../utils/gamepadEngine";
+import { getIntlLocale } from "../../utils/i18nFormat";
 import { GamepadGlyph } from "./GamepadGlyph";
 
 export type ConsoleSection = "games" | "media" | "settings";
@@ -39,7 +40,7 @@ export const ConsoleTopDeck = memo(function ConsoleTopDeck({
 }: ConsoleTopDeckProps) {
   const { t, i18n } = useTranslation();
   const [clock, setClock] = useState(() =>
-    new Date().toLocaleTimeString(i18n.language === "tr" ? "tr-TR" : "en-US", {
+    new Date().toLocaleTimeString(getIntlLocale(i18n.language), {
       hour: "2-digit",
       minute: "2-digit",
     }),
@@ -48,7 +49,7 @@ export const ConsoleTopDeck = memo(function ConsoleTopDeck({
   useEffect(() => {
     const updateClock = () => {
       setClock(
-        new Date().toLocaleTimeString(i18n.language === "tr" ? "tr-TR" : "en-US", {
+        new Date().toLocaleTimeString(getIntlLocale(i18n.language), {
           hour: "2-digit",
           minute: "2-digit",
         }),

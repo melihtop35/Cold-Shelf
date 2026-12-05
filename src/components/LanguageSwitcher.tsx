@@ -1,41 +1,46 @@
-import { Languages } from "lucide-react";
+import { ChevronDown, Languages } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { setAppLanguage, type SupportedLanguage } from "../i18n";
+import {
+  normalizeAppLanguage,
+  setAppLanguage,
+  SUPPORTED_LANGUAGES,
+  type SupportedLanguage,
+} from "../i18n";
 
-export function LanguageSwitcher() {
+interface LanguageSwitcherProps {
+  className?: string;
+  onLanguageChange?: (language: SupportedLanguage) => void;
+}
+
+export function LanguageSwitcher({ className = "", onLanguageChange }: LanguageSwitcherProps) {
   const { t, i18n } = useTranslation();
-  const current: SupportedLanguage = i18n.language === "tr" ? "tr" : "en";
-
-  const options: Array<{ code: SupportedLanguage; labelKey: string }> = [
-    { code: "en", labelKey: "language.en" },
-    { code: "tr", labelKey: "language.tr" },
-  ];
+  const current = normalizeAppLanguage(i18n.resolvedLanguage ?? i18n.language);
 
   return (
-    <div
-      className="inline-flex items-center gap-0.5 rounded-sm border border-white/10 bg-[#111318] p-0.5 font-mono"
-      role="group"
-      aria-label={t("language.label")}
+    <label
+      className={`relative inline-flex min-w-36 items-center gap-2 rounded-sm border border-white/15 bg-[#181B22] pl-3 text-sm text-zinc-200 ${className}`}
     >
-      <Languages className="ml-1.5 mr-1 h-3 w-3 text-zinc-500" aria-hidden="true" />
-      {options.map((opt) => {
-        const active = current === opt.code;
-        return (
-          <button
-            key={opt.code}
-            type="button"
-            onClick={() => setAppLanguage(opt.code)}
-            aria-pressed={active}
-            className={`rounded-sm px-2 py-1 text-[11px] font-bold tracking-wider transition-colors ${
-              active
-                ? "bg-amber-500 text-zinc-950"
-                : "text-zinc-400 hover:bg-[#181B22] hover:text-white"
-            }`}
-          >
-            {t(opt.labelKey)}
-          </button>
-        );
-      })}
-    </div>
+      <Languages className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden="true" />
+      <select
+        value={current}
+        aria-label={t("language.label")}
+        onChange={(event) => {
+          const language = normalizeAppLanguage(event.target.value);
+          setAppLanguage(language);
+          onLanguageChange?.(language);
+        }}
+        className="w-full appearance-none bg-transparent py-2 pl-0 pr-8 font-medium text-zinc-200 outline-none"
+      >
+        {SUPPORTED_LANGUAGES.map(({ code, label }) => (
+          <option key={code} value={code} className="bg-[#181B22] text-zinc-200">
+            {label}
+          </option>
+        ))}
+      </select>
+      <ChevronDown
+        className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-zinc-400"
+        aria-hidden="true"
+      />
+    </label>
   );
 }

@@ -601,15 +601,27 @@ pub(crate) async fn open_store_login_webview(
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
 
-    let is_tr = language.trim().eq_ignore_ascii_case("tr");
     let store_title = match store {
         StoreKind::Playstation => "PlayStation Store",
         _ => store.display_name(),
     };
-    let title = if is_tr {
-        format!("ColdShelf — {store_title} ile Giriş Yap")
-    } else {
-        format!("ColdShelf — Sign in with {store_title}")
+    let title = match language
+        .trim()
+        .to_lowercase()
+        .split('-')
+        .next()
+        .unwrap_or("en")
+    {
+        "tr" => format!("ColdShelf — {store_title} ile Giriş Yap"),
+        "es" => format!("ColdShelf — Iniciar sesión con {store_title}"),
+        "fr" => format!("ColdShelf — Se connecter avec {store_title}"),
+        "de" => format!("ColdShelf — Mit {store_title} anmelden"),
+        "pt" => format!("ColdShelf — Entrar com {store_title}"),
+        "zh" => format!("ColdShelf — 使用 {store_title} 登录"),
+        "ru" => format!("ColdShelf — Войти через {store_title}"),
+        "ja" => format!("ColdShelf — {store_title} でサインイン"),
+        "ar" => format!("ColdShelf — تسجيل الدخول باستخدام {store_title}"),
+        _ => format!("ColdShelf — Sign in with {store_title}"),
     };
 
     let (start_url_str, init_script) = store_launch_config(store);

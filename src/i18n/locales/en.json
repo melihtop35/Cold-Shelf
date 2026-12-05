@@ -1080,7 +1080,7 @@
       "archiveFolderRemove": "Remove",
       "archiveFolderUnavailable": "Unavailable",
       "archiveFoldersDuplicate": "This archive folder is already registered.",
-      "languageHint": "Switch instantly between English and Turkish across the entire studio.",
+      "languageHint": "Choose the application language. English is used by default.",
       "dedupSection": "Duplicate Hider (Cross-Store Grouping)",
       "dedupHint": "Algorithmically merges identical titles owned across multiple stores without altering archive records.",
       "hideDuplicatesLabel": "Hide Duplicate Games Across Stores",

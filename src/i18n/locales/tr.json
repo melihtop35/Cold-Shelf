@@ -1080,7 +1080,7 @@
       "archiveFolderRemove": "Kaldır",
       "archiveFolderUnavailable": "Erişilemiyor",
       "archiveFoldersDuplicate": "Bu arşiv klasörü zaten kayıtlı.",
-      "languageHint": "Tüm stüdyo arayüzünde İngilizce ve Türkçe arasında anında geçiş yapın.",
+      "languageHint": "Uygulama dilini seçin. Varsayılan dil İngilizce olarak kullanılır.",
       "dedupSection": "Yinelenen Gizleyici (Çoklu Mağaza Gruplama)",
       "dedupHint": "Arşiv kayıtlarını değiştirmeden birden fazla mağazada sahip olunan aynı oyunları algoritmik olarak tek kartta toplar.",
       "hideDuplicatesLabel": "Mağazalar Arası Yinelenen Oyunları Gizle",

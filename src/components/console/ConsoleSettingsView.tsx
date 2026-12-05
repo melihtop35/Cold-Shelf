@@ -10,7 +10,6 @@ import {
   Volume2,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { setAppLanguage } from "../../i18n";
 import { useGamepad } from "../../hooks/useGamepad";
 import type {
   AppInfo,
@@ -22,6 +21,7 @@ import type {
 import { activateFocusedElement, moveSpatialFocus, scrollActiveScope } from "../../utils/gamepadSpatialNav";
 import { configureHaptics, testHapticFeedback, triggerFeedback } from "../../utils/haptics";
 import { ArchiveFoldersSettings } from "../settings/ArchiveFoldersSettings";
+import { LanguageSwitcher } from "../LanguageSwitcher";
 
 interface ConsoleSettingsViewProps {
   appInfo: AppInfo | null;
@@ -49,7 +49,7 @@ export function ConsoleSettingsView({
   onExitConsoleMode,
   onRefreshLibrary,
 }: ConsoleSettingsViewProps) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
 
   useGamepad(
     (action) => {
@@ -80,7 +80,6 @@ export function ConsoleSettingsView({
   const soundEnabled = settings.uiSoundEffects ?? true;
   const soundVolume = settings.uiSoundVolume ?? 0.5;
   const glyphStyle = settings.controllerGlyphStyle ?? "auto";
-  const currentLang = i18n.language === "tr" ? "tr" : "en";
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
@@ -337,38 +336,13 @@ export function ConsoleSettingsView({
       <section className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-white/[0.08] bg-[#0E1017]/95 p-5">
         <div className="flex items-center gap-3">
           <Globe className="h-4 w-4 text-amber-400" aria-hidden="true" />
-          <div className="flex gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                setAppLanguage("en");
-                onUpdateSettings({ language: "en" });
-                triggerFeedback("confirm");
-              }}
-              className={`rounded-sm px-3 py-1.5 text-xs font-bold ${
-                currentLang === "en"
-                  ? "bg-amber-500 text-zinc-950"
-                  : "border border-white/10 bg-[#151822] text-zinc-300"
-              }`}
-            >
-              {t("language.englishFull")}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAppLanguage("tr");
-                onUpdateSettings({ language: "tr" });
-                triggerFeedback("confirm");
-              }}
-              className={`rounded-sm px-3 py-1.5 text-xs font-bold ${
-                currentLang === "tr"
-                  ? "bg-amber-500 text-zinc-950"
-                  : "border border-white/10 bg-[#151822] text-zinc-300"
-              }`}
-            >
-              {t("language.turkishFull")}
-            </button>
-          </div>
+          <LanguageSwitcher
+            className="border-white/10 bg-[#151822]"
+            onLanguageChange={(language) => {
+              onUpdateSettings({ language });
+              triggerFeedback("confirm");
+            }}
+          />
         </div>
 
         <div className="flex items-center gap-3">

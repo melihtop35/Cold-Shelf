@@ -17,7 +17,6 @@ import type {
   BackgroundRestoreJob,
 } from "../types/backgroundJobs";
 import type { AccountSyncProgress, AppInfo } from "../types/ipc";
-import { LanguageSwitcher } from "./LanguageSwitcher";
 
 export type NavSection = "library" | "shelf" | "media" | "print" | "settings";
 
@@ -277,8 +276,6 @@ export const TopConsoleBar = memo(function TopConsoleBar({
             <span className="hidden sm:inline">{t("console.enterButton")}</span>
           </button>
         )}
-
-        <LanguageSwitcher />
       </div>
     </header>
   );

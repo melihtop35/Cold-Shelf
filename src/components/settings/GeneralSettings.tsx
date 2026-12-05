@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, ExternalLink, FileText, RotateCcw } from "lucide-re
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { setAppLanguage, type SupportedLanguage } from "../../i18n";
+import type { SupportedLanguage } from "../../i18n";
 import { isTauriRuntime } from "../../types/ipc";
 import { UPDATE_CHECK_REQUEST_EVENT, type InstallationKind } from "../../utils/updates";
 import {
@@ -16,11 +16,11 @@ import {
   type UiMode,
 } from "../../types/ipc";
 import type { LibraryHeroRotationMode } from "../../utils/libraryHero";
+import { LanguageSwitcher } from "../LanguageSwitcher";
 import { StoreIcon } from "../StoreIcon";
 
 interface GeneralSettingsProps {
   appInfo?: AppInfo | null;
-  currentLang: SupportedLanguage;
   hideDuplicates: boolean;
   fuzzyDuplicateMatching: boolean;
   includeXboxGamePass?: boolean;
@@ -39,6 +39,7 @@ interface GeneralSettingsProps {
   onUiModeChange?: (mode: UiMode) => void;
   onToggleConsoleFullscreen?: (value: boolean) => void;
   onLibraryViewModeChange?: (mode: LibraryViewMode) => void;
+  onLanguageChange?: (language: SupportedLanguage) => void;
   onLibraryHeroRotationModeChange: (mode: LibraryHeroRotationMode) => void;
   onMoveStorePriority: (store: StoreKind, direction: -1 | 1) => void;
   onResetSplitOverrides: () => void;
@@ -46,7 +47,6 @@ interface GeneralSettingsProps {
 
 export function GeneralSettings({
   appInfo,
-  currentLang,
   hideDuplicates,
   fuzzyDuplicateMatching,
   includeXboxGamePass = false,
@@ -65,6 +65,7 @@ export function GeneralSettings({
   onUiModeChange,
   onToggleConsoleFullscreen,
   onLibraryViewModeChange,
+  onLanguageChange,
   onLibraryHeroRotationModeChange,
   onMoveStorePriority,
   onResetSplitOverrides,
@@ -102,29 +103,8 @@ export function GeneralSettings({
           {t("views.settings.languageSection")}
         </h2>
         <p className="mt-1 text-sm text-zinc-400">{t("views.settings.languageHint")}</p>
-        <div className="mt-4 flex gap-3">
-          <button
-            type="button"
-            onClick={() => setAppLanguage("en")}
-            className={`rounded-sm border px-4 py-2 text-sm font-medium transition-colors ${
-              currentLang === "en"
-                ? "border-amber-500 bg-amber-500/15 text-amber-200"
-                : "border-white/15 bg-[#181B22] text-zinc-300 hover:text-white"
-            }`}
-          >
-            {t("language.englishFull")}
-          </button>
-          <button
-            type="button"
-            onClick={() => setAppLanguage("tr")}
-            className={`rounded-sm border px-4 py-2 text-sm font-medium transition-colors ${
-              currentLang === "tr"
-                ? "border-amber-500 bg-amber-500/15 text-amber-200"
-                : "border-white/15 bg-[#181B22] text-zinc-300 hover:text-white"
-            }`}
-          >
-            {t("language.turkishFull")}
-          </button>
+        <div className="mt-4">
+          <LanguageSwitcher onLanguageChange={onLanguageChange} />
         </div>
       </section>
 

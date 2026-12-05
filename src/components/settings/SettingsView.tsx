@@ -1,7 +1,7 @@
 import { RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type SupportedLanguage } from "../../i18n";
+import { normalizeAppLanguage } from "../../i18n";
 import {
   getLibraryHeroRotationMode,
   setLibraryHeroRotationMode,
@@ -55,7 +55,7 @@ export function SettingsView({
   onClearMetadataCache,
 }: SettingsViewProps) {
   const { t, i18n } = useTranslation();
-  const currentLang: SupportedLanguage = i18n.language === "tr" ? "tr" : "en";
+  const currentLang = normalizeAppLanguage(i18n.resolvedLanguage ?? i18n.language);
   const [tab, setTab] = useState<"general" | "accounts">(initialTab ?? "general");
 
   useEffect(() => {
@@ -294,7 +294,6 @@ export function SettingsView({
           <ArchiveFoldersSettings settings={settings} onSettingsSaved={onSettingsSaved} />
           <GeneralSettings
             appInfo={appInfo}
-            currentLang={currentLang}
             hideDuplicates={settings.hideDuplicates ?? true}
             fuzzyDuplicateMatching={settings.fuzzyDuplicateMatching ?? true}
             includeXboxGamePass={settings.includeXboxGamePass ?? false}
@@ -325,6 +324,9 @@ export function SettingsView({
             }}
             onLibraryViewModeChange={(mode) => {
               void persistDedupUpdate({ libraryViewMode: mode });
+            }}
+            onLanguageChange={(language) => {
+              void persistDedupUpdate({ language });
             }}
             onLibraryHeroRotationModeChange={handleLibraryHeroRotationModeChange}
             onMoveStorePriority={handleMoveStorePriority}

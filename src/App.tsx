@@ -96,6 +96,7 @@ import {
 import { clearConsoleScreenshotCache } from "./utils/consoleScreenshots";
 import { configureHaptics, triggerFeedback } from "./utils/haptics";
 import { gamepadEngine } from "./utils/gamepadEngine";
+import { normalizeAppLanguage, setAppLanguage } from "./i18n";
 import {
   activateFocusedElement,
   focusFirstInScope,
@@ -673,6 +674,7 @@ export function App() {
         consumeLaunchRestoreIntent(),
       ]);
       setAppInfo(info);
+      setAppLanguage(normalizeAppLanguage(loadedSettings.language));
       setSettings(loadedSettings);
       void getNativeGamepadState()
         .then((st) => gamepadEngine.setNativeState(st))

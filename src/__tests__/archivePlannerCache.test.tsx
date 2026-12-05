@@ -374,7 +374,9 @@ describe("ArchiveWizard planner cache integration inside App", () => {
     // 5. Switch UI language EN -> TR -> 0 extra recalculations!
     fireEvent.click(within(drawer).getByRole("button", { name: /Arşiv Sihirbazı|Close \[Esc\]/i }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    fireEvent.click(screen.getByRole("button", { name: "TR" }));
+    await act(async () => {
+      await i18n.changeLanguage("tr");
+    });
     await screen.findByRole("button", { name: /Soğuk Depolamaya Arşivle: Portal 2/i });
     fireEvent.click(screen.getByRole("button", { name: /Soğuk Depolamaya Arşivle: Portal 2/i }));
     drawer = await screen.findByRole("dialog");

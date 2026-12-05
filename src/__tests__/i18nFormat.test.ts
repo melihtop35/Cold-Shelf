@@ -9,6 +9,7 @@ import type {
 import {
   formatDuration,
   formatLocaleDate,
+  getIntlLocale,
   localizeAccountLabel,
   localizeAuthMode,
   localizeBestFitFallback,
@@ -29,6 +30,20 @@ import {
 describe("i18nFormat helpers (EN/TR)", () => {
   afterEach(async () => {
     await i18n.changeLanguage("en");
+  });
+
+  it("maps every supported language to a regional Intl locale", () => {
+    expect(getIntlLocale("en")).toBe("en-US");
+    expect(getIntlLocale("tr-TR")).toBe("tr-TR");
+    expect(getIntlLocale("es-MX")).toBe("es-ES");
+    expect(getIntlLocale("fr")).toBe("fr-FR");
+    expect(getIntlLocale("de-AT")).toBe("de-DE");
+    expect(getIntlLocale("pt-PT")).toBe("pt-BR");
+    expect(getIntlLocale("zh-CN")).toBe("zh-CN");
+    expect(getIntlLocale("ru")).toBe("ru-RU");
+    expect(getIntlLocale("ja")).toBe("ja-JP");
+    expect(getIntlLocale("ar")).toBe("ar-SA");
+    expect(getIntlLocale("unsupported")).toBe("en-US");
   });
 
   it("localizes platforms, bus types, eligibility reasons, job phases, providers, and build versions in TR", async () => {

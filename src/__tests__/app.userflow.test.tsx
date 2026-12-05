@@ -635,9 +635,12 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
     await within(restoreDrawer).findByText("Secret Level Code: UP-DOWN");
   });
 
-  it("Flow 5: Persists Dynamic Ambient Lighting and UI Sound Effects toggles and switches EN/TR", async () => {
+  it("Flow 5: Persists Dynamic Ambient Lighting and UI Sound Effects toggles and switches language", async () => {
     const user = userEvent.setup();
     render(<App />);
+
+    expect(screen.queryByRole("button", { name: "EN" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "TR" })).not.toBeInTheDocument();
 
     const nav = screen.getByRole("navigation", { name: /Primary navigation/i });
     await user.click(within(nav).getByRole("button", { name: /Settings & Accounts/i }));
@@ -661,7 +664,17 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
       );
     });
 
-    await user.click(screen.getByRole("button", { name: "Türkçe" }));
+    const languageSelector = screen.getByRole("combobox", { name: "Language" });
+    expect(languageSelector).toHaveValue("en");
+    await user.selectOptions(languageSelector, "tr");
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "save_settings",
+        expect.objectContaining({
+          settings: expect.objectContaining({ language: "tr" }),
+        }),
+      );
+    });
     await screen.findByRole("heading", { name: "Ayarlar ve Bağlı Hesaplar" });
   });
 

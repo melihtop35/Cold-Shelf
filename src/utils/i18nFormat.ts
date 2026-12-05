@@ -13,7 +13,20 @@ import type {
 } from "../types/ipc";
 
 export function getIntlLocale(lang: string): string {
-  return lang.toLowerCase().startsWith("tr") ? "tr-TR" : "en-US";
+  const language = lang.trim().toLowerCase().split("-")[0];
+  const locales: Record<string, string> = {
+    en: "en-US",
+    tr: "tr-TR",
+    es: "es-ES",
+    fr: "fr-FR",
+    de: "de-DE",
+    pt: "pt-BR",
+    zh: "zh-CN",
+    ru: "ru-RU",
+    ja: "ja-JP",
+    ar: "ar-SA",
+  };
+  return locales[language] ?? "en-US";
 }
 
 export function formatLocaleDate(iso: string, lang: string): string {
