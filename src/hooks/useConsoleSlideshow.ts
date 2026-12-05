@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  fetchConsoleScreenshots,
   type GameRichMetadata,
   type MediaAssetOption,
   type UnifiedGameEntry,
 } from "../types/ipc";
+import { requestConsoleScreenshots } from "../utils/consoleScreenshots";
 
 export interface ConsoleSlideItem {
   id: string;
@@ -13,9 +13,6 @@ export interface ConsoleSlideItem {
   label: string;
   kind: "screenshot";
 }
-
-const gallerySessionCache = new Map<string, MediaAssetOption[]>();
-const inflight = new Map<string, Promise<MediaAssetOption[]>>();
 
 export function useConsoleSlideshow(
   game: UnifiedGameEntry | null,
@@ -38,30 +35,11 @@ export function useConsoleSlideshow(
 
   useEffect(() => {
     if (!enabled || !game || !gameKey) return;
-    const cached = gallerySessionCache.get(gameKey);
-    if (cached) {
-      setLoadingKey("");
-      setResult({ key: gameKey, items: cached });
-      return;
-    }
-
     let cancelled = false;
     setLoadingKey(gameKey);
     const timer = window.setTimeout(() => {
-      let request = inflight.get(gameKey);
-      if (!request) {
-        request = fetchConsoleScreenshots(game.title, game.store, game.storeAppId, game.installPath);
-        inflight.set(gameKey, request);
-        void request.then((items) => {
-          gallerySessionCache.set(gameKey, Array.isArray(items) ? items : []);
-          if (gallerySessionCache.size > 80) {
-            const oldest = gallerySessionCache.keys().next().value;
-            if (oldest) gallerySessionCache.delete(oldest);
-          }
-        }, () => {}).finally(() => inflight.delete(gameKey));
-      }
-      void request.then((items) => {
-        if (!cancelled) setResult({ key: gameKey, items: Array.isArray(items) ? items : [] });
+      void requestConsoleScreenshots(game).then((items) => {
+        if (!cancelled) setResult({ key: gameKey, items });
       }).catch((error: unknown) => {
         console.error("Failed to load console screenshots", error);
       }).finally(() => {

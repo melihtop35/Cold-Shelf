@@ -1374,7 +1374,7 @@
       "navigateGames": "Browse Games",
       "filterStore": "Store Filter",
       "toggleSort": "Sort",
-      "backToStart": "Back to Start",
+      "startOrEnd": "Start / End",
       "select": "Select",
       "confirm": "Confirm",
       "close": "Back",

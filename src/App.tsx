@@ -19,6 +19,7 @@ import { NAV_ORDER, TopConsoleBar, type NavSection } from "./components/TopConso
 import { useGamepad } from "./hooks/useGamepad";
 import { useInputMode } from "./hooks/useInputMode";
 import { useScrollLock } from "./hooks/useScrollLock";
+import { useScreenshotPrefetch } from "./hooks/useScreenshotPrefetch";
 import {
   cancelActiveJobsAndQuit,
   cancelJob,
@@ -92,6 +93,7 @@ import {
 import {
   createArchivePlannerCache,
 } from "./utils/archivePlannerCache";
+import { clearConsoleScreenshotCache } from "./utils/consoleScreenshots";
 import { configureHaptics, triggerFeedback } from "./utils/haptics";
 import { gamepadEngine } from "./utils/gamepadEngine";
 import {
@@ -313,6 +315,7 @@ export function App() {
     () => groupedGames.flatMap((g) => g.copies),
     [groupedGames],
   );
+  const { pause: pauseScreenshots, resume: resumeScreenshots } = useScreenshotPrefetch(unifiedGames);
 
   const installedGames = useMemo(
     () =>
@@ -945,16 +948,24 @@ export function App() {
 
   const handleClearMetadataCache = useCallback(
     async (includeLocked = true): Promise<ClearMetadataCacheResult> => {
-      const res = await clearMetadataCache(includeLocked);
-      clearArtworkCache();
-      clearAmbientPaletteCache();
-      artworkLookupCacheRef.current.clear();
-      invalidatePlannerCache();
-      await refreshLibrary();
-      void triggerMetadataSync(true);
-      return res;
+      await pauseScreenshots();
+      let cleared = false;
+      try {
+        const res = await clearMetadataCache(includeLocked);
+        cleared = true;
+        clearConsoleScreenshotCache();
+        clearArtworkCache();
+        clearAmbientPaletteCache();
+        artworkLookupCacheRef.current.clear();
+        invalidatePlannerCache();
+        await refreshLibrary();
+        void triggerMetadataSync(true);
+        return res;
+      } finally {
+        resumeScreenshots(cleared);
+      }
     },
-    [invalidatePlannerCache, refreshLibrary, triggerMetadataSync],
+    [invalidatePlannerCache, refreshLibrary, triggerMetadataSync, pauseScreenshots, resumeScreenshots],
   );
 
   const handleArchiveGame = useCallback(

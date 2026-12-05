@@ -40,4 +40,28 @@ describe("right-stick input", () => {
     expect(setAxes).toHaveBeenLastCalledWith(1, 0);
     unsubscribe();
   });
+
+  it("distinguishes held D-pad repeats and preserves normal downward navigation", () => {
+    const buttons = Array.from({ length: 16 }, () => ({ pressed: false, value: 0 }));
+    buttons[13].pressed = true;
+    vi.stubGlobal("navigator", {
+      getGamepads: () => [{ id: "Generic", connected: true, mapping: "standard", axes: [], buttons }],
+    });
+    let frame: FrameRequestCallback = () => {};
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      frame = callback;
+      return 1;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    const actions: string[] = [];
+    const unsubscribe = gamepadEngine.subscribeAction((action) => { actions.push(action); });
+    frame(100);
+    frame(380);
+    buttons[13].pressed = false;
+    frame(400);
+    buttons[13].pressed = true;
+    frame(410);
+    expect(actions).toEqual(["dpad_down", "down", "dpad_down_repeat", "down", "dpad_down", "down"]);
+    unsubscribe();
+  });
 });

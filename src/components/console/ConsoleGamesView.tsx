@@ -432,9 +432,16 @@ export function ConsoleGamesView({
         triggerFeedback("view_switch");
         return true;
       }
+      if (action === "dpad_down_repeat") return true;
       if (action === "dpad_down") {
         if (filtered.length > 0) {
-          focusItemAtIndex(0, true);
+          const firstCard = browserRef.current?.querySelector<HTMLElement>("[data-console-card-key]");
+          const rect = firstCard?.getBoundingClientRect();
+          const firstVisible = !rect || (rect.width === 0 && rect.height === 0) ||
+            (rect.bottom > 0 && rect.top < window.innerHeight);
+          const atStart = focusedKeyRef.current === itemKey(filtered[0].displayCopy) &&
+            firstVisible && (viewMode !== "slider" || (browserRef.current?.scrollLeft ?? 0) <= 1);
+          focusItemAtIndex(atStart ? filtered.length - 1 : 0, true);
         } else {
           triggerFeedback("boundary_bump");
         }

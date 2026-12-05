@@ -22,6 +22,7 @@ export type GamepadAction =
   | "dpad_right"
   | "dpad_up"
   | "dpad_down"
+  | "dpad_down_repeat"
   | "confirm"
   | "cancel"
   | "secondary"
@@ -98,6 +99,7 @@ const VALID_ACTIONS = new Set<GamepadAction>([
   "dpad_right",
   "dpad_up",
   "dpad_down",
+  "dpad_down_repeat",
   "confirm",
   "cancel",
   "secondary",
@@ -117,6 +119,7 @@ const DPAD_FALLBACK: Partial<Record<GamepadAction, GamepadAction>> = {
   dpad_right: "right",
   dpad_up: "up",
   dpad_down: "down",
+  dpad_down_repeat: "down",
 };
 
 const INITIAL_REPEAT_DELAY_MS = 280;
@@ -441,7 +444,7 @@ class GamepadEngine {
             fastAfterMs !== null && heldFor >= fastAfterMs ? fastInterval : baseInterval;
           if (heldFor >= INITIAL_REPEAT_DELAY_MS && ts - lastRepeatArr[i] >= interval) {
             lastRepeatArr[i] = ts;
-            this.dispatchAction(dirName, "web");
+            this.dispatchAction(dirName === "dpad_down" ? "dpad_down_repeat" : dirName, "web");
           }
         }
       } else {

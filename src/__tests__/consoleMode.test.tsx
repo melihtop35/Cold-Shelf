@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
 import i18n from "../i18n";
 import { gamepadEngine, resetGamepadEngineForTests } from "../utils/gamepadEngine";
+import { clearConsoleScreenshotCache } from "../utils/consoleScreenshots";
 
 const mockInvoke = vi.fn();
 const mockListen = vi.fn(async () => () => {});
@@ -101,6 +102,8 @@ describe("Play-First Console Mode", () => {
 
   beforeEach(async () => {
     await i18n.changeLanguage("en");
+    clearConsoleScreenshotCache();
+    mockInvoke.mockClear();
     resetGamepadEngineForTests();
     (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {};
 
@@ -224,6 +227,7 @@ describe("Play-First Console Mode", () => {
           };
         case "list_archive_extras_cmd":
         case "list_saved_print_designs_cmd":
+        case "fetch_console_screenshots_cmd":
           return [];
         case "consume_launch_restore_intent_cmd":
           return null;
@@ -233,6 +237,16 @@ describe("Play-First Console Mode", () => {
           return null;
       }
     });
+  });
+
+  it("starts fetching screenshots for the whole library in desktop mode", async () => {
+    render(<App />);
+    await screen.findAllByText("Cyber Arena");
+    await waitFor(() => {
+      const calls = mockInvoke.mock.calls.filter(([cmd]) => cmd === "fetch_console_screenshots_cmd");
+      expect(calls.map(([, args]) => args.storeAppId).sort()).toEqual(["301", "302"]);
+    });
+    expect(screen.queryByTestId("console-shell")).not.toBeInTheDocument();
   });
 
   afterEach(() => {
@@ -280,7 +294,7 @@ describe("Play-First Console Mode", () => {
     expect(cards[1]).toHaveAttribute("data-focused", "true");
   });
 
-  it.each(["slider", "grid"] as const)("returns to the first game with D-pad down in %s view", async (mode) => {
+  it.each(["slider", "grid"] as const)("toggles between the first and last game in %s view", async (mode) => {
     render(<App />);
     await screen.findAllByText("Cyber Arena");
     fireEvent.click(screen.getByTestId("enter-console-mode"));
@@ -300,7 +314,45 @@ describe("Play-First Console Mode", () => {
     await waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith(
       expect.objectContaining({ behavior: "auto" }),
     ));
-    expect(screen.getByText("Back to Start")).toBeInTheDocument();
+    expect(screen.getByText("Start / End")).toBeInTheDocument();
+    act(() => gamepadEngine.handleNativeAction({ action: "dpad_down", source: "xinput" }));
+    expect(cards[1]).toHaveAttribute("data-focused", "true");
+    act(() => gamepadEngine.handleNativeAction({ action: "dpad_down_repeat", source: "xinput" }));
+    expect(cards[1]).toHaveAttribute("data-focused", "true");
+    act(() => gamepadEngine.handleNativeAction({ action: "dpad_down", source: "xinput" }));
+    expect(cards[0]).toHaveAttribute("data-focused", "true");
+  });
+
+  it.each(["slider", "grid"] as const)("returns to the first game when it is offscreen in %s view", async (mode) => {
+    render(<App />);
+    await screen.findAllByText("Cyber Arena");
+    fireEvent.click(screen.getByTestId("enter-console-mode"));
+    await screen.findByTestId("console-shell");
+    if (mode === "grid") {
+      act(() => gamepadEngine.handleNativeAction({ action: "view", source: "xinput" }));
+      await waitFor(() => expect(document.querySelector('[data-console-browser-mode="grid"]')).not.toBeNull());
+    }
+    const cards = Array.from(document.querySelectorAll<HTMLElement>("[data-console-card-key]"));
+    act(() => cards[0].querySelector("button")!.focus());
+    const rect = vi.spyOn(cards[0], "getBoundingClientRect").mockReturnValue({
+      x: 10, y: -300, left: 10, top: -300, right: 110, bottom: -100,
+      width: 100, height: 200, toJSON: () => ({}),
+    });
+    act(() => gamepadEngine.handleNativeAction({ action: "dpad_down", source: "xinput" }));
+    expect(cards[0]).toHaveAttribute("data-focused", "true");
+    rect.mockReturnValue({
+      x: 10, y: 100, left: 10, top: 100, right: 110, bottom: 300,
+      width: 100, height: 200, toJSON: () => ({}),
+    });
+    if (mode === "slider") {
+      const rail = document.querySelector<HTMLElement>('[data-console-browser-mode="slider"]')!;
+      rail.scrollLeft = 100;
+      act(() => gamepadEngine.handleNativeAction({ action: "dpad_down", source: "xinput" }));
+      expect(cards[0]).toHaveAttribute("data-focused", "true");
+      rail.scrollLeft = 0;
+    }
+    act(() => gamepadEngine.handleNativeAction({ action: "dpad_down", source: "xinput" }));
+    expect(cards[1]).toHaveAttribute("data-focused", "true");
   });
 
   it("routes native right-stick horizontal input to the slider rail", async () => {

@@ -246,7 +246,7 @@ fn step_directional_repeat(
                     };
                     if elapsed_since_press >= initial_delay_ms && elapsed_since_repeat >= interval {
                         last_repeat[idx] = now_ms;
-                        out.push(name);
+                        out.push(if name == "dpad_down" { "dpad_down_repeat" } else { name });
                     }
                 }
             }
@@ -757,6 +757,16 @@ mod tests {
             ),
             vec!["confirm"]
         );
+    }
+
+    #[test]
+    fn identifies_held_dpad_down_repeats_separately_from_new_presses() {
+        let mut repeat = RepeatState::default();
+        let held = DecodedPadSnapshot { dpad_down: true, ..Default::default() };
+        assert_eq!(repeat.step(held, 100), vec!["dpad_down"]);
+        assert_eq!(repeat.step(held, 380), vec!["dpad_down_repeat"]);
+        assert!(repeat.step(DecodedPadSnapshot::default(), 400).is_empty());
+        assert_eq!(repeat.step(held, 410), vec!["dpad_down"]);
     }
 
     #[test]
