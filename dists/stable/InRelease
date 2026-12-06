@@ -1,0 +1,34 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Architectures: amd64
+Codename: stable
+Components: main
+Date: Sun, 06 Dec 2026 10:06:03 +0000
+Description: ColdShelf stable APT repository
+Label: ColdShelf
+Origin: ColdShelf
+Suite: stable
+MD5Sum:
+ 8dc38b5a4040f8d72146f287aa3c9bc3              187 Release
+ 53330535f6dfbd7ac771f8b238ffc615              539 main/binary-amd64/Packages
+ 04fde03ca1899732aa39782ded2fa0a0              399 main/binary-amd64/Packages.gz
+SHA1:
+ 53b770fe8af9862e4a8abb89c7de7fb73b5b531f              187 Release
+ 578f3571f40d8157190b4dcb42c09f15bda84bca              539 main/binary-amd64/Packages
+ de037690305dfa5108cf59a1807e98aef60b12ab              399 main/binary-amd64/Packages.gz
+SHA256:
+ a04d5ad3de993ee0831f90e507460ce345007478440fb7d209617950e8c607a7              187 Release
+ 0c73516bc528c11c3e46c7724a83dd461b11c1b98a06f52cd9d0b1a0f454deec              539 main/binary-amd64/Packages
+ 403211d8938313656138d5569211b61685b4ebbfee180764f9d9306c82206b07              399 main/binary-amd64/Packages.gz
+SHA512:
+ 3e5188b8010043219aaec614f6504cf7dfd25b2033cf85a3146282222c52ee9221a306ada9a0196ba6c30cd451987735b8c599e9a3c513597c1769642b547813              187 Release
+ 45cc3f511bab40fa443dd0445979a6ed1321fd1d800954ebd594a4c99468e7bd4347d06b640ee7794b828633b01f25614a2085cfc5df5c2e6fb29a5dbdf8ae27              539 main/binary-amd64/Packages
+ 7e2f2780361df3d73dee436bd835f021da42240462e361c3a9169b62f1519b90d3d4c7b41e8b1c2a519ef7b36be8f4991f9b2bad154521ef41d30bd40fde96bb              399 main/binary-amd64/Packages.gz
+-----BEGIN PGP SIGNATURE-----
+
+iHUEARYKAB0WIQRyGpFKC0pApru8vBqseF7K+fO5aQUCaxUziwAKCRCseF7K+fO5
+aWYQAP9lnaWE6xS/oauOXDH1LI1+2uNiYnUSmEJbfN6fkSRC2AEAmIaxTJv5/5dM
+Dq+BLGnJxq0oI4cm7t7hdfQmOa0ifw4=
+=whyR
+-----END PGP SIGNATURE-----
