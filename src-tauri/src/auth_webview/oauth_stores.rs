@@ -132,6 +132,7 @@ fn ea_init_script() -> &'static str {
     sent = true;
     var q = new URLSearchParams();
     q.set('store', 'ea');
+    q.set('nonce', '__COLD_SHELF_CALLBACK_NONCE__');
     q.set('token', String(tok));
     window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
   }
@@ -181,6 +182,7 @@ fn ea_init_script() -> &'static str {
         sent = true;
         var q3 = new URLSearchParams();
         q3.set('store', 'ea');
+        q3.set('nonce', '__COLD_SHELF_CALLBACK_NONCE__');
         q3.set('label', label);
         window.location.href = 'https://coldshelf.internal/auth-callback?' + q3.toString();
       }
@@ -204,6 +206,7 @@ fn ubisoft_init_script() -> &'static str {
     } catch (_) {}
     var q = new URLSearchParams();
     q.set('store', 'ubisoft');
+    q.set('nonce', '__COLD_SHELF_CALLBACK_NONCE__');
     if (session && typeof session.ticket === 'string' && session.ticket.trim() &&
         (!session.expirationDate || session.expirationDate > Date.now())) {
       q.set('token', session.ticket);
@@ -234,6 +237,7 @@ fn xbox_init_script() -> &'static str {
         sent = true;
         var q = new URLSearchParams();
         q.set('store', 'xbox');
+        q.set('nonce', '__COLD_SHELF_CALLBACK_NONCE__');
         q.set('gamertag', gamertag);
         window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
       }
@@ -671,6 +675,14 @@ pub(crate) fn finalize_auth_in_background(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ea_and_ubisoft_callbacks_include_operation_nonce() {
+        assert_eq!(ea_init_script().matches("__COLD_SHELF_CALLBACK_NONCE__").count(), 2);
+        assert_eq!(ubisoft_init_script().matches("__COLD_SHELF_CALLBACK_NONCE__").count(), 1);
+        assert!(super::super::store_operations(StoreKind::Ea).is_some());
+        assert!(super::super::store_operations(StoreKind::Ubisoft).is_some());
+    }
 
     #[test]
     fn playstation_relink_rejects_different_account() {

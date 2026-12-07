@@ -1,6 +1,6 @@
 //! Clean-room EA App 3.0 OAuth (`ORIGIN_JS_SDK`) + Juno GraphQL / Consolidated Entitlements client.
 
-use crate::accounts::{emit_progress, SyncProgressFn};
+use crate::accounts::{emit_progress, StoreAchievement, StoreGameActivity, SyncProgressFn};
 use crate::error::{ColdShelfError, Result};
 use crate::model::{OwnedCloudGame, Platform, StoreKind};
 use crate::stores::ea::EaAdapter;
@@ -17,6 +17,147 @@ struct EaGameRow {
     id: Option<String>,
     #[serde(alias = "title", alias = "displayName", alias = "gameName")]
     name: Option<String>,
+}
+
+fn ea_achievements(value: &serde_json::Value) -> Result<Vec<StoreAchievement>> {
+    let sets = value.pointer("/data/achievements").and_then(|v| v.as_array())
+        .ok_or_else(|| ColdShelfError::AccountError("EA achievements unavailable".into()))?;
+    let mut ids = std::collections::HashSet::new();
+    let mut result = Vec::new();
+    for set in sets {
+        let set_id = set.get("id").and_then(|v| v.as_str()).filter(|v| !v.is_empty())
+            .ok_or_else(|| ColdShelfError::AccountError("Invalid EA achievement set".into()))?;
+        let rows = set.get("achievements").and_then(|v| v.as_array())
+            .ok_or_else(|| ColdShelfError::AccountError("Invalid EA achievements".into()))?;
+        for row in rows {
+            let id = row.get("id").and_then(|v| v.as_str()).filter(|v| !v.is_empty())
+                .ok_or_else(|| ColdShelfError::AccountError("Invalid EA achievement ID".into()))?;
+            let id = format!("{set_id}:{id}");
+            if !ids.insert(id.clone()) {
+                return Err(ColdShelfError::AccountError("Duplicate EA achievement".into()));
+            }
+            let unlocked = row.get("awardCount").and_then(|v| v.as_u64())
+                .ok_or_else(|| ColdShelfError::AccountError("Invalid EA achievement status".into()))? > 0;
+            let unlocked_at = if unlocked {
+                row.get("date").and_then(|v| v.as_str())
+                    .and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
+                    .and_then(|v| u64::try_from(v.timestamp()).ok())
+            } else { None };
+            result.push(StoreAchievement {
+                id,
+                name: row.get("name").and_then(|v| v.as_str()).map(str::to_owned),
+                description: row.get("description").and_then(|v| v.as_str()).map(str::to_owned),
+                unlocked,
+                unlocked_at,
+            });
+        }
+    }
+    Ok(result)
+}
+
+fn ea_owned_game<'a>(library: &'a serde_json::Value, id: &str) -> Result<&'a serde_json::Value> {
+    let items = library.pointer("/data/me/ownedGameProducts/items").and_then(|v| v.as_array())
+        .filter(|v| v.len() < 9999)
+        .ok_or_else(|| ColdShelfError::AccountError("EA owned game identities unavailable or incomplete".into()))?;
+    let mut matches = items.iter().filter(|item|
+        item.get("originOfferId").and_then(|v| v.as_str()) == Some(id)
+            || item.pointer("/product/id").and_then(|v| v.as_str()) == Some(id));
+    let game = matches.next().ok_or_else(|| ColdShelfError::AccountError("EA game identity missing or ambiguous".into()))?;
+    if matches.next().is_some() {
+        return Err(ColdShelfError::AccountError("EA game identity missing or ambiguous".into()));
+    }
+    Ok(game)
+}
+
+fn ea_recent_game<'a>(value: &'a serde_json::Value, slug: &str) -> Result<Option<&'a serde_json::Value>> {
+    let items = value.pointer("/data/me/recentGames/items").and_then(|v| v.as_array())
+        .ok_or_else(|| ColdShelfError::AccountError("EA playtime response unavailable".into()))?;
+    match items.as_slice() {
+        [] => Ok(None),
+        [item] if item.get("gameSlug").and_then(|v| v.as_str()) == Some(slug) => Ok(Some(item)),
+        _ => Err(ColdShelfError::AccountError("EA playtime identity missing or ambiguous".into())),
+    }
+}
+
+fn ea_playtime(item: &serde_json::Value) -> Result<u64> {
+    let value = item.get("totalPlayTimeSeconds")
+        .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
+        .ok_or_else(|| ColdShelfError::AccountError("Invalid EA playtime".into()))?;
+    Ok(value / 60)
+}
+
+fn ea_last_played(item: &serde_json::Value) -> Result<Option<u64>> {
+    match item.get("lastSessionEndDate") {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(value) => value.as_str().and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+            .and_then(|date| u64::try_from(date.timestamp()).ok())
+            .map(Some)
+            .ok_or_else(|| ColdShelfError::AccountError("Invalid EA last played date".into())),
+    }
+}
+
+pub fn fetch_game_activity(access_token: &str, id: &str) -> Result<StoreGameActivity> {
+    if id.trim().is_empty() || id.len() > 200 {
+        return Err(ColdShelfError::AccountError("Invalid EA game ID".into()));
+    }
+    let client = reqwest::blocking::Client::builder().timeout(Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::none()).build()
+        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
+    let query = |query: &str, variables: serde_json::Value| -> Result<serde_json::Value> {
+        let response = client.post("https://service-aggregation-layer.juno.ea.com/graphql")
+            .bearer_auth(access_token)
+            .header("x-client-id", "EAX-JUNO-CLIENT")
+            .header(reqwest::header::REFERER, "https://pc.ea.com/")
+            .header(reqwest::header::USER_AGENT, "EAApp/PC/13.680.0.6193")
+            .json(&serde_json::json!({"query": query, "variables": variables}))
+            .send().map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
+        if !response.status().is_success() {
+            return Err(ColdShelfError::AccountError(format!("EA activity request failed: HTTP {}", response.status())));
+        }
+        let value: serde_json::Value = response.json().map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
+        if value.get("errors").and_then(|v| v.as_array()).is_some_and(|v| !v.is_empty()) {
+            return Err(ColdShelfError::AccountError("EA activity query returned errors".into()));
+        }
+        Ok(value)
+    };
+    let library = query(
+        r#"query { me { player { psd } ownedGameProducts(locale: "DEFAULT", storefronts: [EA], platforms: [PC], entitlementEnabled: true, productFound: true, ownershipMethod: [PURCHASE, REDEMPTION, ENTITLEMENT_GRANT, DIRECT_ENTITLEMENT], type: [DIGITAL_FULL_GAME, PACKAGED_FULL_GAME], paging: { limit: 9999 }) { items { originOfferId product { id gameSlug } } } } }"#,
+        serde_json::json!({}),
+    );
+    let result = (|| -> Result<Vec<StoreAchievement>> {
+        let library = library.as_ref().map_err(|e| ColdShelfError::AccountError(e.to_string()))?;
+        let psd = library.pointer("/data/me/player/psd").and_then(|v| v.as_str()).filter(|v| !v.is_empty())
+            .ok_or_else(|| ColdShelfError::AccountError("EA player identity unavailable".into()))?;
+        let offer = ea_owned_game(library, id)?.get("originOfferId").and_then(|v| v.as_str()).filter(|v| !v.is_empty())
+            .ok_or_else(|| ColdShelfError::AccountError("EA game offer ID unavailable".into()))?;
+        let value = query(
+            "query GetAchievements($offerId: String!, $playerPsd: String!, $locale: Locale!) { achievements(offerId: $offerId, playerPsd: $playerPsd, showHidden: true, locale: $locale) { id achievements { id name description awardCount date } } }",
+            serde_json::json!({"offerId": offer, "playerPsd": psd, "locale": "US"}),
+        )?;
+        ea_achievements(&value)
+    })();
+    let recent = (|| -> Result<Option<serde_json::Value>> {
+        let library = library.as_ref().map_err(|e| ColdShelfError::AccountError(e.to_string()))?;
+        let slug = ea_owned_game(library, id)?.pointer("/product/gameSlug").and_then(|v| v.as_str())
+            .filter(|v| !v.is_empty())
+            .ok_or_else(|| ColdShelfError::AccountError("EA playtime game identity unavailable".into()))?;
+        let value = query(
+            "query Activity($slugs: [String!]) { me { recentGames(gameSlugs: $slugs) { items { gameSlug totalPlayTimeSeconds lastSessionEndDate } } } }",
+            serde_json::json!({"slugs": [slug]}),
+        )?;
+        Ok(ea_recent_game(&value, slug)?.cloned())
+    })();
+    let (playtime_minutes, playtime_error, last_played, last_played_error) = match recent {
+        Ok(Some(item)) => {
+            let (time, time_error) = match ea_playtime(&item) { Ok(v) => (Some(v), None), Err(e) => (None, Some(e.to_string())) };
+            let (last, last_error) = match ea_last_played(&item) { Ok(v) => (v, None), Err(e) => (None, Some(e.to_string())) };
+            (time, time_error, last, last_error)
+        }
+        Ok(None) => (None, None, None, None),
+        Err(e) => (None, Some(e.to_string()), None, Some(e.to_string())),
+    };
+    let (achievements, achievements_error) = match result { Ok(value) => (Some(value), None), Err(e) => (None, Some(e.to_string())) };
+    Ok(StoreGameActivity { playtime_minutes, last_played, last_played_error, playtime_error, achievements, achievements_error })
 }
 
 /// Official EA web login URL (`EADOTCOM-WEB-SERVER`) opened inside ColdShelf's isolated auth webview,
@@ -476,6 +617,43 @@ pub fn reconcile_with_local(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn playtime_matches_owned_game_and_never_treats_missing_as_zero() {
+        let library = serde_json::json!({"data":{"me":{"ownedGameProducts":{"items":[
+            {"originOfferId":"offer","product":{"id":"product","gameSlug":"game"}}
+        ]}}}});
+        assert_eq!(ea_owned_game(&library, "product").unwrap()["product"]["gameSlug"], "game");
+        assert!(ea_owned_game(&library, "other").is_err());
+        let mut duplicate = library.clone();
+        duplicate["data"]["me"]["ownedGameProducts"]["items"].as_array_mut().unwrap().push(library["data"]["me"]["ownedGameProducts"]["items"][0].clone());
+        assert!(ea_owned_game(&duplicate, "offer").is_err());
+        let response = serde_json::json!({"data":{"me":{"recentGames":{"items":[
+            {"gameSlug":"game","totalPlayTimeSeconds":"3660","lastSessionEndDate":"2023-11-14T22:13:20Z"}
+        ]}}}});
+        let item = ea_recent_game(&response, "game").unwrap().unwrap();
+        assert_eq!(ea_playtime(item).unwrap(), 61);
+        assert_eq!(ea_last_played(item).unwrap(), Some(1700000000));
+        assert!(ea_recent_game(&response, "wrong").is_err());
+        assert!(ea_playtime(&serde_json::json!({})).is_err());
+        assert_eq!(ea_playtime(&serde_json::json!({"totalPlayTimeSeconds":0})).unwrap(), 0);
+        assert!(ea_last_played(&serde_json::json!({"lastSessionEndDate":"bad"})).is_err());
+        let empty = serde_json::json!({"data":{"me":{"recentGames":{"items":[]}}}});
+        assert!(ea_recent_game(&empty, "game").unwrap().is_none());
+    }
+
+    #[test]
+    fn achievements_require_explicit_status_and_unique_set_identity() {
+        let value = serde_json::json!({"data":{"achievements":[{"id":"set","achievements":[
+            {"id":"1","name":"First","awardCount":1,"date":"2023-11-14T22:13:20Z"},
+            {"id":"2","awardCount":0}
+        ]}]}});
+        let items = ea_achievements(&value).unwrap();
+        assert_eq!(items[0].id, "set:1");
+        assert_eq!(items[0].unlocked_at, Some(1700000000));
+        assert!(!items[1].unlocked);
+        assert!(ea_achievements(&serde_json::json!({"data":{"achievements":[{"id":"set","achievements":[{"id":"1"}]}]}})).is_err());
+    }
 
     #[test]
     fn missing_entitlements_is_not_an_empty_library() {

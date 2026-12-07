@@ -286,7 +286,7 @@ fn watch_steam_login(app: AppHandle, label: String, handled: Arc<AtomicBool>) {
     });
 }
 
-fn watch_ea_login(app: AppHandle, label: String, handled: Arc<AtomicBool>) {
+fn watch_ea_login(app: AppHandle, label: String, handled: Arc<AtomicBool>, generation: Option<u64>) {
     tauri::async_runtime::spawn_blocking(move || {
         let accounts_url = Url::parse("https://accounts.ea.com/").unwrap();
         let mut last_rejected_cookie: Option<String> = None;
@@ -334,6 +334,9 @@ fn watch_ea_login(app: AppHandle, label: String, handled: Arc<AtomicBool>) {
                     }
                     let mut params = HashMap::new();
                     params.insert("token".to_owned(), token);
+                    if let Some(generation) = generation {
+                        params.insert("generation".to_owned(), generation.to_string());
+                    }
                     finalize_auth_in_background(app.clone(), StoreKind::Ea, params, None);
                     defer_close_webview(app, label);
                     return;
@@ -494,7 +497,7 @@ fn has_valid_nonce(url: &Url, nonce: Option<&str>) -> bool {
     })
 }
 
-fn complete_ubisoft_login(app: AppHandle, label: String, handled: Arc<AtomicBool>) {
+fn complete_ubisoft_login(app: AppHandle, label: String, handled: Arc<AtomicBool>, nonce: String) {
     tauri::async_runtime::spawn(async move {
         let _ = tauri::async_runtime::spawn_blocking(|| {
             thread::sleep(Duration::from_millis(180));
@@ -507,9 +510,9 @@ fn complete_ubisoft_login(app: AppHandle, label: String, handled: Arc<AtomicBool
             let Some(win) = app_main.get_webview_window(&label_main) else {
                 return;
             };
-            if let Err(err) = win.eval(
-                "if (typeof window.__coldShelfUbisoftComplete === 'function') { window.__coldShelfUbisoftComplete(); } else { window.location.href = 'https://coldshelf.internal/auth-callback?store=ubisoft&error=Ubisoft%20session%20reader%20unavailable'; }",
-            ) {
+            if let Err(err) = win.eval(&format!(
+                "if (typeof window.__coldShelfUbisoftComplete === 'function') {{ window.__coldShelfUbisoftComplete(); }} else {{ window.location.href = 'https://coldshelf.internal/auth-callback?store=ubisoft&nonce={nonce}&error=Ubisoft%20session%20reader%20unavailable'; }}"
+            )) {
                 fail_ubisoft_login(&app_main, &label_main, &handled_main, &err.to_string());
             }
         });
@@ -633,6 +636,7 @@ pub(crate) async fn open_store_login_webview(
         Some(nonce) => script.replace("__COLD_SHELF_CALLBACK_NONCE__", nonce),
         None => script.to_owned(),
     });
+    let popup_nonce = callback_nonce.clone();
     let handled = Arc::new(AtomicBool::new(false));
     let handled_nav = Arc::clone(&handled);
     let handled_close = Arc::clone(&handled);
@@ -693,6 +697,7 @@ pub(crate) async fn open_store_login_webview(
                                 app_nav.clone(),
                                 label_nav.clone(),
                                 Arc::clone(&handled_nav),
+                                callback_nonce.clone().unwrap_or_default(),
                             );
                         }
                         return false;
@@ -754,6 +759,9 @@ pub(crate) async fn open_store_login_webview(
                             }
                             let mut params = HashMap::new();
                             params.insert("token".to_owned(), tok);
+                            if let Some(generation) = generation {
+                                params.insert("generation".to_owned(), generation.to_string());
+                            }
                             finalize_auth_in_background(
                                 app_nav.clone(),
                                 StoreKind::Ea,
@@ -787,6 +795,9 @@ pub(crate) async fn open_store_login_webview(
                             }
                             let mut params = HashMap::new();
                             params.insert("code".to_owned(), code);
+                            if let Some(generation) = generation {
+                                params.insert("generation".to_owned(), generation.to_string());
+                            }
                             finalize_auth_in_background(
                                 app_nav.clone(),
                                 StoreKind::Xbox,
@@ -866,10 +877,12 @@ pub(crate) async fn open_store_login_webview(
             builder = builder.incognito(true);
         }
         if store == StoreKind::Ea {
-            builder = builder.initialization_script(include_str!("ea_popup_init.js"));
+            let script = include_str!("ea_popup_init.js").replace("__COLD_SHELF_CALLBACK_NONCE__", popup_nonce.as_deref().unwrap_or(""));
+            builder = builder.initialization_script(&script);
         }
         if store == StoreKind::Ubisoft {
-            builder = builder.initialization_script(include_str!("ubisoft_popup_init.js"));
+            let script = include_str!("ubisoft_popup_init.js").replace("__COLD_SHELF_CALLBACK_NONCE__", popup_nonce.as_deref().unwrap_or(""));
+            builder = builder.initialization_script(&script);
         }
 
         match builder.build() {
@@ -879,7 +892,7 @@ pub(crate) async fn open_store_login_webview(
                 } else if store == StoreKind::Steam {
                     watch_steam_login(app_for_build.clone(), label.clone(), handled_steam);
                 } else if store == StoreKind::Ea {
-                    watch_ea_login(app_for_build.clone(), label.clone(), handled_ea);
+                    watch_ea_login(app_for_build.clone(), label.clone(), handled_ea, generation);
                 } else if store == StoreKind::Playstation {
                     watch_playstation_login(
                         app_for_build.clone(),

@@ -40,6 +40,7 @@ import { useCachedImageDataUrl } from "../utils/artworkCache";
 import { localizeBuildVersion, localizeMediaLabel } from "../utils/i18nFormat";
 import { getStoreButtonTheme, StoreIcon } from "./StoreIcon";
 import { ExtrasViewer } from "./ExtrasViewer";
+import { GameActivity } from "./GameActivity";
 
 const STORE_NOTICE_KEYS: Record<Exclude<StoreHandoff, "requested">, string> = {
   epicInstall: "gameDetail.epicInstallNotice",
@@ -518,6 +519,9 @@ export function GameDetailModal({
           <p className="text-sm leading-relaxed text-zinc-300">
             {displayMeta?.description || t("views.library.noHeroDescription")}
           </p>
+          {game.store !== "manual" && (
+            <GameActivity key={makeCopyKey(game)} appId={game.storeAppId} store={game.store} />
+          )}
 
           {group.copies.some((copy) => copy.gamePassCatalog) && (
             <p className="text-xs text-emerald-200">{t("views.library.gamePassNotice")}</p>

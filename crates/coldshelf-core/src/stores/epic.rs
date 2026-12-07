@@ -144,7 +144,7 @@ fn non_empty_trimmed(raw: Option<&str>) -> Option<String> {
 pub struct EpicAdapter;
 
 impl EpicAdapter {
-    fn default_v2_data_roots() -> Vec<PathBuf> {
+    pub(crate) fn default_v2_data_roots() -> Vec<PathBuf> {
         let mut roots = Vec::new();
         if cfg!(target_os = "windows") {
             if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA")

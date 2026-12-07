@@ -49,11 +49,17 @@ impl StoreOperations {
 
 static EPIC_OPERATIONS: StoreOperations = StoreOperations::new();
 static PLAYSTATION_OPERATIONS: StoreOperations = StoreOperations::new();
+static XBOX_OPERATIONS: StoreOperations = StoreOperations::new();
+static EA_OPERATIONS: StoreOperations = StoreOperations::new();
+static UBISOFT_OPERATIONS: StoreOperations = StoreOperations::new();
 
 pub(crate) fn store_operations(store: StoreKind) -> Option<&'static StoreOperations> {
     match store {
         StoreKind::Epic => Some(&EPIC_OPERATIONS),
         StoreKind::Playstation => Some(&PLAYSTATION_OPERATIONS),
+        StoreKind::Xbox => Some(&XBOX_OPERATIONS),
+        StoreKind::Ea => Some(&EA_OPERATIONS),
+        StoreKind::Ubisoft => Some(&UBISOFT_OPERATIONS),
         _ => None,
     }
 }

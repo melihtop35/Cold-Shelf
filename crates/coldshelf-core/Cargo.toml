@@ -38,6 +38,7 @@ cap-std = "4"
 cap-fs-ext = "4"
 tempfile.workspace = true
 aes-gcm = "0.10"
+flate2 = "1"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"

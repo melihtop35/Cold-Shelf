@@ -41,6 +41,10 @@ export type ManualGameSpec = { title: string, installPath: string, executableRel
 
 export type LinkedAccountInfo = { store: StoreKind, linked: boolean, accountLabel: string | null, lastSyncedAt: string | null, ownedCount: number, authMode: string | null, statusNote: string | null, };
 
+export type StoreAchievement = { id: string, name: string | null, description: string | null, unlocked: boolean, unlockedAt: number | null, };
+
+export type StoreGameActivity = { playtimeMinutes: number | null, lastPlayed: number | null, lastPlayedError: string | null, playtimeError: string | null, achievements: Array<StoreAchievement> | null, achievementsError: string | null, };
+
 export type OAuthConfigUrls = { gogAuthUrl: string, epicAuthUrl: string, };
 
 export type LibraryViewMode = "grid" | "card" | "list";

@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
 import i18n from "../i18n";
+import { AboutSettings } from "../components/settings/AboutSettings";
 import { GeneralSettings } from "../components/settings/GeneralSettings";
 import { DEFAULT_STORE_PRIORITY_ORDER } from "../types/ipc";
 import { UPDATE_CHECK_REQUEST_EVENT } from "../utils/updates";
@@ -28,6 +29,10 @@ function renderGeneralSettings(onLanguageChange = vi.fn()) {
   );
 }
 
+function renderAboutSettings() {
+  return render(<AboutSettings />);
+}
+
 describe("general settings update controls", () => {
   beforeEach(async () => {
     await i18n.changeLanguage("en");
@@ -43,7 +48,7 @@ describe("general settings update controls", () => {
     mocks.invoke.mockResolvedValue("windows");
     const checkUpdates = vi.fn();
     window.addEventListener(UPDATE_CHECK_REQUEST_EVENT, checkUpdates);
-    renderGeneralSettings();
+    renderAboutSettings();
 
     const button = await screen.findByRole("button", { name: "Check for updates" });
     expect(screen.queryByText(/Automatic updates are not available/)).not.toBeInTheDocument();
@@ -54,7 +59,7 @@ describe("general settings update controls", () => {
 
   it("shows the unsupported explanation only for unsupported installations", async () => {
     mocks.invoke.mockResolvedValue("unsupported");
-    renderGeneralSettings();
+    renderAboutSettings();
 
     await waitFor(() => expect(screen.getByText(/Automatic updates are not available/)).toBeInTheDocument());
     expect(screen.queryByRole("button", { name: "Check for updates" })).not.toBeInTheDocument();

@@ -17,7 +17,7 @@
     var hasVerification = hasCodeField || singleDigitFields.length === 6;
     if (hasVerification && !verificationSeen) {
       verificationSeen = true;
-      window.location.href = 'https://coldshelf.internal/close-social-popups';
+      window.location.href = 'https://coldshelf.internal/close-social-popups?nonce=__COLD_SHELF_CALLBACK_NONCE__';
     } else if (!hasVerification) {
       verificationSeen = false;
     }

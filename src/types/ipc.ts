@@ -51,6 +51,7 @@ import type {
   StorageDeviceDto,
   StoreHandoff,
   StoreKind,
+  StoreGameActivity,
   StudioSnapshotResult,
   SyncBackPlan,
   SyncBackResult,
@@ -120,6 +121,18 @@ export const IPC_EVENTS = {
 
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && Boolean(window.__TAURI_INTERNALS__);
+}
+
+export async function getSteamGameActivity(appId: string, language: string): Promise<StoreGameActivity> {
+  return invokeOrDevMock("get_steam_game_activity_cmd", { appId, language }, () => {
+    throw new Error("Steam activity requires the desktop application.");
+  });
+}
+
+export async function getStoreGameActivity(store: "xbox" | "playstation" | "epic" | "gog" | "ea" | "ubisoft", appId: string, language: string): Promise<StoreGameActivity> {
+  return invokeOrDevMock("get_store_game_activity_cmd", { store, appId, language }, () => {
+    throw new Error("Store activity requires the desktop application.");
+  });
 }
 
 export function isStoreArchivable(store: StoreKind): boolean {

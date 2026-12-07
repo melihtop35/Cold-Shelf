@@ -151,6 +151,19 @@
     }
   },
   "gameDetail": {
+    "activityUnsupported": "Activity and achievements are not currently available for this store.",
+    "storeActivity": {
+      "title": "{{store}} activity", "load": "Load {{store}} activity", "hint": "Fetched live from {{store}}; not saved offline. Availability depends on your account, privacy settings and the game.",
+      "ubisoftPlaytimeHint": "Ubisoft playtime comes from game statistics and may be incomplete.",
+      "epicLastPlayedHint": "Epic's cloud API does not provide a last-played date; no matching Epic Launcher record was found on this computer.",
+      "epicLastPlayedSource": "Source: Epic Launcher — this computer",
+      "error": "Activity could not be retrieved from {{store}}. Please try again.", "playtimeError": "Playtime could not be retrieved.", "achievementsError": "Achievements could not be retrieved.",
+      "lastPlayedError": "The last-played date could not be retrieved.",
+      "playtimeUnavailable": "Playtime is unavailable.", "lastPlayedUnavailable": "No last-played date is available.",
+      "playtime": "Playtime", "lastPlayed": "Last played", "unavailable": "Unavailable", "duration": "{{hours}}h {{minutes}}m",
+      "achievements": "Achievements: {{unlocked}} / {{total}}", "empty": "No achievements reported.", "unlocked": "Unlocked", "locked": "Locked",
+      "achievementsUnavailable": "Achievements are unavailable."
+    },
     "extrasToggle": "Browse archived extras",
     "extrasArchive": "Archive",
     "extrasLoading": "Loading archived extras…",

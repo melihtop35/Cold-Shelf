@@ -43,6 +43,32 @@ pub struct AccountSyncProgress {
 
 pub type SyncProgressFn<'a> = &'a dyn Fn(AccountSyncProgress);
 
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct StoreAchievement {
+    pub id: String,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub unlocked: bool,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number | null"))]
+    pub unlocked_at: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct StoreGameActivity {
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number | null"))]
+    pub playtime_minutes: Option<u64>,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number | null"))]
+    pub last_played: Option<u64>,
+    pub last_played_error: Option<String>,
+    pub playtime_error: Option<String>,
+    pub achievements: Option<Vec<StoreAchievement>>,
+    pub achievements_error: Option<String>,
+}
+
 pub(crate) fn emit_progress(
     cb: Option<SyncProgressFn<'_>>,
     store: StoreKind,
@@ -113,12 +139,63 @@ fn secret_key_steam_cookie() -> &'static str {
     "steam_session_cookie"
 }
 
+pub fn fetch_steam_game_activity(
+    info: &LinkedAccountInfo,
+    app_id: &str,
+    language: &str,
+) -> Result<StoreGameActivity> {
+    if info.store != StoreKind::Steam || !info.linked {
+        return Err(ColdShelfError::AccountError(
+            "Steam account is not linked".to_owned(),
+        ));
+    }
+    let app_id: u32 = app_id
+        .parse()
+        .map_err(|_| ColdShelfError::AccountError("Invalid Steam app ID".to_owned()))?;
+    if app_id == 0 {
+        return Err(ColdShelfError::AccountError(
+            "Invalid Steam app ID".to_owned(),
+        ));
+    }
+    let id = keyring_store::load_secret(secret_key_steam_id64())?.ok_or_else(|| {
+        ColdShelfError::AccountError("Steam account ID missing from OS keyring".to_owned())
+    })?;
+    let (name, credential) = if info.auth_mode.as_deref() == Some("api_key") {
+        (
+            "key",
+            keyring_store::load_secret(&secret_key_steam_api(&id))?,
+        )
+    } else {
+        let token = keyring_store::load_secret(secret_key_steam_webapi_token())?;
+        let token = match token {
+            Some(token) => Some(token),
+            None => keyring_store::load_secret(secret_key_steam_cookie())?
+                .and_then(|cookie| steam::token_from_cookie(&cookie, &id)),
+        };
+        ("access_token", token)
+    };
+    let credential = credential.ok_or_else(|| {
+        ColdShelfError::AccountError(
+            "Steam Web API credential unavailable; reconnect Steam or use an API key".to_owned(),
+        )
+    })?;
+    let cookie = keyring_store::load_secret(secret_key_steam_cookie())?;
+    steam::fetch_game_activity(&id, name, &credential, app_id, language, cookie.as_deref())
+}
+
 fn secret_key_gog_refresh() -> &'static str {
     "gog_refresh_token"
 }
 
 fn secret_key_gog_session() -> &'static str {
     "gog_web_session"
+}
+
+fn load_gog_session(key: &str) -> Result<gog::GogWebSession> {
+    let stored = keyring_store::load_large_secret(key)?
+        .ok_or_else(|| ColdShelfError::AccountError("GOG session missing; sign in again".to_owned()))?;
+    serde_json::from_str(&stored)
+        .map_err(|_| ColdShelfError::AccountError("GOG session is invalid; sign in again".to_owned()))
 }
 
 pub fn remove_legacy_gog_token() -> Result<()> {
@@ -159,6 +236,77 @@ fn secret_key_xbox_refresh() -> &'static str {
 
 fn secret_key_playstation_session() -> &'static str {
     "playstation_session_token"
+}
+
+pub fn fetch_store_game_activity(catalog: &ColdShelfCatalog, info: &LinkedAccountInfo, id: &str, language: &str) -> Result<StoreGameActivity> {
+    if !info.linked {
+        return Err(ColdShelfError::AccountError("Store account is not linked".into()));
+    }
+    match info.store {
+        StoreKind::Steam => fetch_steam_game_activity(info, id, language),
+        StoreKind::Gog => {
+            let session = load_gog_session(secret_key_gog_session())?;
+            gog::fetch_game_activity(&session, id, language)
+        }
+        StoreKind::Ea => {
+            let token = keyring_store::load_secret(secret_key_ea_session())?
+                .ok_or_else(|| ColdShelfError::AccountError("EA session missing; sign in again".into()))?;
+            ea::fetch_game_activity(&token, id)
+        }
+        StoreKind::Ubisoft => {
+            let ticket = keyring_store::load_large_secret(secret_key_ubisoft_session())?
+                .ok_or_else(|| ColdShelfError::AccountError("Ubisoft session missing; sign in again".into()))?;
+            let meta = keyring_store::load_secret(secret_key_ubisoft_meta())?
+                .ok_or_else(|| ColdShelfError::AccountError("Ubisoft session metadata missing; sign in again".into()))?;
+            let meta: serde_json::Value = serde_json::from_str(&meta)
+                .map_err(|_| ColdShelfError::AccountError("Ubisoft session metadata invalid".into()))?;
+            let sid = meta.get("sessionId").and_then(|v| v.as_str())
+                .ok_or_else(|| ColdShelfError::AccountError("Ubisoft session ID missing; sign in again".into()))?;
+            let uid = meta.get("userId").and_then(|v| v.as_str());
+            ubisoft::fetch_game_activity(&ticket, sid, uid, id, language)
+        }
+        StoreKind::Playstation => {
+            let npsso = keyring_store::load_secret(secret_key_playstation_session())?
+                .ok_or_else(|| ColdShelfError::AccountError("PlayStation session missing; sign in again".into()))?;
+            playstation::fetch_game_activity(&npsso, id)
+        }
+        StoreKind::Xbox => {
+            let refresh = keyring_store::load_secret(secret_key_xbox_refresh())?
+                .ok_or_else(|| ColdShelfError::AccountError("Xbox refresh token missing; sign in again".into()))?;
+            let msa = xbox::refresh_msa_token(&refresh)?;
+            if let Some(token) = msa.refresh_token {
+                keyring_store::store_secret(secret_key_xbox_refresh(), &token)?;
+            }
+            let xbl = xbox::authenticate_xbl_user(&msa.access_token)?;
+            let session = xbox::authorize_xsts(&xbl)?;
+            xbox::fetch_game_activity(&session, id, language)
+        }
+        StoreKind::Epic => {
+            let target = catalog.get_epic_launch_target(id)?
+                .ok_or_else(|| ColdShelfError::AccountError("Epic game identity unavailable; sync the account first".into()))?;
+            let refresh = keyring_store::load_secret(secret_key_epic_refresh())?
+                .ok_or_else(|| ColdShelfError::AccountError("Epic session missing; sign in again".into()))?;
+            let token = epic::refresh_access_token(&refresh)?;
+            if let Some(new_refresh) = &token.refresh_token {
+                keyring_store::store_secret(secret_key_epic_refresh(), new_refresh)?;
+            }
+            let account_id = token.account_id.as_deref()
+                .ok_or_else(|| ColdShelfError::AccountError("Epic account ID missing from token response".into()))?;
+            epic::fetch_game_activity(&token.access_token, account_id, &target, language, || {
+                let refresh = keyring_store::load_secret(secret_key_epic_refresh())?
+                    .ok_or_else(|| ColdShelfError::AccountError("Epic session missing; sign in again".into()))?;
+                let renewed = epic::refresh_access_token(&refresh)?;
+                if renewed.account_id.as_deref() != Some(account_id) {
+                    return Err(ColdShelfError::AccountError("Epic refreshed session account mismatch".into()));
+                }
+                if let Some(refresh) = &renewed.refresh_token {
+                    keyring_store::store_secret(secret_key_epic_refresh(), refresh)?;
+                }
+                Ok(renewed.access_token)
+            })
+        }
+        _ => Err(ColdShelfError::AccountError("Activity is not supported for this store".into())),
+    }
 }
 
 fn persist_webview_session(
@@ -1159,13 +1307,7 @@ pub fn refresh_account_with_progress(
         }
         StoreKind::Gog => {
             remove_legacy_gog_token()?;
-            let stored =
-                keyring_store::load_large_secret(secret_key_gog_session())?.ok_or_else(|| {
-                    ColdShelfError::AccountError("GOG session missing; sign in again".to_owned())
-                })?;
-            let session: gog::GogWebSession = serde_json::from_str(&stored).map_err(|_| {
-                ColdShelfError::AccountError("GOG session is invalid; sign in again".to_owned())
-            })?;
+            let session = load_gog_session(secret_key_gog_session())?;
             emit_progress(
                 progress,
                 StoreKind::Gog,
@@ -1498,6 +1640,33 @@ mod tests {
     use super::*;
     use crate::model::Platform;
     use tempfile::tempdir;
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "uses temporary Windows Credential Manager entries"]
+    fn gog_session_loads_chunked_and_legacy_credentials() {
+        let key = format!("coldshelf_test_gog_{}", uuid::Uuid::new_v4());
+        let result = (|| -> Result<()> {
+            for cookies in ["short".to_owned(), "x".repeat(3000)] {
+                let expected = gog::GogWebSession {
+                    account_cookies: cookies.clone(),
+                    identity_cookies: "identity".to_owned(),
+                    menu_cookies: "menu".to_owned(),
+                    expires_at: 123,
+                };
+                keyring_store::store_large_secret(&key, &serde_json::to_string(&expected)?)?;
+                let actual = load_gog_session(&key)?;
+                if actual.account_cookies != cookies || actual.identity_cookies != expected.identity_cookies
+                    || actual.menu_cookies != expected.menu_cookies || actual.expires_at != expected.expires_at {
+                    return Err(ColdShelfError::AccountError("GOG session round trip failed".to_owned()));
+                }
+            }
+            Ok(())
+        })();
+        let cleanup = keyring_store::delete_large_secret(&key);
+        result.unwrap();
+        cleanup.unwrap();
+    }
 
     #[test]
     fn incomplete_playstation_link_preserves_cached_titles() {

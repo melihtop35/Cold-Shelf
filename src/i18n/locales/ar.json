@@ -151,6 +151,19 @@
     }
   },
   "gameDetail": {
+    "activityUnsupported": "النشاط والإنجازات غير متاحة حاليًا لهذا المتجر.",
+    "storeActivity": {
+      "title": "نشاط {{store}}", "load": "تحميل نشاط {{store}}", "hint": "تُجلب البيانات مباشرة من {{store}} ولا تُحفظ للاستخدام دون اتصال. يعتمد توفرها على الحساب وإعدادات الخصوصية واللعبة.",
+      "ubisoftPlaytimeHint": "يأتي وقت اللعب في Ubisoft من إحصاءات اللعبة وقد يكون غير مكتمل.",
+      "epicLastPlayedHint": "لا توفر واجهة برمجة التطبيقات السحابية من Epic تاريخ آخر لعب؛ ولم يُعثر على سجل مطابق في Epic Launcher على هذا الكمبيوتر.",
+      "epicLastPlayedSource": "المصدر: Epic Launcher — هذا الكمبيوتر",
+      "error": "تعذّر جلب معلومات النشاط من {{store}}. يُرجى المحاولة مجددًا.", "playtimeError": "تعذّر جلب وقت اللعب.", "achievementsError": "تعذّر جلب الإنجازات.",
+      "lastPlayedError": "تعذّر جلب تاريخ آخر لعب.",
+      "playtimeUnavailable": "وقت اللعب غير متاح.", "lastPlayedUnavailable": "لا يتوفر تاريخ آخر لعب.",
+      "playtime": "وقت اللعب", "lastPlayed": "آخر لعب", "unavailable": "غير متاح", "duration": "{{hours}} ساعة {{minutes}} دقيقة",
+      "achievements": "الإنجازات: {{unlocked}} / {{total}}", "empty": "لم يُبلّغ عن إنجازات.", "unlocked": "مفتوح", "locked": "مقفل",
+      "achievementsUnavailable": "الإنجازات غير متاحة."
+    },
     "extrasToggle": "تصفح الإضافات المؤرشفة",
     "extrasArchive": "أرشيف",
     "extrasLoading": "جارٍ تحميل الإضافات المؤرشفة…",

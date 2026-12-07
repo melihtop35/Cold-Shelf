@@ -4,6 +4,7 @@ use coldshelf_core::accounts::link_steam_session_with_progress;
 use coldshelf_core::accounts::steam::{
     fetch_owned_games_from_community_page, fetch_owned_games_with_access_token,
 };
+pub(crate) use coldshelf_core::accounts::steam::parse_steam_login_secure_cookie;
 use coldshelf_core::{AccountSyncProgress, ColdShelfCatalog, LinkedAccountInfo};
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -23,30 +24,6 @@ struct ClientJsTokenPayload {
     account_name: Option<String>,
     #[serde(default)]
     token: Option<String>,
-}
-
-/// Parses a `steamLoginSecure` cookie value (`<steamId64>||<jwt>` or `<steamId64>%7C%7C<jwt>`).
-pub(crate) fn parse_steam_login_secure_cookie(raw_value: &str) -> Option<(String, String)> {
-    let trimmed = raw_value.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let decoded = if trimmed.contains("||") {
-        trimmed.to_owned()
-    } else {
-        let idx = trimmed.to_ascii_lowercase().find("%7c%7c")?;
-        format!("{}||{}", &trimmed[..idx], &trimmed[idx + 6..])
-    };
-    let (steam_id, jwt) = decoded.split_once("||")?;
-    let steam_id = steam_id.trim();
-    let jwt = jwt.trim();
-    if steam_id.len() < 16 || !steam_id.chars().all(|c| c.is_ascii_digit()) {
-        return None;
-    }
-    if jwt.is_empty() || !jwt.contains('.') {
-        return None;
-    }
-    Some((steam_id.to_owned(), jwt.to_owned()))
 }
 
 /// Parses a `https://steamcommunity.com/chat/clientjstoken` JSON payload when logged in.

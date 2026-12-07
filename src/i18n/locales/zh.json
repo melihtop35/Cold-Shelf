@@ -151,6 +151,19 @@
     }
   },
   "gameDetail": {
+    "activityUnsupported": "目前无法获取此商店的活动和成就。",
+    "storeActivity": {
+      "title": "{{store}} 活动", "load": "加载 {{store}} 活动", "hint": "从 {{store}} 实时获取，不会离线保存。可用性取决于账号、隐私设置和游戏。",
+      "ubisoftPlaytimeHint": "Ubisoft 游戏时长来自游戏统计数据，可能不完整。",
+      "epicLastPlayedHint": "Epic 的云端 API 不提供最后游玩日期，且此电脑上的 Epic Launcher 中未找到匹配记录。",
+      "epicLastPlayedSource": "来源：Epic Launcher — 此电脑",
+      "error": "未能从 {{store}} 获取活动信息，请重试。", "playtimeError": "未能获取游戏时长。", "achievementsError": "未能获取成就。",
+      "lastPlayedError": "未能获取上次游玩日期。",
+      "playtimeUnavailable": "游戏时长不可用。", "lastPlayedUnavailable": "暂无上次游玩日期。",
+      "playtime": "游戏时长", "lastPlayed": "上次游玩", "unavailable": "不可用", "duration": "{{hours}}小时 {{minutes}}分钟",
+      "achievements": "成就：{{unlocked}} / {{total}}", "empty": "没有报告成就。", "unlocked": "已解锁", "locked": "未解锁",
+      "achievementsUnavailable": "成就不可用。"
+    },
     "extrasToggle": "浏览归档附件",
     "extrasArchive": "归档",
     "extrasLoading": "正在加载归档附件…",

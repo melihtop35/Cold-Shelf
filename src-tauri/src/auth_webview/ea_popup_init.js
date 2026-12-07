@@ -14,7 +14,7 @@
       (text.indexOf('verify your identity') !== -1 && text.indexOf('send code') !== -1);
     if (hasVerification && !verificationSeen) {
       verificationSeen = true;
-      window.location.href = 'https://coldshelf.internal/close-social-popups';
+      window.location.href = 'https://coldshelf.internal/close-social-popups?nonce=__COLD_SHELF_CALLBACK_NONCE__';
     } else if (!hasVerification) {
       verificationSeen = false;
     }

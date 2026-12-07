@@ -1,9 +1,10 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
 import i18n from "../i18n";
 import { GameDetailModal } from "../components/GameDetailModal";
+import { GameActivity } from "../components/GameActivity";
 import type { GroupedGameEntry, UnifiedGameEntry } from "../types/ipc";
 
 const invoke = vi.fn();
@@ -63,6 +64,7 @@ describe("Windows store handoff", () => {
 
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
     delete window.__TAURI_INTERNALS__;
   });
 
@@ -151,6 +153,211 @@ describe("Windows store handoff", () => {
     expect(invoke).toHaveBeenLastCalledWith("open_game_in_store_cmd", {
       store: "epic", appId: "epic-id", installed: true, installPath: null, executableRelPath: null,
     });
+  });
+
+    it("loads Steam activity and keeps partial failures distinct from zero playtime", async () => {
+      invoke.mockImplementation(async (cmd: string) => {
+        if (cmd === "get_steam_game_activity_cmd") return {
+          playtimeMinutes: 0, lastPlayed: null, playtimeError: null,
+          achievements: null, achievementsError: "Steam returned HTTP 403",
+        };
+        return "requested";
+      });
+      const user = userEvent.setup();
+      show([entry("steam", false, "620"), entry("epic", true, "epic-id")]);
+      await user.click(screen.getByRole("button", { name: "Load Steam activity" }));
+      expect(await screen.findByText("0h 0m")).toBeInTheDocument();
+      expect(screen.getByText("Playtime:").parentElement).toHaveTextContent("0h 0m");
+      expect(screen.getByText("Last played:").parentElement).toHaveTextContent("No last-played date is available.");
+      expect(screen.getByRole("alert")).toHaveTextContent("Achievements could not be retrieved.");
+      expect(screen.queryByText(/Steam returned HTTP 403/)).not.toBeInTheDocument();
+      expect(invoke).toHaveBeenCalledWith("get_steam_game_activity_cmd", { appId: "620", language: "en" });
+      await user.click(screen.getByRole("tab", { name: /Epic Games/i }));
+      expect(screen.queryByText("0h 0m")).not.toBeInTheDocument();
+    });
+
+    it("shows achievement details and reports connection failures", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      invoke.mockImplementationOnce(async () => ({
+        playtimeMinutes: 61, lastPlayed: 1700000000, playtimeError: null,
+        achievements: [
+          { id: "FIRST", name: "First step", description: "Start the game", unlocked: true, unlockedAt: 1700000000 },
+          { id: "SECRET", name: null, description: null, unlocked: false, unlockedAt: null },
+        ], achievementsError: null,
+      })).mockRejectedValueOnce("Not linked").mockResolvedValueOnce({
+        playtimeMinutes: 0, lastPlayed: null, achievements: [],
+      });
+      const user = userEvent.setup();
+      show([entry("steam", false, "620")]);
+      await user.click(screen.getByRole("button", { name: "Load Steam activity" }));
+      expect(await screen.findByText("Achievements: 1 / 2")).toBeInTheDocument();
+      expect(screen.getByRole("progressbar", { name: "Achievements: 1 / 2" })).toHaveAttribute("aria-valuenow", "50");
+      expect(screen.getByText("First step")).toBeInTheDocument();
+      expect(screen.getByText("Start the game")).toBeInTheDocument();
+      expect(screen.getByText("SECRET")).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Load Steam activity" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Activity could not be retrieved from Steam. Please try again.");
+      expect(screen.queryByText(/Not linked/)).not.toBeInTheDocument();
+      expect(screen.queryByText("First step")).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Load Steam activity" }));
+      expect(await screen.findByText("0h 0m")).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+  it.each(["steam", "xbox", "playstation", "epic", "gog", "ea", "ubisoft"] as const)(
+    "shows localized field and request statuses without exposing service errors for %s",
+    async (store) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const requestError = new Error("account error: Invalid session; HTTP 401 Unauthorized");
+      invoke.mockResolvedValueOnce({
+        playtimeMinutes: null, lastPlayed: null, achievements: null,
+        playtimeError: "account error: Statistics denied; HTTP 403",
+        lastPlayedError: "account error: Invalid play history",
+        achievementsError: "account error: Invalid achievement schema",
+      }).mockRejectedValueOnce(requestError);
+      render(<GameActivity store={store} appId="game" />);
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: /Load .+ activity/ }));
+      expect(await screen.findAllByRole("alert")).toHaveLength(3);
+      expect(screen.getByText("Playtime could not be retrieved.")).toBeInTheDocument();
+      expect(screen.getByText("The last-played date could not be retrieved.")).toBeInTheDocument();
+      expect(screen.getByText("Achievements could not be retrieved.")).toBeInTheDocument();
+      expect(screen.queryByText(/account error:|HTTP \d{3}|Invalid play history/)).not.toBeInTheDocument();
+      expect(screen.queryByText("No last-played date is available.")).not.toBeInTheDocument();
+
+      await act(async () => { await i18n.changeLanguage("tr"); });
+      expect(screen.getByText("Oynama süresi alınamadı.")).toBeInTheDocument();
+      expect(screen.getByText("Son oynama bilgisi alınamadı.")).toBeInTheDocument();
+      expect(screen.getByText("Başarımlar alınamadı.")).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: /etkinliğini getir/ }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        `${i18n.t(`stores.${store}`)} etkinlik bilgileri alınamadı. Lütfen tekrar deneyin.`,
+      );
+      expect(screen.queryByText(/account error:|HTTP \d{3}|Invalid session/)).not.toBeInTheDocument();
+    },
+  );
+
+  it("distinguishes unavailable activity from failed requests in Turkish", async () => {
+    await i18n.changeLanguage("tr");
+    invoke.mockResolvedValueOnce({
+      playtimeMinutes: null, lastPlayed: null, achievements: null,
+      playtimeError: null, lastPlayedError: null, achievementsError: null,
+    });
+    render(<GameActivity store="gog" appId="game" />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "GOG etkinliğini getir" }));
+    expect(await screen.findByText("Oynama süresi kullanılamıyor.")).toBeInTheDocument();
+    expect(screen.getByText("Son oynama bilgisi yok.")).toBeInTheDocument();
+    expect(screen.getByText("Başarımlar kullanılamıyor.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("loads activity for the selected Xbox or PlayStation copy without leaking it to other stores", async () => {
+    invoke.mockImplementation(async (cmd: string, args: { store?: string }) => {
+      if (cmd === "get_store_game_activity_cmd") return {
+        playtimeMinutes: args.store === "playstation" ? 61 : args.store === "epic" ? 120 : null, lastPlayed: null, playtimeError: null,
+        achievements: args.store === "epic" || args.store === "gog" ? null : [{ id: "1", name: `${args.store} achievement`, description: null, unlocked: false, unlockedAt: null }],
+        achievementsError: null,
+      };
+      return "requested";
+    });
+    const user = userEvent.setup();
+    show([entry("xbox", false, "9ABC12345678"), entry("playstation", false, "PPSA12345_00"), entry("epic", false, "epic"), entry("gog", false, "gog"), entry("ea", false, "ea-id"), entry("ubisoft", false, "ubi-id")]);
+    await user.click(screen.getByRole("button", { name: "Load Xbox activity" }));
+    expect(await screen.findByText("xbox achievement")).toBeInTheDocument();
+    expect(screen.getByText("Playtime:").parentElement).toHaveTextContent("Playtime is unavailable.");
+    expect(invoke).toHaveBeenCalledWith("get_store_game_activity_cmd", { store: "xbox", appId: "9ABC12345678", language: "en" });
+    await user.click(screen.getByRole("tab", { name: /PlayStation/i }));
+    expect(screen.queryByText("xbox achievement")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Load PlayStation Store activity" }));
+    expect(await screen.findByText("playstation achievement")).toBeInTheDocument();
+    expect(screen.getByText("Playtime:").parentElement).toHaveTextContent("1h 1m");
+    await user.click(screen.getByRole("tab", { name: /Epic Games/i }));
+    await user.click(screen.getByRole("button", { name: "Load Epic Games activity" }));
+    expect(await screen.findByText("Achievements are unavailable.")).toBeInTheDocument();
+    expect(screen.getByText("Playtime:").parentElement).toHaveTextContent("2h 0m");
+    expect(screen.getByText("Last played:").parentElement).toHaveTextContent("Epic's cloud API does not provide a last-played date; no matching Epic Launcher record was found on this computer.");
+    expect(invoke).toHaveBeenCalledWith("get_store_game_activity_cmd", { store: "epic", appId: "epic", language: "en" });
+    await user.click(screen.getByRole("tab", { name: /GOG/i }));
+    await user.click(screen.getByRole("button", { name: "Load GOG activity" }));
+    expect(await screen.findByText("Achievements are unavailable.")).toBeInTheDocument();
+    expect(invoke).toHaveBeenCalledWith("get_store_game_activity_cmd", { store: "gog", appId: "gog", language: "en" });
+    expect(screen.queryByText("playstation achievement")).not.toBeInTheDocument();
+    expect(screen.queryByText("Epic's cloud API does not provide a last-played date; no matching Epic Launcher record was found on this computer.")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /EA/i }));
+    await user.click(screen.getByRole("button", { name: "Load EA Games activity" }));
+    expect(await screen.findByText("ea achievement")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /Ubisoft/i }));
+    expect(screen.getByText("Ubisoft playtime comes from game statistics and may be incomplete.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Load Ubisoft Connect activity" }));
+    expect(await screen.findByText("ubisoft achievement")).toBeInTheDocument();
+    expect(screen.queryByText("ea achievement")).not.toBeInTheDocument();
+  });
+
+  it("keeps last played visible when playtime fails", async () => {
+    invoke.mockResolvedValueOnce({
+      playtimeMinutes: null, lastPlayed: 1700000000, playtimeError: "Statistics denied",
+      achievements: null, achievementsError: null,
+    });
+
+    const user = userEvent.setup();
+    show([entry("xbox", false, "9ABC12345678")]);
+    await user.click(screen.getByRole("button", { name: "Load Xbox activity" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Playtime could not be retrieved.");
+    expect(screen.getByText("Last played:").parentElement).toHaveTextContent(new Date(1700000000 * 1000).toLocaleDateString("en"));
+  });
+
+  it.each([
+    { lastPlayed: 1700000000, lastPlayedError: null },
+    { lastPlayed: null, lastPlayedError: "History denied" },
+  ])("does not replace an Epic date or error with an unsupported-data hint: %j", async (lastPlayedFields) => {
+    invoke.mockResolvedValueOnce({
+      playtimeMinutes: 61, playtimeError: null,
+      achievements: [], achievementsError: null,
+      ...lastPlayedFields,
+    });
+    show([entry("epic", false, "epic")]);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Load Epic Games activity" }));
+    await screen.findByText("No achievements reported.");
+    expect(screen.queryByText("Epic's cloud API does not provide a last-played date; no matching Epic Launcher record was found on this computer.")).not.toBeInTheDocument();
+    if (lastPlayedFields.lastPlayed != null) {
+      expect(screen.getByText("Last played:").parentElement).toHaveTextContent(new Date(lastPlayedFields.lastPlayed * 1000).toLocaleDateString("en"));
+      expect(screen.getByText("Last played:").parentElement).toHaveTextContent("Source: Epic Launcher — this computer");
+    } else {
+      expect(screen.getByRole("alert")).toHaveTextContent("The last-played date could not be retrieved.");
+      expect(screen.queryByText("Source: Epic Launcher — this computer")).not.toBeInTheDocument();
+    }
+  });
+
+  it("preserves achievements when last played fails", async () => {
+    invoke.mockResolvedValueOnce({
+      playtimeMinutes: null, lastPlayed: null, lastPlayedError: "History denied", playtimeError: null,
+      achievements: [{ id: "1", name: "First", description: null, unlocked: true, unlockedAt: null }],
+      achievementsError: null,
+    });
+    const user = userEvent.setup();
+    show([entry("ubisoft", false, "game")]);
+    await user.click(screen.getByRole("button", { name: "Load Ubisoft Connect activity" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The last-played date could not be retrieved.");
+    expect(screen.getByText("First")).toBeInTheDocument();
+  });
+
+  it("shows an empty achievement list without a misleading progress indicator", async () => {
+    invoke.mockResolvedValueOnce({
+      playtimeMinutes: 0, lastPlayed: null, lastPlayedError: null, playtimeError: null,
+      achievements: [], achievementsError: null,
+    });
+    show([entry("steam", false, "620")]);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Load Steam activity" }));
+    expect(await screen.findByText("No achievements reported.")).toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  });
+
+  it("shows Amazon activity as unavailable without offering a load action", () => {
+    show([entry("amazon", false, "amazon-id")]);
+    expect(screen.getByText("Activity and achievements are not currently available for this store.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load Amazon Games activity" })).not.toBeInTheDocument();
+    expect(invoke).not.toHaveBeenCalled();
   });
 
   it("reports failed handoffs without claiming success", async () => {

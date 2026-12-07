@@ -151,6 +151,19 @@
     }
   },
   "gameDetail": {
+    "activityUnsupported": "Активность и достижения для этого магазина пока недоступны.",
+    "storeActivity": {
+      "title": "Активность {{store}}", "load": "Загрузить активность {{store}}", "hint": "Данные загружаются из {{store}} и не сохраняются для работы без сети. Доступность зависит от аккаунта, настроек приватности и игры.",
+      "ubisoftPlaytimeHint": "Время игры Ubisoft берётся из игровой статистики и может быть неполным.",
+      "epicLastPlayedHint": "Облачный API Epic не предоставляет дату последнего запуска; на этом компьютере не найдена соответствующая запись Epic Launcher.",
+      "epicLastPlayedSource": "Источник: Epic Launcher — этот компьютер",
+      "error": "Не удалось получить активность из {{store}}. Попробуйте ещё раз.", "playtimeError": "Не удалось получить время игры.", "achievementsError": "Не удалось получить достижения.",
+      "lastPlayedError": "Не удалось получить дату последнего запуска.",
+      "playtimeUnavailable": "Время игры недоступно.", "lastPlayedUnavailable": "Дата последнего запуска отсутствует.",
+      "playtime": "Время игры", "lastPlayed": "Последняя игра", "unavailable": "Недоступно", "duration": "{{hours}} ч {{minutes}} мин",
+      "achievements": "Достижения: {{unlocked}} / {{total}}", "empty": "Достижения не указаны.", "unlocked": "Получено", "locked": "Закрыто",
+      "achievementsUnavailable": "Достижения недоступны."
+    },
     "extrasToggle": "Просмотреть дополнения из архива",
     "extrasArchive": "Архив",
     "extrasLoading": "Загрузка дополнений из архива…",

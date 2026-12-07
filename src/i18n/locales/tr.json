@@ -151,6 +151,19 @@
     }
   },
   "gameDetail": {
+    "activityUnsupported": "Bu mağaza için etkinlik ve başarımlar şu anda kullanılamıyor.",
+    "storeActivity": {
+      "title": "{{store}} etkinliği", "load": "{{store}} etkinliğini getir", "hint": "{{store}}'den canlı alınır; çevrimdışı kaydedilmez. Erişim hesabınıza, gizlilik ayarlarına ve oyuna bağlıdır.",
+      "ubisoftPlaytimeHint": "Ubisoft oynama süresi oyun istatistiklerinden alınır ve eksik olabilir.",
+      "epicLastPlayedHint": "Epic'in bulut API'si son oynama tarihini sağlamıyor; bu bilgisayardaki Epic Launcher'da da eşleşen bir kayıt bulunamadı.",
+      "epicLastPlayedSource": "Kaynak: Epic Launcher — bu bilgisayar",
+      "error": "{{store}} etkinlik bilgileri alınamadı. Lütfen tekrar deneyin.", "playtimeError": "Oynama süresi alınamadı.", "achievementsError": "Başarımlar alınamadı.",
+      "lastPlayedError": "Son oynama bilgisi alınamadı.",
+      "playtimeUnavailable": "Oynama süresi kullanılamıyor.", "lastPlayedUnavailable": "Son oynama bilgisi yok.",
+      "playtime": "Oynama süresi", "lastPlayed": "Son oynama", "unavailable": "Kullanılamıyor", "duration": "{{hours}} sa {{minutes}} dk",
+      "achievements": "Başarımlar: {{unlocked}} / {{total}}", "empty": "Başarım bildirilmedi.", "unlocked": "Kazanıldı", "locked": "Kilitli",
+      "achievementsUnavailable": "Başarımlar kullanılamıyor."
+    },
     "extrasToggle": "Arşivdeki ekstralara göz at",
     "extrasArchive": "Arşiv",
     "extrasLoading": "Arşivdeki ekstralar yükleniyor…",

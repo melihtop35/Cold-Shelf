@@ -151,6 +151,19 @@
     }
   },
   "gameDetail": {
+    "activityUnsupported": "Aktivität und Erfolge sind für diesen Store derzeit nicht verfügbar.",
+    "storeActivity": {
+      "title": "{{store}}-Aktivität", "load": "{{store}}-Aktivität laden", "hint": "Live von {{store}} abgerufen; nicht offline gespeichert. Die Verfügbarkeit hängt vom Konto, den Datenschutzeinstellungen und dem Spiel ab.",
+      "ubisoftPlaytimeHint": "Die Ubisoft-Spielzeit stammt aus Spielstatistiken und kann unvollständig sein.",
+      "epicLastPlayedHint": "Epics Cloud-API liefert kein Datum für das letzte Spielen; auf diesem Computer wurde kein passender Epic-Launcher-Eintrag gefunden.",
+      "epicLastPlayedSource": "Quelle: Epic Launcher — dieser Computer",
+      "error": "Die Aktivität konnte nicht von {{store}} abgerufen werden. Bitte versuche es erneut.", "playtimeError": "Die Spielzeit konnte nicht abgerufen werden.", "achievementsError": "Die Erfolge konnten nicht abgerufen werden.",
+      "lastPlayedError": "Das Datum des letzten Spielens konnte nicht abgerufen werden.",
+      "playtimeUnavailable": "Die Spielzeit ist nicht verfügbar.", "lastPlayedUnavailable": "Kein Datum für das letzte Spielen verfügbar.",
+      "playtime": "Spielzeit", "lastPlayed": "Zuletzt gespielt", "unavailable": "Nicht verfügbar", "duration": "{{hours}} Std. {{minutes}} Min.",
+      "achievements": "Erfolge: {{unlocked}} / {{total}}", "empty": "Keine Erfolge gemeldet.", "unlocked": "Freigeschaltet", "locked": "Gesperrt",
+      "achievementsUnavailable": "Erfolge sind nicht verfügbar."
+    },
     "extrasToggle": "Archivierte Extras durchsuchen",
     "extrasArchive": "Archiv",
     "extrasLoading": "Archivierte Extras werden geladen…",

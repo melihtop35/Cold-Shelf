@@ -2,6 +2,7 @@
 //! + PC Game Pass Catalog client.
 
 use crate::accounts::{emit_progress, SyncProgressFn};
+use crate::accounts::{StoreAchievement, StoreGameActivity};
 use crate::error::{ColdShelfError, Result};
 use crate::model::{OwnedCloudGame, Platform, StoreKind};
 use crate::stores::xbox::XboxAdapter;
@@ -64,6 +65,16 @@ struct XboxTitleRow {
     devices: Option<Vec<String>>,
     #[serde(default)]
     detail: Option<TitleHubDetail>,
+    #[serde(default)]
+    last_time_played: Option<String>,
+    #[serde(default)]
+    title_history: Option<XboxPlayedHistory>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct XboxPlayedHistory {
+    last_time_played: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -104,6 +115,180 @@ pub struct XstsSession {
     pub uhs: String,
     pub xuid: String,
     pub gamertag: Option<String>,
+}
+
+fn xbox_datetime(raw: Option<&str>) -> Option<u64> {
+    let time = chrono::DateTime::parse_from_rfc3339(raw?).ok()?.timestamp();
+    u64::try_from(time).ok()
+}
+
+fn xbox_find_title(rows: &[XboxTitleRow], store_id: &str) -> Result<Option<(String, Option<u64>)>> {
+    let mut matches = Vec::new();
+    for row in rows {
+        let matches_identity = row.detail.as_ref().is_some_and(|d| d.availabilities.iter()
+            .any(|a| a.product_id.as_deref().is_some_and(|id| id.eq_ignore_ascii_case(store_id))))
+            || [row.modern_title_id.as_deref(), row.title_id.as_deref(), row.id.as_deref(), row.pfn.as_deref()]
+                .into_iter().flatten().any(|id| id.eq_ignore_ascii_case(store_id));
+        if matches_identity {
+            let title_id = row.title_id.as_deref().filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+                .ok_or_else(|| ColdShelfError::AccountError("Xbox history lacks a numeric title ID".into()))?;
+            let last = row.title_history.as_ref().and_then(|history| history.last_time_played.as_deref())
+                .or(row.last_time_played.as_deref());
+            matches.push((title_id.to_owned(), xbox_datetime(last)));
+        }
+    }
+    if matches.len() > 1 { return Err(ColdShelfError::AccountError("Xbox title identity is ambiguous".into())); }
+    Ok(matches.pop())
+}
+
+fn xbox_minutes_played(value: &serde_json::Value, xuid: &str) -> Result<Option<u64>> {
+    let lists = value.get("statlistscollection").and_then(|v| v.as_array())
+        .ok_or_else(|| ColdShelfError::AccountError("Invalid Xbox statistics response".into()))?;
+    let mut found = None;
+    for list in lists {
+        let stats = list.get("stats").and_then(|v| v.as_array())
+            .ok_or_else(|| ColdShelfError::AccountError("Invalid Xbox statistics list".into()))?;
+        for stat in stats {
+            if stat.get("name").and_then(|v| v.as_str()) != Some("MinutesPlayed") { continue; }
+            if stat.get("xuid").and_then(|v| v.as_str()) != Some(xuid) || found.is_some() {
+                return Err(ColdShelfError::AccountError("Xbox statistics identity is inconsistent".into()));
+            }
+            let minutes = stat.get("value").and_then(|v| v.as_str()).and_then(|v| v.parse::<u64>().ok())
+                .ok_or_else(|| ColdShelfError::AccountError("Invalid Xbox playtime value".into()))?;
+            found = Some(minutes);
+        }
+    }
+    Ok(found)
+}
+
+fn xbox_achievement_rows(value: &serde_json::Value) -> Result<Vec<StoreAchievement>> {
+    let rows = value.get("achievements").and_then(|v| v.as_array())
+        .ok_or_else(|| ColdShelfError::AccountError("Invalid Xbox achievements response".into()))?;
+    rows.iter().map(|row| {
+        let id = row.get("id").and_then(|v| v.as_str()).filter(|v| !v.is_empty())
+            .ok_or_else(|| ColdShelfError::AccountError("Invalid Xbox achievement ID".into()))?;
+        let unlocked = match row.get("progressState").and_then(|v| v.as_str()) {
+            Some("Achieved") => true,
+            Some("NotStarted" | "InProgress") => false,
+            _ => return Err(ColdShelfError::AccountError("Invalid Xbox achievement status".into())),
+        };
+        Ok(StoreAchievement {
+            id: id.to_owned(),
+            name: row.get("name").and_then(|v| v.as_str()).map(str::to_owned),
+            description: row.get(if unlocked { "description" } else { "lockedDescription" })
+                .and_then(|v| v.as_str()).map(str::to_owned),
+            unlocked,
+            unlocked_at: if unlocked { xbox_datetime(row.get("progression").and_then(|v| v.get("timeUnlocked")).and_then(|v| v.as_str())) } else { None },
+        })
+    }).collect()
+}
+
+pub fn fetch_game_activity(session: &XstsSession, store_id: &str, language: &str) -> Result<StoreGameActivity> {
+    if store_id.is_empty() || store_id.len() > 128 || !store_id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-')) {
+        return Err(ColdShelfError::AccountError("Invalid Xbox game ID".into()));
+    }
+    let client = build_http_client()?;
+    let xuid = resolve_numeric_xuid(session);
+    if xuid.is_empty() || !xuid.bytes().all(|b| b.is_ascii_digit()) || xuid == session.uhs {
+        return Err(ColdShelfError::AccountError("Xbox account ID unavailable".into()));
+    }
+    let authorization = format!("XBL3.0 x={};{}", session.uhs, session.xsts_token);
+    let get = |url: &str, query: &[(&str, &str)]| -> Result<(serde_json::Value, Option<String>)> {
+        let response = client.get(url).header("Authorization", &authorization)
+            .header("x-xbl-contract-version", "2").header("Accept-Language", language)
+            .query(query).send().map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
+        if !response.status().is_success() {
+            return Err(ColdShelfError::AccountError(format!("Xbox activity request failed: HTTP {}", response.status())));
+        }
+        let next = response.headers().get("x-continuation-token").and_then(|v| v.to_str().ok())
+            .filter(|v| !v.is_empty()).map(str::to_owned);
+        let body = response.json().map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
+        Ok((body, next))
+    };
+    let history = || -> Result<(String, Option<u64>)> {
+        let url = format!("https://titlehub.xboxlive.com/users/xuid({xuid})/titles/titlehistory/decoration/detail");
+        let mut continuation = String::new();
+        let mut seen = HashSet::new();
+        let mut found = None;
+        for _ in 0..25 {
+            let mut query = vec![("maxItems", "1000")];
+            if !continuation.is_empty() { query.push(("continuationToken", &continuation)); }
+            let (value, header_next) = get(&url, &query)?;
+            let rows: Vec<XboxTitleRow> = serde_json::from_value(value.get("titles").cloned()
+                .ok_or_else(|| ColdShelfError::AccountError("Invalid Xbox history".into()))?)?;
+            if let Some(item) = xbox_find_title(&rows, store_id)? {
+                if found.is_some() { return Err(ColdShelfError::AccountError("Xbox title identity is ambiguous".into())); }
+                found = Some(item);
+            }
+            let next = value.get("continuationToken").and_then(|v| v.as_str()).filter(|v| !v.is_empty()).map(str::to_owned).or(header_next);
+            match next {
+                Some(next) if seen.insert(next.clone()) => continuation = next,
+                Some(_) => return Err(ColdShelfError::AccountError("Repeated Xbox history continuation".into())),
+                None => return found.ok_or_else(|| ColdShelfError::AccountError("Xbox game not found in play history".into())),
+            }
+        }
+        Err(ColdShelfError::AccountError("Xbox history exceeds page limit".into()))
+    };
+    let (title_id, last_played) = history()?;
+    let playtime_result = (|| -> Result<Option<u64>> {
+        let response = client.post("https://userstats.xboxlive.com/batch")
+            .header("Authorization", &authorization)
+            .header("x-xbl-contract-version", "2")
+            .json(&serde_json::json!({
+                "arrangebyfield": "xuid",
+                "groups": [{"name": "Hero", "titleId": &title_id}],
+                "stats": [{"name": "MinutesPlayed", "titleId": &title_id}],
+                "xuids": [&xuid]
+            }))
+            .send().map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
+        if !response.status().is_success() {
+            return Err(ColdShelfError::AccountError(format!("Xbox statistics request failed: HTTP {}", response.status())));
+        }
+        let value = response.json().map_err(|e: reqwest::Error| ColdShelfError::Http(e.without_url().to_string()))?;
+        xbox_minutes_played(&value, &xuid)
+    })();
+    let achievements_result = (|| -> Result<Vec<StoreAchievement>> {
+        let url = format!("https://achievements.xboxlive.com/users/xuid({xuid})/achievements");
+        let mut continuation = String::new();
+        let mut seen = HashSet::new();
+        let mut ids = HashSet::new();
+        let mut all = Vec::new();
+        for _ in 0..25 {
+            let mut query = vec![("titleId", title_id.as_str()), ("maxItems", "100")];
+            if !continuation.is_empty() { query.push(("continuationToken", &continuation)); }
+            let (value, header_next) = get(&url, &query)?;
+            if !value.get("pagingInfo").is_some_and(|v| v.is_object()) {
+                return Err(ColdShelfError::AccountError("Invalid Xbox achievements pagination".into()));
+            }
+            if value.get("achievements").and_then(|v| v.as_array()).is_some_and(|rows| rows.iter().any(|row| {
+                row.get("titleAssociations").and_then(|v| v.as_array()).is_some_and(|associations|
+                    !associations.iter().any(|association| association.get("id").is_some_and(|v|
+                        v.as_u64().map(|n| n.to_string()) == Some(title_id.clone()) || v.as_str() == Some(title_id.as_str()))))
+            })) {
+                return Err(ColdShelfError::AccountError("Xbox returned achievements for a different title".into()));
+            }
+            for item in xbox_achievement_rows(&value)? {
+                if !ids.insert(item.id.clone()) { return Err(ColdShelfError::AccountError("Duplicate Xbox achievement".into())); }
+                all.push(item);
+            }
+            let next = value.get("pagingInfo").and_then(|v| v.get("continuationToken")).and_then(|v| v.as_str()).filter(|v| !v.is_empty()).map(str::to_owned).or(header_next);
+            match next {
+                Some(next) if seen.insert(next.clone()) => continuation = next,
+                Some(_) => return Err(ColdShelfError::AccountError("Repeated Xbox achievements continuation".into())),
+                None => return Ok(all),
+            }
+        }
+        Err(ColdShelfError::AccountError("Xbox achievements exceed page limit".into()))
+    })();
+    let (achievements, achievements_error) = match achievements_result {
+        Ok(items) => (Some(items), None),
+        Err(e) => (None, Some(e.to_string())),
+    };
+    let (playtime_minutes, playtime_error) = match playtime_result {
+        Ok(value) => (value, None),
+        Err(e) => (None, Some(e.to_string())),
+    };
+    Ok(StoreGameActivity { playtime_minutes, last_played, last_played_error: None, playtime_error, achievements, achievements_error })
 }
 
 #[derive(Debug, Clone, Default)]
@@ -1125,6 +1310,45 @@ pub fn reconcile_with_local(cloud_games: Vec<OwnedCloudGame>) -> Vec<OwnedCloudG
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn playtime_distinguishes_missing_zero_and_invalid_statistics() {
+        let value = serde_json::json!({"statlistscollection":[{"stats":[{"name":"MinutesPlayed","xuid":"123","value":"0"}]}]});
+        assert_eq!(xbox_minutes_played(&value, "123").unwrap(), Some(0));
+        assert!(xbox_minutes_played(&value, "456").is_err());
+        assert_eq!(xbox_minutes_played(&serde_json::json!({"statlistscollection":[{"stats":[]}]}), "123").unwrap(), None);
+        assert!(xbox_minutes_played(&serde_json::json!({}), "123").is_err());
+        assert!(xbox_minutes_played(&serde_json::json!({"statlistscollection":[{"stats":[{"name":"MinutesPlayed","xuid":"123","value":"-1"}]}]}), "123").is_err());
+    }
+
+    #[test]
+    fn activity_matches_store_product_to_numeric_title_without_name_guessing() {
+        let rows: Vec<XboxTitleRow> = serde_json::from_value(serde_json::json!([
+            {"titleId": 123, "name":"Test","titleHistory":{"lastTimePlayed":"2023-11-14T22:13:20Z"},
+             "detail":{"availabilities":[{"productId":"OTHER"},{"productId":"9ABC12345678"}]}}
+        ])).unwrap();
+        assert_eq!(xbox_find_title(&rows, "9ABC12345678").unwrap(), Some(("123".into(), Some(1700000000))));
+        assert_eq!(xbox_find_title(&rows, "Test").unwrap(), None);
+        let duplicate: Vec<XboxTitleRow> = serde_json::from_value(serde_json::json!([
+            {"titleId":123,"detail":{"availabilities":[{"productId":"9ABC12345678"}]}},
+            {"titleId":456,"detail":{"availabilities":[{"productId":"9ABC12345678"}]}}
+        ])).unwrap();
+        assert!(xbox_find_title(&duplicate, "9ABC12345678").is_err());
+    }
+
+    #[test]
+    fn activity_parses_achievement_states_without_assuming_missing_values() {
+        let value = serde_json::json!({"achievements":[
+            {"id":"1","name":"First","description":"Done","progressState":"Achieved","progression":{"timeUnlocked":"2023-11-14T22:13:20Z"}},
+            {"id":"2","lockedDescription":"Keep going","progressState":"InProgress"}
+        ]});
+        let rows = xbox_achievement_rows(&value).unwrap();
+        assert_eq!(rows[0].unlocked_at, Some(1700000000));
+        assert_eq!(rows[1].description.as_deref(), Some("Keep going"));
+        assert!(!rows[1].unlocked);
+        assert!(xbox_achievement_rows(&serde_json::json!({"achievements":[{"id":"3"}]})).is_err());
+        assert!(xbox_achievement_rows(&serde_json::json!({})).is_err());
+    }
 
     #[test]
     #[ignore = "queries the live Microsoft catalog"]

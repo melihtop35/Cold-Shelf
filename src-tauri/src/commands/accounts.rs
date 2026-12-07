@@ -23,6 +23,100 @@ pub fn get_oauth_urls() -> OAuthConfigUrls {
 }
 
 #[tauri::command]
+pub async fn get_steam_game_activity_cmd(
+    state: State<'_, AppState>,
+    app_id: String,
+    language: String,
+) -> Result<accounts::StoreGameActivity, String> {
+    let info = state
+        .settings
+        .lock()
+        .map_err(|e| e.to_string())?
+        .linked_accounts
+        .iter()
+        .find(|a| a.store == StoreKind::Steam && a.linked)
+        .cloned()
+        .ok_or("Steam account is not linked")?;
+    let language = match language.split('-').next().unwrap_or("") {
+        "tr" => "turkish",
+        "de" => "german",
+        "fr" => "french",
+        "es" => "spanish",
+        "pt" => "brazilian",
+        "ru" => "russian",
+        "ja" => "japanese",
+        "zh" => "schinese",
+        "ar" => "arabic",
+        _ => "english",
+    }
+    .to_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        accounts::fetch_steam_game_activity(&info, &app_id, &language).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn get_store_game_activity_cmd(
+    state: State<'_, AppState>,
+    store: StoreKind,
+    app_id: String,
+    language: String,
+) -> Result<accounts::StoreGameActivity, String> {
+    if store == StoreKind::Gog {
+        let language = match language.split('-').next().unwrap_or("") {
+            "tr" => "tr-TR", "de" => "de-DE", "fr" => "fr-FR", "es" => "es-ES",
+            "pt" => "pt-BR", "ru" => "ru-RU", "ja" => "ja-JP", "zh" => "zh-CN",
+            "ar" => "ar-SA", _ => "en-US",
+        }.to_owned();
+        let generation = auth_webview::gog_generation();
+        let info = state.settings.lock().map_err(|e| e.to_string())?
+            .linked_accounts.iter().find(|a| a.store == store && a.linked)
+            .cloned().ok_or("Store account is not linked")?;
+        let catalog_path = state.catalog_path.clone();
+        return tauri::async_runtime::spawn_blocking(move || {
+            let _guard = auth_webview::GOG_OPERATION_LOCK.lock().map_err(|_| "GOG operation lock failed".to_owned())?;
+            if generation != auth_webview::gog_generation() {
+                return Err("The account operation was cancelled by sign-out.".into());
+            }
+            let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+            let result = accounts::fetch_store_game_activity(&catalog, &info, &app_id, &language).map_err(|e| e.to_string());
+            if generation != auth_webview::gog_generation() {
+                return Err("The account operation was cancelled by sign-out.".into());
+            }
+            result
+        }).await.map_err(|e| e.to_string())?;
+    }
+    if !matches!(store, StoreKind::Playstation | StoreKind::Xbox | StoreKind::Epic | StoreKind::Ea | StoreKind::Ubisoft) {
+        return Err("Activity is not supported for this store".into());
+    }
+    let operations = auth_webview::store_operations(store).ok_or("Account operation lock unavailable")?;
+    let generation = operations.generation();
+    let _operation_lock = operations.lock().await;
+    if operations.generation() != generation {
+        return Err("The account operation was cancelled by sign-out.".into());
+    }
+    let info = state.settings.lock().map_err(|e| e.to_string())?
+        .linked_accounts.iter().find(|a| a.store == store && a.linked)
+        .cloned().ok_or("Store account is not linked")?;
+    let language = match language.split('-').next().unwrap_or("") {
+        "tr" => "tr-TR", "de" => "de-DE", "fr" => "fr-FR", "es" => "es-ES",
+        "pt" => "pt-BR", "ru" => "ru-RU", "ja" => "ja-JP", "zh" => "zh-CN",
+        "ar" => "ar-SA", _ => "en-US",
+    }.to_owned();
+    let catalog_path = state.catalog_path.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        accounts::fetch_store_game_activity(&catalog, &info, &app_id, &language).map_err(|e| e.to_string())
+    }).await.map_err(|e| e.to_string())?;
+    if operations.generation() != generation {
+        return Err("The account operation was cancelled by sign-out.".into());
+    }
+    result
+}
+
+#[tauri::command]
 pub async fn start_store_webview_login_cmd(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -283,6 +377,9 @@ pub async fn unlink_account(
     state: State<'_, AppState>,
     store: StoreKind,
 ) -> Result<(), String> {
+    if store == StoreKind::Gog {
+        auth_webview::invalidate_gog_login();
+    }
     let operations = auth_webview::store_operations(store);
     if let Some(ops) = operations {
         ops.invalidate();

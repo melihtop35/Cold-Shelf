@@ -26,6 +26,7 @@ import {
   type UiMode,
 } from "../../types/ipc";
 import { AccountsSettings } from "./AccountsSettings";
+import { AboutSettings } from "./AboutSettings";
 import { ArchiveFoldersSettings } from "./ArchiveFoldersSettings";
 import { GeneralSettings } from "./GeneralSettings";
 import { MetadataSettings } from "./MetadataSettings";
@@ -290,10 +291,44 @@ export function SettingsView({
       )}
 
       {tab === "general" ? (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <ArchiveFoldersSettings settings={settings} onSettingsSaved={onSettingsSaved} />
+        <div className="grid items-start gap-6 lg:grid-cols-2">
+          <div className="space-y-6">
+            <ArchiveFoldersSettings settings={settings} onSettingsSaved={onSettingsSaved} />
+            <StorePathsSettings
+              steamText={steamText}
+              setSteamText={setSteamText}
+              gogText={gogText}
+              setGogText={setGogText}
+              epicText={epicText}
+              setEpicText={setEpicText}
+              amazonText={amazonText}
+              setAmazonText={setAmazonText}
+              eaText={eaText}
+              setEaText={setEaText}
+              ubisoftText={ubisoftText}
+              setUbisoftText={setUbisoftText}
+              tempDir={tempDir}
+              setTempDir={setTempDir}
+              printOutputDir={printOutputDir}
+              setPrintOutputDir={setPrintOutputDir}
+              ambientLighting={ambientLighting}
+              setAmbientLighting={setAmbientLighting}
+              soundEffects={soundEffects}
+              setSoundEffects={setSoundEffects}
+              soundVolume={soundVolume}
+              setSoundVolume={setSoundVolume}
+              hapticsEnabled={hapticsEnabled}
+              setHapticsEnabled={setHapticsEnabled}
+              hapticIntensity={hapticIntensity}
+              setHapticIntensity={setHapticIntensity}
+              glyphStyle={glyphStyle}
+              setGlyphStyle={setGlyphStyle}
+              savedToast={savedToast}
+              onSubmit={(e) => void handleSave(e)}
+            />
+            <AboutSettings appInfo={appInfo} />
+          </div>
           <GeneralSettings
-            appInfo={appInfo}
             hideDuplicates={settings.hideDuplicates ?? true}
             fuzzyDuplicateMatching={settings.fuzzyDuplicateMatching ?? true}
             includeXboxGamePass={settings.includeXboxGamePass ?? false}
@@ -331,38 +366,6 @@ export function SettingsView({
             onLibraryHeroRotationModeChange={handleLibraryHeroRotationModeChange}
             onMoveStorePriority={handleMoveStorePriority}
             onResetSplitOverrides={() => void handleResetSplitOverrides()}
-          />
-          <StorePathsSettings
-            steamText={steamText}
-            setSteamText={setSteamText}
-            gogText={gogText}
-            setGogText={setGogText}
-            epicText={epicText}
-            setEpicText={setEpicText}
-            amazonText={amazonText}
-            setAmazonText={setAmazonText}
-            eaText={eaText}
-            setEaText={setEaText}
-            ubisoftText={ubisoftText}
-            setUbisoftText={setUbisoftText}
-            tempDir={tempDir}
-            setTempDir={setTempDir}
-            printOutputDir={printOutputDir}
-            setPrintOutputDir={setPrintOutputDir}
-            ambientLighting={ambientLighting}
-            setAmbientLighting={setAmbientLighting}
-            soundEffects={soundEffects}
-            setSoundEffects={setSoundEffects}
-            soundVolume={soundVolume}
-            setSoundVolume={setSoundVolume}
-            hapticsEnabled={hapticsEnabled}
-            setHapticsEnabled={setHapticsEnabled}
-            hapticIntensity={hapticIntensity}
-            setHapticIntensity={setHapticIntensity}
-            glyphStyle={glyphStyle}
-            setGlyphStyle={setGlyphStyle}
-            savedToast={savedToast}
-            onSubmit={(e) => void handleSave(e)}
           />
         </div>
       ) : (

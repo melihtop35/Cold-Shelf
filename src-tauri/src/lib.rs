@@ -327,6 +327,8 @@ pub fn run() {
             commands::restore::pick_restore_target_dir_cmd,
             commands::restore::check_restore_target_writable_cmd,
             commands::accounts::get_linked_accounts,
+            commands::accounts::get_steam_game_activity_cmd,
+            commands::accounts::get_store_game_activity_cmd,
             commands::accounts::get_oauth_urls,
             commands::accounts::start_store_webview_login_cmd,
             commands::accounts::link_steam_account,

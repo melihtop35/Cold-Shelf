@@ -151,6 +151,19 @@
     }
   },
   "gameDetail": {
+    "activityUnsupported": "このストアのアクティビティと実績は現在利用できません。",
+    "storeActivity": {
+      "title": "{{store}}アクティビティ", "load": "{{store}}アクティビティを取得", "hint": "{{store}}から直接取得し、オフラインには保存しません。利用可否はアカウント、プライバシー設定、ゲームによって異なります。",
+      "ubisoftPlaytimeHint": "Ubisoftのプレイ時間はゲームの統計に基づくため、不完全な場合があります。",
+      "epicLastPlayedHint": "EpicのクラウドAPIは最終プレイ日時を提供しておらず、このコンピューターのEpic Launcherにも一致する記録がありません。",
+      "epicLastPlayedSource": "取得元: Epic Launcher — このコンピューター",
+      "error": "{{store}}からアクティビティを取得できませんでした。もう一度お試しください。", "playtimeError": "プレイ時間を取得できませんでした。", "achievementsError": "実績を取得できませんでした。",
+      "lastPlayedError": "最終プレイ日時を取得できませんでした。",
+      "playtimeUnavailable": "プレイ時間は利用できません。", "lastPlayedUnavailable": "最終プレイ日時の情報がありません。",
+      "playtime": "プレイ時間", "lastPlayed": "最終プレイ", "unavailable": "取得不可", "duration": "{{hours}}時間 {{minutes}}分",
+      "achievements": "実績: {{unlocked}} / {{total}}", "empty": "実績は報告されていません。", "unlocked": "解除済み", "locked": "未解除",
+      "achievementsUnavailable": "実績は利用できません。"
+    },
     "extrasToggle": "アーカイブ済み追加データを表示",
     "extrasArchive": "アーカイブ",
     "extrasLoading": "アーカイブ済み追加データを読み込み中…",

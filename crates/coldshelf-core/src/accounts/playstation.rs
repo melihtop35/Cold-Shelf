@@ -6,6 +6,7 @@ use reqwest::blocking::Client;
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::time::Duration;
+use crate::accounts::{StoreAchievement, StoreGameActivity};
 
 const MAX_PSN_PAGES: usize = 50;
 const PSN_PAGE_LIMIT: usize = 200;
@@ -152,6 +153,7 @@ fn exchange_npsso_for_access_token(client: &Client, npsso: &str) -> Result<Strin
             resp.status()
         )));
     }
+
     let location = resp
         .headers()
         .get(reqwest::header::LOCATION)
@@ -192,6 +194,214 @@ fn exchange_npsso_for_access_token(client: &Client, npsso: &str) -> Result<Strin
         .ok_or_else(|| {
             ColdShelfError::AccountError("PlayStation token response is invalid".to_owned())
         })
+}
+
+fn duration_minutes(raw: &str) -> Option<u64> {
+    let value = raw.strip_prefix("PT")?;
+    let mut total = 0u64;
+    let mut digits = String::new();
+    let mut last = 0;
+    let mut seen = false;
+    for c in value.chars() {
+        if c.is_ascii_digit() {
+            digits.push(c);
+            continue;
+        }
+        let (rank, multiplier) = match c {
+            'H' => (1, 3600u64), 'M' => (2, 60), 'S' => (3, 1), _ => return None,
+        };
+        if rank <= last || digits.is_empty() { return None; }
+        total = total.checked_add(digits.parse::<u64>().ok()?.checked_mul(multiplier)?)?;
+        digits.clear();
+        last = rank;
+        seen = true;
+    }
+    (seen && digits.is_empty()).then_some(total / 60)
+}
+
+fn psn_time(value: Option<&serde_json::Value>) -> Option<u64> {
+    let time = chrono::DateTime::parse_from_rfc3339(value?.as_str()?).ok()?.timestamp();
+    u64::try_from(time).ok()
+}
+
+fn psn_get(client: &Client, token: &str, path: &str, query: &[(&str, &str)]) -> Result<serde_json::Value> {
+    let response = client.get(format!("https://m.np.playstation.com/api/{path}"))
+        .bearer_auth(token).query(query).send()
+        .map_err(|_| ColdShelfError::AccountError("PlayStation activity request failed".into()))?;
+    if !response.status().is_success() {
+        return Err(ColdShelfError::AccountError(format!("PlayStation activity request failed: HTTP {}", response.status())));
+    }
+    response.json().map_err(|_| ColdShelfError::AccountError("PlayStation activity response is invalid".into()))
+}
+
+fn psn_playtime(client: &Client, token: &str, id: &str) -> Result<(Option<u64>, Option<u64>)> {
+    let mut offset = 0usize;
+    for _ in 0..MAX_PSN_PAGES {
+        let value = psn_get(client, token, "gamelist/v2/users/me/titles",
+            &[("limit", "200"), ("offset", &offset.to_string())])?;
+        let titles = value.get("titles").and_then(|v| v.as_array())
+            .ok_or_else(|| ColdShelfError::AccountError("Invalid PlayStation game list".into()))?;
+        if let Some(row) = titles.iter().find(|row| row.get("titleId").and_then(|v| v.as_str()) == Some(id)) {
+            let duration = match row.get("playDuration") {
+                None | Some(serde_json::Value::Null) => None,
+                Some(value) => Some(value.as_str().and_then(duration_minutes).ok_or_else(||
+                    ColdShelfError::AccountError("Invalid PlayStation play duration".into()))?),
+            };
+            return Ok((duration, psn_time(row.get("lastPlayedDateTime"))));
+        }
+        match value.get("nextOffset").filter(|v| v.as_u64() != Some(0)) {
+            None | Some(serde_json::Value::Null) => return Err(ColdShelfError::AccountError("PlayStation did not return this game in play history".into())),
+            Some(next) => {
+                let next = next.as_u64().and_then(|n| usize::try_from(n).ok()).filter(|n| *n > offset)
+                    .ok_or_else(|| ColdShelfError::AccountError("Invalid PlayStation pagination".into()))?;
+                offset = next;
+            }
+        }
+    }
+    Err(ColdShelfError::AccountError("PlayStation play history exceeds page limit".into()))
+}
+
+fn trophy_rows(value: &serde_json::Value) -> Result<&Vec<serde_json::Value>> {
+    let rows = value.get("trophies").and_then(|v| v.as_array())
+        .ok_or_else(|| ColdShelfError::AccountError("Invalid PlayStation trophies".into()))?;
+    if value.get("nextOffset").is_some_and(|v| !v.is_null())
+        || value.get("totalItemCount").and_then(|v| v.as_u64()) != Some(rows.len() as u64) {
+        return Err(ColdShelfError::AccountError("Incomplete PlayStation trophies".into()));
+    }
+    Ok(rows)
+}
+
+fn combine_trophies(definitions: &serde_json::Value, earned: &serde_json::Value) -> Result<Vec<StoreAchievement>> {
+    let defs = trophy_rows(definitions)?;
+    let states = trophy_rows(earned)?;
+    let mut mapped = std::collections::HashMap::new();
+    for row in states {
+        let id = row.get("trophyId").and_then(|v| v.as_u64())
+            .ok_or_else(|| ColdShelfError::AccountError("Invalid PlayStation trophy ID".into()))?;
+        if mapped.insert(id, row).is_some() { return Err(ColdShelfError::AccountError("Duplicate PlayStation trophy".into())); }
+    }
+    let mut result = Vec::new();
+    for row in defs {
+        let id = row.get("trophyId").and_then(|v| v.as_u64())
+            .ok_or_else(|| ColdShelfError::AccountError("Invalid PlayStation trophy ID".into()))?;
+        let state = mapped.remove(&id).ok_or_else(|| ColdShelfError::AccountError("Incomplete PlayStation trophy status".into()))?;
+        let unlocked = state.get("earned").and_then(|v| v.as_bool())
+            .ok_or_else(|| ColdShelfError::AccountError("Invalid PlayStation trophy status".into()))?;
+        result.push(StoreAchievement {
+            id: id.to_string(),
+            name: row.get("trophyName").and_then(|v| v.as_str()).map(str::to_owned),
+            description: row.get("trophyDetail").and_then(|v| v.as_str()).map(str::to_owned),
+            unlocked,
+            unlocked_at: if unlocked { psn_time(state.get("earnedDateTime")) } else { None },
+        });
+    }
+    if !mapped.is_empty() { return Err(ColdShelfError::AccountError("Inconsistent PlayStation trophies".into())); }
+    Ok(result)
+}
+
+fn collect_trophy_pages(mut fetch: impl FnMut(usize) -> Result<serde_json::Value>) -> Result<serde_json::Value> {
+    let mut offset = 0usize;
+    let mut total = None;
+    let mut all = Vec::new();
+    for _ in 0..MAX_PSN_PAGES {
+        let value = fetch(offset)?;
+        let rows = value.get("trophies").and_then(|v| v.as_array())
+            .ok_or_else(|| ColdShelfError::AccountError("Invalid PlayStation trophies".into()))?;
+        let count = value.get("totalItemCount").and_then(|v| v.as_u64())
+            .ok_or_else(|| ColdShelfError::AccountError("Invalid PlayStation trophy count".into()))?;
+        if total.is_some_and(|previous| previous != count) {
+            return Err(ColdShelfError::AccountError("PlayStation trophies changed during pagination".into()));
+        }
+        total = Some(count);
+        all.extend(rows.iter().cloned());
+        match value.get("nextOffset").filter(|v| v.as_u64() != Some(0)) {
+            None | Some(serde_json::Value::Null) if all.len() as u64 == count =>
+                return Ok(serde_json::json!({"trophies": all, "totalItemCount": count})),
+            None | Some(serde_json::Value::Null) =>
+                return Err(ColdShelfError::AccountError("Incomplete PlayStation trophies".into())),
+            Some(next) => {
+                let next = next.as_u64().and_then(|n| usize::try_from(n).ok())
+                    .filter(|n| *n > offset && *n == all.len())
+                    .ok_or_else(|| ColdShelfError::AccountError("Invalid PlayStation trophy pagination".into()))?;
+                offset = next;
+            }
+        }
+    }
+    Err(ColdShelfError::AccountError("PlayStation trophies exceed page limit".into()))
+}
+
+fn psn_achievements(client: &Client, token: &str, id: &str) -> Result<Vec<StoreAchievement>> {
+    let sets = if id.starts_with("NPWR") {
+        let mut offset = 0usize;
+        let mut service = None;
+        for _ in 0..MAX_PSN_PAGES {
+            let titles = psn_get(client, token, "trophy/v1/users/me/trophyTitles",
+                &[("limit", "200"), ("offset", &offset.to_string())])?;
+            let rows = titles.get("trophyTitles").and_then(|v| v.as_array())
+                .ok_or_else(|| ColdShelfError::AccountError("Invalid PlayStation trophy titles".into()))?;
+            if let Some(row) = rows.iter().find(|v| v.get("npCommunicationId").and_then(|v| v.as_str()) == Some(id)) {
+                service = row.get("npServiceName").and_then(|v| v.as_str()).map(str::to_owned);
+                break;
+            }
+            match titles.get("nextOffset") {
+                None | Some(serde_json::Value::Null) => break,
+                Some(next) => offset = next.as_u64().and_then(|n| usize::try_from(n).ok()).filter(|n| *n > offset)
+                    .ok_or_else(|| ColdShelfError::AccountError("Invalid PlayStation pagination".into()))?,
+            }
+        }
+        vec![(id.to_owned(), service.ok_or_else(|| ColdShelfError::AccountError("PlayStation trophy set not found or exceeds page limit".into()))?)]
+    } else {
+        let value = psn_get(client, token, "trophy/v1/users/me/titles/trophyTitles", &[("npTitleIds", id)])?;
+        let titles = value.get("titles").and_then(|v| v.as_array())
+            .ok_or_else(|| ColdShelfError::AccountError("Invalid PlayStation trophy mapping".into()))?;
+        let matches: Vec<_> = titles.iter().filter(|v| v.get("npTitleId").and_then(|v| v.as_str()) == Some(id))
+            .flat_map(|v| v.get("trophyTitles").and_then(|v| v.as_array()).into_iter().flatten()).collect();
+        if matches.is_empty() { return Err(ColdShelfError::AccountError("PlayStation trophy mapping is missing".into())); }
+        matches.into_iter().map(|row| (
+            row.get("npCommunicationId").and_then(|v| v.as_str()).unwrap_or("").to_owned(),
+            row.get("npServiceName").and_then(|v| v.as_str()).unwrap_or("").to_owned()
+        )).collect()
+    };
+    let mut result = Vec::new();
+    let mut seen = HashSet::new();
+    for (communication_id, service) in sets {
+        if !communication_id.starts_with("NPWR") || !communication_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            || !matches!(service.as_str(), "trophy" | "trophy2") || !seen.insert(communication_id.clone()) {
+            return Err(ColdShelfError::AccountError("Invalid or duplicate PlayStation trophy identity".into()));
+        }
+        let defs_path = format!("trophy/v1/npCommunicationIds/{communication_id}/trophyGroups/all/trophies");
+        let earned_path = format!("trophy/v1/users/me/npCommunicationIds/{communication_id}/trophyGroups/all/trophies");
+        let fetch = |path: &str| collect_trophy_pages(|offset| psn_get(client, token, path,
+            &[("npServiceName", &service), ("limit", "200"), ("offset", &offset.to_string())]));
+        let defs = fetch(&defs_path)?;
+        let earned = fetch(&earned_path)?;
+        for mut trophy in combine_trophies(&defs, &earned)? {
+            trophy.id = format!("{communication_id}:{}", trophy.id);
+            result.push(trophy);
+        }
+    }
+    Ok(result)
+}
+
+pub fn fetch_game_activity(npsso: &str, id: &str) -> Result<StoreGameActivity> {
+    if id.is_empty() || id.len() > 40 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return Err(ColdShelfError::AccountError("Invalid PlayStation title ID".into()));
+    }
+    let client = Client::builder().timeout(Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::none()).build()
+        .map_err(|_| ColdShelfError::AccountError("PlayStation client setup failed".into()))?;
+    let token = exchange_npsso_for_access_token(&client, &extract_npsso_token(npsso)?)?;
+    let activity = psn_playtime(&client, &token, id);
+    let achievements = psn_achievements(&client, &token, id);
+    let (playtime_minutes, last_played, playtime_error) = match activity {
+        Ok((playtime, last)) => (playtime, last, None),
+        Err(e) => (None, None, Some(e.to_string())),
+    };
+    let (achievements, achievements_error) = match achievements {
+        Ok(items) => (Some(items), None),
+        Err(e) => (None, Some(e.to_string())),
+    };
+    Ok(StoreGameActivity { playtime_minutes, last_played, last_played_error: None, playtime_error, achievements, achievements_error })
 }
 
 fn next_page_offset(val: &serde_json::Value, current_offset: usize) -> Option<usize> {
@@ -469,6 +679,47 @@ pub fn parse_playstation_session_payload(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trophy_pagination_collects_all_pages_and_rejects_missing_rows() {
+        let value = collect_trophy_pages(|offset| Ok(if offset == 0 {
+            serde_json::json!({"trophies":[{"trophyId":1}],"totalItemCount":2,"nextOffset":1})
+        } else {
+            serde_json::json!({"trophies":[{"trophyId":2}],"totalItemCount":2,"nextOffset":0})
+        })).unwrap();
+        assert_eq!(trophy_rows(&value).unwrap().len(), 2);
+        assert!(collect_trophy_pages(|_| Ok(serde_json::json!({"trophies":[],"totalItemCount":2}))).is_err());
+        assert!(collect_trophy_pages(|_| Ok(serde_json::json!({"trophies":[{}],"totalItemCount":2,"nextOffset":2}))).is_err());
+    }
+
+    #[test]
+    fn play_duration_handles_missing_invalid_and_zero() {
+        assert_eq!(duration_minutes("PT340H46M13S"), Some(20446));
+        assert_eq!(duration_minutes("PT0S"), Some(0));
+        assert_eq!(duration_minutes("PT59S"), Some(0));
+        assert_eq!(duration_minutes("PT"), None);
+        assert_eq!(duration_minutes("PT1M2H"), None);
+        assert_eq!(duration_minutes("P1D"), None);
+        assert_eq!(duration_minutes("PT999999999999999999999H"), None);
+    }
+
+    #[test]
+    fn joins_trophies_by_id_and_rejects_incomplete_status() {
+        let definitions = serde_json::json!({"totalItemCount":2,"trophies":[
+            {"trophyId":0,"trophyName":"First","trophyDetail":"Start"},
+            {"trophyId":1,"trophyName":"Second"}]});
+        let earned = serde_json::json!({"totalItemCount":2,"trophies":[
+            {"trophyId":1,"earned":false},
+            {"trophyId":0,"earned":true,"earnedDateTime":"2023-11-14T22:13:20Z"}]});
+        let trophies = combine_trophies(&definitions, &earned).unwrap();
+        assert_eq!(trophies[0].name.as_deref(), Some("First"));
+        assert_eq!(trophies[0].unlocked_at, Some(1700000000));
+        assert!(!trophies[1].unlocked);
+        let missing = serde_json::json!({"totalItemCount":2,"trophies":[{"trophyId":0,"earned":true}]});
+        assert!(combine_trophies(&definitions, &missing).is_err());
+        let unmatched = serde_json::json!({"totalItemCount":2,"trophies":[{"trophyId":0,"earned":true},{"trophyId":2,"earned":false}]});
+        assert!(combine_trophies(&definitions, &unmatched).is_err());
+    }
 
     #[test]
     fn authorization_redirect_requires_expected_target_and_single_code() {

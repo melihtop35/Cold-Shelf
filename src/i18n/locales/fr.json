@@ -151,6 +151,19 @@
     }
   },
   "gameDetail": {
+    "activityUnsupported": "L’activité et les succès ne sont pas disponibles pour cette boutique.",
+    "storeActivity": {
+      "title": "Activité {{store}}", "load": "Charger l'activité {{store}}", "hint": "Données obtenues en direct depuis {{store}}, non enregistrées hors ligne. Leur disponibilité dépend du compte, des paramètres de confidentialité et du jeu.",
+      "ubisoftPlaytimeHint": "Le temps de jeu Ubisoft provient des statistiques du jeu et peut être incomplet.",
+      "epicLastPlayedHint": "L'API cloud d'Epic ne fournit pas la date de la dernière partie ; aucun enregistrement Epic Launcher correspondant n'a été trouvé sur cet ordinateur.",
+      "epicLastPlayedSource": "Source : Epic Launcher — cet ordinateur",
+      "error": "Impossible de récupérer l'activité depuis {{store}}. Veuillez réessayer.", "playtimeError": "Impossible de récupérer le temps de jeu.", "achievementsError": "Impossible de récupérer les succès.",
+      "lastPlayedError": "Impossible de récupérer la date de la dernière partie.",
+      "playtimeUnavailable": "Le temps de jeu n'est pas disponible.", "lastPlayedUnavailable": "Aucune date de dernière partie disponible.",
+      "playtime": "Temps de jeu", "lastPlayed": "Dernière partie", "unavailable": "Indisponible", "duration": "{{hours}} h {{minutes}} min",
+      "achievements": "Succès : {{unlocked}} / {{total}}", "empty": "Aucun succès signalé.", "unlocked": "Débloqué", "locked": "Verrouillé",
+      "achievementsUnavailable": "Les succès ne sont pas disponibles."
+    },
     "extrasToggle": "Parcourir les extras archivés",
     "extrasArchive": "Archive",
     "extrasLoading": "Chargement des extras archivés…",

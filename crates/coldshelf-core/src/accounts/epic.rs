@@ -6,12 +6,19 @@ use crate::error::{ColdShelfError, Result};
 use crate::model::{OwnedCloudGame, Platform, StoreKind};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::Read;
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 const EPIC_AUTH_HEADER: &str =
     "MzRhMDJjZjhmNDQxNGUyOWIxNTkyMTg3NmRhMzZmOWE6ZGFhZmJjY2M3Mzc3NDUwMzlkZmZlNTNkOTRmYzc2Y2Y=";
 const CATALOG_BATCH_SIZE: usize = 40;
 const MAX_CATALOG_WORKERS: usize = 4;
+const MAX_LAST_PLAYED_BYTES: u64 = 1024 * 1024;
+const TOKEN_ENDPOINT: &str = "https://account-public-service-prod03.ol.epicgames.com/account/api/oauth/token";
+const ACHIEVEMENT_ENDPOINT: &str = "https://launcher.store.epicgames.com/graphql";
+const LAUNCHER_USER_AGENT: &str =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) EpicGamesLauncher";
 
 #[derive(Debug, Deserialize)]
 pub struct EpicTokenResponse {
@@ -120,6 +127,225 @@ pub struct EpicLaunchTarget {
     pub artifact_id: String,
 }
 
+fn parse_playtime(body: &str, account_id: &str, artifact_id: &str) -> Result<Option<u64>> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Row {
+        account_id: String,
+        artifact_id: String,
+        total_time: u64,
+    }
+    let rows: Vec<Row> = serde_json::from_str(body)?;
+    if rows.iter().any(|row| row.account_id != account_id) {
+        return Err(ColdShelfError::AccountError("Epic playtime account mismatch".into()));
+    }
+    let matching: Vec<_> = rows.iter().filter(|row| row.artifact_id == artifact_id).collect();
+    if matching.len() > 1 {
+        return Err(ColdShelfError::AccountError("Epic playtime identity is ambiguous".into()));
+    }
+    Ok(matching.first().map(|row| row.total_time / 60))
+}
+
+fn read_launcher_last_played(roots: &[PathBuf], account_id: &str, target: &EpicLaunchTarget) -> Result<Option<u64>> {
+    if [account_id, &target.namespace, &target.catalog_item_id, &target.artifact_id]
+        .iter().any(|part| part.is_empty() || part.contains(':')) {
+        return Err(ColdShelfError::AccountError("Invalid Epic launcher activity identity".into()));
+    }
+    let key = format!("{}:{}:{}", target.namespace, target.catalog_item_id, target.artifact_id);
+    for root in roots {
+        let file = match std::fs::File::open(root.join("last-played.json")) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(ColdShelfError::AccountError(format!("Epic launcher last-played file could not be opened: {error}"))),
+        };
+        let mut bytes = Vec::new();
+        file.take(MAX_LAST_PLAYED_BYTES + 1).read_to_end(&mut bytes)
+            .map_err(|error| ColdShelfError::AccountError(format!("Epic launcher last-played file could not be read: {error}")))?;
+        if bytes.len() as u64 > MAX_LAST_PLAYED_BYTES {
+            return Err(ColdShelfError::AccountError("Epic launcher last-played file exceeds the size limit".into()));
+        }
+        let value: serde_json::Value = serde_json::from_slice(&bytes)
+            .map_err(|_| ColdShelfError::AccountError("Invalid Epic launcher last-played JSON".into()))?;
+        let accounts = value.as_object()
+            .ok_or_else(|| ColdShelfError::AccountError("Invalid Epic launcher last-played account map".into()))?;
+        let Some(account) = accounts.get(account_id) else { continue; };
+        let games = account.as_object()
+            .ok_or_else(|| ColdShelfError::AccountError("Invalid Epic launcher last-played game map".into()))?;
+        let Some(value) = games.get(&key) else { continue; };
+        let timestamp = value.as_str().and_then(|raw| chrono::DateTime::parse_from_rfc3339(raw).ok())
+            .and_then(|date| u64::try_from(date.timestamp()).ok()).filter(|date| *date > 0)
+            .ok_or_else(|| ColdShelfError::AccountError("Invalid Epic launcher last-played timestamp".into()))?;
+        return Ok(Some(timestamp));
+    }
+    Ok(None)
+}
+
+fn epic_achievement_schema(value: &serde_json::Value) -> Result<(&str, &[serde_json::Value])> {
+    if value.get("errors").and_then(|v| v.as_array()).is_some_and(|v| !v.is_empty()) {
+        return Err(ColdShelfError::AccountError("Epic achievement query returned errors".into()));
+    }
+    let record = value.pointer("/data/Achievement/productAchievementsRecordBySandbox")
+        .and_then(|v| v.as_object())
+        .ok_or_else(|| ColdShelfError::AccountError("Epic achievement schema unavailable".into()))?;
+    if record.get("productId").is_some_and(serde_json::Value::is_null)
+        && record.get("achievements").is_some_and(serde_json::Value::is_null) {
+        return Err(ColdShelfError::AccountError("Epic returned no achievement data for this game's sandbox; Epic Games Store achievements may not be supported for this game".into()));
+    }
+    let product = record.get("productId").and_then(|v| v.as_str()).filter(|v| !v.is_empty())
+        .ok_or_else(|| ColdShelfError::AccountError("Epic achievement product ID unavailable".into()))?;
+    let rows = record.get("achievements").and_then(|v| v.as_array())
+        .ok_or_else(|| ColdShelfError::AccountError("Invalid Epic achievement schema".into()))?;
+    Ok((product, rows))
+}
+
+fn epic_achievements(schema: &serde_json::Value, progress: &serde_json::Value, account_id: &str, sandbox_id: &str) -> Result<Vec<crate::accounts::StoreAchievement>> {
+    let (_, definitions) = epic_achievement_schema(schema)?;
+    if progress.get("errors").and_then(|v| v.as_array()).is_some_and(|v| !v.is_empty()) {
+        return Err(ColdShelfError::AccountError("Epic achievement progress query returned errors".into()));
+    }
+    let records = progress.pointer("/data/PlayerAchievement/playerAchievementGameRecordsBySandbox/records")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| ColdShelfError::AccountError("Epic achievement progress unavailable".into()))?;
+    if records.len() != 1 {
+        return Err(ColdShelfError::AccountError("Epic achievement progress record is missing or ambiguous".into()));
+    }
+    let total_unlocked = records[0].get("totalUnlocked").and_then(|v| v.as_u64())
+        .ok_or_else(|| ColdShelfError::AccountError("Epic achievement unlock total unavailable".into()))?;
+    let states = records[0].get("playerAchievements").and_then(|v| v.as_array())
+        .ok_or_else(|| ColdShelfError::AccountError("Epic achievement progress unavailable".into()))?;
+    let mut by_id = HashMap::new();
+    let mut unlocked_count = 0u64;
+    for row in states {
+        let state = row.get("playerAchievement").ok_or_else(|| ColdShelfError::AccountError("Invalid Epic achievement progress".into()))?;
+        if state.get("epicAccountId").and_then(|v| v.as_str()) != Some(account_id)
+            || state.get("sandboxId").and_then(|v| v.as_str()) != Some(sandbox_id) {
+            return Err(ColdShelfError::AccountError("Epic achievement progress identity mismatch".into()));
+        }
+        let id = state.get("achievementName").and_then(|v| v.as_str()).filter(|v| !v.is_empty())
+            .ok_or_else(|| ColdShelfError::AccountError("Invalid Epic achievement ID".into()))?;
+        let unlocked = state.get("unlocked").and_then(|v| v.as_bool())
+            .ok_or_else(|| ColdShelfError::AccountError("Invalid Epic achievement status".into()))?;
+        unlocked_count += u64::from(unlocked);
+        if by_id.insert(id, state).is_some() {
+            return Err(ColdShelfError::AccountError("Duplicate Epic achievement progress".into()));
+        }
+    }
+    if unlocked_count != total_unlocked {
+        return Err(ColdShelfError::AccountError("Incomplete Epic achievement progress".into()));
+    }
+    let mut result = Vec::new();
+    let mut seen = HashSet::new();
+    for row in definitions {
+        let definition = row.get("achievement").ok_or_else(|| ColdShelfError::AccountError("Invalid Epic achievement".into()))?;
+        let id = definition.get("name").and_then(|v| v.as_str()).filter(|v| !v.is_empty())
+            .ok_or_else(|| ColdShelfError::AccountError("Invalid Epic achievement ID".into()))?;
+        if !seen.insert(id) {
+            return Err(ColdShelfError::AccountError("Duplicate Epic achievement".into()));
+        }
+        let state = by_id.remove(id);
+        // Epic omits locked entries; only infer locked after verifying the complete unlock total.
+        let unlocked = state.and_then(|v| v.get("unlocked")).and_then(|v| v.as_bool()) == Some(true);
+        let unlocked_at = if unlocked {
+            state.and_then(|v| v.get("unlockDate")).and_then(|v| v.as_str())
+                .and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
+                .and_then(|v| u64::try_from(v.timestamp()).ok())
+        } else { None };
+        result.push(crate::accounts::StoreAchievement {
+            id: id.to_owned(),
+            name: definition.get("unlockedDisplayName").and_then(|v| v.as_str()).map(str::to_owned),
+            description: definition.get("unlockedDescription").and_then(|v| v.as_str()).map(str::to_owned),
+            unlocked,
+            unlocked_at,
+        });
+    }
+    if !by_id.is_empty() {
+        return Err(ColdShelfError::AccountError("Inconsistent Epic achievement progress".into()));
+    }
+    Ok(result)
+}
+
+fn query_achievements(
+    client: &reqwest::blocking::Client,
+    endpoint: &str,
+    payload: &serde_json::Value,
+    language: &str,
+    access_token: &mut String,
+    refresh: &mut impl FnMut() -> Result<String>,
+) -> Result<serde_json::Value> {
+    for attempt in 0..2 {
+        let response = client.post(endpoint)
+            .header(reqwest::header::AUTHORIZATION, format!("bearer {access_token}"))
+            .header(reqwest::header::USER_AGENT, LAUNCHER_USER_AGENT)
+            .header(reqwest::header::ACCEPT, "application/json")
+            .header(reqwest::header::ACCEPT_LANGUAGE, language)
+            .json(payload)
+            .send().map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
+        if attempt == 0 && matches!(response.status(), reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN) {
+            *access_token = refresh()?;
+            continue;
+        }
+        if !response.status().is_success() {
+            return Err(ColdShelfError::AccountError(format!("Epic achievement request failed: HTTP {}", response.status())));
+        }
+        return response.json().map_err(|e| ColdShelfError::Http(e.without_url().to_string()));
+    }
+    unreachable!("the second achievement request returns its result")
+}
+
+pub fn fetch_game_activity(access_token: &str, account_id: &str, target: &EpicLaunchTarget, language: &str, mut refresh: impl FnMut() -> Result<String>) -> Result<crate::accounts::StoreGameActivity> {
+    let artifact_id = target.artifact_id.as_str();
+    let namespace = target.namespace.as_str();
+    if account_id.is_empty() || account_id.len() > 128 || !account_id.bytes().all(|b| b.is_ascii_alphanumeric())
+        || artifact_id.is_empty() || namespace.is_empty() {
+        return Err(ColdShelfError::AccountError("Invalid Epic activity identity".into()));
+    }
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::none()).build()
+        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
+    let url = format!("https://library-service.live.use1a.on.epicgames.com/library/api/public/playtime/account/{account_id}/all");
+    let playtime = (|| -> Result<Option<u64>> {
+        let response = client.get(url).bearer_auth(access_token).send()
+            .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
+        if !response.status().is_success() {
+            return Err(ColdShelfError::AccountError(format!("Epic playtime request failed: HTTP {}", response.status())));
+        }
+        let body = response.text().map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
+        parse_playtime(&body, account_id, artifact_id)
+    })();
+    let mut achievement_token = access_token.to_owned();
+    let achievements = (|| -> Result<Vec<crate::accounts::StoreAchievement>> {
+        let mut query = |query: &str, variables: serde_json::Value| -> Result<serde_json::Value> {
+            query_achievements(&client, ACHIEVEMENT_ENDPOINT,
+                &serde_json::json!({"query": query, "variables": variables}),
+                language, &mut achievement_token, &mut refresh)
+        };
+        let schema = query(
+            "query Achievement($SandboxId: String!, $Locale: String!) { Achievement { productAchievementsRecordBySandbox(sandboxId: $SandboxId, locale: $Locale) { productId achievements { achievement { name unlockedDisplayName unlockedDescription } } } } }",
+            serde_json::json!({"SandboxId": namespace, "Locale": language}),
+        )?;
+        let (_, rows) = epic_achievement_schema(&schema)?;
+        if rows.is_empty() { return Ok(Vec::new()); }
+        let progress = query(
+            "query PlayerAchievement($epicAccountId: String!, $sandboxId: String!) { PlayerAchievement { playerAchievementGameRecordsBySandbox(epicAccountId: $epicAccountId, sandboxId: $sandboxId) { records { totalUnlocked playerAchievements { playerAchievement { sandboxId epicAccountId achievementName unlocked unlockDate } } } } } }",
+            serde_json::json!({"epicAccountId": account_id, "sandboxId": namespace}),
+        )?;
+        epic_achievements(&schema, &progress, account_id, namespace)
+    })();
+    let last_played = read_launcher_last_played(&crate::stores::epic::EpicAdapter::default_v2_data_roots(), account_id, target);
+    let (playtime_minutes, playtime_error) = match playtime { Ok(value) => (value, None), Err(e) => (None, Some(e.to_string())) };
+    let (last_played, last_played_error) = match last_played { Ok(value) => (value, None), Err(e) => (None, Some(e.to_string())) };
+    let (achievements, achievements_error) = match achievements { Ok(value) => (Some(value), None), Err(e) => (None, Some(e.to_string())) };
+    Ok(crate::accounts::StoreGameActivity {
+        playtime_minutes,
+        last_played,
+        last_played_error,
+        playtime_error,
+        achievements,
+        achievements_error,
+    })
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct EpicRedirectCodeBody {
@@ -157,33 +383,14 @@ pub fn exchange_code(authorization_code: &str) -> Result<EpicTokenResponse> {
         ColdShelfError::AccountError("Invalid Epic authorization code".to_owned())
     })?;
 
-    let client = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(20))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
-
-    let resp = client
-        .post("https://account-public-service-prod03.ol.epicgames.com/account/api/oauth/token")
-        .header("Authorization", format!("Basic {EPIC_AUTH_HEADER}"))
-        .form(&[
-            ("grant_type", "authorization_code"),
-            ("code", clean_code.as_str()),
-        ])
-        .send()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
-
-    if !resp.status().is_success() {
-        return Err(ColdShelfError::AccountError(format!(
-            "Epic token exchange failed: HTTP {}",
-            resp.status()
-        )));
-    }
-    resp.json::<EpicTokenResponse>()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))
+    request_tokens(TOKEN_ENDPOINT, "authorization_code", "code", &clean_code, "exchange")
 }
 
 pub fn refresh_access_token(refresh_token: &str) -> Result<EpicTokenResponse> {
+    request_tokens(TOKEN_ENDPOINT, "refresh_token", "refresh_token", refresh_token, "refresh")
+}
+
+fn request_tokens(endpoint: &str, grant_type: &str, credential_key: &str, credential: &str, operation: &str) -> Result<EpicTokenResponse> {
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
         .redirect(reqwest::redirect::Policy::none())
@@ -191,23 +398,25 @@ pub fn refresh_access_token(refresh_token: &str) -> Result<EpicTokenResponse> {
         .map_err(|e| ColdShelfError::Http(e.to_string()))?;
 
     let resp = client
-        .post("https://account-public-service-prod03.ol.epicgames.com/account/api/oauth/token")
+        .post(endpoint)
         .header("Authorization", format!("Basic {EPIC_AUTH_HEADER}"))
         .form(&[
-            ("grant_type", "refresh_token"),
-            ("refresh_token", refresh_token),
+            ("grant_type", grant_type),
+            (credential_key, credential),
+            // The launcher GraphQL endpoint requires EG1 rather than the default opaque token.
+            ("token_type", "eg1"),
         ])
         .send()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
 
     if !resp.status().is_success() {
         return Err(ColdShelfError::AccountError(format!(
-            "Epic token refresh failed: HTTP {}",
+            "Epic token {operation} failed: HTTP {}",
             resp.status()
         )));
     }
     resp.json::<EpicTokenResponse>()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))
+        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))
 }
 
 fn looks_like_hex_uuid(raw: &str) -> bool {
@@ -979,6 +1188,258 @@ fn launch_targets_for_games(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launcher_last_played_requires_exact_account_and_game_and_never_writes() {
+        let directory = tempfile::tempdir().unwrap();
+        let roots = vec![directory.path().join("missing"), directory.path().to_owned()];
+        let target = EpicLaunchTarget {
+            store_app_id: "store-id".into(), namespace: "sandbox".into(),
+            catalog_item_id: "catalog".into(), artifact_id: "artifact".into(),
+        };
+        assert_eq!(read_launcher_last_played(&roots, "account", &target).unwrap(), None);
+        let path = directory.path().join("last-played.json");
+        let bytes = br#"{"account":{"sandbox:catalog:artifact":"2023-11-14T22:13:20Z"}}"#;
+        std::fs::write(&path, bytes).unwrap();
+        assert_eq!(read_launcher_last_played(&roots, "account", &target).unwrap(), Some(1700000000));
+        assert_eq!(read_launcher_last_played(&roots, "other-account", &target).unwrap(), None);
+        for different in [
+            EpicLaunchTarget { namespace: "other".into(), ..target.clone() },
+            EpicLaunchTarget { catalog_item_id: "other".into(), ..target.clone() },
+            EpicLaunchTarget { artifact_id: "other".into(), ..target.clone() },
+        ] {
+            assert_eq!(read_launcher_last_played(&roots, "account", &different).unwrap(), None);
+        }
+        assert_eq!(std::fs::read(path).unwrap(), bytes);
+    }
+
+    #[test]
+    fn launcher_last_played_rejects_malformed_and_oversized_records() {
+        let directory = tempfile::tempdir().unwrap();
+        let roots = vec![directory.path().to_owned()];
+        let path = directory.path().join("last-played.json");
+        let target = EpicLaunchTarget {
+            store_app_id: "store-id".into(), namespace: "sandbox".into(),
+            catalog_item_id: "catalog".into(), artifact_id: "artifact".into(),
+        };
+        for body in [
+            "{",
+            "[]",
+            r#"{"account":[]}"#,
+            r#"{"account":{"sandbox:catalog:artifact":null}}"#,
+            r#"{"account":{"sandbox:catalog:artifact":1700000000}}"#,
+            r#"{"account":{"sandbox:catalog:artifact":"not-a-date"}}"#,
+            r#"{"account":{"sandbox:catalog:artifact":"1969-12-31T23:59:59Z"}}"#,
+        ] {
+            std::fs::write(&path, body).unwrap();
+            assert!(read_launcher_last_played(&roots, "account", &target).is_err());
+        }
+        std::fs::write(&path, vec![b' '; (MAX_LAST_PLAYED_BYTES + 1) as usize]).unwrap();
+        assert!(read_launcher_last_played(&roots, "account", &target).unwrap_err().to_string().contains("size limit"));
+        let ambiguous = EpicLaunchTarget { catalog_item_id: "catalog:artifact".into(), ..target };
+        assert!(read_launcher_last_played(&roots, "account", &ambiguous).unwrap_err().to_string().contains("identity"));
+    }
+
+    #[test]
+    fn token_exchange_and_refresh_request_eg1_and_surface_http_errors() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::time::{Duration, Instant};
+
+        for (grant, key, status) in [
+            ("authorization_code", "code", 200),
+            ("refresh_token", "refresh_token", 200),
+            ("refresh_token", "refresh_token", 400),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let endpoint = format!("http://{}/token", listener.local_addr().unwrap());
+            let server = std::thread::spawn(move || {
+                let start = Instant::now();
+                let mut stream = loop {
+                    match listener.accept() {
+                        Ok((stream, _)) => break stream,
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            assert!(start.elapsed() < Duration::from_secs(5), "token request timed out");
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                        Err(error) => panic!("test server failed: {error}"),
+                    }
+                };
+                stream.set_nonblocking(false).unwrap();
+                stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                let mut bytes = Vec::new();
+                let mut byte = [0];
+                while !bytes.ends_with(b"\r\n\r\n") {
+                    stream.read_exact(&mut byte).unwrap();
+                    bytes.push(byte[0]);
+                }
+                let headers = String::from_utf8(bytes).unwrap().to_ascii_lowercase();
+                assert!(headers.contains("content-type: application/x-www-form-urlencoded\r\n"));
+                assert!(headers.contains(&format!("authorization: basic {}\r\n", EPIC_AUTH_HEADER.to_ascii_lowercase())));
+                let length: usize = headers.lines().find_map(|line| line.strip_prefix("content-length: ")).unwrap().parse().unwrap();
+                let mut body = vec![0; length];
+                stream.read_exact(&mut body).unwrap();
+                assert_eq!(String::from_utf8(body).unwrap(), format!("grant_type={grant}&{key}=test%2B%26credential&token_type=eg1"));
+                let response = if status == 200 {
+                    r#"{"access_token":"eg1~test","refresh_token":"rotated","account_id":"test-account"}"#
+                } else {
+                    "private-response-body"
+                };
+                write!(stream, "HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}", response.len()).unwrap();
+            });
+            let result = request_tokens(&endpoint, grant, key, "test+&credential", "test");
+            server.join().unwrap();
+            if status == 200 {
+                let token = result.unwrap();
+                assert_eq!(token.access_token, "eg1~test");
+                assert_eq!(token.refresh_token.as_deref(), Some("rotated"));
+                assert_eq!(token.account_id.as_deref(), Some("test-account"));
+            } else {
+                let error = result.unwrap_err().to_string();
+                assert!(error.contains("400"));
+                assert!(!error.contains("private-response-body"));
+                assert!(!error.contains("credential"));
+            }
+        }
+    }
+
+    #[test]
+    fn achievement_requests_use_launcher_headers_and_retry_auth_only_once() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::time::Duration;
+
+        for (statuses, refresh_fails) in [
+            (vec![200], false),
+            (vec![401, 200], false),
+            (vec![403, 200], false),
+            (vec![403, 403], false),
+            (vec![500], false),
+            (vec![401], true),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let endpoint = format!("http://{}/graphql", listener.local_addr().unwrap());
+            let responses = statuses.clone();
+            let server = std::thread::spawn(move || {
+                for (index, status) in responses.into_iter().enumerate() {
+                    let start = std::time::Instant::now();
+                    let mut stream = loop {
+                        match listener.accept() {
+                            Ok((stream, _)) => break stream,
+                            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                                assert!(start.elapsed() < Duration::from_secs(5), "request timed out");
+                                std::thread::sleep(Duration::from_millis(5));
+                            }
+                            Err(error) => panic!("test server failed: {error}"),
+                        }
+                    };
+                    stream.set_nonblocking(false).unwrap();
+                    stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                    let mut bytes = Vec::new();
+                    let mut byte = [0];
+                    while !bytes.ends_with(b"\r\n\r\n") {
+                        stream.read_exact(&mut byte).unwrap();
+                        bytes.push(byte[0]);
+                    }
+                    let headers = String::from_utf8(bytes).unwrap().to_ascii_lowercase();
+                    assert!(headers.contains(&format!("user-agent: {}", LAUNCHER_USER_AGENT.to_ascii_lowercase())));
+                    assert!(headers.contains("accept: application/json\r\n"));
+                    assert!(headers.contains("accept-language: tr-tr\r\n"));
+                    let token = if index == 0 { "initial" } else { "renewed" };
+                    assert!(headers.contains(&format!("authorization: bearer {token}\r\n")));
+                    let length: usize = headers.lines().find_map(|line| line.strip_prefix("content-length: ")).unwrap().parse().unwrap();
+                    let mut body = vec![0; length];
+                    stream.read_exact(&mut body).unwrap();
+                    assert_eq!(serde_json::from_slice::<serde_json::Value>(&body).unwrap(), serde_json::json!({"query":"test"}));
+                    write!(stream, "HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}").unwrap();
+                }
+            });
+            let client = reqwest::blocking::Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap();
+            let mut token = "initial".to_owned();
+            let mut renewals = 0;
+            let result = query_achievements(&client, &endpoint, &serde_json::json!({"query":"test"}), "tr-TR", &mut token, &mut || {
+                renewals += 1;
+                if refresh_fails {
+                    return Err(ColdShelfError::AccountError("test refresh failed".into()));
+                }
+                Ok("renewed".to_owned())
+            });
+            server.join().unwrap();
+            assert_eq!(renewals, usize::from(statuses.len() == 2 || refresh_fails));
+            assert_eq!(result.is_ok(), statuses.last() == Some(&200));
+            if let Err(error) = result {
+                if refresh_fails {
+                    assert!(error.to_string().contains("test refresh failed"));
+                } else {
+                    assert!(error.to_string().contains(&statuses.last().unwrap().to_string()));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn achievements_accept_sparse_progress_only_with_verified_unlock_total() {
+        let schema = serde_json::json!({"data":{"Achievement":{"productAchievementsRecordBySandbox":{
+            "productId":"product","achievements":[{"achievement":{"name":"first","unlockedDisplayName":"First"}},{"achievement":{"name":"second"}}]
+        }}}});
+        let progress = serde_json::json!({"data":{"PlayerAchievement":{"playerAchievementGameRecordsBySandbox":{"records":[{
+            "totalUnlocked":1,"playerAchievements":[
+                {"playerAchievement":{"achievementName":"first","epicAccountId":"account","sandboxId":"sandbox","unlocked":true,"unlockDate":"2023-11-14T22:13:20Z"}}
+            ]
+        }]}}}});
+        let items = epic_achievements(&schema, &progress, "account", "sandbox").unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].unlocked_at, Some(1700000000));
+        assert!(!items[1].unlocked);
+        assert!(items[1].unlocked_at.is_none());
+        assert!(epic_achievements(&schema, &progress, "other-account", "sandbox").is_err());
+        assert!(epic_achievements(&schema, &progress, "account", "other-sandbox").is_err());
+
+        let path = "/data/PlayerAchievement/playerAchievementGameRecordsBySandbox/records/0";
+        for invalid in [serde_json::Value::Null, serde_json::json!(0), serde_json::json!(2)] {
+            let mut incomplete = progress.clone();
+            incomplete.pointer_mut(path).unwrap()["totalUnlocked"] = invalid;
+            assert!(epic_achievements(&schema, &incomplete, "account", "sandbox").is_err());
+        }
+        let mut zero = progress.clone();
+        let record = zero.pointer_mut(path).unwrap();
+        record["totalUnlocked"] = serde_json::json!(0);
+        record["playerAchievements"] = serde_json::json!([]);
+        let items = epic_achievements(&schema, &zero, "account", "sandbox").unwrap();
+        assert_eq!(items.len(), 2);
+        assert!(items.iter().all(|item| !item.unlocked));
+
+        let mut duplicate = progress.clone();
+        let rows = duplicate.pointer_mut(path).unwrap()["playerAchievements"].as_array_mut().unwrap();
+        rows.push(rows[0].clone());
+        duplicate.pointer_mut(path).unwrap()["totalUnlocked"] = serde_json::json!(2);
+        assert!(epic_achievements(&schema, &duplicate, "account", "sandbox").is_err());
+
+        for field in ["achievementName", "unlocked"] {
+            let mut invalid = progress.clone();
+            let state = &mut invalid.pointer_mut(path).unwrap()["playerAchievements"][0]["playerAchievement"];
+            state[field] = if field == "achievementName" { serde_json::json!("unknown") } else { serde_json::Value::Null };
+            assert!(epic_achievements(&schema, &invalid, "account", "sandbox").is_err());
+        }
+        assert!(epic_achievements(&schema, &serde_json::json!({"errors":[{"message":"denied"}]}), "account", "sandbox").is_err());
+        let missing = serde_json::json!({"data":{"PlayerAchievement":{"playerAchievementGameRecordsBySandbox":{"records":null}}}});
+        assert!(epic_achievements(&schema, &missing, "account", "sandbox").is_err());
+        let unavailable = serde_json::json!({"data":{"Achievement":{"productAchievementsRecordBySandbox":{"productId":null,"achievements":null}}}});
+        let error = epic_achievement_schema(&unavailable).unwrap_err().to_string();
+        assert!(error.contains("Epic returned no achievement data"));
+    }
+
+    #[test]
+    fn playtime_requires_matching_account_and_artifact() {
+        let body = r#"[{"accountId":"acct","artifactId":"game","totalTime":3661}]"#;
+        assert_eq!(parse_playtime(body, "acct", "game").unwrap(), Some(61));
+        assert_eq!(parse_playtime(body, "acct", "other").unwrap(), None);
+        assert!(parse_playtime(body, "other", "game").is_err());
+        assert!(parse_playtime(r#"[{"accountId":"acct","artifactId":"game","totalTime":0},{"accountId":"acct","artifactId":"game","totalTime":1}]"#, "acct", "game").is_err());
+        assert!(parse_playtime(r#"[{"accountId":"acct","artifactId":"game"}]"#, "acct", "game").is_err());
+    }
 
     #[test]
     fn launcher_app_name_requires_its_catalog_and_namespace() {

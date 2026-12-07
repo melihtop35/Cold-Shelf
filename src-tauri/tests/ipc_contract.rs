@@ -1,4 +1,5 @@
 use chrono::Utc;
+use coldshelf_core::accounts::{StoreAchievement, StoreGameActivity};
 use coldshelf_app_lib::auth_webview::AccountAuthEventPayload;
 use coldshelf_app_lib::commands::archive::{ArchiveJobRequest, StagedExtraItemDto};
 use coldshelf_app_lib::commands::launcher::StoreHandoff;
@@ -67,6 +68,8 @@ fn render_ipc_ts_file() -> String {
         GamepadScrollPayload::decl(),
         ManualGameSpec::decl(),
         LinkedAccountInfo::decl(),
+        StoreAchievement::decl(),
+        StoreGameActivity::decl(),
         OAuthConfigUrls::decl(),
         LibraryViewMode::decl(),
         ConsoleViewMode::decl(),
