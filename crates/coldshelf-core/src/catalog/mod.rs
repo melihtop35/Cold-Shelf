@@ -3,12 +3,17 @@
 
 mod dedup_repo;
 mod games;
+mod activity;
 mod metadata_repo;
+mod personal;
 mod print_designs;
+mod snapshot;
 pub mod shelf_sync;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod personal_tests;
 
 pub use shelf_sync::{
     delete_archive_from_storage_with_volumes, delete_shelf_archive_with_volumes,
@@ -141,6 +146,29 @@ impl ColdShelfCatalog {
             CREATE TABLE IF NOT EXISTS dedup_exclusions (
                 game_key TEXT PRIMARY KEY,
                 created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS personal_games (
+                game_key TEXT PRIMARY KEY,
+                data_json TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS personal_game_history (
+                id INTEGER PRIMARY KEY,
+                game_key TEXT NOT NULL,
+                data_json TEXT NOT NULL,
+                saved_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_personal_game_history_key ON personal_game_history(game_key, id);
+            CREATE TABLE IF NOT EXISTS personal_group_snapshot (
+                id INTEGER PRIMARY KEY CHECK(id = 1)
+            );
+            CREATE TABLE IF NOT EXISTS personal_group_membership (
+                game_key TEXT PRIMARY KEY,
+                members_json TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS local_game_activity (
+                game_key TEXT PRIMARY KEY,
+                elapsed_millis INTEGER NOT NULL,
+                last_played INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_print_designs_updated ON print_designs(updated_at DESC);
             ",

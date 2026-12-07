@@ -1,9 +1,14 @@
 use chrono::Utc;
 use coldshelf_core::accounts::{StoreAchievement, StoreGameActivity};
+use coldshelf_core::restore::saves::{SaveSetSummary, SaveRestorePreview, SaveRestoreResult};
+use coldshelf_core::save_discovery::SaveCandidate;
 use coldshelf_app_lib::auth_webview::AccountAuthEventPayload;
+use coldshelf_app_lib::application_backup::BackupPreview;
+use coldshelf_app_lib::application_restore::ApplicationRestoreResult;
+use coldshelf_app_lib::scheduled_backup::ScheduledBackupStatus;
 use coldshelf_app_lib::commands::archive::{ArchiveJobRequest, StagedExtraItemDto};
 use coldshelf_app_lib::commands::launcher::StoreHandoff;
-use coldshelf_app_lib::commands::library::{ClearMetadataCacheResult, MetadataUpdatedPayload};
+use coldshelf_app_lib::commands::library::{ClearMetadataCacheResult, LocalActivitySnapshot, MetadataUpdatedPayload};
 use coldshelf_app_lib::commands::media::{ArtworkSlot, CachedMediaAssetDto};
 use coldshelf_app_lib::commands::restore::{ExtraPreviewDto, RestoreJobRequest};
 use coldshelf_app_lib::commands::vault::VaultArchiveJobRequest;
@@ -27,7 +32,8 @@ use coldshelf_core::{
     ChunkEntry, ClassifiedStorageVolume, CoverAspect, CsboxExportResult, DeleteShelfArchiveResult,
     DeviceCandidateEvaluation, ExtraFileEntry, FrontCoverStyle, GameCardSpec, GameEntry,
     GameLibraryStatus, GameMetadata, GameRichMetadata, GroupedGameEntry, ImageSlotTransform,
-    ImportedDesignResult, LinkedAccountInfo, ManualGameSpec, MediaAdvisorReport, MediaAssetKind, MediaAssetOption,
+    ImportedDesignResult, LinkedAccountInfo, LocalGameActivity, ManualGameSpec, MediaAdvisorReport, MediaAssetKind, MediaAssetOption,
+    PersonalGameCopy, PersonalGameData, PersonalGamePatch, PersonalGameRevision, PersonalPlayStatus,
     MediaHolderKind, MediaHolderSpec, MediaPreset, MediaRecommendation, MetadataSearchCandidate,
     OAuthConfigUrls, OsDriveType, PackResult, PaletteMode, PartitionClass, PhysicalCaseSpec,
     PhysicalSpecsCatalog, PlannedGameItem, Platform, PrintCaseRequest, PrintCaseResult, PrintableCase, PrintableCasePart, QrMatrixDto,
@@ -67,6 +73,20 @@ fn render_ipc_ts_file() -> String {
         GamepadActionPayload::decl(),
         GamepadScrollPayload::decl(),
         ManualGameSpec::decl(),
+        PersonalPlayStatus::decl(),
+        PersonalGameData::decl(),
+        PersonalGameRevision::decl(),
+        PersonalGamePatch::decl(),
+        PersonalGameCopy::decl(),
+        LocalGameActivity::decl(),
+        LocalActivitySnapshot::decl(),
+        BackupPreview::decl(),
+        ApplicationRestoreResult::decl(),
+        ScheduledBackupStatus::decl(),
+        SaveSetSummary::decl(),
+        SaveRestorePreview::decl(),
+        SaveRestoreResult::decl(),
+        SaveCandidate::decl(),
         LinkedAccountInfo::decl(),
         StoreAchievement::decl(),
         StoreGameActivity::decl(),
@@ -589,6 +609,7 @@ fn serde_json_contract_round_trip_matches_camel_case_and_manifest_schemas() {
         }],
         has_installed_copy: true,
         has_archived_copy: false,
+        personal: None,
     };
     let grouped_json = serde_json::to_value(&grouped).unwrap();
     for key in [

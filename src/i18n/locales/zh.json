@@ -1,4 +1,20 @@
 {
+  "saveProtection": { "title":"游戏存档", "selectHint":"可选：选择此游戏的文件或文件夹。不保证找到全部存档。归档未加密且包含源路径。归档前请关闭游戏。", "discover":"查找本地候选", "files":"选择文件", "folder":"选择文件夹", "none":"未找到候选项，请手动选择文件或文件夹。", "candidateHint":"Steam userdata remote 缓存仅供参考：可能不完整或属于其他账号。", "add":"添加", "remove":"移除", "confirmSelection":"我已检查这些路径，并同意将其加入此游戏归档。", "confirmRequired":"归档前请确认每个游戏的存档路径。", "restoreTitle":"恢复游戏存档", "restoreHint":"选择归档中的存档集和现有目标文件夹。原路径仅供参考。", "list":"查看归档存档集", "noSets":"此归档没有结构化存档集。旧附加文件不会自动恢复。", "fileCount":"{{count}} 个文件", "chooseTarget":"选择目标文件夹", "target":"目标", "preview":"验证并预览", "restoreWarning":"请关闭游戏并暂停云同步。冲突文件将被替换，现有文件会备份到目标文件夹。云同步可能覆盖任一副本。", "filesToRestore":"将要恢复的文件", "conflicts":"将被替换的现有文件", "restoreConfirm":"确认恢复存档", "restored":"已恢复 {{count}} 个文件。", "safety":"安全副本" },
+  "scheduledBackup": { "title": "定期应用备份", "hint": "可选：仅在 ColdShelf 运行时最多每 24 小时创建一次备份。所有备份将保留至手动删除，请留意剩余空间。关闭后正在进行的备份可能继续完成。恢复后计划会被禁用。", "folder": "备份文件夹", "enable": "选择备份文件夹", "change": "更改文件夹", "disable": "禁用定期备份", "confirm": "在此文件夹启用定期备份？", "confirmButton": "启用计划", "last": "上次定期备份", "error": "定期备份错误" },
+  "appRestore": { "restore": "恢复此备份", "warning": "创建安全备份后将替换目录和设置。退出所有 ColdShelf 实例（包括托盘），然后重新打开。需要重新登录。请检查不可用路径。", "confirm": "安排恢复", "scheduled": "已安排恢复。退出所有 ColdShelf 实例（包括托盘），然后重新打开。", "cancel": "取消恢复", "cancelled": "已取消恢复。", "succeeded": "恢复完成；请重新登录", "failed": "恢复失败", "safetyBackup": "安全备份", "dismiss": "关闭" },
+  "appBackup": { "title": "应用数据备份", "hint": "包含目录、设置和个人图片（包括历史记录）。不包含游戏文件和归档、账户关联、凭据或会话。备份未加密。", "create": "创建备份", "inspect": "检查备份", "confirm": "在此位置创建备份？不会覆盖现有文件。", "confirmButton": "确认备份", "saved": "备份已创建。", "error": "备份错误", "preview": "{{count}} 个文件，{{bytes}} 字节；完整性已验证。", "restoreUnavailable": "恢复功能尚不可用。", "missingPaths": "此计算机上不可用的路径：" },
+  "localActivity": { "title": "本地活动", "setting": "记录本地游戏时间", "hint": "仅在 ColdShelf 运行时记录明确识别的 GOG 和手动添加的可执行文件。其他游戏、启动器、无法访问的进程和离线时间可能缺失。与商店数据分开。", "error": "本地活动错误", "unknown": "尚无本地活动记录", "playtime": "本地游戏时间", "lastPlayed": "上次本地游玩", "sort": { "lastPlayed": "上次本地游玩", "playtime": "本地游戏时间" } },
+  "personalGame": {
+    "coverOverride": "自定义封面", "heroOverride": "自定义背景", "clearArtwork": "使用下载的图片", "artworkUnavailable": "无法加载{{label}}。", "artworkTooLarge": "图片大小不能超过 10 MiB。",
+    "history": "以前的版本", "historyHint": "选择要编辑的版本，保存后将应用于所有显示的副本。当前值也会保留。", "historyEmpty": "没有以前的版本。",
+    "titleOverride": "自定义标题", "descriptionOverride": "自定义描述", "overrideHint": "留空以使用下载的信息。",
+    "consoleHint": "在第一个游戏上向上推动左摇杆可进入个人筛选。按确认键切换选项。",
+    "bulk": { "title": "批量编辑", "choose": "选择游戏", "fields": "选择要更改的字段", "preview": "预览更改", "review": "以下更改将替换这些游戏的所选字段：", "back": "返回", "apply": "确认更改", "enabled": "开启", "disabled": "关闭", "conflict": "请先解决个人数据冲突", "selectionChanged": "选择已更改；请关闭并重新选择游戏。", "replaceHint": "所选标签和合集将替换现有值。留空可清除。" },
+    "title": "我的游戏", "favorite": "收藏", "status": "游玩状态", "allStatuses": "所有游玩状态", "filterTags": "筛选个人标签", "filterCollections": "筛选合集",
+    "statuses": { "unspecified": "未设置", "playing": "正在玩", "completed": "已完成", "planned": "计划中", "abandoned": "已放弃" },
+    "tags": "标签（用逗号分隔）", "collections": "合集（用逗号分隔）", "notes": "备注",
+    "save": "保存", "saved": "已保存", "choose": "选择", "conflict": "这些副本的个人数据不同。请选择一份进行编辑；保存会替换所有显示的副本数据。"
+  },
   "app": {
     "name": "ColdShelf",
     "studioSubtitle": "冷存储工作室",

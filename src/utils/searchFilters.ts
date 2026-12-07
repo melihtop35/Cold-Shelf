@@ -398,10 +398,12 @@ export function matchesCandidateFilters(
 export function matchesLibraryGameFilters(
   copies: UnifiedGameEntry[],
   parsed: ParsedSearchQuery,
+  personalTitle?: string,
 ): boolean {
   const q = parsed.textQuery.trim().toLowerCase();
   if (
     q &&
+    !personalTitle?.toLowerCase().includes(q) &&
     !copies.some(
       (c) =>
         c.title.toLowerCase().includes(q) || c.storeAppId.toLowerCase().includes(q),

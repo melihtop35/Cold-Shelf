@@ -6,7 +6,7 @@ use crate::diagnostics::append_log;
 use crate::state::AppState;
 use coldshelf_core::{
     assert_eligible_archive_target, inspect_vault,
-    pack_games_into_vault, plan_vault_bundles_with_progress, scan_all_games, ColdShelfCatalog,
+    plan_vault_bundles_with_progress, scan_all_games, ColdShelfCatalog,
     GameEntry, ShelfArchiveRecord, VaultBundlePlan, VaultPackOptions, VaultSummary,
 };
 use serde::Deserialize;
@@ -35,6 +35,9 @@ pub struct VaultArchiveJobRequest {
     #[serde(default)]
     #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub parity_redundancy_pct: Option<u8>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    pub save_paths: Option<std::collections::BTreeMap<String, Vec<PathBuf>>>,
 }
 
 #[tauri::command]
@@ -152,7 +155,7 @@ pub async fn start_vault_archive_job(
         let _sleep_guard = crate::sleep_inhibitor::SleepInhibitor::acquire("vault_archive_job");
         let reporter =
             TauriProgressReporter::new(app.clone(), "coldshelf://archive-progress", jid.clone());
-        let outcome = pack_games_into_vault(
+        let outcome = coldshelf_core::vault::pack_games_into_vault_with_saves(
             &VaultPackOptions {
                 vault_root: request.vault_root,
                 vault_label: request.vault_label,
@@ -161,6 +164,7 @@ pub async fn start_vault_archive_job(
                 parity_redundancy_pct: request.parity_redundancy_pct,
                 enforce_removable_policy: true,
             },
+            &request.save_paths.unwrap_or_default(),
             Some(&reporter),
             Some(&cancel),
         );

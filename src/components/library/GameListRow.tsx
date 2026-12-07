@@ -12,6 +12,7 @@ import {
 import { getCachedAmbientPalette, type AmbientPalette } from "../../utils/ambientPalette";
 import { useCachedImageDataUrl } from "../../utils/artworkCache";
 import { localizeMediaLabel } from "../../utils/i18nFormat";
+import { personalGameCover, personalGameTitle } from "../../utils/personalFilters";
 import { StoreIcon } from "../StoreIcon";
 import type { DisplayGroupItem } from "./types";
 
@@ -41,13 +42,14 @@ export const GameListRow = memo(function GameListRow({
   onRestoreArchivePath,
 }: GameListRowProps) {
   const { t } = useTranslation();
+  const displayTitle = personalGameTitle(group, game);
   const rowRef = useRef<HTMLElement | null>(null);
   const [isNearViewport, setIsNearViewport] = useState(
     () => typeof IntersectionObserver === "undefined",
   );
 
   const mergedMeta = mergeGroupMetadata(game, group.copies);
-  const coverPath = mergedMeta?.coverPath ?? mergedMeta?.iconPath ?? null;
+  const coverPath = personalGameCover(group, mergedMeta?.coverPath ?? mergedMeta?.iconPath);
   const coverUrl = useCachedImageDataUrl(isNearViewport ? coverPath : null);
   const [imgFailed, setImgFailed] = useState(false);
 
@@ -122,7 +124,7 @@ export const GameListRow = memo(function GameListRow({
           {coverUrl && !imgFailed ? (
             <img
               src={coverUrl}
-              alt={game.title}
+              alt={displayTitle}
               decoding="async"
               loading="lazy"
               onError={() => setImgFailed(true)}
@@ -130,15 +132,15 @@ export const GameListRow = memo(function GameListRow({
             />
           ) : (
             <div className="flex h-full w-full items-center justify-center font-mono text-[10px] font-bold uppercase text-amber-400/80">
-              {game.title.slice(0, 2)}
+              {displayTitle.slice(0, 2)}
             </div>
           )}
         </div>
 
         {/* Title & secondary info */}
         <div className="min-w-0 flex-1">
-          <h3 title={game.title} className="truncate text-sm font-semibold text-white">
-            {game.title}
+          <h3 title={displayTitle} className="truncate text-sm font-semibold text-white">
+            {displayTitle}
           </h3>
           <p className="mt-0.5 truncate font-mono text-[11px] text-zinc-400">
             {t(`stores.${game.store}`)}
@@ -206,7 +208,7 @@ export const GameListRow = memo(function GameListRow({
               e.stopPropagation();
               onArchiveGame(game.installedGame!);
             }}
-            aria-label={`${t("views.library.archiveAction")}: ${game.title}`}
+            aria-label={`${t("views.library.archiveAction")}: ${displayTitle}`}
             title={t("views.library.archiveAction")}
             className="rounded-sm border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 font-mono text-[10px] font-bold uppercase text-amber-300 hover:bg-amber-500 hover:text-zinc-950"
           >
@@ -219,7 +221,7 @@ export const GameListRow = memo(function GameListRow({
               e.stopPropagation();
               onRestoreArchivePath(firstShelf.archivePath);
             }}
-            aria-label={`${t("views.library.restoreAction")}: ${game.title}`}
+            aria-label={`${t("views.library.restoreAction")}: ${displayTitle}`}
             title={t("views.library.restoreAction")}
             className="rounded-sm border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 font-mono text-[10px] font-bold uppercase text-emerald-300 hover:bg-emerald-500 hover:text-zinc-950"
           >
@@ -233,7 +235,7 @@ export const GameListRow = memo(function GameListRow({
             onSelectKey(cardKey);
             onOpenDetail({ group, displayCopy: game });
           }}
-          aria-label={game.title}
+          aria-label={displayTitle}
           className="rounded-sm border border-white/10 bg-[#181B22] p-1.5 text-zinc-400 hover:border-amber-400/50 hover:text-white"
         >
           <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />

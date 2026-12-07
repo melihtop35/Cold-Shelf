@@ -18,6 +18,7 @@ pub mod model;
 pub mod parity;
 pub mod print_studio;
 pub mod restore;
+pub mod save_discovery;
 pub mod storage;
 pub mod stores;
 pub mod syncback;
@@ -84,7 +85,7 @@ pub use advisor::{
     recommend_best_fit_device_with_parity, BestFitRecommendation, CapacityCheckStatus,
     CapacityPrecheckReport, DeviceCandidateEvaluation, MediaAdvisorReport, MediaRecommendation,
 };
-pub use archive::{pack_archive, ArchiveJobOptions, PackResult};
+pub use archive::{pack_archive, pack_archive_with_saves, ArchiveJobOptions, PackResult};
 pub use catalog::{
     delete_archive_from_storage_with_volumes, delete_shelf_archive_with_volumes,
     reconcile_shelf_with_archive_folders, reconcile_shelf_with_mounted_volumes, ColdShelfCatalog, DeleteShelfArchiveResult,
@@ -98,6 +99,7 @@ pub use manifest::{ArchiveManifest, ManifestExtensions, SPEC_VERSION};
 pub use model::{
     ArchiveManifestSummary, ArchiveSummary, CatalogStats, ChunkEntry, CoverAspect, ExtraFileEntry,
     GameEntry, GameLibraryStatus, GameMetadata, GameRichMetadata, GroupedGameEntry,
+    PersonalGameCopy, PersonalGameData, PersonalGamePatch, PersonalGameRevision, PersonalPlayStatus, LocalGameActivity,
     MediaAssetKind, MediaAssetOption, MediaPreset, MetadataSearchCandidate, OwnedCloudGame,
     Platform, ProgressReporter, ShelfArchiveRecord, StoreBadgeInfo, StoreCopyStatus, StoreKind,
     StoreManifestFormat, StoreManifestRef, UnifiedGameEntry, VolumeInfo,

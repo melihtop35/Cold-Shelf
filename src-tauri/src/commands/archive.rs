@@ -6,7 +6,7 @@ use crate::diagnostics::append_log;
 use crate::state::AppState;
 use chrono::Utc;
 use coldshelf_core::{
-    apply_sync_back, assert_eligible_archive_target, compute_sync_diff, pack_archive,
+    apply_sync_back, assert_eligible_archive_target, compute_sync_diff, pack_archive_with_saves,
     ArchiveJobOptions, ColdShelfCatalog, GameEntry, MediaPreset, ShelfArchiveRecord, SyncBackPlan,
     SyncBackResult,
 };
@@ -172,6 +172,16 @@ pub async fn inspect_archive_extra_paths_cmd(
     .map_err(|e| e.to_string())?
 }
 
+#[tauri::command]
+pub async fn discover_save_candidates_cmd(
+    state: State<'_, AppState>,
+    game: GameEntry,
+) -> Result<Vec<coldshelf_core::save_discovery::SaveCandidate>, String> {
+    let roots = state.settings.lock().map_err(|e| e.to_string())?.steam_paths.clone();
+    tauri::async_runtime::spawn_blocking(move || coldshelf_core::save_discovery::discover_save_candidates(&game, &roots).map_err(|e| e.to_string()))
+        .await.map_err(|e| e.to_string())?
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -195,6 +205,9 @@ pub struct ArchiveJobRequest {
     #[serde(default)]
     #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub extra_notes: Option<std::collections::BTreeMap<PathBuf, String>>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    pub save_paths: Option<Vec<PathBuf>>,
 }
 
 #[tauri::command]
@@ -262,7 +275,7 @@ pub async fn start_archive_job(
             extra_files: request.extra_files.unwrap_or_default(),
             extra_notes: request.extra_notes.unwrap_or_default(),
         };
-        let outcome = pack_archive(&request.game, &opts, Some(&reporter), Some(&cancel));
+        let outcome = pack_archive_with_saves(&request.game, &opts, request.save_paths.as_deref().unwrap_or(&[]), Some(&reporter), Some(&cancel));
         remove_cancel_token(&app, &jid);
         match outcome {
             Ok(result) => {

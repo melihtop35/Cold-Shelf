@@ -11,6 +11,9 @@ const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: unknown[]) => invoke(...args),
 }));
+vi.mock("../hooks/useLocalActivity", () => ({
+  useLocalActivity: () => ({ snapshot: { games: {}, error: null }, error: null }),
+}));
 
 function entry(store: UnifiedGameEntry["store"], installed: boolean, id: string): UnifiedGameEntry {
   return {

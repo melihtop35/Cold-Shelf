@@ -634,6 +634,7 @@ fn build_grouped_entry(
         store_badges,
         has_installed_copy,
         has_archived_copy,
+        personal: None,
     }
 }
 

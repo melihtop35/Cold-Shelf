@@ -3,6 +3,8 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AppInfo,
   AppSettings,
+  ApplicationRestoreResult,
+  BackupPreview,
   ArchiveJobRequest,
   ArchiveManifest,
   ArtworkBundle,
@@ -28,11 +30,16 @@ import type {
   JobStartedDto,
   LaunchRestoreIntent,
   LinkedAccountInfo,
+  LocalActivitySnapshot,
   ManualGameSpec,
   MediaAssetKind,
   MediaAssetOption,
   MetadataSearchCandidate,
   OAuthConfigUrls,
+  PersonalGameCopy,
+  PersonalGameData,
+  PersonalGamePatch,
+  PersonalGameRevision,
   PhysicalSpecsCatalog,
   PrintableCase,
   PrintCaseRequest,
@@ -41,6 +48,11 @@ import type {
   RestoreJobRequest,
   RestoreTargetSuggestion,
   SavedPrintDesign,
+  ScheduledBackupStatus,
+  SaveCandidate,
+  SaveSetSummary,
+  SaveRestorePreview,
+  SaveRestoreResult,
   SceneBuildOptions,
   ShareCodeExportResult,
   ShelfHealthReport,
@@ -117,6 +129,9 @@ export const IPC_EVENTS = {
   GAMEPAD_STATE: "coldshelf://gamepad-state",
   GAMEPAD_ACTION: "coldshelf://gamepad-action",
   GAMEPAD_SCROLL: "coldshelf://gamepad-scroll",
+  LOCAL_ACTIVITY_UPDATED: "coldshelf://local-activity-updated",
+  LOCAL_ACTIVITY_STATUS: "coldshelf://local-activity-status",
+  SCHEDULED_BACKUP_STATUS: "coldshelf://scheduled-backup-status",
 } as const;
 
 export function isTauriRuntime(): boolean {
@@ -127,6 +142,80 @@ export async function getSteamGameActivity(appId: string, language: string): Pro
   return invokeOrDevMock("get_steam_game_activity_cmd", { appId, language }, () => {
     throw new Error("Steam activity requires the desktop application.");
   });
+}
+
+export async function getLocalActivity(): Promise<LocalActivitySnapshot> {
+  return invokeOrDevMock("get_local_activity_cmd", undefined, () => ({ games: {}, error: null }));
+}
+
+export async function pickApplicationBackup(save: boolean): Promise<string | null> {
+  return invokeOrDevMock("pick_application_backup_cmd", { save }, () => null);
+}
+
+export async function createApplicationBackup(path: string): Promise<void> {
+  return invokeOrDevMock("create_application_backup_cmd", { path }, () => {
+    throw new Error("Application backup requires the desktop application.");
+  });
+}
+
+export async function inspectApplicationBackup(path: string): Promise<BackupPreview> {
+  return invokeOrDevMock("inspect_application_backup_cmd", { path }, () => {
+    throw new Error("Application backup requires the desktop application.");
+  });
+}
+
+export async function scheduleApplicationRestore(path: string, expectedHash: string): Promise<BackupPreview> {
+  return invokeOrDevMock("schedule_application_restore_cmd", { path, expectedHash }, () => {
+    throw new Error("Application restore requires the desktop application.");
+  });
+}
+
+export async function scheduledApplicationRestore(): Promise<boolean> {
+  return invokeOrDevMock("scheduled_application_restore_cmd", undefined, () => false);
+}
+
+export async function cancelScheduledApplicationRestore(): Promise<void> {
+  return invokeOrDevMock("cancel_scheduled_application_restore_cmd", undefined, () => {
+    throw new Error("Application restore requires the desktop application.");
+  });
+}
+
+export async function applicationRestoreResult(): Promise<ApplicationRestoreResult | null> {
+  return invokeOrDevMock("application_restore_result_cmd", undefined, () => null);
+}
+
+export async function clearApplicationRestoreResult(): Promise<void> {
+  return invokeOrDevMock("clear_application_restore_result_cmd", undefined, () => {
+    throw new Error("Application restore requires the desktop application.");
+  });
+}
+
+export async function getScheduledBackupStatus(): Promise<ScheduledBackupStatus> {
+  return invokeOrDevMock("scheduled_backup_status_cmd", undefined, () => ({ lastPath: null, lastAt: null, error: null }));
+}
+
+export async function reconcilePersonalGameGroup(keys: string[]): Promise<PersonalGameCopy[]> {
+  return invokeOrDevMock("reconcile_personal_game_group_cmd", { keys }, (mock) =>
+    mock.reconcilePersonalGameGroup(keys),
+  );
+}
+
+export async function savePersonalGameGroup(expected: PersonalGameCopy[], data: PersonalGameData): Promise<void> {
+  return invokeOrDevMock("save_personal_game_group_cmd", { expected, data }, (mock) =>
+    mock.savePersonalGameGroup(expected, data),
+  );
+}
+
+export async function getPersonalGameHistory(keys: string[]): Promise<PersonalGameRevision[]> {
+  return invokeOrDevMock("personal_game_history_cmd", { keys }, (mock) =>
+    mock.personalGameHistory(keys),
+  );
+}
+
+export async function patchPersonalGameGroups(groups: PersonalGameCopy[][], patch: PersonalGamePatch): Promise<PersonalGameCopy[]> {
+  return invokeOrDevMock("patch_personal_game_groups_cmd", { groups, patch }, (mock) =>
+    mock.patchPersonalGameGroups(groups, patch),
+  );
 }
 
 export async function getStoreGameActivity(store: "xbox" | "playstation" | "epic" | "gog" | "ea" | "ubisoft", appId: string, language: string): Promise<StoreGameActivity> {
@@ -369,6 +458,26 @@ export async function inspectArchiveExtraPaths(paths: string[]): Promise<StagedE
   return invokeOrDevMock("inspect_archive_extra_paths_cmd", { paths }, (m) =>
     m.inspectArchiveExtraPaths(paths),
   );
+}
+
+export async function discoverSaveCandidates(game: GameEntry): Promise<SaveCandidate[]> {
+  return invokeOrDevMock("discover_save_candidates_cmd", { game }, () => []);
+}
+
+export async function listSaveSets(path: string): Promise<SaveSetSummary[]> {
+  return invokeOrDevMock("list_save_sets_cmd", { path }, () => []);
+}
+
+export async function previewSaveRestore(path: string, index: number, target: string): Promise<SaveRestorePreview> {
+  return invokeOrDevMock("preview_save_restore_cmd", { path, index, target }, () => {
+    throw new Error("Save restore requires the desktop application.");
+  });
+}
+
+export async function restoreSaveSet(path: string, index: number, target: string, expectedToken: string): Promise<SaveRestoreResult> {
+  return invokeOrDevMock("restore_save_set_cmd", { path, index, target, expectedToken }, () => {
+    throw new Error("Save restore requires the desktop application.");
+  });
 }
 
 export async function startRestoreJob(request: RestoreJobRequest): Promise<JobStartedDto> {
@@ -663,7 +772,11 @@ export async function readArchiveExtraPreview(
 }
 
 export async function readLocalImageDataUrl(path: string): Promise<string | null> {
-  return invokeOrDevMock("read_local_image_data_url_cmd", { path }, () => null);
+  return invokeOrDevMock("read_local_image_data_url_cmd", { path }, (mock) => mock.readPersonalArtwork(path));
+}
+
+export async function uploadPersonalArtwork(base64Data: string): Promise<string> {
+  return invokeOrDevMock("upload_personal_artwork_cmd", { base64Data }, (mock) => mock.uploadPersonalArtwork(base64Data));
 }
 
 export async function planVaultBundles(

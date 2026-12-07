@@ -30,6 +30,7 @@ import {
   listArchiveExtras,
   type ExtraFileEntry,
   type GroupedGameEntry,
+  type PersonalGameCopy,
   openPathInOs,
   openGameInStore,
   type StoreHandoff,
@@ -38,9 +39,12 @@ import {
 } from "../types/ipc";
 import { useCachedImageDataUrl } from "../utils/artworkCache";
 import { localizeBuildVersion, localizeMediaLabel } from "../utils/i18nFormat";
+import { personalGameCover, personalGameDescription, personalGameHero, personalGameTitle } from "../utils/personalFilters";
 import { getStoreButtonTheme, StoreIcon } from "./StoreIcon";
 import { ExtrasViewer } from "./ExtrasViewer";
 import { GameActivity } from "./GameActivity";
+import { LocalActivity } from "./LocalActivity";
+import { PersonalGameEditor } from "./PersonalGameEditor";
 
 const STORE_NOTICE_KEYS: Record<Exclude<StoreHandoff, "requested">, string> = {
   epicInstall: "gameDetail.epicInstallNotice",
@@ -91,6 +95,7 @@ interface GameDetailModalProps {
   onPrintBoxArt: (game: UnifiedGameEntry) => void;
   onFixMatch: (game: UnifiedGameEntry) => void;
   onSplitCopy?: (gameKey: string) => Promise<void> | void;
+  onPersonalDataSaved?: (copies: PersonalGameCopy[]) => void;
 }
 
 function makeCopyKey(entry: UnifiedGameEntry): string {
@@ -107,6 +112,7 @@ export function GameDetailModal({
   onPrintBoxArt,
   onFixMatch,
   onSplitCopy,
+  onPersonalDataSaved,
 }: GameDetailModalProps) {
   const { t } = useTranslation();
   useScrollLock(true);
@@ -147,10 +153,14 @@ export function GameDetailModal({
     group.copies.find((c) => makeCopyKey(c) === selectedCopyKey) ?? group.primary;
 
   const displayMeta = mergeGroupMetadata(game, group.copies);
+  const displayTitle = personalGameTitle(group, game);
+  const displayDescription = personalGameDescription(group, displayMeta?.description);
 
-  const coverUrl = useCachedImageDataUrl(displayMeta?.coverPath);
+  const personalCover = personalGameCover(group);
+  const coverPath = personalCover ?? displayMeta?.coverPath;
+  const coverUrl = useCachedImageDataUrl(coverPath);
   const heroUrl = useCachedImageDataUrl(
-    displayMeta?.heroPath ?? displayMeta?.coverPath,
+    personalGameHero(group, displayMeta?.heroPath ?? coverPath),
   );
   const logoUrl = useCachedImageDataUrl(displayMeta?.logoPath);
 
@@ -220,7 +230,7 @@ export function GameDetailModal({
   );
 
   const firstShelf = game.shelfArchives[0] ?? null;
-  const activeAspect = game.metadata?.coverAspect ?? displayMeta?.coverAspect;
+  const activeAspect = personalCover ? undefined : game.metadata?.coverAspect ?? displayMeta?.coverAspect;
   const isLandscapeCover =
     activeAspect === "landscape" ||
     (activeAspect !== "portrait" && detectedLandscape);
@@ -287,7 +297,7 @@ export function GameDetailModal({
       ref={modalRef}
       role="dialog"
       aria-modal="true"
-      aria-label={game.title}
+      aria-label={displayTitle}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -373,7 +383,7 @@ export function GameDetailModal({
                     />
                     <img
                       src={coverUrl}
-                      alt={game.title}
+                      alt={displayTitle}
                       onError={() => setCoverFailed(true)}
                       className="relative z-10 h-full w-full object-contain p-1 drop-shadow-[0_6px_14px_rgba(0,0,0,0.85)]"
                     />
@@ -381,7 +391,7 @@ export function GameDetailModal({
                 ) : (
                   <img
                     src={coverUrl}
-                    alt={game.title}
+                    alt={displayTitle}
                     onLoad={(e) => {
                       const el = e.currentTarget;
                       if (el.naturalWidth > el.naturalHeight * 1.12) {
@@ -397,7 +407,7 @@ export function GameDetailModal({
                   <span className={`font-mono text-[9px] uppercase tracking-wider ${storeTheme.accentTextClass}`}>
                     {t(`stores.${game.store}`)}
                   </span>
-                  <span className="line-clamp-4 text-xs font-bold text-white">{game.title}</span>
+                  <span className="line-clamp-4 text-xs font-bold text-white">{displayTitle}</span>
                   <span className="font-mono text-[9px] text-zinc-500">
                     {game.sizeBytes > 0
                       ? formatBytes(game.sizeBytes)
@@ -430,15 +440,15 @@ export function GameDetailModal({
                   )}
               </div>
 
-              {logoUrl && !logoFailed ? (
+              {logoUrl && !logoFailed && displayTitle === game.title ? (
                 <img
                   src={logoUrl}
-                  alt={game.title}
+                  alt={displayTitle}
                   onError={() => setLogoFailed(true)}
                   className="max-h-16 max-w-sm object-contain"
                 />
               ) : (
-                <h2 className="text-2xl font-extrabold tracking-tight text-white">{game.title}</h2>
+                <h2 className="text-2xl font-extrabold tracking-tight text-white">{displayTitle}</h2>
               )}
 
               {displayMeta?.genres && displayMeta.genres.length > 0 && (
@@ -459,6 +469,7 @@ export function GameDetailModal({
 
         {/* Scrollable Details & Telemetry Body */}
         <div className="flex-1 space-y-5 overflow-y-auto overscroll-contain p-6">
+          <PersonalGameEditor key={JSON.stringify(group.copies.map(makeCopyKey).sort())} keys={group.copies.map(makeCopyKey)} onSaved={onPersonalDataSaved} />
           {group.copies.length > 1 && (
             <div className="space-y-2">
               <span className="block font-mono text-[10px] uppercase tracking-wider text-zinc-400">
@@ -517,8 +528,9 @@ export function GameDetailModal({
           )}
 
           <p className="text-sm leading-relaxed text-zinc-300">
-            {displayMeta?.description || t("views.library.noHeroDescription")}
+            {displayDescription || t("views.library.noHeroDescription")}
           </p>
+          <LocalActivity gameKey={`${game.store}:${game.storeAppId}`} />
           {game.store !== "manual" && (
             <GameActivity key={makeCopyKey(game)} appId={game.storeAppId} store={game.store} />
           )}

@@ -106,6 +106,7 @@ import {
 import {
   mergeGroupedLibraryDiff,
   patchGroupedMetadataDiff,
+  patchGroupedPersonalData,
 } from "./utils/libraryDiff";
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -129,6 +130,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   storePriorityOrder: DEFAULT_STORE_PRIORITY_ORDER,
   includeXboxGamePass: false,
   runInBackground: true,
+  localPlaytimeTracking: true,
+  scheduledBackupDir: null,
   libraryViewMode: "grid",
   consoleViewMode: "slider",
   uiMode: "desktop",
@@ -1150,6 +1153,7 @@ export function App() {
           }}
           onFocusGame={handleFocusGame}
           onRefreshLibrary={handleRefreshLibrary}
+          onPersonalDataSaved={(copies) => setGroupedGames((previous) => patchGroupedPersonalData(previous, copies))}
           onRefreshDevices={() => void refreshDevices()}
           onUpdateSettings={persistSettingsPatch}
           onSettingsSaved={(updated) => {
@@ -1235,6 +1239,7 @@ export function App() {
                   onRestoreArchivePath={handleRestoreArchivePath}
                   onPrintBoxArt={handlePrintBoxArt}
                   onMetadataMatched={handleMetadataUpdated}
+                  onPersonalDataSaved={(copies) => setGroupedGames((previous) => patchGroupedPersonalData(previous, copies))}
                   onSplitDuplicateCopy={handleSplitDuplicateCopy}
                   gamepadTriggerSeq={gamepadTriggerSeq}
                   gamepadBackSeq={gamepadBackSeq}

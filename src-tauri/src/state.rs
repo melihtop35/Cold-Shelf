@@ -102,6 +102,10 @@ pub struct AppSettings {
     pub include_xbox_game_pass: bool,
     #[serde(default = "default_true")]
     pub run_in_background: bool,
+    #[serde(default = "default_true")]
+    pub local_playtime_tracking: bool,
+    #[serde(default)]
+    pub scheduled_backup_dir: Option<PathBuf>,
     #[serde(default)]
     pub library_view_mode: LibraryViewMode,
     #[serde(default)]
@@ -143,6 +147,8 @@ impl Default for AppSettings {
             store_priority_order: coldshelf_core::default_store_priority_order(),
             include_xbox_game_pass: false,
             run_in_background: true,
+            local_playtime_tracking: true,
+            scheduled_backup_dir: None,
             library_view_mode: LibraryViewMode::Grid,
             console_view_mode: ConsoleViewMode::Slider,
             ui_mode: UiMode::Desktop,
@@ -223,10 +229,18 @@ pub struct AppState {
     pub installed_scan_cache: Mutex<Option<CachedInstalledScan>>,
     pub watcher_control: Arc<WatcherControl>,
     pub quitting: Arc<AtomicBool>,
+    pub activity_tracking_error: Arc<Mutex<Option<String>>>,
+    pub scheduled_backup_error: Arc<Mutex<Option<String>>>,
     pub launch_restore_intent: Mutex<Option<LaunchRestoreIntent>>,
 }
 
 impl AppState {
+    pub fn default_base_dir() -> PathBuf {
+        dirs::config_dir()
+            .unwrap_or_else(std::env::temp_dir)
+            .join("coldshelf")
+    }
+
     pub fn base_dir(&self) -> PathBuf {
         self.settings_path
             .parent()
@@ -235,9 +249,7 @@ impl AppState {
     }
 
     pub fn load() -> Self {
-        let base_dir = dirs::config_dir()
-            .unwrap_or_else(std::env::temp_dir)
-            .join("coldshelf");
+        let base_dir = Self::default_base_dir();
         let settings_path = base_dir.join("settings.json");
         let catalog_path = base_dir.join("catalog.sqlite");
         let cache_dir = base_dir.join("cache");
@@ -265,6 +277,8 @@ impl AppState {
             installed_scan_cache: Mutex::new(None),
             watcher_control: Arc::new(WatcherControl::default()),
             quitting: Arc::new(AtomicBool::new(false)),
+            activity_tracking_error: Arc::new(Mutex::new(None)),
+            scheduled_backup_error: Arc::new(Mutex::new(None)),
             launch_restore_intent: Mutex::new(launch_restore_intent),
         }
     }
@@ -385,6 +399,8 @@ mod tests {
             watcher_control: Arc::new(WatcherControl::default()),
             quitting: Arc::new(AtomicBool::new(false)),
             launch_restore_intent: Mutex::new(None),
+            activity_tracking_error: Arc::new(Mutex::new(None)),
+            scheduled_backup_error: Arc::new(Mutex::new(None)),
         };
         let account = LinkedAccountInfo {
             store: StoreKind::Epic,
@@ -421,6 +437,8 @@ mod tests {
             watcher_control: Arc::new(WatcherControl::default()),
             quitting: Arc::new(AtomicBool::new(false)),
             launch_restore_intent: Mutex::new(None),
+            activity_tracking_error: Arc::new(Mutex::new(None)),
+            scheduled_backup_error: Arc::new(Mutex::new(None)),
         };
 
         assert!(!state.has_active_jobs());

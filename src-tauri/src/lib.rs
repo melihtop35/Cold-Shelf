@@ -1,4 +1,9 @@
 pub mod auth_webview;
+pub mod activity_tracking;
+mod personal_artwork;
+pub mod application_backup;
+pub mod application_restore;
+pub mod scheduled_backup;
 pub mod commands;
 pub mod diagnostics;
 pub mod gamepad;
@@ -145,10 +150,22 @@ async fn latest_deb_update_version() -> Result<String, String> {
 /// Launches the Tauri v2 desktop application.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let (instance_lock, _) = match application_restore::acquire(&AppState::default_base_dir()) {
+        Ok(value) => value,
+        Err(error) => {
+            rfd::MessageDialog::new()
+                .set_title("ColdShelf")
+                .set_description(&error)
+                .set_level(rfd::MessageLevel::Error)
+                .show();
+            return;
+        }
+    };
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::load())
+        .manage(instance_lock)
         .setup(|app| {
             let log_dir = app.path().app_log_dir().ok();
             diagnostics::init_diagnostics(log_dir);
@@ -265,6 +282,8 @@ pub fn run() {
             }
             watcher::spawn_media_watcher(app.handle().clone(), catalog_path, std::sync::Arc::clone(&watcher_control));
             gamepad::spawn_gamepad_poller(app.handle().clone(), watcher_control);
+            activity_tracking::spawn_activity_tracker(app.handle().clone());
+            scheduled_backup::spawn(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -288,6 +307,24 @@ pub fn run() {
             commands::library::get_unified_library,
             commands::library::get_cached_grouped_library_cmd,
             commands::library::get_grouped_library_cmd,
+            commands::library::get_local_activity_cmd,
+            application_backup::pick_application_backup_cmd,
+            application_backup::create_application_backup_cmd,
+            application_backup::inspect_application_backup_cmd,
+            application_restore::schedule_application_restore_cmd,
+            application_restore::application_restore_result_cmd,
+            application_restore::cancel_scheduled_application_restore_cmd,
+            application_restore::scheduled_application_restore_cmd,
+            application_restore::clear_application_restore_result_cmd,
+            scheduled_backup::scheduled_backup_status_cmd,
+            commands::restore::list_save_sets_cmd,
+            commands::restore::preview_save_restore_cmd,
+            commands::restore::restore_save_set_cmd,
+            commands::archive::discover_save_candidates_cmd,
+            commands::library::reconcile_personal_game_group_cmd,
+            commands::library::save_personal_game_group_cmd,
+            commands::library::personal_game_history_cmd,
+            commands::library::patch_personal_game_groups_cmd,
             commands::library::unmerge_duplicate_copy_cmd,
             commands::library::reset_dedup_exclusions_cmd,
             commands::library::list_dedup_exclusions_cmd,
@@ -352,6 +389,7 @@ pub fn run() {
             commands::media::open_path_in_os_cmd,
             commands::media::reveal_path_in_folder_cmd,
             commands::media::read_local_image_data_url_cmd,
+            commands::media::upload_personal_artwork_cmd,
             commands::media::fetch_game_media_gallery_cmd,
             commands::media::fetch_console_screenshots_cmd,
             commands::media::cache_remote_media_asset_cmd,

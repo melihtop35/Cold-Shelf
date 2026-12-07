@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import ubisoftPopupScript from "../../src-tauri/src/auth_webview/ubisoft_popup_init.js?raw";
 import oauthStoresSource from "../../src-tauri/src/auth_webview/oauth_stores.rs?raw";
 
+const callbackNonce = "test-operation-nonce";
 const ubisoftAuthScript = oauthStoresSource.match(
   /fn ubisoft_init_script\(\) -> &'static str \{\s*r#"(.*?)"#\s*\}/s,
 )?.[1];
@@ -15,7 +16,8 @@ function startPage(hostname = "connect.ubisoft.com", pathname = "/login") {
       check = callback;
     },
   };
-  new Function("window", "document", "setInterval", ubisoftPopupScript)(page, document, vi.fn());
+  const script = ubisoftPopupScript.replaceAll("__COLD_SHELF_CALLBACK_NONCE__", callbackNonce);
+  new Function("window", "document", "setInterval", script)(page, document, vi.fn());
   return { location, check: () => check() };
 }
 
@@ -39,7 +41,7 @@ describe("Ubisoft social login popup cleanup", () => {
 
     addInput({ autocomplete: "one-time-code" });
     page.check();
-    expect(page.location.href).toBe("https://coldshelf.internal/close-social-popups");
+    expect(page.location.href).toBe(`https://coldshelf.internal/close-social-popups?nonce=${callbackNonce}`);
     page.location.href = "";
     page.check();
     expect(page.location.href).toBe("");
@@ -48,7 +50,7 @@ describe("Ubisoft social login popup cleanup", () => {
     page.check();
     for (let i = 0; i < 6; i++) addInput({ maxlength: "1" });
     page.check();
-    expect(page.location.href).toBe("https://coldshelf.internal/close-social-popups");
+    expect(page.location.href).toBe(`https://coldshelf.internal/close-social-popups?nonce=${callbackNonce}`);
   });
 
   it("does not interrupt a normal sign-in or a different page", () => {
@@ -81,11 +83,11 @@ describe("Ubisoft social login popup cleanup", () => {
       localStorage: { getItem: (key: string) => key === "PRODloginData" ? data : null },
       __coldShelfUbisoftComplete: () => {},
     };
-    new Function("window", ubisoftAuthScript!)(page);
+    new Function("window", ubisoftAuthScript!.replaceAll("__COLD_SHELF_CALLBACK_NONCE__", callbackNonce))(page);
     expect(location.href).toBe("");
     page.__coldShelfUbisoftComplete();
     expect(location.href).toBe(
-      "https://coldshelf.internal/auth-callback?store=ubisoft&token=new-ticket&session_id=new-session&user_id=user-1",
+      `https://coldshelf.internal/auth-callback?store=ubisoft&nonce=${callbackNonce}&token=new-ticket&session_id=new-session&user_id=user-1`,
     );
     location.href = "";
     page.__coldShelfUbisoftComplete();
@@ -105,9 +107,10 @@ describe("Ubisoft social login popup cleanup", () => {
       localStorage: { getItem: () => data },
       __coldShelfUbisoftComplete: () => {},
     };
-    new Function("window", ubisoftAuthScript!)(page);
+    new Function("window", ubisoftAuthScript!.replaceAll("__COLD_SHELF_CALLBACK_NONCE__", callbackNonce))(page);
     page.__coldShelfUbisoftComplete();
     const callback = new URL(location.href);
+    expect(callback.searchParams.get("nonce")).toBe(callbackNonce);
     expect(callback.searchParams.has("token")).toBe(false);
     expect(callback.searchParams.get("error")).toContain("no valid session ticket");
   });

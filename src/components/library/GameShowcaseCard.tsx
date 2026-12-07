@@ -17,6 +17,7 @@ import {
 } from "../../utils/ambientPalette";
 import { resolveCachedImageDataUrl, useCachedImageDataUrl } from "../../utils/artworkCache";
 import { localizeBuildVersion, localizeMediaLabel } from "../../utils/i18nFormat";
+import { personalGameCover, personalGameDescription, personalGameHero, personalGameTitle } from "../../utils/personalFilters";
 import { StoreIcon } from "../StoreIcon";
 import type { DisplayGroupItem } from "./types";
 
@@ -55,8 +56,10 @@ export const GameShowcaseCard = memo(function GameShowcaseCard({
   );
 
   const mergedMeta = mergeGroupMetadata(game, group.copies);
-  const heroPath = mergedMeta?.heroPath ?? mergedMeta?.coverPath ?? null;
-  const coverPath = mergedMeta?.coverPath ?? null;
+  const displayTitle = personalGameTitle(group, game);
+  const displayDescription = personalGameDescription(group, mergedMeta?.description);
+  const coverPath = personalGameCover(group, mergedMeta?.coverPath);
+  const heroPath = personalGameHero(group, mergedMeta?.heroPath ?? coverPath);
   const artPath = heroPath ?? coverPath ?? mergedMeta?.iconPath ?? null;
 
   const [cardPalette, setCardPalette] = useState<AmbientPalette | null>(() =>
@@ -165,7 +168,7 @@ export const GameShowcaseCard = memo(function GameShowcaseCard({
             <img
               ref={imgRef}
               src={bannerUrl}
-              alt={game.title}
+              alt={displayTitle}
               decoding="async"
               loading="lazy"
               onLoad={handleBannerLoad}
@@ -248,8 +251,8 @@ export const GameShowcaseCard = memo(function GameShowcaseCard({
         {/* Metadata body */}
         <div className="flex flex-1 flex-col justify-between gap-2 p-3.5">
           <div className="space-y-1.5">
-            <h3 title={game.title} className="line-clamp-1 text-sm font-bold text-white">
-              {game.title}
+            <h3 title={displayTitle} className="line-clamp-1 text-sm font-bold text-white">
+              {displayTitle}
             </h3>
             <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] text-zinc-400">
               <span className="text-amber-300/90">{t(`stores.${game.store}`)}</span>
@@ -264,7 +267,7 @@ export const GameShowcaseCard = memo(function GameShowcaseCard({
               </span>
             </p>
             <p className="line-clamp-2 text-xs leading-relaxed text-zinc-400">
-              {mergedMeta?.description || t("views.library.noHeroDescription")}
+              {displayDescription || t("views.library.noHeroDescription")}
             </p>
           </div>
 
@@ -298,7 +301,7 @@ export const GameShowcaseCard = memo(function GameShowcaseCard({
                 e.stopPropagation();
                 onPrintBoxArt(game);
               }}
-              aria-label={`${t("views.shelf.printArtAction")}: ${game.title}`}
+              aria-label={`${t("views.shelf.printArtAction")}: ${displayTitle}`}
               title={t("views.shelf.printArtAction")}
               className="rounded-sm border border-white/10 bg-[#181B22] px-2 py-1 font-mono text-[10px] text-zinc-300 hover:border-amber-400 hover:text-white"
             >
@@ -312,7 +315,7 @@ export const GameShowcaseCard = memo(function GameShowcaseCard({
                 e.stopPropagation();
                 onArchiveGame(game.installedGame!);
               }}
-              aria-label={`${t("views.library.archiveAction")}: ${game.title}`}
+              aria-label={`${t("views.library.archiveAction")}: ${displayTitle}`}
               title={t("views.library.archiveAction")}
               className="inline-flex items-center gap-1 rounded-sm border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 font-mono text-[10px] font-bold uppercase text-amber-300 hover:bg-amber-500 hover:text-zinc-950"
             >
@@ -326,7 +329,7 @@ export const GameShowcaseCard = memo(function GameShowcaseCard({
                 e.stopPropagation();
                 onRestoreArchivePath(firstShelf.archivePath);
               }}
-              aria-label={`${t("views.library.restoreAction")}: ${game.title}`}
+              aria-label={`${t("views.library.restoreAction")}: ${displayTitle}`}
               title={t("views.library.restoreAction")}
               className="inline-flex items-center gap-1 rounded-sm border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 font-mono text-[10px] font-bold uppercase text-emerald-300 hover:bg-emerald-500 hover:text-zinc-950"
             >

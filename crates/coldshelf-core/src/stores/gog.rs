@@ -37,6 +37,32 @@ struct GogPlayTask {
 pub struct GogAdapter;
 
 impl GogAdapter {
+    /// Returns only an explicitly primary play task from the matching local GOG manifest.
+    pub fn declared_primary_executable(game: &GameEntry) -> Result<Option<String>> {
+        if game.store != StoreKind::Gog
+            || game.store_app_id.is_empty()
+            || !game.store_app_id.bytes().all(|byte| byte.is_ascii_digit())
+        {
+            return Ok(None);
+        }
+        let path = game.install_path.join(format!("goggame-{}.info", game.store_app_id));
+        let raw = match fs::read_to_string(path) {
+            Ok(raw) => raw,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        let info: GogInfoFile = serde_json::from_str(&raw)?;
+        if info.game_id.as_deref() != Some(game.store_app_id.as_str()) {
+            return Ok(None);
+        }
+        let tasks: Vec<_> = info.play_tasks.iter().filter(|task| task.is_primary == Some(true)).collect();
+        if tasks.len() != 1 {
+            return Ok(None);
+        }
+        Ok(tasks[0].path.as_ref().filter(|path| !path.trim().is_empty())
+            .map(|path| path.replace('\\', "/")))
+    }
+
     fn candidate_roots() -> Vec<PathBuf> {
         let mut roots = Vec::new();
         #[cfg(target_os = "windows")]

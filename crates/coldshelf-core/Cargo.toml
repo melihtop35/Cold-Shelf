@@ -54,3 +54,6 @@ windows-sys = { version = "0.59", features = [
 [target.'cfg(not(windows))'.dependencies]
 sysinfo.workspace = true
 keyring = { version = "3", features = ["sync-secret-service"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

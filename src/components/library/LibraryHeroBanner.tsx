@@ -6,12 +6,15 @@ import {
   isStoreArchivable,
   type GameEntry,
   type GameRichMetadata,
+  type GroupedGameEntry,
   type UnifiedGameEntry,
 } from "../../types/ipc";
 import { useCachedImageDataUrl } from "../../utils/artworkCache";
 import { localizeBuildVersion } from "../../utils/i18nFormat";
+import { personalGameCover, personalGameDescription, personalGameHero, personalGameTitle } from "../../utils/personalFilters";
 
 interface LibraryHeroBannerProps {
+  group: GroupedGameEntry;
   focusedGame: UnifiedGameEntry;
   focusedMergedMeta: GameRichMetadata | null;
   onArchiveGame: (game: GameEntry) => void;
@@ -21,6 +24,7 @@ interface LibraryHeroBannerProps {
 }
 
 export const LibraryHeroBanner = memo(function LibraryHeroBanner({
+  group,
   focusedGame,
   focusedMergedMeta,
   onArchiveGame,
@@ -29,8 +33,10 @@ export const LibraryHeroBanner = memo(function LibraryHeroBanner({
   onOpenFixMatch,
 }: LibraryHeroBannerProps) {
   const { t } = useTranslation();
+  const displayTitle = personalGameTitle(group, focusedGame);
+  const displayDescription = personalGameDescription(group, focusedMergedMeta?.description);
   const heroArtUrl = useCachedImageDataUrl(
-    focusedMergedMeta?.heroPath ?? focusedMergedMeta?.coverPath,
+    personalGameHero(group, focusedMergedMeta?.heroPath ?? personalGameCover(group, focusedMergedMeta?.coverPath)),
   );
   const logoUrl = useCachedImageDataUrl(focusedMergedMeta?.logoPath);
   const [heroFailed, setHeroFailed] = useState(false);
@@ -46,7 +52,7 @@ export const LibraryHeroBanner = memo(function LibraryHeroBanner({
 
   return (
     <section
-      aria-label={focusedGame.title}
+      aria-label={displayTitle}
       className="relative overflow-hidden rounded-md border border-white/[0.1] bg-[#111318]"
     >
       {heroArtUrl && !heroFailed ? (
@@ -94,17 +100,17 @@ export const LibraryHeroBanner = memo(function LibraryHeroBanner({
             </span>
           </div>
 
-          {logoUrl && !logoFailed ? (
+          {logoUrl && !logoFailed && displayTitle === focusedGame.title ? (
             <img
               src={logoUrl}
-              alt={focusedGame.title}
+              alt={displayTitle}
               decoding="async"
               onError={() => setLogoFailed(true)}
               className="max-h-16 max-w-xs object-contain"
             />
           ) : (
             <h2 className="text-2xl font-extrabold tracking-tight text-white md:text-3xl">
-              {focusedGame.title}
+              {displayTitle}
             </h2>
           )}
 
@@ -122,7 +128,7 @@ export const LibraryHeroBanner = memo(function LibraryHeroBanner({
           )}
 
           <p className="line-clamp-2 max-w-2xl text-xs leading-relaxed text-zinc-300">
-            {focusedMergedMeta?.description || t("views.library.noHeroDescription")}
+            {displayDescription || t("views.library.noHeroDescription")}
           </p>
         </div>
 

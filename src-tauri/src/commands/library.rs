@@ -5,11 +5,11 @@ use coldshelf_core::{
     apply_metadata_candidate, group_library_entries, metadata_game_key, resolve_game_metadata,
     scan_all_games, search_metadata_candidates, CatalogStats, ColdShelfCatalog, CoverAspect,
     DedupConfig, GameEntry, GameRichMetadata, GroupedGameEntry, ManualAdapter, ManualGameSpec,
-    MetadataResolveInput, MetadataSearchCandidate, StoreKind, UnifiedGameEntry,
+    MetadataResolveInput, MetadataSearchCandidate, PersonalGameCopy, PersonalGameData, PersonalGamePatch, PersonalGameRevision, StoreKind, UnifiedGameEntry, LocalGameActivity,
     CURRENT_METADATA_SCHEMA_VERSION,
 };
 use serde::Serialize;
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -23,6 +23,95 @@ const ENRICHMENT_STAGGER_DELAY_MS: u64 = 1200;
 /// schema version that still lack fields (e.g., no transparent logo on any provider
 /// or `no_confident_match`). Manual/force refreshes (`force = true`) bypass this.
 const INCOMPLETE_METADATA_RETRY_COOLDOWN_SECS: i64 = 7 * 24 * 60 * 60;
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct LocalActivitySnapshot {
+    pub games: BTreeMap<String, LocalGameActivity>,
+    pub error: Option<String>,
+}
+
+#[tauri::command]
+pub async fn get_local_activity_cmd(state: State<'_, AppState>) -> Result<LocalActivitySnapshot, String> {
+    let catalog_path = state.catalog_path.clone();
+    let error = state.activity_tracking_error.lock().map_err(|e| e.to_string())?.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        let games = catalog.list_local_game_activity().map_err(|e| e.to_string())?;
+        Ok(LocalActivitySnapshot { games, error })
+    }).await.map_err(|e| e.to_string())?
+}
+
+fn reconcile_personal_groups(
+    catalog: &mut ColdShelfCatalog,
+    groups: &mut [GroupedGameEntry],
+) -> Result<(), String> {
+    let keys: Vec<Vec<String>> = groups.iter()
+        .map(|group| group.copies.iter()
+            .map(|copy| format!("{}:{}", copy.store.as_str(), copy.store_app_id))
+            .collect())
+        .collect();
+    let personal = catalog.reconcile_personal_game_groups(&keys).map_err(|e| e.to_string())?;
+    for (group, data) in groups.iter_mut().zip(personal) {
+        group.personal = if data.is_empty() { None } else { Some(data) };
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn reconcile_personal_game_group_cmd(
+    state: State<'_, AppState>,
+    keys: Vec<String>,
+) -> Result<Vec<PersonalGameCopy>, String> {
+    let catalog_path = state.catalog_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        catalog.reconcile_personal_game_group(&keys).map_err(|e| e.to_string())
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn save_personal_game_group_cmd(
+    state: State<'_, AppState>,
+    expected: Vec<PersonalGameCopy>,
+    data: PersonalGameData,
+) -> Result<(), String> {
+    let catalog_path = state.catalog_path.clone();
+    let personal_root = state.base_dir().join("personal_artwork");
+    tauri::async_runtime::spawn_blocking(move || {
+        for token in [&data.cover_override, &data.hero_override].into_iter().flatten() {
+            crate::personal_artwork::resolve(&personal_root, token)?;
+        }
+        let mut catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        catalog.save_personal_game_group(&expected, &data).map_err(|e| e.to_string())
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn personal_game_history_cmd(
+    state: State<'_, AppState>,
+    keys: Vec<String>,
+) -> Result<Vec<PersonalGameRevision>, String> {
+    let catalog_path = state.catalog_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        catalog.personal_game_history(&keys).map_err(|e| e.to_string())
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn patch_personal_game_groups_cmd(
+    state: State<'_, AppState>,
+    groups: Vec<Vec<PersonalGameCopy>>,
+    patch: PersonalGamePatch,
+) -> Result<Vec<PersonalGameCopy>, String> {
+    let catalog_path = state.catalog_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        catalog.patch_personal_game_groups(&groups, &patch).map_err(|e| e.to_string())
+    }).await.map_err(|e| e.to_string())?
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -115,7 +204,7 @@ pub async fn get_cached_grouped_library_cmd(
     let catalog_path = state.catalog_path.clone();
 
     tauri::async_runtime::spawn_blocking(move || {
-        let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        let mut catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
         let unified = catalog
             .build_unified_library_with_game_pass(&[], settings.include_xbox_game_pass)
             .map_err(|e| e.to_string())?;
@@ -124,7 +213,9 @@ pub async fn get_cached_grouped_library_cmd(
             .map_err(|e| e.to_string())?
             .into_iter()
             .collect();
-        Ok(group_library_entries(&unified, &exclusions, &dedup_cfg))
+        let mut groups = group_library_entries(&unified, &exclusions, &dedup_cfg);
+        reconcile_personal_groups(&mut catalog, &mut groups)?;
+        Ok(groups)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -165,7 +256,7 @@ pub async fn get_grouped_library_cmd(
             }
         };
         reporter.emit_stage("reconciling_shelf", 2, 3, "");
-        let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        let mut catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
         let volumes = coldshelf_core::list_classified_storage_volumes();
         let _ = coldshelf_core::reconcile_shelf_with_mounted_volumes(&catalog, &volumes);
         reporter.emit_stage("grouping_library", 3, 3, "");
@@ -177,10 +268,9 @@ pub async fn get_grouped_library_cmd(
             .map_err(|e| e.to_string())?
             .into_iter()
             .collect();
-        Ok::<_, String>((
-            group_library_entries(&unified, &exclusions, &dedup_cfg),
-            fresh_installed_opt(scanned_fresh),
-        ))
+        let mut groups = group_library_entries(&unified, &exclusions, &dedup_cfg);
+        reconcile_personal_groups(&mut catalog, &mut groups)?;
+        Ok::<_, String>((groups, fresh_installed_opt(scanned_fresh)))
     })
     .await
     .map_err(|e| e.to_string())??;

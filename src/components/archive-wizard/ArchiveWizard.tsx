@@ -52,6 +52,7 @@ import {
   type ArchiveWizardProps,
 } from "./types";
 import { VaultPlannerPanel } from "./VaultPlannerPanel";
+import { SaveSelector, type SaveSelection } from "./SaveSelector";
 
 export function ArchiveWizard({
   games,
@@ -90,6 +91,7 @@ export function ArchiveWizard({
   const [parityAutoReason, setParityAutoReason] = useState<SmartParityReason | null>(null);
   const [stagedExtras, setStagedExtras] = useState<StagedExtraItemDto[]>([]);
   const [extraNotes, setExtraNotes] = useState<Record<string, string>>({});
+  const [saveSelections, setSaveSelections] = useState<Record<string, SaveSelection>>({});
   const [showAdvancedOptical, setShowAdvancedOptical] = useState(false);
   const [bestFit, setBestFit] = useState<BestFitRecommendation | null>(null);
   const [advising, setAdvising] = useState(false);
@@ -187,8 +189,9 @@ export function ArchiveWizard({
   }, [eligibleDevices, vaultDriveMount]);
 
   const extrasTotalBytes = useMemo(
-    () => stagedExtras.reduce((acc, item) => acc + item.sizeBytes, 0),
-    [stagedExtras],
+    () => stagedExtras.reduce((acc, item) => acc + item.sizeBytes, 0)
+      + (selectedGame ? (saveSelections[gameKeyStr(selectedGame)]?.items ?? []).reduce((acc, item) => acc + item.sizeBytes, 0) : 0),
+    [stagedExtras, selectedGame, saveSelections],
   );
 
   const effectiveSizing = useMemo(() => {
@@ -633,6 +636,11 @@ export function ArchiveWizard({
   async function handleStartSingle(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedGame || !isStoreArchivable(selectedGame.store)) return;
+    const saves = saveSelections[gameKeyStr(selectedGame)];
+    if (saves?.items.length && !saves.confirmed) {
+      setLocalError(t("saveProtection.confirmRequired"));
+      return;
+    }
     const normalizedOut = outputDir.trim().toLowerCase();
     const selectedCand =
       !emitIso && normalizedOut && effectiveSizing
@@ -675,6 +683,7 @@ export function ArchiveWizard({
         extraNotes: Object.fromEntries(
           stagedExtras.filter((item) => extraNotes[item.path]?.trim()).map((item) => [item.path, extraNotes[item.path]]),
         ),
+        savePaths: saves?.items.map((item) => item.path),
       });
       if (jobController) {
         jobController.onJobStarted({
@@ -698,6 +707,13 @@ export function ArchiveWizard({
       activeVaultDrive && selectedVaultEstBytes > activeVaultDrive.freeBytes,
     );
     if (chosenGames.length === 0 || !vaultDriveMount || isVaultOverflow) return;
+    if (chosenGames.some((game) => {
+      const selection = saveSelections[gameKeyStr(game)];
+      return selection?.items.length && !selection.confirmed;
+    })) {
+      setLocalError(t("saveProtection.confirmRequired"));
+      return;
+    }
     setLocalError(null);
     setLocalSingleResult(null);
     setLocalVaultResult(null);
@@ -715,6 +731,9 @@ export function ArchiveWizard({
         games: chosenGames,
         compressionLevel,
         parityRedundancyPct: enableParity ? parityPct : undefined,
+        savePaths: Object.fromEntries(chosenGames.map((game) => [
+          gameKeyStr(game), (saveSelections[gameKeyStr(game)]?.items ?? []).map((item) => item.path),
+        ])),
       });
       if (jobController) {
         jobController.onJobStarted({
@@ -771,10 +790,11 @@ export function ArchiveWizard({
   const activeVaultDrive = eligibleDevices.find((d) => d.mountPath === vaultDriveMount);
   const selectedVaultEstBytes = selectedVaultGames.reduce((acc, g) => {
     const mapped = estMap.get(gameKeyStr(g));
-    if (mapped !== undefined) return acc + mapped;
+    const saves = (saveSelections[gameKeyStr(g)]?.items ?? []).reduce((sum, item) => sum + item.sizeBytes, 0);
+    if (mapped !== undefined) return acc + mapped + saves;
     const baseEst = Math.round(g.sizeBytes * 0.85);
     const parityEst = enableParity ? estimateParityBytes(baseEst, parityPct) : 0;
-    return acc + baseEst + parityEst;
+    return acc + baseEst + parityEst + saves;
   }, 0);
   const vaultUtilPct =
     activeVaultDrive && activeVaultDrive.freeBytes > 0
@@ -839,6 +859,10 @@ export function ArchiveWizard({
 
       {wizardMode === "vault" ? (
         <>
+        {selectedVaultGames.map((game) => <SaveSelector key={gameKeyStr(game)} game={game}
+          selection={saveSelections[gameKeyStr(game)] ?? { items: [], confirmed: false }}
+          onChange={(selection) => setSaveSelections((current) => ({ ...current, [gameKeyStr(game)]: selection }))}
+          disabled={Boolean(activeJobId)} />)}
         <button type="button" onClick={() => void handleBrowseVaultFolder()}
           className="rounded border border-amber-500/40 px-3 py-2 text-sm text-amber-200">
           {t("views.archive.chooseFolder")}
@@ -880,6 +904,10 @@ export function ArchiveWizard({
         </>
       ) : (
         <>
+        {selectedGame && <SaveSelector key={gameKeyStr(selectedGame)} game={selectedGame}
+          selection={saveSelections[gameKeyStr(selectedGame)] ?? { items: [], confirmed: false }}
+          onChange={(selection) => setSaveSelections((current) => ({ ...current, [gameKeyStr(selectedGame)]: selection }))}
+          disabled={Boolean(activeJobId)} />}
         {folderTargets.length > 0 && (
           <section className="space-y-2 rounded-md border border-white/10 p-4">
             <p className="text-sm text-zinc-300">{t("views.archive.savedFolders")}</p>

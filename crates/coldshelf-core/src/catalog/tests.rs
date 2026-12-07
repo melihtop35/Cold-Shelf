@@ -528,7 +528,15 @@ fn persists_and_clears_dedup_exclusions_in_tempdir() {
 fn clears_metadata_cache_and_force_replaces_stale_unlocked_fields() {
     let dir = tempdir().unwrap();
     let db_path = dir.path().join("catalog.sqlite");
-    let catalog = ColdShelfCatalog::open(&db_path).unwrap();
+    let mut catalog = ColdShelfCatalog::open(&db_path).unwrap();
+    let keys = vec!["ea:101".to_owned()];
+    let copies = catalog.reconcile_personal_game_group(&keys).unwrap();
+    let personal = crate::model::PersonalGameData {
+        title_override: Some("Custom title".into()),
+        description_override: Some("Custom description".into()),
+        ..Default::default()
+    };
+    catalog.save_personal_game_group(&copies, &personal).unwrap();
 
     let unlocked = GameRichMetadata {
         game_key: "ea:101".to_owned(),
@@ -589,4 +597,8 @@ fn clears_metadata_cache_and_force_replaces_stale_unlocked_fields() {
     let deleted_all = catalog.clear_metadata_cache(true).unwrap();
     assert_eq!(deleted_all, 1);
     assert!(catalog.get_game_metadata("steam:202").unwrap().is_none());
+    assert_eq!(
+        catalog.reconcile_personal_game_group(&keys).unwrap()[0].data.as_ref(),
+        Some(&personal)
+    );
 }

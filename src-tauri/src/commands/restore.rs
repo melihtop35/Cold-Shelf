@@ -97,6 +97,24 @@ pub async fn verify_archive_cmd(app: AppHandle, path: PathBuf) -> Result<VerifyR
     .map_err(|e| e.to_string())?
 }
 
+#[tauri::command]
+pub async fn list_save_sets_cmd(path: PathBuf) -> Result<Vec<coldshelf_core::restore::saves::SaveSetSummary>, String> {
+    tauri::async_runtime::spawn_blocking(move || coldshelf_core::restore::saves::list_save_sets(&path).map_err(|e| e.to_string()))
+        .await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn preview_save_restore_cmd(path: PathBuf, index: usize, target: PathBuf) -> Result<coldshelf_core::restore::saves::SaveRestorePreview, String> {
+    tauri::async_runtime::spawn_blocking(move || coldshelf_core::restore::saves::preview_save_restore(&path, index, &target).map_err(|e| e.to_string()))
+        .await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn restore_save_set_cmd(path: PathBuf, index: usize, target: PathBuf, expected_token: String) -> Result<coldshelf_core::restore::saves::SaveRestoreResult, String> {
+    tauri::async_runtime::spawn_blocking(move || coldshelf_core::restore::saves::restore_save_set(&path, index, &target, &expected_token).map_err(|e| e.to_string()))
+        .await.map_err(|e| e.to_string())?
+}
+
 fn manual_app_id_for_title(title: &str) -> String {
     let slug: String = title
         .to_ascii_lowercase()
@@ -488,6 +506,8 @@ mod tests {
             })),
             watcher_control: Arc::new(WatcherControl::default()),
             quitting: Arc::new(AtomicBool::new(false)),
+            activity_tracking_error: Arc::new(Mutex::new(None)),
+            scheduled_backup_error: Arc::new(Mutex::new(None)),
             launch_restore_intent: Mutex::new(None),
         }
     }

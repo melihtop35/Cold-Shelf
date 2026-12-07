@@ -41,6 +41,7 @@ import {
 import { formatDuration, localizeJobPhase, localizeRestorePostAction } from "../utils/i18nFormat";
 import { ExtrasViewer } from "./ExtrasViewer";
 import { MiniProgressBar } from "./MiniProgressBar";
+import { SaveRestore } from "./SaveRestore";
 
 interface RestoreWizardProps {
   initialSourcePath: string;
@@ -800,6 +801,7 @@ export function RestoreWizard({
         </div>
       </form>
 
+      {manifest && sourcePath.trim() && <SaveRestore key={sourcePath.trim()} path={sourcePath.trim()} disabled={Boolean(activeJobId)} />}
       {showExtras && sourcePath.trim() && (
         <ExtrasViewer volumeOnePath={sourcePath.trim()} extras={extras} />
       )}

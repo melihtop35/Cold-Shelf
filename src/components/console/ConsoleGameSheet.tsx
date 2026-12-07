@@ -10,6 +10,8 @@ import {
   openGameInStore,
   type ExtraFileEntry,
   type GroupedGameEntry,
+  type PersonalGameCopy,
+  type ControllerGlyphStyle,
   type StoreHandoff,
   type UnifiedGameEntry,
 } from "../../types/ipc";
@@ -22,8 +24,13 @@ import {
 } from "../../utils/gamepadSpatialNav";
 import { triggerFeedback } from "../../utils/haptics";
 import { localizeBuildVersion, localizeMediaLabel } from "../../utils/i18nFormat";
+import { personalGameCover, personalGameDescription, personalGameHero, personalGameTitle } from "../../utils/personalFilters";
 import { ExtrasViewer } from "../ExtrasViewer";
+import { PersonalGameEditor } from "../PersonalGameEditor";
+import { LocalActivity } from "../LocalActivity";
 import { getStoreButtonTheme, StoreIcon } from "../StoreIcon";
+import type { ControllerFamily } from "../../utils/gamepadEngine";
+import { ConsoleKeyboardModal } from "./ConsoleKeyboardModal";
 import {
   CONSOLE_STORE_NOTICE_KEYS,
   getConsoleStoreActionLabelKey,
@@ -34,6 +41,9 @@ interface ConsoleGameSheetProps {
   initialCopyKey?: string;
   onClose: () => void;
   onRestoreArchivePath: (path: string) => void;
+  onPersonalDataSaved: (copies: PersonalGameCopy[]) => void;
+  glyphStyle: ControllerGlyphStyle;
+  controllerFamily: ControllerFamily;
 }
 
 function makeCopyKey(entry: UnifiedGameEntry): string {
@@ -45,6 +55,9 @@ export function ConsoleGameSheet({
   initialCopyKey,
   onClose,
   onRestoreArchivePath,
+  onPersonalDataSaved,
+  glyphStyle,
+  controllerFamily,
 }: ConsoleGameSheetProps) {
   const { t } = useTranslation();
   useScrollLock(true);
@@ -61,6 +74,11 @@ export function ConsoleGameSheet({
   const [extras, setExtras] = useState<ExtraFileEntry[]>([]);
   const [extrasLoading, setExtrasLoading] = useState(false);
   const [extrasError, setExtrasError] = useState<string | null>(null);
+  const [keyboardField, setKeyboardField] = useState<{
+    label: string;
+    value: string;
+    onChange: (value: string) => void;
+  } | null>(null);
 
   useEffect(() => {
     setSelectedCopyKey(initialCopyKey || makeCopyKey(group.primary));
@@ -77,13 +95,14 @@ export function ConsoleGameSheet({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (keyboardField) return;
         e.preventDefault();
         onClose();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [onClose, keyboardField]);
 
   useGamepad(
     (action) => {
@@ -117,8 +136,11 @@ export function ConsoleGameSheet({
 
   const game = group.copies.find((c) => makeCopyKey(c) === selectedCopyKey) ?? group.primary;
   const meta = mergeGroupMetadata(game, group.copies);
-  const heroUrl = useCachedImageDataUrl(meta?.heroPath ?? meta?.coverPath);
-  const coverUrl = useCachedImageDataUrl(meta?.coverPath);
+  const displayTitle = personalGameTitle(group, game);
+  const displayDescription = personalGameDescription(group, meta?.description);
+  const coverPath = personalGameCover(group, meta?.coverPath);
+  const heroUrl = useCachedImageDataUrl(personalGameHero(group, meta?.heroPath ?? coverPath));
+  const coverUrl = useCachedImageDataUrl(coverPath);
   const logoUrl = useCachedImageDataUrl(meta?.logoPath);
   const firstShelf = game.shelfArchives[0] ?? null;
 
@@ -175,7 +197,7 @@ export function ConsoleGameSheet({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={game.title}
+      aria-label={displayTitle}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-4 backdrop-blur-sm"
     >
       <div
@@ -209,7 +231,7 @@ export function ConsoleGameSheet({
             {coverUrl && (
               <img
                 src={coverUrl}
-                alt={game.title}
+                alt={displayTitle}
                 className="hidden h-28 w-20 shrink-0 rounded-xs border border-white/20 object-cover shadow-xl sm:block"
               />
             )}
@@ -239,15 +261,15 @@ export function ConsoleGameSheet({
                 )}
               </div>
 
-              {logoUrl ? (
+              {logoUrl && displayTitle === game.title ? (
                 <img
                   src={logoUrl}
-                  alt={game.title}
+                  alt={displayTitle}
                   className="mt-2 max-h-14 max-w-xs object-contain"
                 />
               ) : (
                 <h2 className="mt-1.5 truncate text-2xl font-extrabold tracking-tight text-white">
-                  {game.title}
+                  {displayTitle}
                 </h2>
               )}
             </div>
@@ -256,6 +278,13 @@ export function ConsoleGameSheet({
 
         {/* Scrollable Content */}
         <div className="flex-1 space-y-5 overflow-y-auto p-6">
+          <LocalActivity gameKey={`${game.store}:${game.storeAppId}`} />
+          <PersonalGameEditor
+            key={JSON.stringify(group.copies.map(makeCopyKey).sort())}
+            keys={group.copies.map(makeCopyKey)}
+            onSaved={onPersonalDataSaved}
+            onEditText={(label, value, onChange) => setKeyboardField({ label, value, onChange })}
+          />
           {/* Play / Install Primary Actions */}
           <div className="flex flex-wrap items-center gap-3">
             {game.status.installed ? (
@@ -347,7 +376,7 @@ export function ConsoleGameSheet({
 
           {/* Description & Specs */}
           <p className="text-sm leading-relaxed text-zinc-300">
-            {meta?.description || t("views.library.noHeroDescription")}
+            {displayDescription || t("views.library.noHeroDescription")}
           </p>
 
           <div className="grid gap-3 rounded-md border border-white/[0.08] bg-[#12151E] p-4 sm:grid-cols-4">
@@ -422,6 +451,20 @@ export function ConsoleGameSheet({
           )}
         </div>
       </div>
+      <ConsoleKeyboardModal
+        open={keyboardField !== null}
+        title={keyboardField?.label}
+        showFilterChips={false}
+        value={keyboardField?.value ?? ""}
+        glyphStyle={glyphStyle}
+        controllerFamily={controllerFamily}
+        onChange={(value) => {
+          if (!keyboardField) return;
+          keyboardField.onChange(value);
+          setKeyboardField({ ...keyboardField, value });
+        }}
+        onClose={() => setKeyboardField(null)}
+      />
     </div>
   );
 }

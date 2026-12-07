@@ -4,6 +4,7 @@ import "../i18n";
 import i18n from "../i18n";
 import { gamepadEngine, resetGamepadEngineForTests } from "../utils/gamepadEngine";
 import { clearConsoleScreenshotCache } from "../utils/consoleScreenshots";
+import { getFocusableElements } from "../utils/gamepadSpatialNav";
 
 const mockInvoke = vi.fn();
 const mockListen = vi.fn(async () => () => {});
@@ -93,6 +94,10 @@ function wrapGroups() {
       ],
       hasInstalledCopy: entry.status.installed,
       hasArchivedCopy: entry.status.archivedOnShelf,
+      personal: entry.store === "steam" ? [{
+        gameKey: key,
+        data: { favorite: true, playStatus: "playing", tags: ["Co-op"], collections: ["Favorites"], notes: "" },
+      }] : [],
     };
   });
 }
@@ -137,7 +142,7 @@ describe("Play-First Console Mode", () => {
       controllerGlyphStyle: "auto",
     };
 
-    mockInvoke.mockImplementation(async (cmd: string, args?: { settings?: Record<string, unknown> }) => {
+    mockInvoke.mockImplementation(async (cmd: string, args?: { settings?: Record<string, unknown>; path?: string }) => {
       switch (cmd) {
         case "get_app_info":
           return {
@@ -156,6 +161,14 @@ describe("Play-First Console Mode", () => {
         case "get_cached_grouped_library_cmd":
         case "get_grouped_library_cmd":
           return wrapGroups();
+        case "reconcile_personal_game_group_cmd":
+          return wrapGroups()[0].personal;
+        case "save_personal_game_group_cmd":
+          return undefined;
+        case "upload_personal_artwork_cmd":
+          return "personal-artwork:cover.png";
+        case "read_local_image_data_url_cmd":
+          return args?.path === "personal-artwork:cover.png" ? "data:image/png;base64,abc" : null;
         case "get_catalog_stats_cmd":
           return {
             archivedCount: 1,
@@ -254,6 +267,82 @@ describe("Play-First Console Mode", () => {
     resetGamepadEngineForTests();
     vi.restoreAllMocks();
     delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+  });
+
+  it("uses the controller to navigate personal filters, including when no games match", async () => {
+    render(<App />);
+    await screen.findAllByText("Cyber Arena");
+    fireEvent.click(screen.getByTestId("enter-console-mode"));
+    await screen.findByTestId("console-shell");
+    const cards = document.querySelectorAll<HTMLElement>("[data-console-card-key]");
+    act(() => cards[0].querySelector("button")!.focus());
+    const action = (name: string) => act(() => gamepadEngine.handleNativeAction({ action: name, source: "xinput" }));
+
+    action("up");
+    const favorite = screen.getByRole("button", { name: "Favorite" });
+    expect(favorite).toHaveFocus();
+    action("confirm");
+    expect(favorite).toHaveAttribute("aria-pressed", "true");
+    expect(document.querySelectorAll("[data-console-card-key]")).toHaveLength(1);
+    action("right");
+    expect(screen.getByRole("button", { name: /Play status:/ })).toHaveFocus();
+    action("confirm");
+    expect(document.querySelectorAll("[data-console-card-key]")).toHaveLength(0);
+    action("confirm");
+    expect(document.querySelectorAll("[data-console-card-key]")).toHaveLength(1);
+    action("right");
+    action("confirm");
+    expect(screen.getByRole("button", { name: /Filter personal tags: Co-op/ })).toHaveFocus();
+    action("right");
+    action("confirm");
+    expect(screen.getByRole("button", { name: /Filter collections: Favorites/ })).toHaveFocus();
+    action("down");
+    await waitFor(() => expect(document.activeElement?.closest("[data-console-card-key]")).not.toBeNull());
+  });
+
+  it("edits personal notes and title with the console keyboard and updates the library", async () => {
+    render(<App />);
+    await screen.findAllByText("Cyber Arena");
+    fireEvent.click(screen.getByTestId("enter-console-mode"));
+    await screen.findByTestId("console-shell");
+    const cards = document.querySelectorAll<HTMLElement>("[data-console-card-key]");
+    act(() => cards[0].querySelector("button")!.focus());
+    act(() => gamepadEngine.handleNativeAction({ action: "secondary", source: "xinput" }));
+    const sheet = await screen.findByRole("dialog", { name: "Cyber Arena" });
+    fireEvent.click(within(sheet).getByRole("button", { name: "My game" }));
+    const notes = await within(sheet).findByRole("button", { name: "Notes" });
+    fireEvent.click(within(sheet).getByRole("checkbox", { name: "Favorite" }));
+    await act(async () => { await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve())); });
+    act(() => notes.focus());
+    expect(notes).toHaveFocus();
+    expect(getFocusableElements(sheet)).toContain(notes);
+    act(() => gamepadEngine.handleNativeAction({ action: "confirm", source: "xinput" }));
+    const keyboard = await screen.findByRole("dialog", { name: "Notes" });
+    fireEvent.keyDown(window, { key: "X" });
+    expect(within(keyboard).getByTestId("console-keyboard-value")).toHaveTextContent("X");
+    fireEvent.keyDown(window, { key: "Enter" });
+    expect(screen.queryByRole("dialog", { name: "Notes" })).not.toBeInTheDocument();
+    expect(sheet).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Custom title" }));
+    await screen.findByRole("dialog", { name: "Custom title" });
+    fireEvent.keyDown(window, { key: "Z" });
+    fireEvent.keyDown(window, { key: "Enter" });
+    const coverPicker = within(sheet).getByLabelText("Custom cover");
+    expect(getFocusableElements(sheet)).toContain(coverPicker);
+    fireEvent.change(coverPicker, { target: { files: [new File(["image"], "cover.png", { type: "image/png" })] } });
+    expect(await within(sheet).findByRole("img", { name: "Custom cover" })).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith(
+      "save_personal_game_group_cmd",
+      expect.objectContaining({ data: expect.objectContaining({ notes: "X", titleOverride: "Z", coverOverride: "personal-artwork:cover.png" }) }),
+    ));
+    expect(await within(sheet).findByText("Saved")).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Z" })).toBeInTheDocument();
+    expect(cards[0]).toHaveTextContent("Z");
+    await waitFor(() => expect(within(cards[0]).getByRole("img", { name: "Z" })).toHaveAttribute("src", "data:image/png;base64,abc"));
+    fireEvent.click(within(sheet).getByRole("button", { name: /Close/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Favorite" }));
+    expect(document.querySelectorAll("[data-console-card-key]")).toHaveLength(0);
   });
 
   it("keeps the latest gamepad focus during rapid moves and scroll-induced hover", async () => {

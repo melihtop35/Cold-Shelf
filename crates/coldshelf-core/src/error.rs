@@ -70,6 +70,14 @@ pub enum ColdShelfError {
     #[error("store adapter error: {0}")]
     StoreError(String),
 
+    /// Invalid input supplied to a catalog operation.
+    #[error("invalid input: {0}")]
+    InvalidInput(String),
+
+    /// Personal data changed since it was presented to the user.
+    #[error("personal game data changed; reload it before saving")]
+    PersonalDataConflict,
+
     /// Target storage volume is not an eligible removable medium.
     #[error("ineligible cold storage target: {0}")]
     IneligibleStorageTarget(String),

@@ -39,6 +39,34 @@ export type GamepadScrollPayload = { axisX: number, axisY: number, source: strin
 
 export type ManualGameSpec = { title: string, installPath: string, executableRelPath?: string, versionTag?: string, };
 
+export type PersonalPlayStatus = "unspecified" | "playing" | "completed" | "planned" | "abandoned";
+
+export type PersonalGameData = { favorite: boolean, playStatus: PersonalPlayStatus, tags: Array<string>, collections: Array<string>, notes: string, titleOverride?: string, descriptionOverride?: string, coverOverride?: string, heroOverride?: string, };
+
+export type PersonalGameRevision = { id: number, gameKey: string, savedAt: number, data: PersonalGameData, };
+
+export type PersonalGamePatch = { favorite?: boolean | null, playStatus?: PersonalPlayStatus | null, tags?: Array<string> | null, collections?: Array<string> | null, };
+
+export type PersonalGameCopy = { gameKey: string, data: PersonalGameData | null, };
+
+export type LocalGameActivity = { elapsedMillis: number, lastPlayed: number, };
+
+export type LocalActivitySnapshot = { games: { [key in string]?: LocalGameActivity }, error: string | null, };
+
+export type BackupPreview = { fileCount: number, totalBytes: number, inaccessiblePaths: Array<string>, sourceBlake3: string, };
+
+export type ApplicationRestoreResult = { success: boolean, detail: string, safetyBackup: string | null, };
+
+export type ScheduledBackupStatus = { lastPath: string | null, lastAt: number | null, error: string | null, };
+
+export type SaveSetSummary = { source: string, isDirectory: boolean, fileCount: number, };
+
+export type SaveRestorePreview = { source: string, target: string, files: Array<string>, conflicts: Array<string>, token: string, };
+
+export type SaveRestoreResult = { safetyDirectory: string | null, restoredFiles: number, };
+
+export type SaveCandidate = { path: string, source: string, confidence: string, };
+
 export type LinkedAccountInfo = { store: StoreKind, linked: boolean, accountLabel: string | null, lastSyncedAt: string | null, ownedCount: number, authMode: string | null, statusNote: string | null, };
 
 export type StoreAchievement = { id: string, name: string | null, description: string | null, unlocked: boolean, unlockedAt: number | null, };
@@ -57,7 +85,7 @@ export type HapticIntensity = "subtle" | "balanced" | "strong";
 
 export type ControllerGlyphStyle = "auto" | "playstation" | "xbox";
 
-export type AppSettings = { language: string, steamPaths: Array<string>, gogPaths: Array<string>, epicPaths: Array<string>, amazonPaths: Array<string>, eaPaths: Array<string>, ubisoftPaths: Array<string>, manualGames: Array<ManualGameSpec>, tempDir: string, archiveFolders: Array<string>, defaultCompressionLevel: number, linkedAccounts: Array<LinkedAccountInfo>, dynamicAmbientLighting: boolean, uiSoundEffects: boolean, printOutputDir: string | null, hideDuplicates: boolean, fuzzyDuplicateMatching: boolean, storePriorityOrder: Array<StoreKind>, includeXboxGamePass: boolean, runInBackground: boolean, libraryViewMode: LibraryViewMode, consoleViewMode: ConsoleViewMode, uiMode: UiMode, consoleFullscreen: boolean, hapticFeedbackEnabled: boolean, hapticIntensity: HapticIntensity, uiSoundVolume: number, controllerGlyphStyle: ControllerGlyphStyle, };
+export type AppSettings = { language: string, steamPaths: Array<string>, gogPaths: Array<string>, epicPaths: Array<string>, amazonPaths: Array<string>, eaPaths: Array<string>, ubisoftPaths: Array<string>, manualGames: Array<ManualGameSpec>, tempDir: string, archiveFolders: Array<string>, defaultCompressionLevel: number, linkedAccounts: Array<LinkedAccountInfo>, dynamicAmbientLighting: boolean, uiSoundEffects: boolean, printOutputDir: string | null, hideDuplicates: boolean, fuzzyDuplicateMatching: boolean, storePriorityOrder: Array<StoreKind>, includeXboxGamePass: boolean, runInBackground: boolean, localPlaytimeTracking: boolean, scheduledBackupDir: string | null, libraryViewMode: LibraryViewMode, consoleViewMode: ConsoleViewMode, uiMode: UiMode, consoleFullscreen: boolean, hapticFeedbackEnabled: boolean, hapticIntensity: HapticIntensity, uiSoundVolume: number, controllerGlyphStyle: ControllerGlyphStyle, };
 
 export type ExtraFileEntry = { relativePath: string, fileName: string, sizeBytes: number, mimeType: string, blake3: string, note?: string, };
 
@@ -91,7 +119,7 @@ export type StoreCopyStatus = "installed" | "archived_on_shelf" | "owned_cloud_o
 
 export type StoreBadgeInfo = { store: StoreKind, gameKey: string, status: StoreCopyStatus, isPrimary: boolean, };
 
-export type GroupedGameEntry = { groupId: string, primary: UnifiedGameEntry, copies: Array<UnifiedGameEntry>, storeBadges: Array<StoreBadgeInfo>, hasInstalledCopy: boolean, hasArchivedCopy: boolean, };
+export type GroupedGameEntry = { groupId: string, primary: UnifiedGameEntry, copies: Array<UnifiedGameEntry>, storeBadges: Array<StoreBadgeInfo>, hasInstalledCopy: boolean, hasArchivedCopy: boolean, personal?: Array<PersonalGameCopy>, };
 
 export type MediaRecommendation = { preset: MediaPreset, label: string, unitsRequired: number, fitsComfortably: boolean, isOptical: boolean, };
 
@@ -109,7 +137,7 @@ export type BundleScenario = { id: string, kind: BundleScenarioKind, reasonBadge
 
 export type VaultBundlePlan = { targetMountPath: string, targetLabel: string, availableFreeBytes: number, anchorGameKey: string | null, scenarios: Array<BundleScenario>, allFittingCandidates: Array<PlannedGameItem>, };
 
-export type VaultArchiveJobRequest = { vaultRoot: string, targetBase?: string, preserveMissing?: boolean, vaultLabel: string, games: Array<GameEntry>, compressionLevel: number, parityRedundancyPct?: number, };
+export type VaultArchiveJobRequest = { vaultRoot: string, targetBase?: string, preserveMissing?: boolean, vaultLabel: string, games: Array<GameEntry>, compressionLevel: number, parityRedundancyPct?: number, savePaths?: { [key in string]?: Array<string> }, };
 
 export type VaultPackResult = { vaultId: string, vaultLabel: string, vaultRoot: string, packedGames: Array<VaultGameSummary>, totalOriginalBytes: number, totalCompressedBytes: number, totalGamesInVault: number, };
 
@@ -147,7 +175,7 @@ export type JobProgressPayload = { jobId: string, phase: string, currentFile: st
 
 export type VolumeSwapRequiredPayload = { jobId: string, archiveId: string, gameTitle: string, expectedVolumeIndex: number, totalVolumes: number, };
 
-export type ArchiveJobRequest = { game: GameEntry, outputDir: string, mediaPreset: MediaPreset, customVolumeBytes?: number, compressionLevel: number, emitIso: boolean, preserveMissing?: boolean, parityRedundancyPct?: number, extraFiles?: Array<string>, extraNotes?: { [key in string]?: string }, };
+export type ArchiveJobRequest = { game: GameEntry, outputDir: string, mediaPreset: MediaPreset, customVolumeBytes?: number, compressionLevel: number, emitIso: boolean, preserveMissing?: boolean, parityRedundancyPct?: number, extraFiles?: Array<string>, extraNotes?: { [key in string]?: string }, savePaths?: Array<string>, };
 
 export type StagedExtraItemDto = { path: string, fileName: string, sizeBytes: number, isDir: boolean, fileCount: number, category: string, };
 

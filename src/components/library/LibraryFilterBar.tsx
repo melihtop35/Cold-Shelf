@@ -21,7 +21,7 @@ import {
   removeFilterToken,
 } from "../../utils/searchFilters";
 import { GamepadGlyph } from "../console/GamepadGlyph";
-import type { StatusFilter } from "./types";
+import type { LibraryFilters, StatusFilter } from "./types";
 
 const STORE_TABS: Array<"all" | StoreKind> = [
   "all",
@@ -55,7 +55,7 @@ interface LibraryFilterBarProps {
   search: string;
   onChangeSearch: (q: string) => void;
   searchInputRef: RefObject<HTMLInputElement | null>;
-  sortBy: "title" | "size";
+  sortBy: LibraryFilters["sortBy"];
   onToggleSort: () => void;
   viewMode?: LibraryViewMode;
   onChangeViewMode?: (mode: LibraryViewMode) => void;
@@ -177,9 +177,9 @@ export const LibraryFilterBar = memo(function LibraryFilterBar({
             onClick={onToggleSort}
             className="rounded-sm border border-white/10 bg-[#181B22] px-2.5 py-1.5 font-mono text-[11px] text-zinc-300 hover:text-white"
           >
-            {sortBy === "title"
-              ? t("views.library.sortByTitle")
-              : t("views.library.sortBySize")}
+            {sortBy === "title" ? t("views.library.sortByTitle")
+              : sortBy === "size" ? t("views.library.sortBySize")
+              : t(`localActivity.sort.${sortBy}`)}
           </button>
           {onChangeViewMode && (
             <div

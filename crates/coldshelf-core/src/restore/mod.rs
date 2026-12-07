@@ -1,6 +1,7 @@
 //! Multi-volume verification, volume-swap state machine, and safe game restoration.
 
 pub mod extract;
+pub mod saves;
 pub mod source;
 pub mod store_register;
 pub mod target_resolver;

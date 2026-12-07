@@ -83,6 +83,7 @@ describe("Phase 2.10 Stability, StrictMode Cleanup & Fix Match Flows", () => {
   beforeEach(async () => {
     mockInvoke.mockReset();
     mockListen.mockReset();
+    mockListen.mockResolvedValue(() => {});
     await i18n.changeLanguage("en");
     (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {};
   });
@@ -191,7 +192,7 @@ describe("Phase 2.10 Stability, StrictMode Cleanup & Fix Match Flows", () => {
     });
 
     const { unmount } = render(<App />);
-    await waitFor(() => expect(mockListen).toHaveBeenCalledTimes(15));
+    await waitFor(() => expect(mockListen).toHaveBeenCalledTimes(16));
     unmount();
 
     await act(async () => {
@@ -203,7 +204,7 @@ describe("Phase 2.10 Stability, StrictMode Cleanup & Fix Match Flows", () => {
       await Promise.resolve();
     });
 
-    expect(unlistenFns).toHaveLength(15);
+    expect(unlistenFns).toHaveLength(16);
     for (const un of unlistenFns) {
       expect(un).toHaveBeenCalledTimes(1);
     }

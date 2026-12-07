@@ -1,6 +1,6 @@
 //! Multi-Game Vault (`coldshelf-vault.toml`) reader, atomic writer, and batch packager.
 
-use crate::archive::{pack_archive, ArchiveJobOptions};
+use crate::archive::{pack_archive_with_saves, ArchiveJobOptions};
 use crate::error::{ColdShelfError, Result};
 use crate::iso::sanitize_slug;
 use crate::model::{GameEntry, MediaPreset, ProgressReporter, StoreKind};
@@ -249,6 +249,15 @@ pub fn pack_games_into_vault(
     progress: Option<&dyn ProgressReporter>,
     cancel: Option<&AtomicBool>,
 ) -> Result<VaultPackResult> {
+    pack_games_into_vault_with_saves(options, &Default::default(), progress, cancel)
+}
+
+pub fn pack_games_into_vault_with_saves(
+    options: &VaultPackOptions,
+    save_paths: &std::collections::BTreeMap<String, Vec<PathBuf>>,
+    progress: Option<&dyn ProgressReporter>,
+    cancel: Option<&AtomicBool>,
+) -> Result<VaultPackResult> {
     let vault_root = &options.vault_root;
     let vault_label = &options.vault_label;
     let games = &options.games;
@@ -259,6 +268,10 @@ pub fn pack_games_into_vault(
         return Err(ColdShelfError::InvalidPath(
             "Select at least one game to pack into the Multi-Game Vault.".to_owned(),
         ));
+    }
+    let game_keys: std::collections::HashSet<_> = games.iter().map(crate::vault_planner::game_key).collect();
+    if save_paths.keys().any(|key| !game_keys.contains(key)) {
+        return Err(ColdShelfError::InvalidInput("Save selection refers to a game outside the vault".into()));
     }
     if let Some(blocked) = games.iter().find(|g| !g.is_archivable()) {
         return Err(ColdShelfError::StoreError(format!(
@@ -332,7 +345,7 @@ pub fn pack_games_into_vault(
             .join(format!(".staging_{}", Uuid::new_v4()));
         fs::create_dir_all(&staging_root)?;
 
-        let packed_res = pack_archive(
+        let packed_res = pack_archive_with_saves(
             game,
             &ArchiveJobOptions {
                 source_dir: game.install_path.clone(),
@@ -346,6 +359,7 @@ pub fn pack_games_into_vault(
                 extra_files: Vec::new(),
                 extra_notes: Default::default(),
             },
+            save_paths.get(&crate::vault_planner::game_key(game)).map(Vec::as_slice).unwrap_or(&[]),
             progress,
             cancel,
         );
@@ -429,6 +443,35 @@ mod tests {
     use super::*;
     use crate::model::Platform;
     use tempfile::tempdir;
+
+    #[test]
+    fn vault_preserves_save_selection_only_for_the_matching_game() {
+        let tmp = tempdir().unwrap();
+        let saves = tmp.path().join("saves");
+        fs::create_dir(&saves).unwrap();
+        fs::write(saves.join("slot.sav"), b"progress").unwrap();
+        let mut games = Vec::new();
+        for id in ["first", "second"] {
+            let dir = tmp.path().join(id);
+            fs::create_dir(&dir).unwrap();
+            fs::write(dir.join("game.dat"), b"game").unwrap();
+            games.push(GameEntry {
+                title: id.into(), store: StoreKind::Manual, store_app_id: id.into(),
+                build_version: "1".into(), install_path: dir, install_dir_name: id.into(),
+                executable_rel_path: None, size_bytes: 4, platform: Platform::current(),
+            });
+        }
+        let selection = [(crate::vault_planner::game_key(&games[0]), vec![saves])].into_iter().collect();
+        let options = VaultPackOptions {
+            vault_root: tmp.path().join("vault"), vault_label: "Vault".into(), games,
+            compression_level: 1, parity_redundancy_pct: None, enforce_removable_policy: false,
+        };
+        let result = pack_games_into_vault_with_saves(&options, &selection, None, None).unwrap();
+        let first = &result.packed_games[0].full_path;
+        let second = &result.packed_games[1].full_path;
+        assert_eq!(crate::restore::saves::list_save_sets(first).unwrap().len(), 1);
+        assert!(crate::restore::saves::list_save_sets(second).unwrap().is_empty());
+    }
 
     #[test]
     fn creates_and_appends_multi_game_vault_atomically() {

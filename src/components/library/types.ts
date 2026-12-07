@@ -5,6 +5,8 @@ import type {
   GameRichMetadata,
   GroupedGameEntry,
   LibraryViewMode,
+  PersonalGameCopy,
+  PersonalPlayStatus,
   StoreKind,
   UnifiedGameEntry,
 } from "../../types/ipc";
@@ -15,7 +17,11 @@ export interface LibraryFilters {
   store: "all" | StoreKind;
   status: StatusFilter;
   search: string;
-  sortBy: "title" | "size";
+  sortBy: "title" | "size" | "lastPlayed" | "playtime";
+  personalFavorite?: boolean;
+  personalStatus?: PersonalPlayStatus | "all";
+  personalTag?: string;
+  personalCollection?: string;
 }
 
 export const DEFAULT_LIBRARY_FILTERS: LibraryFilters = {
@@ -23,6 +29,10 @@ export const DEFAULT_LIBRARY_FILTERS: LibraryFilters = {
   status: "all",
   search: "",
   sortBy: "title",
+  personalFavorite: false,
+  personalStatus: "all",
+  personalTag: "",
+  personalCollection: "",
 };
 
 export interface LibraryViewProps {
@@ -53,6 +63,7 @@ export interface LibraryViewProps {
   onPrintBoxArt: (game: UnifiedGameEntry) => void;
   onMetadataMatched?: (metadata: GameRichMetadata) => void;
   onSplitDuplicateCopy?: (gameKey: string) => Promise<void> | void;
+  onPersonalDataSaved?: (copies: PersonalGameCopy[]) => void;
   gamepadTriggerSeq?: number;
   gamepadBackSeq?: number;
   gamepadEnabled?: boolean;

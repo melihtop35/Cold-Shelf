@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
 import i18n from "../i18n";
@@ -171,6 +171,7 @@ describe("ArchiveWizard redesigned UX", () => {
         return { ...device, mountPath: args?.path, eligibility: "blocked_internal_fixed" };
       }
       if (cmd === "pick_archive_output_dir_cmd") return temporary;
+      if (cmd === "pick_archive_extra_files_cmd") return [{ path: "C:\\saves\\slot.sav", fileName: "slot.sav", sizeBytes: 12, isDir: false, fileCount: 1, category: "file" }];
       if (cmd === "plan_vault_bundles_cmd") {
         return {
           targetMountPath: args?.targetMountPath,
@@ -206,10 +207,17 @@ describe("ArchiveWizard redesigned UX", () => {
     ));
     fireEvent.click(screen.getByRole("button", { name: /Single Game/i }));
     fireEvent.click(await screen.findByRole("button", { name: saved }));
+    fireEvent.click(screen.getByText(`Save files: ${SAMPLE_GAME.title}`));
+    fireEvent.click(screen.getByRole("button", { name: "Choose save files" }));
+    await screen.findByText("C:\\saves\\slot.sav");
+    fireEvent.click(screen.getByRole("button", { name: /Start Cold Storage Archive/i }));
+    expect(await screen.findByText(/Confirm each selected game's save paths/i)).toBeInTheDocument();
+    expect(mockInvoke).not.toHaveBeenCalledWith("start_archive_job", expect.anything());
+    fireEvent.click(screen.getByRole("checkbox", { name: /reviewed these paths/i }));
     fireEvent.click(screen.getByRole("button", { name: /Start Cold Storage Archive/i }));
     await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith(
       "start_archive_job",
-      expect.objectContaining({ request: expect.objectContaining({ outputDir: saved, preserveMissing: true }) }),
+      expect.objectContaining({ request: expect.objectContaining({ outputDir: saved, preserveMissing: true, savePaths: ["C:\\saves\\slot.sav"] }) }),
     ));
     expect(mockInvoke).not.toHaveBeenCalledWith("save_settings", expect.anything());
   });
@@ -240,6 +248,49 @@ describe("ArchiveWizard redesigned UX", () => {
     await screen.findByText(/Auto-Enabled/i);
     fireEvent.click(await screen.findByRole("button", { name: folder }));
     expect(screen.getByRole("button", { name: /Start Cold Storage Archive/i })).toBeDisabled();
+  });
+
+  it("requires confirmation for each vault game's own selected saves", async () => {
+      const second = { ...SAMPLE_GAME, title: "Another Game", storeAppId: "123", sizeBytes: GIB };
+      const device = makeDevice("F:\\", "USB", 300 * GIB, 400 * GIB);
+      let picked = 0;
+      mockInvoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+        if (cmd === "recommend_best_fit_cmd") return makeBestFit(40 * GIB, 300 * GIB);
+        if (cmd === "plan_vault_bundles_cmd") return {
+          targetMountPath: args?.targetMountPath, targetLabel: "USB", availableFreeBytes: 300 * GIB,
+          anchorGameKey: null, scenarios: [], allFittingCandidates: [],
+        };
+        if (cmd === "pick_archive_extra_files_cmd") {
+          const path = `C:\\saves\\${++picked}.sav`;
+          return [{ path, fileName: `${picked}.sav`, sizeBytes: 12, isDir: false, fileCount: 1, category: "file" }];
+        }
+        if (cmd === "start_vault_archive_job") return { jobId: "vault-job" };
+        return null;
+      });
+      render(<ArchiveWizard games={[SAMPLE_GAME, second]} devices={[device]} archiveFolders={[]}
+        selectedGame={SAMPLE_GAME} defaultCompressionLevel={6} onSelectGame={() => {}}
+        onBackToLibrary={() => {}} onArchivedSuccess={() => {}} />);
+      fireEvent.click(screen.getByRole("button", { name: /Multi-Game Vault/i }));
+      for (const game of [SAMPLE_GAME, second]) {
+        const box = screen.getByRole("checkbox", { name: new RegExp(game.title) });
+        if (!(box as HTMLInputElement).checked) fireEvent.click(box);
+        const summary = await screen.findByText(`Save files: ${game.title}`);
+        fireEvent.click(summary);
+        const section = within(summary.parentElement!);
+        fireEvent.click(section.getByRole("button", { name: "Choose save files" }));
+        await section.findByText(`C:\\saves\\${picked}.sav`);
+      }
+      const first = within(screen.getByText(`Save files: ${SAMPLE_GAME.title}`).parentElement!);
+      const last = within(screen.getByText(`Save files: ${second.title}`).parentElement!);
+      fireEvent.click(first.getByRole("checkbox"));
+      fireEvent.click(screen.getByRole("button", { name: /Pack Multi-Game Vault/i }));
+      expect(await screen.findByText(/Confirm each selected game's save paths/i)).toBeInTheDocument();
+      expect(mockInvoke).not.toHaveBeenCalledWith("start_vault_archive_job", expect.anything());
+      fireEvent.click(last.getByRole("checkbox"));
+      fireEvent.click(screen.getByRole("button", { name: /Pack Multi-Game Vault/i }));
+      await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("start_vault_archive_job", expect.objectContaining({
+        request: expect.objectContaining({ savePaths: { "steam:2878960": ["C:\\saves\\1.sav"], "steam:123": ["C:\\saves\\2.sav"] } }),
+      })));
   });
 
   it("enforces psychological tiers, hides optical preset by default, handles tight-space parity, and recalculates extras live", async () => {

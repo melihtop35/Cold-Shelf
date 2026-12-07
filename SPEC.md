@@ -122,13 +122,17 @@ A writable external medium may hold multiple independent game archives side-by-s
 | `store_manifest.format` | `string` | Yes | Exact `StoreManifestFormat`: `"steam_acf"`, `"gog_info"`, `"epic_item"`, `"amazon_sqlite"`, `"ea_installer"`, `"ubisoft_connect"`, `"xbox_catalog"`, `"playstation_catalog"`, or `"manual_none"`. |
 | `store_manifest.snapshot_files` | `string[]` | Yes | Filenames stored inside `.coldshelf/store_snapshot/`. |
 | `[store_manifest.metadata]` | `table<string,string>` | Yes | Key-value snapshot for store restoration. |
-| **`[extensions]`** | `table` | No | Optional namespace (`#[serde(default)]`). Contains `extras` (`[[extensions.extras]]`). |
+| **`[extensions]`** | `table` | No | Optional namespace (`#[serde(default)]`). Contains `extras` and optional structured `save_sets`. |
 | `extensions.extras[].relativePath` | `string` | No | Path inside volume root (e.g. `".coldshelf/extras/manual.pdf"`). |
 | `extensions.extras[].fileName` | `string` | No | Sanitized filename stored in `.coldshelf/extras/`. |
 | `extensions.extras[].sizeBytes` | `u64` | No | Byte size of the extra file. |
 | `extensions.extras[].mimeType` | `string` | No | Detected MIME type (e.g. `"application/pdf"`, `"image/png"`, `"text/plain; charset=utf-8"`). |
 | `extensions.extras[].blake3` | `string` | No | 64-char lowercase hex BLAKE3 digest of the extra file. |
 | `extensions.extras[].note` | `string` | No | User-supplied note stored with an extra; absent in older archives. A folder note is attached to each flattened file. |
+| `extensions.save_sets[].source` | `string` | No | User-selected source path, for display only; never used automatically as a restore destination. |
+| `extensions.save_sets[].is_directory` | `bool` | No | Whether the selected source was a directory. |
+| `extensions.save_sets[].files[].relative_path` | `string` | No | POSIX-style path relative to the selected directory, or the selected file's name. |
+| `extensions.save_sets[].files[].extra_path` | `string` | No | Volume 1 `.coldshelf/extras/save-<uuid>.bin` entry, indexed by `extensions.extras` with byte size and BLAKE3. |
 
 ---
 
@@ -144,6 +148,7 @@ Both use UTF-8 with `\n` line endings, sorted lexicographically by relative path
 - `.coldshelf/artwork/` stores embedded cover/hero/logo artwork assets associated with the archived game (automatically preserved across writable Sync-Back runs).
 - `.coldshelf/extras/` holds optional user-attached manuals, maps, screenshots, or save archives whose filenames are sanitized against path traversal (`sanitize_extra_filename`), deduplicated on collision, and indexed in `[extensions].extras`.
 - Notes are entered before archiving and stored in Volume 1's manifest, including in ISO archives. A noted empty folder is represented by a text extra containing its note. Existing archives are readable but cannot be edited in place.
+- Structured save sets preserve file-to-extra mappings without flattening the restore paths. Save restoration verifies every selected extra, requires an explicit destination and confirmation, and copies existing conflicts into a safety directory; displaced originals remain there as well. Installation requires a target filesystem supporting hard links and refuses to replace a newly created destination. A failed or interrupted restore can be partial. Save sets are limited to 10,000 files and 10 GiB per selected source; links, empty sources and nonportable names are rejected. Empty subdirectories are not retained. Legacy extras lack this mapping and are not treated as restorable save sets. Sync-Back rejects archives with structured save sets rather than discarding them.
 
 ### 4.3 `.coldshelf/parity/` — Systematic Reed-Solomon Bit-Rot Protection
 

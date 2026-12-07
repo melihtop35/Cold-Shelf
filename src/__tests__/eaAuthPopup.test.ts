@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import eaPopupScript from "../../src-tauri/src/auth_webview/ea_popup_init.js?raw";
 
+const callbackNonce = "test-operation-nonce";
+
 function startEaPage(hostname = "signin.ea.com") {
   const location = { hostname, href: "" };
   let check = () => {};
@@ -10,7 +12,8 @@ function startEaPage(hostname = "signin.ea.com") {
       check = callback;
     },
   };
-  new Function("window", "document", "setInterval", eaPopupScript)(page, document, vi.fn());
+  const script = eaPopupScript.replaceAll("__COLD_SHELF_CALLBACK_NONCE__", callbackNonce);
+  new Function("window", "document", "setInterval", script)(page, document, vi.fn());
   return { location, check: () => check() };
 }
 
@@ -24,7 +27,7 @@ describe("EA social login popup cleanup", () => {
     const page = startEaPage();
     document.body.innerText = "Verify your identity\nSend code";
     page.check();
-    expect(page.location.href).toBe("https://coldshelf.internal/close-social-popups");
+    expect(page.location.href).toBe(`https://coldshelf.internal/close-social-popups?nonce=${callbackNonce}`);
 
     page.location.href = "";
     page.check();
@@ -43,7 +46,7 @@ describe("EA social login popup cleanup", () => {
     provider.check();
     expect(provider.location.href).toBe("");
     page.check();
-    expect(page.location.href).toBe("https://coldshelf.internal/close-social-popups");
+    expect(page.location.href).toBe(`https://coldshelf.internal/close-social-popups?nonce=${callbackNonce}`);
   });
 
   it("does not close a social login on an ordinary EA sign-in page", () => {

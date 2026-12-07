@@ -15,6 +15,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProper
 import { useTranslation } from "react-i18next";
 import { useConsoleSlideshow, type ConsoleSlideItem } from "../../hooks/useConsoleSlideshow";
 import { useGamepad } from "../../hooks/useGamepad";
+import { useLocalActivity } from "../../hooks/useLocalActivity";
 import {
   formatBytes,
   mergeGroupMetadata,
@@ -23,6 +24,7 @@ import {
   type ConsoleViewMode,
   type ControllerGlyphStyle,
   type GroupedGameEntry,
+  type PersonalGameCopy,
   type StoreHandoff,
   type StoreKind,
   type UnifiedGameEntry,
@@ -40,10 +42,14 @@ import {
 import { triggerFeedback } from "../../utils/haptics";
 import { localizeMediaLabel } from "../../utils/i18nFormat";
 import { matchesLibraryGameFilters, parseSearchQuery } from "../../utils/searchFilters";
+import { matchesPersonalFilters, personalGameCover, personalGameDescription, personalGameHero, personalGameTitle } from "../../utils/personalFilters";
+import { compareLibraryItems, nextLibrarySort } from "../../utils/localActivity";
 import type { DisplayGroupItem, LibraryFilters, StatusFilter } from "../library/types";
+import { BulkPersonalEditor } from "../library/BulkPersonalEditor";
 import { StoreIcon } from "../StoreIcon";
 import { ConsoleGameSheet } from "./ConsoleGameSheet";
 import { ConsoleKeyboardModal } from "./ConsoleKeyboardModal";
+import { ConsolePersonalFilters } from "./ConsolePersonalFilters";
 import { GamepadGlyph } from "./GamepadGlyph";
 import {
   CONSOLE_STORE_NOTICE_KEYS,
@@ -68,6 +74,7 @@ interface ConsoleGamesViewProps {
     imagePath?: string | null,
   ) => void;
   onRestoreArchivePath: (path: string) => void;
+  onPersonalDataSaved: (copies: PersonalGameCopy[]) => void;
   onOverlayChange?: (open: boolean) => void;
 }
 
@@ -155,12 +162,15 @@ export function ConsoleGamesView({
   controllerFamily = "xbox",
   onFocusGame,
   onRestoreArchivePath,
+  onPersonalDataSaved,
   onOverlayChange,
 }: ConsoleGamesViewProps) {
   const { t, i18n } = useTranslation();
+  const { snapshot: localActivity, error: localActivityError } = useLocalActivity();
   const { status: statusFilter, store: storeFilter, search, sortBy } = filters;
   const [focusedKey, setFocusedKey] = useState("");
   const [detailItem, setDetailItem] = useState<DisplayGroupItem | null>(null);
+  const [bulkOpen, setBulkOpen] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [launching, setLaunching] = useState(false);
   const [handoffNotice, setHandoffNotice] = useState<string | null>(null);
@@ -168,13 +178,14 @@ export function ConsoleGamesView({
   const searchTriggerRef = useRef<HTMLButtonElement | null>(null);
   const browserRef = useRef<HTMLDivElement | null>(null);
   const stageActionsRef = useRef<HTMLDivElement | null>(null);
+  const personalFiltersRef = useRef<HTMLDivElement | null>(null);
   const lastFocusStepAtRef = useRef(-Infinity);
   const pendingFocusFrameRef = useRef(0);
   const focusedKeyRef = useRef("");
 
   useEffect(() => {
-    onOverlayChange?.(Boolean(detailItem || keyboardOpen));
-  }, [detailItem, keyboardOpen, onOverlayChange]);
+    onOverlayChange?.(Boolean(detailItem || keyboardOpen || bulkOpen));
+  }, [detailItem, keyboardOpen, bulkOpen, onOverlayChange]);
 
   const availableStores = useMemo(() => {
     const counts = new Map<StoreKind, number>();
@@ -194,6 +205,7 @@ export function ConsoleGamesView({
     const parsed = parseSearchQuery(search);
     const list: DisplayGroupItem[] = [];
     for (const group of groupedGames) {
+      if (!matchesPersonalFilters(group, filters)) continue;
       const displayCopy =
         storeFilter === "all"
           ? group.primary
@@ -226,22 +238,18 @@ export function ConsoleGamesView({
         }
       }
 
-      if (!matchesLibraryGameFilters(group.copies, parsed)) continue;
+      if (!matchesLibraryGameFilters(group.copies, parsed, personalGameTitle(group, displayCopy))) continue;
       list.push({ group, displayCopy });
     }
-    return list.sort((a, b) =>
-      sortBy === "size"
-        ? b.displayCopy.sizeBytes - a.displayCopy.sizeBytes
-        : a.displayCopy.title.localeCompare(b.displayCopy.title, i18n.language),
-    );
-  }, [groupedGames, statusFilter, storeFilter, search, sortBy, i18n.language]);
+    return list.sort((a, b) => compareLibraryItems(a, b, sortBy, storeFilter, localActivity, i18n.language));
+  }, [groupedGames, filters, statusFilter, storeFilter, search, sortBy, i18n.language, localActivity]);
 
   useEffect(() => {
-    if (gamepadEnabled && viewMode === "slider" && !detailItem && !keyboardOpen) {
+    if (gamepadEnabled && viewMode === "slider" && !detailItem && !keyboardOpen && !bulkOpen) {
       setRightStickHorizontalTarget(browserRef.current);
       return () => setRightStickHorizontalTarget(null);
     }
-  }, [gamepadEnabled, viewMode, detailItem, keyboardOpen, filtered.length]);
+  }, [gamepadEnabled, viewMode, detailItem, keyboardOpen, bulkOpen, filtered.length]);
 
   const focusedItem = useMemo(
     () =>
@@ -251,11 +259,13 @@ export function ConsoleGamesView({
     [filtered, focusedKey],
   );
   const focusedGame = focusedItem?.displayCopy ?? null;
+  const focusedTitle = focusedItem ? personalGameTitle(focusedItem.group, focusedItem.displayCopy) : "";
   const focusedKeyActive = focusedGame ? itemKey(focusedGame) : "";
   const focusedMeta = useMemo(
     () => focusedItem ? mergeGroupMetadata(focusedItem.displayCopy, focusedItem.group.copies) : null,
     [focusedItem],
   );
+  const focusedDescription = focusedItem ? personalGameDescription(focusedItem.group, focusedMeta?.description) : null;
   focusedKeyRef.current = focusedKeyActive;
 
   useEffect(() => () => {
@@ -265,18 +275,20 @@ export function ConsoleGamesView({
   useEffect(() => {
     if (!focusedItem) return;
     const g = focusedItem.displayCopy;
-    const art = focusedMeta?.coverPath ?? focusedMeta?.heroPath ?? focusedMeta?.iconPath ?? null;
-    onFocusGame(g.title, g.store, g.storeAppId, art);
+    const art = personalGameCover(focusedItem.group, focusedMeta?.coverPath ?? focusedMeta?.heroPath ?? focusedMeta?.iconPath);
+    onFocusGame(personalGameTitle(focusedItem.group, g), g.store, g.storeAppId, art);
   }, [focusedItem, focusedMeta, onFocusGame]);
 
   const slideshow = useConsoleSlideshow(
     focusedGame,
     focusedMeta,
-    viewMode === "slider" && !detailItem && !keyboardOpen,
+    viewMode === "slider" && !detailItem && !keyboardOpen && !bulkOpen,
   );
   const activeSlide = slideshow.slides[slideshow.activeIndex] ?? null;
 
-  const gridBackdropUrl = useCachedImageDataUrl(focusedMeta?.heroPath ?? focusedMeta?.coverPath);
+  const gridBackdropUrl = useCachedImageDataUrl(focusedItem
+    ? personalGameHero(focusedItem.group, focusedMeta?.heroPath ?? personalGameCover(focusedItem.group, focusedMeta?.coverPath))
+    : null);
   const focusedLogoUrl = useCachedImageDataUrl(focusedMeta?.logoPath);
 
   const runPrimaryPlayAction = useCallback(
@@ -428,7 +440,7 @@ export function ConsoleGamesView({
         return true;
       }
       if (action === "dpad_up") {
-        setFilters((prev) => ({ ...prev, sortBy: prev.sortBy === "size" ? "title" : "size" }));
+        setFilters((prev) => ({ ...prev, sortBy: nextLibrarySort(prev.sortBy) }));
         triggerFeedback("view_switch");
         return true;
       }
@@ -446,6 +458,28 @@ export function ConsoleGamesView({
           triggerFeedback("boundary_bump");
         }
         return true;
+      }
+
+      const activeEl =
+        typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+      if (activeEl && personalFiltersRef.current?.contains(activeEl)) {
+        if (action === "left" || action === "right") {
+          const moved = moveSpatialFocus(action, personalFiltersRef.current);
+          triggerFeedback(moved ? "focus_tick" : "boundary_bump");
+          return true;
+        }
+        if (action === "confirm") return activateFocusedElement(personalFiltersRef.current);
+        if (action === "down" || action === "cancel") {
+          if (filtered.length > 0) focusItemAtIndex(0);
+          else triggerFeedback("boundary_bump");
+          return true;
+        }
+        if (action === "up") {
+          triggerFeedback("boundary_bump");
+          return true;
+        }
       }
 
       if (action === "cancel") {
@@ -472,10 +506,6 @@ export function ConsoleGamesView({
         0,
         filtered.findIndex((item) => itemKey(item.displayCopy) === focusedKeyRef.current),
       );
-      const activeEl =
-        typeof document !== "undefined" && document.activeElement instanceof HTMLElement
-          ? document.activeElement
-          : null;
 
       if (
         activeEl && browserRef.current?.contains(activeEl) &&
@@ -523,7 +553,11 @@ export function ConsoleGamesView({
       }
 
       if (filtered.length === 0) {
-        if (action === "up" || action === "down" || action === "left" || action === "right") {
+        if (action === "up") {
+          personalFiltersRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+          return true;
+        }
+        if (action === "down" || action === "left" || action === "right") {
           triggerFeedback("boundary_bump");
           return true;
         }
@@ -571,7 +605,8 @@ export function ConsoleGamesView({
           return true;
         }
         if (action === "up") {
-          triggerFeedback("boundary_bump");
+          personalFiltersRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+          triggerFeedback("focus_tick");
           return true;
         }
         if (action === "confirm" && focusedItem) {
@@ -613,7 +648,8 @@ export function ConsoleGamesView({
         if (curIdx - cols >= 0) {
           focusItemAtIndex(curIdx - cols);
         } else {
-          triggerFeedback("boundary_bump");
+          personalFiltersRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+          triggerFeedback("focus_tick");
         }
         return true;
       }
@@ -624,7 +660,7 @@ export function ConsoleGamesView({
 
       return false;
     },
-    { priority: 60, enabled: gamepadEnabled && !detailItem && !keyboardOpen },
+    { priority: 60, enabled: gamepadEnabled && !detailItem && !keyboardOpen && !bulkOpen },
   );
 
   const focusedFirstShelf = focusedGame?.shelfArchives[0] ?? null;
@@ -752,6 +788,7 @@ export function ConsoleGamesView({
 
   return (
     <div className="relative space-y-5">
+      {localActivityError && <p role="alert" className="relative z-10 text-xs text-amber-300">{t("localActivity.error")}: {localActivityError}</p>}
       {/* Live Crossfading Backdrop Layer (Slideshow-powered in Slider Mode) */}
       {viewMode === "slider" && activeSlide ? (
         <div
@@ -785,25 +822,25 @@ export function ConsoleGamesView({
       {/* Grid Mode Top Stage Banner */}
       {viewMode === "grid" && focusedItem && focusedGame && (
         <section
-          aria-label={focusedGame.title}
+          aria-label={focusedTitle}
           className="console-chamfer relative z-10 overflow-hidden border border-white/[0.1] bg-[#0E1017]/90 p-5 backdrop-blur-sm md:p-6"
         >
           <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
             <div className="max-w-3xl space-y-2.5">
               {renderFocusBadges()}
-              {focusedLogoUrl ? (
+              {focusedLogoUrl && focusedTitle === focusedGame.title ? (
                 <img
                   src={focusedLogoUrl}
-                  alt={focusedGame.title}
+                  alt={focusedTitle}
                   className="max-h-16 max-w-sm object-contain"
                 />
               ) : (
                 <h2 className="text-2xl font-black tracking-tight text-white md:text-3xl">
-                  {focusedGame.title}
+                  {focusedTitle}
                 </h2>
               )}
               <p className="line-clamp-2 max-w-2xl text-sm leading-relaxed text-zinc-300">
-                {focusedMeta?.description || t("views.library.noHeroDescription")}
+                {focusedDescription || t("views.library.noHeroDescription")}
               </p>
             </div>
             {renderPrimaryActions()}
@@ -925,7 +962,7 @@ export function ConsoleGamesView({
               onClick={() => {
                 setFilters((prev) => ({
                   ...prev,
-                  sortBy: prev.sortBy === "size" ? "title" : "size",
+                  sortBy: nextLibrarySort(prev.sortBy),
                 }));
                 triggerFeedback("view_switch");
               }}
@@ -937,7 +974,7 @@ export function ConsoleGamesView({
                 detectedFamily={controllerFamily}
                 size={16}
               />
-              <span>{sortBy === "size" ? t("console.sort.size") : t("console.sort.title")}</span>
+              <span>{sortBy === "size" ? t("console.sort.size") : sortBy === "title" ? t("console.sort.title") : t(`localActivity.sort.${sortBy}`)}</span>
             </button>
             <div className="flex items-center gap-1">
               <button
@@ -1024,6 +1061,17 @@ export function ConsoleGamesView({
         </div>
       </div>
 
+      <div ref={personalFiltersRef}>
+        {gamepadEnabled && <p className="mb-2 text-xs text-zinc-400">{t("personalGame.consoleHint")}</p>}
+        <ConsolePersonalFilters groups={groupedGames} filters={filters} setFilters={setFilters} />
+        <button type="button" disabled={filtered.length === 0} onClick={() => setBulkOpen(true)}
+          className="mt-2 rounded-sm border border-white/15 bg-[#090A0D] px-3 py-2 text-xs text-zinc-200 disabled:opacity-50">
+          {t("personalGame.bulk.title")}
+        </button>
+      </div>
+      {bulkOpen && <BulkPersonalEditor groups={filtered.map((item) => item.group)} onSaved={onPersonalDataSaved}
+        onClose={() => setBulkOpen(false)} consoleKeyboard={{ glyphStyle, controllerFamily }} />}
+
       {/* Empty State or 2 Console Views (Vault Slider / Full Unchunked Grid) */}
       {filtered.length === 0 ? (
         <div className="relative z-10 rounded-md border border-dashed border-white/15 bg-[#0E1017]/90 p-12 text-center">
@@ -1059,22 +1107,22 @@ export function ConsoleGamesView({
           {/* ColdShelf Vault Dossier Stage + Live Per-Game Metadata Slideshow Reel */}
           {focusedItem && focusedGame && (
             <section
-              aria-label={focusedGame.title}
+              aria-label={focusedTitle}
               className="console-chamfer grid gap-6 border border-white/[0.12] bg-[#0B0D13]/90 p-6 backdrop-blur-md lg:grid-cols-[1.15fr_0.85fr] md:p-7"
             >
               <div className="flex flex-col justify-between gap-5">
                 <div className="space-y-3">
                   {renderFocusBadges()}
 
-                  {focusedLogoUrl ? (
+                  {focusedLogoUrl && focusedTitle === focusedGame.title ? (
                     <img
                       src={focusedLogoUrl}
-                      alt={focusedGame.title}
+                      alt={focusedTitle}
                       className="max-h-20 max-w-sm object-contain"
                     />
                   ) : (
                     <h2 className="text-3xl font-black tracking-tight text-white md:text-4xl">
-                      {focusedGame.title}
+                      {focusedTitle}
                     </h2>
                   )}
 
@@ -1092,7 +1140,7 @@ export function ConsoleGamesView({
                   )}
 
                   <p className="line-clamp-3 max-w-2xl text-sm leading-relaxed text-zinc-300">
-                    {focusedMeta?.description || t("views.library.noHeroDescription")}
+                    {focusedDescription || t("views.library.noHeroDescription")}
                   </p>
                 </div>
 
@@ -1112,7 +1160,7 @@ export function ConsoleGamesView({
                   {activeSlide ? (
                     <SlideImage
                       slide={activeSlide}
-                      alt={`${focusedGame.title} - ${t(`console.slideshow.kinds.${activeSlide.kind}`)}`}
+                      alt={`${focusedTitle} - ${t(`console.slideshow.kinds.${activeSlide.kind}`)}`}
                       className="h-full w-full object-cover"
                     />
                   ) : (
@@ -1121,7 +1169,7 @@ export function ConsoleGamesView({
                       <span className="font-mono text-xs uppercase tracking-wider">
                         {slideshow.loadingGallery
                           ? t("console.slideshow.loading")
-                          : focusedGame.title}
+                          : focusedTitle}
                       </span>
                     </div>
                   )}
@@ -1204,6 +1252,9 @@ export function ConsoleGamesView({
           initialCopyKey={`${detailItem.displayCopy.store}:${detailItem.displayCopy.storeAppId}`}
           onClose={() => setDetailItem(null)}
           onRestoreArchivePath={onRestoreArchivePath}
+          onPersonalDataSaved={onPersonalDataSaved}
+          glyphStyle={glyphStyle}
+          controllerFamily={controllerFamily}
         />
       )}
 
@@ -1243,9 +1294,10 @@ const ConsoleSliderCartridge = memo(function ConsoleSliderCartridge({
 }: ConsoleTileProps) {
   const { ref, visible } = useNearViewport();
   const game = item.displayCopy;
+  const displayTitle = personalGameTitle(item.group, game);
   const k = itemKey(game);
   const meta = mergeGroupMetadata(game, item.group.copies);
-  const artPath = meta?.heroPath ?? meta?.coverPath ?? null;
+  const artPath = personalGameHero(item.group, meta?.heroPath ?? personalGameCover(item.group, meta?.coverPath));
   const artUrl = useCachedImageDataUrl(visible ? artPath : null);
   const palette = getCachedAmbientPalette(artPath);
   const firstShelf = game.shelfArchives[0];
@@ -1288,14 +1340,14 @@ const ConsoleSliderCartridge = memo(function ConsoleSliderCartridge({
           {artUrl ? (
             <img
               src={artUrl}
-              alt={game.title}
+              alt={displayTitle}
               decoding="async"
               loading="lazy"
               className="h-full w-full object-cover"
             />
           ) : (
             <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#1A1E2B] to-[#0B0D13] p-3 text-center">
-              <span className="line-clamp-2 text-xs font-bold text-zinc-200">{game.title}</span>
+              <span className="line-clamp-2 text-xs font-bold text-zinc-200">{displayTitle}</span>
             </div>
           )}
           <div
@@ -1324,7 +1376,7 @@ const ConsoleSliderCartridge = memo(function ConsoleSliderCartridge({
 
         <div className="px-3 py-2">
           <h3 className={`line-clamp-1 text-xs font-bold ${focused ? "text-amber-300" : "text-white"}`}>
-            {game.title}
+            {displayTitle}
           </h3>
         </div>
 
@@ -1347,9 +1399,10 @@ const ConsoleGridTile = memo(function ConsoleGridTile({
   const { ref, visible } = useNearViewport();
   const { t } = useTranslation();
   const game = item.displayCopy;
+  const displayTitle = personalGameTitle(item.group, game);
   const k = itemKey(game);
   const meta = mergeGroupMetadata(game, item.group.copies);
-  const artPath = meta?.coverPath ?? meta?.heroPath ?? null;
+  const artPath = personalGameCover(item.group, meta?.coverPath ?? personalGameHero(item.group, meta?.heroPath));
   const artUrl = useCachedImageDataUrl(visible ? artPath : null);
   const palette = getCachedAmbientPalette(artPath);
   const firstShelf = game.shelfArchives[0];
@@ -1384,14 +1437,14 @@ const ConsoleGridTile = memo(function ConsoleGridTile({
           {artUrl ? (
             <img
               src={artUrl}
-              alt={game.title}
+              alt={displayTitle}
               decoding="async"
               loading="lazy"
               className="h-full w-full object-cover"
             />
           ) : (
             <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#161923] to-[#0B0D13] p-4 text-center">
-              <span className="text-sm font-bold text-zinc-200">{game.title}</span>
+              <span className="text-sm font-bold text-zinc-200">{displayTitle}</span>
             </div>
           )}
           <div
@@ -1442,7 +1495,7 @@ const ConsoleGridTile = memo(function ConsoleGridTile({
 
         <div className="flex flex-1 flex-col justify-between gap-1.5 p-3">
           <h3 className={`line-clamp-1 text-sm font-bold ${focused ? "text-amber-300" : "text-white"}`}>
-            {game.title}
+            {displayTitle}
           </h3>
           <p className="font-mono text-[10px] text-zinc-400">
             {t(`stores.${game.store}`)}

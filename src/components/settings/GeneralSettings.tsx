@@ -16,6 +16,8 @@ interface GeneralSettingsProps {
   fuzzyDuplicateMatching: boolean;
   includeXboxGamePass?: boolean;
   runInBackground?: boolean;
+  localPlaytimeTracking?: boolean;
+  localActivityError?: string | null;
   storePriorityOrder: StoreKind[];
   libraryHeroRotationMode: LibraryHeroRotationMode;
   uiMode?: UiMode;
@@ -27,6 +29,7 @@ interface GeneralSettingsProps {
   onToggleFuzzyMatching: (value: boolean) => void;
   onToggleXboxGamePass?: (value: boolean) => void;
   onToggleRunInBackground?: (value: boolean) => void;
+  onToggleLocalPlaytime?: (value: boolean) => void;
   onUiModeChange?: (mode: UiMode) => void;
   onToggleConsoleFullscreen?: (value: boolean) => void;
   onLibraryViewModeChange?: (mode: LibraryViewMode) => void;
@@ -41,6 +44,8 @@ export function GeneralSettings({
   fuzzyDuplicateMatching,
   includeXboxGamePass = false,
   runInBackground = true,
+  localPlaytimeTracking = true,
+  localActivityError,
   storePriorityOrder,
   libraryHeroRotationMode,
   uiMode = "desktop",
@@ -52,6 +57,7 @@ export function GeneralSettings({
   onToggleFuzzyMatching,
   onToggleXboxGamePass = () => {},
   onToggleRunInBackground = () => {},
+  onToggleLocalPlaytime,
   onUiModeChange,
   onToggleConsoleFullscreen,
   onLibraryViewModeChange,
@@ -80,6 +86,14 @@ export function GeneralSettings({
       </section>
 
       <section className="space-y-4 rounded-md border border-white/[0.08] bg-[#111318] p-5">
+        {onToggleLocalPlaytime && <label className="flex items-start justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#090A0D] p-3">
+          <div><span className="block text-sm font-medium text-white">{t("localActivity.setting")}</span>
+            <span className="text-xs text-zinc-400">{t("localActivity.hint")}</span>
+            {localActivityError && <span role="alert" className="block text-xs text-amber-300">{localActivityError}</span>}</div>
+          <input type="checkbox" role="switch" checked={localPlaytimeTracking}
+            aria-label={t("localActivity.setting")} onChange={(e) => onToggleLocalPlaytime(e.target.checked)}
+            className="mt-1 h-4 w-4 accent-amber-500" />
+        </label>}
         <div>
           <h2 className="text-base font-semibold text-white">
             {t("views.settings.libraryHeroSection")}

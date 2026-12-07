@@ -192,6 +192,12 @@ pub fn apply_sync_back(
     let manifest_str = fs::read_to_string(archive_vol1_dir.join("coldshelf.toml"))?;
     let old_manifest = ArchiveManifest::from_toml_str(&manifest_str)?;
 
+    if !old_manifest.extensions.save_sets.is_empty() {
+        return Err(ColdShelfError::InvalidInput(
+            "Sync-Back is unavailable for archives containing protected save sets; create a new archive instead.".into(),
+        ));
+    }
+
     if old_manifest.volume.total > 1 {
         return Err(ColdShelfError::InvalidPath(
             "In-place Sync-Back currently supports single-volume writable archives (Vol 1 of 1)."
@@ -307,6 +313,33 @@ mod tests {
     use crate::model::{Platform, StoreKind};
     use crate::restore::{restore_archive, verify_archive, RestoreJobOptions, SiblingOnlyVolumeProvider};
     use tempfile::tempdir;
+
+    #[test]
+    fn sync_back_refuses_to_discard_protected_save_sets() {
+        let tmp = tempdir().unwrap();
+        let game_dir = tmp.path().join("game");
+        let saves = tmp.path().join("saves");
+        fs::create_dir(&game_dir).unwrap();
+        fs::create_dir(&saves).unwrap();
+        fs::write(game_dir.join("game.dat"), b"game").unwrap();
+        fs::write(saves.join("slot.sav"), b"save").unwrap();
+        let game = GameEntry {
+            title: "Game".into(), store: StoreKind::Manual, store_app_id: "game".into(),
+            build_version: "1".into(), install_path: game_dir.clone(), install_dir_name: "game".into(),
+            executable_rel_path: None, size_bytes: 4, platform: Platform::current(),
+        };
+        let options = ArchiveJobOptions {
+            source_dir: game_dir, output_dir: tmp.path().join("out"), media_preset: MediaPreset::SingleDrive,
+            custom_volume_bytes: None, max_chunk_bytes: None, compression_level: 1, emit_iso: false,
+            parity_redundancy_pct: None, extra_files: vec![], extra_notes: Default::default(),
+        };
+        let packed = crate::archive::pack_archive_with_saves(&game, &options, &[saves], None, None).unwrap();
+        let volume = &packed.output_paths[0];
+        let extra = volume.join(&packed.manifest.extensions.save_sets[0].files[0].extra_path);
+        assert!(apply_sync_back(&game, volume, 1, None, false, None, None).is_err());
+        assert_eq!(fs::read(extra).unwrap(), b"save");
+        assert_eq!(crate::restore::saves::list_save_sets(volume).unwrap().len(), 1);
+    }
 
     #[test]
     fn computes_diff_and_applies_sync_back_cleanly() {

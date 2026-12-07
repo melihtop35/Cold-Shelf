@@ -400,6 +400,92 @@ pub struct MetadataSearchCandidate {
     pub confidence: f64,
 }
 
+/// User-maintained state, separate from downloaded store metadata.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum PersonalPlayStatus {
+    #[default]
+    Unspecified,
+    Playing,
+    Completed,
+    Planned,
+    Abandoned,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct PersonalGameData {
+    pub favorite: bool,
+    pub play_status: PersonalPlayStatus,
+    pub tags: Vec<String>,
+    pub collections: Vec<String>,
+    pub notes: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    pub title_override: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    pub description_override: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    pub cover_override: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    pub hero_override: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct PersonalGameRevision {
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub id: i64,
+    pub game_key: String,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub saved_at: i64,
+    pub data: PersonalGameData,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct PersonalGamePatch {
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub favorite: Option<bool>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub play_status: Option<PersonalPlayStatus>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub tags: Option<Vec<String>>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub collections: Option<Vec<String>>,
+}
+
+/// One copy's stored data, used to identify and resolve group conflicts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct PersonalGameCopy {
+    pub game_key: String,
+    pub data: Option<PersonalGameData>,
+}
+
+/// Locally observed activity, independent of store-reported playtime.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct LocalGameActivity {
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub elapsed_millis: u64,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub last_played: i64,
+}
+
 /// Unified game entry merging local installs, physical ColdShelf archives, and linked cloud ownership.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -462,6 +548,9 @@ pub struct GroupedGameEntry {
     pub store_badges: Vec<StoreBadgeInfo>,
     pub has_installed_copy: bool,
     pub has_archived_copy: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    pub personal: Option<Vec<PersonalGameCopy>>,
 }
 
 /// `[game]` table inside `coldshelf.toml`.

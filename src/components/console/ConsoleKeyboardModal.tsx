@@ -11,7 +11,9 @@ import { GamepadGlyph } from "./GamepadGlyph";
 interface ConsoleKeyboardModalProps {
   open: boolean;
   value: string;
-  matchCount: number;
+  matchCount?: number;
+  title?: string;
+  showFilterChips?: boolean;
   glyphStyle: ControllerGlyphStyle;
   controllerFamily: ControllerFamily;
   onChange: (next: string) => void;
@@ -45,6 +47,8 @@ export function ConsoleKeyboardModal({
   open,
   value,
   matchCount,
+  title,
+  showFilterChips = true,
   glyphStyle,
   controllerFamily,
   onChange,
@@ -54,14 +58,14 @@ export function ConsoleKeyboardModal({
   useScrollLock(open);
 
   const [turkishLayout, setTurkishLayout] = useState(() => i18n.language === "tr");
-  const [cursor, setCursor] = useState<{ row: number; col: number }>({ row: 2, col: 0 });
+  const [cursor, setCursor] = useState<{ row: number; col: number }>({ row: showFilterChips ? 2 : 1, col: 0 });
 
   useEffect(() => {
     if (open) {
       setTurkishLayout(i18n.language === "tr");
-      setCursor({ row: 2, col: 0 });
+      setCursor({ row: showFilterChips ? 2 : 1, col: 0 });
     }
-  }, [open, i18n.language]);
+  }, [open, i18n.language, showFilterChips]);
 
   const rows = useMemo<KeyboardKeyDef[][]>(() => {
     const row1 = makeCharRow(["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]);
@@ -77,8 +81,8 @@ export function ConsoleKeyboardModal({
     );
     const row4 = makeCharRow(
       turkishLayout
-        ? ["Z", "X", "C", "V", "B", "N", "M", "Ö", "Ç", "-", ":"]
-        : ["Z", "X", "C", "V", "B", "N", "M", "-", ":"],
+        ? ["Z", "X", "C", "V", "B", "N", "M", "Ö", "Ç", "-", ":", ",", ".", "!", "?"]
+        : ["Z", "X", "C", "V", "B", "N", "M", "-", ":", ",", ".", "!", "?"],
     );
     const row5: KeyboardKeyDef[] = [
       { id: "act-lang", label: turkishLayout ? "TR → EN" : "EN → TR", kind: "lang" },
@@ -87,8 +91,8 @@ export function ConsoleKeyboardModal({
       { id: "act-clear", label: t("console.keyboard.clear"), kind: "clear" },
       { id: "act-done", label: t("console.keyboard.done"), kind: "done" },
     ];
-    return [FILTER_CHIPS, row1, row2, row3, row4, row5];
-  }, [turkishLayout, t]);
+    return [...(showFilterChips ? [FILTER_CHIPS] : []), row1, row2, row3, row4, row5];
+  }, [turkishLayout, t, showFilterChips]);
 
   const activateKey = useCallback(
     (keyDef: KeyboardKeyDef) => {
@@ -212,7 +216,7 @@ export function ConsoleKeyboardModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={t("console.keyboard.title")}
+      aria-label={title ?? t("console.keyboard.title")}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-4 backdrop-blur-sm"
     >
       <div className="console-chamfer w-full max-w-3xl border border-amber-500/40 bg-[#0B0D13] p-6 shadow-2xl">
@@ -220,13 +224,13 @@ export function ConsoleKeyboardModal({
           <div className="flex items-center gap-2.5">
             <Search className="h-4 w-4 text-amber-400" aria-hidden="true" />
             <h2 className="text-base font-black uppercase tracking-wider text-white">
-              {t("console.keyboard.title")}
+              {title ?? t("console.keyboard.title")}
             </h2>
           </div>
           <div className="flex items-center gap-3">
-            <span className="rounded-xs border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 font-mono text-xs font-bold text-amber-300">
+            {matchCount !== undefined && <span className="rounded-xs border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 font-mono text-xs font-bold text-amber-300">
               {t("console.keyboard.matches", { count: matchCount })}
-            </span>
+            </span>}
             <button
               type="button"
               onClick={onClose}

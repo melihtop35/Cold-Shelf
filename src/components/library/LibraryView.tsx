@@ -13,6 +13,7 @@ import {
   type LibraryHeroRotationMode,
 } from "../../utils/libraryHero";
 import { useTaskProgress } from "../../hooks/useTaskProgress";
+import { useLocalActivity } from "../../hooks/useLocalActivity";
 import { useGamepad } from "../../hooks/useGamepad";
 import {
   activateFocusedElement,
@@ -21,6 +22,8 @@ import {
   stopSmoothScroll,
 } from "../../utils/gamepadSpatialNav";
 import { matchesLibraryGameFilters, parseSearchQuery } from "../../utils/searchFilters";
+import { matchesPersonalFilters, personalGameCover, personalGameTitle } from "../../utils/personalFilters";
+import { compareLibraryItems, nextLibrarySort } from "../../utils/localActivity";
 import { FixMetadataModal } from "../FixMetadataModal";
 import { GameDetailModal } from "../GameDetailModal";
 import { formatTaskProgressText, MiniProgressBar } from "../MiniProgressBar";
@@ -30,6 +33,8 @@ import { GameListRow } from "./GameListRow";
 import { GamePosterCard } from "./GamePosterCard";
 import { GameShowcaseCard } from "./GameShowcaseCard";
 import { LibraryFilterBar } from "./LibraryFilterBar";
+import { PersonalLibraryFilters } from "./PersonalLibraryFilters";
+import { BulkPersonalEditor } from "./BulkPersonalEditor";
 import { LibraryHeroBanner } from "./LibraryHeroBanner";
 import {
   gameKey,
@@ -64,12 +69,14 @@ export function LibraryView({
   onPrintBoxArt,
   onMetadataMatched,
   onSplitDuplicateCopy,
+  onPersonalDataSaved,
   gamepadTriggerSeq,
   gamepadBackSeq,
   gamepadEnabled = true,
   onDetailOpenChange,
 }: LibraryViewProps) {
   const { t, i18n } = useTranslation();
+  const { snapshot: localActivity, error: localActivityError } = useLocalActivity();
   const { store: storeFilter, status: statusFilter, search, sortBy } = filters;
   const [localViewMode, setLocalViewMode] = useState<LibraryViewMode>("grid");
   const viewMode = controlledViewMode ?? localViewMode;
@@ -87,6 +94,7 @@ export function LibraryView({
   const [heroRotationMode] = useState(getLibraryHeroRotationMode);
   const [detailState, setDetailState] = useState<DisplayGroupItem | null>(null);
   const [fixMatchGame, setFixMatchGame] = useState<UnifiedGameEntry | null>(null);
+  const [bulkOpen, setBulkOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
   const lastCardStepAtRef = useRef(-Infinity);
@@ -102,6 +110,7 @@ export function LibraryView({
     const parsedSearch = parseSearchQuery(search);
     const items: DisplayGroupItem[] = [];
     for (const group of groupedGames) {
+      if (!matchesPersonalFilters(group, filters)) continue;
       const displayCopy =
         storeFilter === "all"
           ? group.primary
@@ -129,19 +138,15 @@ export function LibraryView({
         }
       }
 
-      if (!matchesLibraryGameFilters(group.copies, parsedSearch)) {
+      if (!matchesLibraryGameFilters(group.copies, parsedSearch, personalGameTitle(group, displayCopy))) {
         continue;
       }
 
       items.push({ group, displayCopy });
     }
 
-    return items.sort((a, b) =>
-      sortBy === "size"
-        ? b.displayCopy.sizeBytes - a.displayCopy.sizeBytes
-        : a.displayCopy.title.localeCompare(b.displayCopy.title, i18n.language),
-    );
-  }, [groupedGames, storeFilter, statusFilter, search, sortBy, i18n.language]);
+    return items.sort((a, b) => compareLibraryItems(a, b, sortBy, storeFilter, localActivity, i18n.language));
+  }, [groupedGames, filters, storeFilter, statusFilter, search, sortBy, i18n.language, localActivity]);
 
   const [heroKey, setHeroKey] = useState(() => {
     const candidates = filtered.filter(
@@ -253,7 +258,7 @@ export function LibraryView({
 
   useEffect(() => {
     setVisibleCount(INITIAL_VISIBLE_CARDS);
-  }, [statusFilter, storeFilter, search, sortBy]);
+  }, [statusFilter, storeFilter, search, sortBy, filters.personalFavorite, filters.personalStatus, filters.personalTag, filters.personalCollection]);
 
   const visibleItems = useMemo(
     () => filtered.slice(0, visibleCount),
@@ -288,7 +293,7 @@ export function LibraryView({
         (c) => c.metadata?.coverPath || c.metadata?.heroPath,
       )?.metadata?.coverPath ??
       null;
-    onFocusGame(g.title, g.store, g.storeAppId, art);
+    onFocusGame(personalGameTitle(focusedItem.group, g), g.store, g.storeAppId, personalGameCover(focusedItem.group, art));
   }, [focusedItem, onFocusGame]);
 
   const handleHoverKey = useCallback((k: string) => {
@@ -300,8 +305,8 @@ export function LibraryView({
   }, []);
 
   useEffect(() => {
-    onDetailOpenChange?.(Boolean(detailState || fixMatchGame));
-  }, [detailState, fixMatchGame, onDetailOpenChange]);
+    onDetailOpenChange?.(Boolean(detailState || fixMatchGame || bulkOpen));
+  }, [detailState, fixMatchGame, bulkOpen, onDetailOpenChange]);
 
   useEffect(() => {
     if (
@@ -309,7 +314,7 @@ export function LibraryView({
       gamepadTriggerSeq > 0 &&
       focusedItem &&
       !detailState &&
-      !fixMatchGame
+      !fixMatchGame && !bulkOpen
     ) {
       setDetailState(focusedItem);
     }
@@ -561,7 +566,7 @@ export function LibraryView({
     },
     {
       priority: 50,
-      enabled: gamepadEnabled && !detailState && !fixMatchGame,
+      enabled: gamepadEnabled && !detailState && !fixMatchGame && !bulkOpen,
     },
   );
 
@@ -577,7 +582,7 @@ export function LibraryView({
         searchInputRef.current?.focus();
         return;
       }
-      if (isTyping || filtered.length === 0 || detailState || fixMatchGame) return;
+      if (isTyping || filtered.length === 0 || detailState || fixMatchGame || bulkOpen) return;
 
       const idx = Math.max(
         0,
@@ -611,6 +616,7 @@ export function LibraryView({
     focusedGameKey,
     detailState,
     fixMatchGame,
+    bulkOpen,
     handleSelectKey,
     soundEnabled,
   ]);
@@ -641,6 +647,7 @@ export function LibraryView({
       {/* Artwork-First Hero Stage */}
       {heroItem && (
         <LibraryHeroBanner
+          group={heroItem.group}
           focusedGame={heroItem.displayCopy}
           focusedMergedMeta={mergeGroupMetadata(
             heroItem.displayCopy,
@@ -666,7 +673,7 @@ export function LibraryView({
         searchInputRef={searchInputRef}
         sortBy={sortBy}
         onToggleSort={() =>
-          setFilters((prev) => ({ ...prev, sortBy: prev.sortBy === "title" ? "size" : "title" }))
+          setFilters((prev) => ({ ...prev, sortBy: nextLibrarySort(prev.sortBy) }))
         }
         viewMode={viewMode}
         onChangeViewMode={handleChangeViewMode}
@@ -677,6 +684,13 @@ export function LibraryView({
         loading={loading}
         onRefresh={onRefresh}
       />
+      {localActivityError && <p role="alert" className="text-xs text-amber-300">{t("localActivity.error")}: {localActivityError}</p>}
+      <PersonalLibraryFilters filters={filters} setFilters={setFilters} />
+      <button type="button" disabled={filtered.length === 0} onClick={() => setBulkOpen(true)}
+        className="rounded-sm border border-white/15 px-3 py-2 text-xs text-zinc-200 disabled:opacity-50">
+        {t("personalGame.bulk.title")}
+      </button>
+      {bulkOpen && <BulkPersonalEditor groups={filtered.map((item) => item.group)} onSaved={onPersonalDataSaved} onClose={() => setBulkOpen(false)} />}
 
       {showManualForm && (
         <form
@@ -870,6 +884,7 @@ export function LibraryView({
           onPrintBoxArt={onPrintBoxArt}
           onFixMatch={(g) => setFixMatchGame(g)}
           onSplitCopy={onSplitDuplicateCopy}
+          onPersonalDataSaved={onPersonalDataSaved}
         />
       )}
 

@@ -28,6 +28,8 @@ import {
 import { AccountsSettings } from "./AccountsSettings";
 import { AboutSettings } from "./AboutSettings";
 import { ArchiveFoldersSettings } from "./ArchiveFoldersSettings";
+import { ApplicationBackupSettings } from "./ApplicationBackupSettings";
+import { ScheduledBackupSettings } from "./ScheduledBackupSettings";
 import { GeneralSettings } from "./GeneralSettings";
 import { MetadataSettings } from "./MetadataSettings";
 import { StorePathsSettings } from "./StorePathsSettings";
@@ -96,6 +98,7 @@ export function SettingsView({
   const [resetNotice, setResetNotice] = useState<string | null>(null);
   const [clearingCache, setClearingCache] = useState(false);
   const [cacheNotice, setCacheNotice] = useState<string | null>(null);
+  const [activitySettingsError, setActivitySettingsError] = useState<string | null>(null);
 
   useEffect(() => {
     setSteamText(settings.steamPaths.join("\n"));
@@ -294,6 +297,8 @@ export function SettingsView({
         <div className="grid items-start gap-6 lg:grid-cols-2">
           <div className="space-y-6">
             <ArchiveFoldersSettings settings={settings} onSettingsSaved={onSettingsSaved} />
+            <ApplicationBackupSettings />
+            <ScheduledBackupSettings settings={settings} onSettingsSaved={onSettingsSaved} />
             <StorePathsSettings
               steamText={steamText}
               setSteamText={setSteamText}
@@ -333,6 +338,13 @@ export function SettingsView({
             fuzzyDuplicateMatching={settings.fuzzyDuplicateMatching ?? true}
             includeXboxGamePass={settings.includeXboxGamePass ?? false}
             runInBackground={settings.runInBackground ?? true}
+            localPlaytimeTracking={settings.localPlaytimeTracking}
+            localActivityError={activitySettingsError}
+            onToggleLocalPlaytime={(value) => {
+              setActivitySettingsError(null);
+              void persistDedupUpdate({ localPlaytimeTracking: value })
+                .catch((error: unknown) => setActivitySettingsError(String(error)));
+            }}
             storePriorityOrder={settings.storePriorityOrder ?? DEFAULT_STORE_PRIORITY_ORDER}
             libraryHeroRotationMode={libraryHeroRotationMode}
             uiMode={settings.uiMode ?? "desktop"}

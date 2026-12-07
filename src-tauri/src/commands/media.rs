@@ -353,8 +353,14 @@ pub async fn reveal_path_in_folder_cmd(path: PathBuf) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn read_local_image_data_url_cmd(path: PathBuf) -> Result<Option<String>, String> {
+pub async fn read_local_image_data_url_cmd(state: State<'_, AppState>, path: PathBuf) -> Result<Option<String>, String> {
+    let personal_root = state.base_dir().join("personal_artwork");
     tauri::async_runtime::spawn_blocking(move || {
+        let path = if path.to_str().is_some_and(crate::personal_artwork::is_reference) {
+            crate::personal_artwork::resolve(&personal_root, path.to_str().ok_or("Invalid artwork reference")?)?
+        } else {
+            path
+        };
         if !path.is_file() {
             return Ok(None);
         }
@@ -382,6 +388,18 @@ pub async fn read_local_image_data_url_cmd(path: PathBuf) -> Result<Option<Strin
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn upload_personal_artwork_cmd(state: State<'_, AppState>, base64_data: String) -> Result<String, String> {
+    if base64_data.len() > 14 * 1024 * 1024 {
+        return Err("Personal artwork exceeds the 10 MiB limit".into());
+    }
+    let root = state.base_dir().join("personal_artwork");
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = decode_base64(&base64_data).map_err(|e| e.to_string())?;
+        crate::personal_artwork::store(&root, &bytes)
+    }).await.map_err(|e| e.to_string())?
 }
 
 fn encode_local_image_data_url(path: &std::path::Path) -> Result<String, String> {

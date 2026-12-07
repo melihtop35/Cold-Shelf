@@ -1,6 +1,7 @@
 import type {
   GameRichMetadata,
   GroupedGameEntry,
+  PersonalGameCopy,
   UnifiedGameEntry,
 } from "../types/ipc";
 
@@ -52,6 +53,7 @@ function groupedEntryEqual(prev: GroupedGameEntry, next: GroupedGameEntry): bool
     prev.hasArchivedCopy !== next.hasArchivedCopy ||
     prev.copies.length !== next.copies.length ||
     prev.storeBadges.length !== next.storeBadges.length
+    || JSON.stringify(prev.personal ?? []) !== JSON.stringify(next.personal ?? [])
   ) {
     return false;
   }
@@ -82,6 +84,21 @@ function groupedEntryEqual(prev: GroupedGameEntry, next: GroupedGameEntry): bool
     }
   }
   return true;
+}
+
+export function patchGroupedPersonalData(
+  groups: GroupedGameEntry[],
+  copies: PersonalGameCopy[],
+): GroupedGameEntry[] {
+  const updated = new Map(copies.map((copy) => [copy.gameKey, copy]));
+  return groups.map((group) => {
+    const relevant = group.copies
+      .map((copy) => updated.get(`${copy.store}:${copy.storeAppId}`))
+      .filter((copy): copy is PersonalGameCopy => copy !== undefined);
+    if (relevant.length === 0) return group;
+    const existing = (group.personal ?? []).filter((copy) => !updated.has(copy.gameKey));
+    return { ...group, personal: [...existing, ...relevant].sort((a, b) => a.gameKey.localeCompare(b.gameKey)) };
+  });
 }
 
 /**

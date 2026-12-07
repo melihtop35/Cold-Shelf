@@ -5,7 +5,7 @@ mod adaptive;
 use crate::advisor::{evaluate_archive_capacity, CapacityCheckStatus};
 use crate::error::{ColdShelfError, Result};
 use crate::iso;
-use crate::manifest::ArchiveManifest;
+use crate::manifest::{ArchiveManifest, SaveFile, SaveSet};
 use crate::model::{
     ArchiveSummary, ChunkEntry, ExtraFileEntry, GameEntry, GameMetadata, MediaPreset,
     ProgressReporter, StoreKind, VolumeInfo, MAX_CHUNK_BYTES,
@@ -22,6 +22,9 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 use uuid::Uuid;
 use walkdir::WalkDir;
+use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
+use cap_std::fs::{Dir, OpenOptions as CapOpenOptions};
+use cap_std::ambient_authority;
 
 /// Configuration for creating a ColdShelf cold-storage archive.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -185,6 +188,125 @@ fn estimate_extra_files_bytes(
     }
     Ok(total)
 }
+
+    fn open_save_file(root: &Dir, relative: &Path) -> Result<cap_std::fs::File> {
+        let mut parent = root.try_clone()?;
+        let mut components = relative.components().peekable();
+        while let Some(component) = components.next() {
+            let Component::Normal(name) = component else {
+                return Err(ColdShelfError::InvalidPath(format!("Invalid save path: {}", relative.display())));
+            };
+            if components.peek().is_none() {
+                let mut options = CapOpenOptions::new();
+                options.read(true).follow(FollowSymlinks::No);
+                #[cfg(unix)]
+                {
+                    use cap_std::fs::OpenOptionsExt;
+                    options.custom_flags(libc::O_NONBLOCK);
+                }
+                let file = parent.open_with(name, &options)?;
+                if !file.metadata()?.is_file() {
+                    return Err(ColdShelfError::InvalidPath(format!("Save is not a regular file: {}", relative.display())));
+                }
+                return Ok(file);
+            }
+            parent = parent.open_dir_nofollow(name)?;
+        }
+        Err(ColdShelfError::InvalidPath("Empty save path".into()))
+    }
+
+    fn pack_saves(
+        vol1_dir: &Path,
+        sources: &[PathBuf],
+        extras: &mut Vec<ExtraFileEntry>,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<Vec<SaveSet>> {
+        let mut sets = Vec::new();
+        let extras_dir = vol1_dir.join(".coldshelf").join("extras");
+        if !sources.is_empty() {
+            fs::create_dir_all(&extras_dir)?;
+        }
+        for source in sources {
+            let source_text = source.to_str().ok_or_else(|| ColdShelfError::InvalidPath("Save path is not UTF-8".into()))?;
+            let metadata = fs::symlink_metadata(source)?;
+            if metadata.file_type().is_symlink() || !(metadata.is_dir() || metadata.is_file()) {
+                return Err(ColdShelfError::InvalidPath(format!("Save source must be a regular file or directory: {source_text}")));
+            }
+            let parent = source.parent().ok_or_else(|| ColdShelfError::InvalidPath("Save source has no parent".into()))?;
+            let name = source.file_name().ok_or_else(|| ColdShelfError::InvalidPath("Invalid save source".into()))?;
+            let parent_dir = Dir::open_ambient_dir(parent, ambient_authority())?;
+            let is_directory = metadata.is_dir();
+            let root = if is_directory { parent_dir.open_dir_nofollow(name)? } else { parent_dir };
+            let mut paths = Vec::new();
+            if is_directory {
+                for entry in WalkDir::new(source).min_depth(1).follow_links(false) {
+                    let entry = entry?;
+                    if entry.file_type().is_file() {
+                        paths.push(entry.path().strip_prefix(source).map_err(|e| ColdShelfError::InvalidPath(e.to_string()))?.to_path_buf());
+                    } else if !entry.file_type().is_dir() {
+                        return Err(ColdShelfError::InvalidPath(format!("Unsupported save entry: {}", entry.path().display())));
+                    }
+                }
+                paths.sort();
+            } else {
+                paths.push(PathBuf::from(name));
+            }
+            if paths.is_empty() {
+                return Err(ColdShelfError::InvalidPath(format!("No save files found in {source_text}")));
+            }
+            if paths.len() > crate::restore::saves::MAX_FILES {
+                return Err(ColdShelfError::InvalidPath("Save set contains too many files".into()));
+            }
+            let mut files = Vec::new();
+            let mut total_size = 0u64;
+            for path in paths {
+                let mut parts = Vec::new();
+                for component in path.components() {
+                    let Component::Normal(name) = component else {
+                        return Err(ColdShelfError::InvalidPath("Invalid save filename".into()));
+                    };
+                    let name = name.to_str().ok_or_else(|| ColdShelfError::InvalidPath("Save filename is not UTF-8".into()))?;
+                    if name.contains('\\') {
+                        return Err(ColdShelfError::InvalidPath("Save filename contains a backslash".into()));
+                    }
+                    parts.push(name);
+                }
+                let relative = parts.join("/");
+                crate::restore::saves::path_parts(&relative)?;
+                let mut input = open_save_file(&root, &path)?;
+                let name = format!("save-{}.bin", Uuid::new_v4());
+                let mut output = BufWriter::new(fs::OpenOptions::new().write(true).create_new(true).open(extras_dir.join(&name))?);
+                let mut hasher = blake3::Hasher::new();
+                let mut buffer = vec![0u8; 256 * 1024];
+                let mut size = 0u64;
+                loop {
+                    if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) { return Err(ColdShelfError::Cancelled); }
+                    let count = input.read(&mut buffer)?;
+                    if count == 0 { break; }
+                    output.write_all(&buffer[..count])?;
+                    hasher.update(&buffer[..count]);
+                    size = size.checked_add(count as u64).ok_or_else(|| ColdShelfError::InvalidPath("Save file too large".into()))?;
+                    if size > crate::restore::saves::MAX_FILE || total_size.saturating_add(size) > crate::restore::saves::MAX_FILE {
+                        return Err(ColdShelfError::InvalidPath("Save set exceeds size limit".into()));
+                    }
+                }
+                total_size += size;
+                output.flush()?;
+                let extra_path = format!(".coldshelf/extras/{name}");
+                extras.push(ExtraFileEntry {
+                    relative_path: extra_path.clone(),
+                    file_name: name,
+                    size_bytes: size,
+                    mime_type: "application/octet-stream".into(),
+                    blake3: hasher.finalize().to_hex().to_string(),
+                    note: None,
+                });
+                files.push(SaveFile { relative_path: relative, extra_path });
+            }
+            sets.push(SaveSet { source: source_text.to_owned(), is_directory, files });
+        }
+        Ok(sets)
+    }
 
 fn pack_extras(
     vol1_dir: &Path,
@@ -700,6 +822,16 @@ pub fn pack_archive(
     progress: Option<&dyn ProgressReporter>,
     cancel: Option<&AtomicBool>,
 ) -> Result<PackResult> {
+    pack_archive_with_saves(game, options, &[], progress, cancel)
+}
+
+pub fn pack_archive_with_saves(
+    game: &GameEntry,
+    options: &ArchiveJobOptions,
+    save_paths: &[PathBuf],
+    progress: Option<&dyn ProgressReporter>,
+    cancel: Option<&AtomicBool>,
+) -> Result<PackResult> {
     if !game.is_archivable() {
         return Err(ColdShelfError::StoreError(format!(
             "Archiving is currently disabled for {} titles (or OS-protected WindowsApps packages) to prevent platform compatibility issues.",
@@ -718,6 +850,14 @@ pub fn pack_archive(
         return Err(ColdShelfError::InvalidPath(
             "Archive output cannot be inside the source game directory.".to_owned(),
         ));
+    }
+    for path in save_paths {
+        let save = crate::storage::resolve_archive_path(path)?;
+        if output.starts_with(&save) || save.starts_with(&output) {
+            return Err(ColdShelfError::InvalidPath(
+                "Archive output must not overlap a selected save source.".to_owned(),
+            ));
+        }
     }
 
     let check_cancel = || -> Result<()> {
@@ -787,8 +927,8 @@ pub fn pack_archive(
     );
 
     if let Some(available_bytes) = crate::restore::try_free_bytes_for_path(&options.output_dir) {
-        let estimated_extras_bytes =
-            estimate_extra_files_bytes(&options.extra_files, cancel)?;
+        let estimated_extras_bytes = estimate_extra_files_bytes(&options.extra_files, cancel)?
+            .saturating_add(estimate_extra_files_bytes(save_paths, cancel)?);
         let estimated_payload_bytes = ((original_size_bytes as f64) * adaptive_plan.estimated_ratio)
             .ceil()
             .max(0.0) as u64
@@ -1159,14 +1299,16 @@ pub fn pack_archive(
     if let Err(e) = check_cancel() {
         return Err(cleanup_staging(e));
     }
-    if !options.extra_files.is_empty() {
+    if !options.extra_files.is_empty() || !save_paths.is_empty() {
         if let Some(cb) = progress {
             cb.on_progress("packing_extras", 0, 0, &game.title);
         }
     }
-    let extra_entries =
+    let mut extra_entries =
         pack_extras(&volumes[0].dir, &options.extra_files, &options.extra_notes, cancel)
             .map_err(&cleanup_staging)?;
+    let save_sets = pack_saves(&volumes[0].dir, save_paths, &mut extra_entries, cancel)
+        .map_err(&cleanup_staging)?;
 
     let mut first_manifest: Option<ArchiveManifest> = None;
     for (idx, vol) in volumes.iter().enumerate() {
@@ -1184,8 +1326,12 @@ pub fn pack_archive(
         );
         if idx == 0 && !extra_entries.is_empty() {
             vol_manifest.extensions.extras = extra_entries.clone();
+            vol_manifest.extensions.save_sets = save_sets.clone();
         }
         let toml_str = vol_manifest.to_toml_string().map_err(&cleanup_staging)?;
+        if idx == 0 && !save_sets.is_empty() && toml_str.len() as u64 > crate::restore::saves::MAX_MANIFEST {
+            return Err(cleanup_staging(ColdShelfError::InvalidPath("Save archive manifest is too large".into())));
+        }
         fs::write(vol.dir.join("coldshelf.toml"), toml_str)
             .map_err(|e| cleanup_staging(e.into()))?;
         if first_manifest.is_none() {
@@ -1266,6 +1412,78 @@ mod tests {
     use super::*;
     use crate::model::Platform;
     use tempfile::tempdir;
+
+    #[test]
+    fn save_sets_keep_relative_names_and_checksums() {
+        let tmp = tempdir().unwrap();
+        let root = tmp.path().join("saves");
+        fs::create_dir_all(root.join("profile")).unwrap();
+        fs::write(root.join("profile").join("slot.sav"), b"progress").unwrap();
+        let mut extras = Vec::new();
+        let sets = pack_saves(tmp.path(), &[root], &mut extras, None).unwrap();
+        assert_eq!(sets[0].files[0].relative_path, "profile/slot.sav");
+        assert_eq!(sets[0].files[0].extra_path, extras[0].relative_path);
+        assert_eq!(extras[0].blake3, blake3::hash(b"progress").to_hex().to_string());
+        assert_eq!(fs::read(tmp.path().join(&extras[0].relative_path)).unwrap(), b"progress");
+    }
+
+    #[test]
+    fn empty_save_directory_is_an_error() {
+        let tmp = tempdir().unwrap();
+        let source = tmp.path().join("empty");
+        fs::create_dir(&source).unwrap();
+        assert!(pack_saves(tmp.path(), &[source], &mut Vec::new(), None).is_err());
+    }
+
+    #[test]
+    fn save_restore_requires_unchanged_preview_and_preserves_existing_data() {
+        let tmp = tempdir().unwrap();
+        let game_dir = tmp.path().join("game");
+        let saves = tmp.path().join("saves");
+        let target = tmp.path().join("target");
+        fs::create_dir_all(&game_dir).unwrap();
+        fs::create_dir_all(saves.join("profile")).unwrap();
+        fs::create_dir_all(target.join("profile")).unwrap();
+        fs::write(game_dir.join("game.dat"), b"game").unwrap();
+        fs::write(saves.join("profile").join("slot.sav"), b"archived").unwrap();
+        fs::write(target.join("profile").join("slot.sav"), b"current").unwrap();
+        let game = GameEntry {
+            title: "Game".into(), store: StoreKind::Manual, store_app_id: "game".into(),
+            build_version: "1".into(), install_path: game_dir.clone(), install_dir_name: "game".into(),
+            executable_rel_path: None, size_bytes: 4, platform: Platform::current(),
+        };
+        let options = ArchiveJobOptions {
+            source_dir: game_dir, output_dir: tmp.path().join("out"), media_preset: MediaPreset::SingleDrive,
+            custom_volume_bytes: None, max_chunk_bytes: None, compression_level: 1, emit_iso: false,
+            parity_redundancy_pct: None, extra_files: vec![], extra_notes: Default::default(),
+        };
+        let archive = pack_archive_with_saves(&game, &options, &[saves], None, None).unwrap();
+        let volume = &archive.output_paths[0];
+        let preview = crate::restore::saves::preview_save_restore(volume, 0, &target).unwrap();
+        assert_eq!(preview.conflicts, vec!["profile/slot.sav"]);
+        let iso_output = tmp.path().join("iso");
+        fs::create_dir(&iso_output).unwrap();
+        let images = crate::iso::build_split_isos(&[volume.to_path_buf()], &iso_output, "Game").unwrap();
+        assert_eq!(crate::restore::saves::preview_save_restore(&images[0], 0, &target).unwrap().files, preview.files);
+        fs::write(target.join("profile").join("slot.sav"), b"changed").unwrap();
+        assert!(crate::restore::saves::restore_save_set(volume, 0, &target, &preview.token).is_err());
+        let preview = crate::restore::saves::preview_save_restore(volume, 0, &target).unwrap();
+        fs::rename(&target, tmp.path().join("old-target")).unwrap();
+        fs::create_dir_all(target.join("profile")).unwrap();
+        fs::write(target.join("profile").join("slot.sav"), b"changed").unwrap();
+        assert!(crate::restore::saves::restore_save_set(volume, 0, &target, &preview.token).is_err());
+        let preview = crate::restore::saves::preview_save_restore(volume, 0, &target).unwrap();
+        let result = crate::restore::saves::restore_save_set(volume, 0, &target, &preview.token).unwrap();
+        assert_eq!(fs::read(target.join("profile").join("slot.sav")).unwrap(), b"archived");
+        assert_eq!(fs::read(result.safety_directory.unwrap().join("profile").join("slot.sav")).unwrap(), b"changed");
+        let iso_target = tmp.path().join("iso-target");
+        fs::create_dir(&iso_target).unwrap();
+        let preview = crate::restore::saves::preview_save_restore(&images[0], 0, &iso_target).unwrap();
+        crate::restore::saves::restore_save_set(&images[0], 0, &iso_target, &preview.token).unwrap();
+        assert_eq!(fs::read(iso_target.join("profile").join("slot.sav")).unwrap(), b"archived");
+        fs::write(volume.join(&archive.manifest.extensions.save_sets[0].files[0].extra_path), b"tampered").unwrap();
+        assert!(crate::restore::saves::preview_save_restore(volume, 0, &target).is_err());
+    }
 
     #[test]
     fn folder_notes_survive_flattening_and_empty_folders() {

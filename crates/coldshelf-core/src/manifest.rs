@@ -12,11 +12,27 @@ pub const SPEC_VERSION: &str = "1.0";
 pub struct ManifestExtensions {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extras: Vec<ExtraFileEntry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub save_sets: Vec<SaveSet>,
+}
+
+/// User-selected save source and its mapping to checksummed archive extras.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SaveSet {
+    pub source: String,
+    pub is_directory: bool,
+    pub files: Vec<SaveFile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SaveFile {
+    pub relative_path: String,
+    pub extra_path: String,
 }
 
 impl ManifestExtensions {
     pub fn is_empty(&self) -> bool {
-        self.extras.is_empty()
+        self.extras.is_empty() && self.save_sets.is_empty()
     }
 }
 

@@ -10,7 +10,9 @@ import {
   Volume2,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useState } from "react";
 import { useGamepad } from "../../hooks/useGamepad";
+import { saveSettings } from "../../types/ipc";
 import type {
   AppInfo,
   AppSettings,
@@ -21,6 +23,8 @@ import type {
 import { activateFocusedElement, moveSpatialFocus, scrollActiveScope } from "../../utils/gamepadSpatialNav";
 import { configureHaptics, testHapticFeedback, triggerFeedback } from "../../utils/haptics";
 import { ArchiveFoldersSettings } from "../settings/ArchiveFoldersSettings";
+import { ApplicationBackupSettings } from "../settings/ApplicationBackupSettings";
+import { ScheduledBackupSettings } from "../settings/ScheduledBackupSettings";
 import { LanguageSwitcher } from "../LanguageSwitcher";
 
 interface ConsoleSettingsViewProps {
@@ -50,6 +54,8 @@ export function ConsoleSettingsView({
   onRefreshLibrary,
 }: ConsoleSettingsViewProps) {
   const { t } = useTranslation();
+  const [activityError, setActivityError] = useState<string | null>(null);
+  const [activitySaving, setActivitySaving] = useState(false);
 
   useGamepad(
     (action) => {
@@ -84,6 +90,24 @@ export function ConsoleSettingsView({
   return (
     <div className="mx-auto max-w-4xl space-y-5">
       <ArchiveFoldersSettings settings={settings} onSettingsSaved={onSettingsSaved} />
+      <ApplicationBackupSettings />
+      <ScheduledBackupSettings settings={settings} onSettingsSaved={onSettingsSaved} />
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-white/10 bg-[#0E1017] p-5">
+        <div><p className="text-sm font-semibold text-white">{t("localActivity.setting")}</p>
+          <p className="text-xs text-zinc-400">{t("localActivity.hint")}</p>
+          {activityError && <p role="alert" className="text-xs text-amber-300">{activityError}</p>}</div>
+        <button type="button" role="switch" aria-checked={settings.localPlaytimeTracking} disabled={activitySaving}
+          onClick={() => {
+            setActivitySaving(true);
+            setActivityError(null);
+            void saveSettings({ ...settings, localPlaytimeTracking: !settings.localPlaytimeTracking })
+              .then(onSettingsSaved)
+              .catch((error: unknown) => setActivityError(String(error)))
+              .finally(() => setActivitySaving(false));
+          }} className="rounded-sm border border-white/15 bg-[#151822] px-4 py-1.5 text-xs text-zinc-200">
+          {settings.localPlaytimeTracking ? t("console.quickDrawer.on") : t("console.quickDrawer.off")}
+        </button>
+      </div>
       {/* Desktop Mode Return Banner */}
       <div className="console-chamfer flex flex-wrap items-center justify-between gap-4 border border-amber-500/35 bg-[#11131C] p-6">
         <div className="max-w-xl">

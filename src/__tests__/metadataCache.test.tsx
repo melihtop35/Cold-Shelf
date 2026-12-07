@@ -37,6 +37,8 @@ const BASE_SETTINGS: AppSettings = {
   storePriorityOrder: ["gog", "steam", "epic", "amazon", "ea", "ubisoft", "xbox", "playstation", "manual"],
   includeXboxGamePass: false,
   runInBackground: true,
+  localPlaytimeTracking: true,
+  scheduledBackupDir: null,
   libraryViewMode: "grid",
   consoleViewMode: "slider",
   uiMode: "desktop",
@@ -126,7 +128,7 @@ describe("artworkCache invalidation and Settings clear metadata cache", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: /^Remove$/i }));
     await waitFor(() => expect(screen.queryByText(folder)).not.toBeInTheDocument());
-    expect(mockInvoke).toHaveBeenLastCalledWith(
+    expect(mockInvoke).toHaveBeenCalledWith(
       "save_settings",
       expect.objectContaining({ settings: expect.objectContaining({ archiveFolders: [] }) }),
     );

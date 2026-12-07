@@ -1,0 +1,440 @@
+use super::VolumeSource;
+use crate::error::{ColdShelfError, Result};
+use crate::manifest::{ArchiveManifest, SaveSet};
+use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
+use cap_std::ambient_authority;
+use cap_std::fs::{Dir, OpenOptions};
+use serde::Serialize;
+use std::collections::{HashMap, HashSet};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+
+pub(crate) const MAX_MANIFEST: u64 = 4 * 1024 * 1024;
+pub(crate) const MAX_FILE: u64 = 10 * 1024 * 1024 * 1024;
+pub(crate) const MAX_FILES: usize = 10_000;
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SaveSetSummary {
+    pub source: String,
+    pub is_directory: bool,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub file_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SaveRestorePreview {
+    pub source: String,
+    pub target: PathBuf,
+    pub files: Vec<String>,
+    pub conflicts: Vec<String>,
+    pub token: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SaveRestoreResult {
+    pub safety_directory: Option<PathBuf>,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub restored_files: usize,
+}
+
+fn invalid(message: impl Into<String>) -> ColdShelfError {
+    ColdShelfError::InvalidPath(message.into())
+}
+
+fn read_manifest(source: &VolumeSource) -> Result<(ArchiveManifest, Vec<u8>)> {
+    let mut bytes = Vec::new();
+    let reader: Box<dyn Read + Send> = match source {
+        VolumeSource::Directory(root) => {
+            let dir = Dir::open_ambient_dir(root, ambient_authority())?;
+            Box::new(open_nofollow(&dir, "coldshelf.toml")?.ok_or_else(|| invalid("Archive manifest is missing"))?)
+        }
+        VolumeSource::Iso(_) => source.open_reader("coldshelf.toml")?,
+    };
+    reader.take(MAX_MANIFEST + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_MANIFEST {
+        return Err(invalid("Save archive manifest is too large"));
+    }
+    let text = std::str::from_utf8(&bytes).map_err(|e| invalid(e.to_string()))?;
+    let manifest = ArchiveManifest::from_toml_str(text)?;
+    if manifest.volume.index != 1 {
+        return Err(invalid("Save files are only stored in volume 1"));
+    }
+    Ok((manifest, bytes))
+}
+
+pub fn list_save_sets(volume: &Path) -> Result<Vec<SaveSetSummary>> {
+    let source = VolumeSource::open_path(volume)?;
+    let (manifest, _) = read_manifest(&source)?;
+    if manifest.extensions.save_sets.len() > MAX_FILES {
+        return Err(invalid("Too many save sets"));
+    }
+    Ok(manifest.extensions.save_sets.iter().map(|set| SaveSetSummary {
+        source: set.source.clone(),
+        is_directory: set.is_directory,
+        file_count: set.files.len(),
+    }).collect())
+}
+
+pub(crate) fn path_parts(path: &str) -> Result<Vec<&str>> {
+    if path.is_empty() || path.len() > 4096 || path.contains('\\') {
+        return Err(invalid("Invalid saved file path"));
+    }
+    let parts: Vec<_> = path.split('/').collect();
+    if parts.iter().any(|part| {
+        let stem = part.split('.').next().unwrap_or("").trim_end_matches(' ').to_uppercase();
+        let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+            || ["COM", "LPT"].iter().any(|prefix| {
+                stem.strip_prefix(prefix).is_some_and(|suffix| matches!(suffix, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"))
+            });
+        part.is_empty() || *part == "." || *part == ".." || part.ends_with('.') || part.ends_with(' ')
+            || part.chars().any(|c| c <= '\u{1f}' || matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
+            || reserved
+    }) {
+        return Err(invalid(format!("Unsafe saved file path: {path}")));
+    }
+    Ok(parts)
+}
+
+fn open_parent(root: &Dir, parts: &[&str], create: bool) -> Result<Option<Dir>> {
+    let mut dir = root.try_clone()?;
+    for part in &parts[..parts.len() - 1] {
+        if create {
+            match dir.create_dir(part) {
+                Ok(()) => {}
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        match dir.open_dir_nofollow(part) {
+            Ok(next) => dir = next,
+            Err(e) if !create && e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(Some(dir))
+}
+
+fn open_nofollow(dir: &Dir, name: &str) -> Result<Option<cap_std::fs::File>> {
+    let mut options = OpenOptions::new();
+    options.read(true).follow(FollowSymlinks::No);
+    #[cfg(unix)]
+    {
+        use cap_std::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    match dir.open_with(name, &options) {
+        Ok(file) => {
+            if !file.metadata()?.is_file() {
+                return Err(invalid(format!("Not a regular save file: {name}")));
+            }
+            Ok(Some(file))
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn target_dir(path: &Path) -> Result<Dir> {
+    let absolute = std::path::absolute(path)?;
+    let parent = absolute.parent().ok_or_else(|| invalid("Save target must not be a filesystem root"))?;
+    let name = absolute.file_name().ok_or_else(|| invalid("Invalid save target"))?;
+    Ok(Dir::open_ambient_dir(parent, ambient_authority())?.open_dir_nofollow(name)?)
+}
+
+fn source_reader(source: &VolumeSource, path: &str) -> Result<Box<dyn Read + Send>> {
+    let name = path.strip_prefix(".coldshelf/extras/").ok_or_else(|| invalid("Invalid save extra path"))?;
+    if !name.starts_with("save-") || !name.ends_with(".bin") || name.contains('/') || name.contains('\\') {
+        return Err(invalid("Invalid save extra name"));
+    }
+    match source {
+        VolumeSource::Directory(root) => {
+            let dir = Dir::open_ambient_dir(root, ambient_authority())?
+                .open_dir_nofollow(".coldshelf")?.open_dir_nofollow("extras")?;
+            Ok(Box::new(open_nofollow(&dir, name)?.ok_or_else(|| invalid("Save extra is missing"))?))
+        }
+        VolumeSource::Iso(_) => source.open_reader(path),
+    }
+}
+
+struct Prepared {
+    stage: tempfile::TempDir,
+    target: Dir,
+    preview: SaveRestorePreview,
+    originals: Vec<Option<blake3::Hash>>,
+}
+
+#[cfg(unix)]
+fn hash_directory_identity(dir: &Dir, hash: &mut blake3::Hasher) -> Result<()> {
+    use cap_std::fs::MetadataExt;
+    let metadata = dir.dir_metadata()?;
+    hash.update(&metadata.dev().to_le_bytes());
+    hash.update(&metadata.ino().to_le_bytes());
+    Ok(())
+}
+
+#[cfg(windows)]
+fn hash_directory_identity(dir: &Dir, hash: &mut blake3::Hasher) -> Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION};
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    if unsafe { GetFileInformationByHandle(dir.as_raw_handle() as _, &mut info) } == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    hash.update(&info.dwVolumeSerialNumber.to_le_bytes());
+    hash.update(&info.nFileIndexHigh.to_le_bytes());
+    hash.update(&info.nFileIndexLow.to_le_bytes());
+    Ok(())
+}
+
+#[cfg(not(any(unix, windows)))]
+fn hash_directory_identity(_dir: &Dir, _hash: &mut blake3::Hasher) -> Result<()> {
+    Err(invalid("Save restoration is unsupported on this platform"))
+}
+
+fn target_hash(root: &Dir, parts: &[&str]) -> Result<Option<blake3::Hash>> {
+    let Some(parent) = open_parent(root, parts, false)? else { return Ok(None) };
+    let Some(file) = open_nofollow(&parent, parts[parts.len() - 1])? else { return Ok(None) };
+    if file.metadata()?.len() > MAX_FILE { return Err(invalid("Existing save exceeds size limit")); }
+    let mut reader = file.take(MAX_FILE + 1);
+    let mut hash = blake3::Hasher::new();
+    let mut bytes = 0u64;
+    let mut buffer = [0u8; 65536];
+    loop {
+        let count = reader.read(&mut buffer)?;
+        if count == 0 { break; }
+        bytes += count as u64;
+        if bytes > MAX_FILE { return Err(invalid("Existing save exceeds size limit")); }
+        hash.update(&buffer[..count]);
+    }
+    Ok(Some(hash.finalize()))
+}
+
+fn install_new_file(parent: &Dir, temporary: &str, name: &str) -> Result<()> {
+    parent.hard_link(temporary, parent, name)?;
+    parent.remove_file(temporary)?;
+    Ok(())
+}
+
+fn displace_existing(parent: &Dir, name: &str, safety: &Dir, displaced_name: &str, expected: blake3::Hash) -> Result<()> {
+    parent.rename(name, safety, displaced_name)?;
+    if target_hash(safety, &[displaced_name])? != Some(expected) {
+        return Err(invalid("Existing save changed during restore; the displaced file was retained in the safety directory"));
+    }
+    Ok(())
+}
+
+fn prepare(volume: &Path, index: usize, target: &Path) -> Result<Prepared> {
+    let source = VolumeSource::open_path(volume)?;
+    let (manifest, manifest_bytes) = read_manifest(&source)?;
+    let set: &SaveSet = manifest.extensions.save_sets.get(index).ok_or_else(|| invalid("Save set not found"))?;
+    if set.files.is_empty() || set.files.len() > MAX_FILES || (!set.is_directory && set.files.len() != 1) {
+        return Err(invalid("Invalid save set file count"));
+    }
+    let mut extras = HashMap::new();
+    for extra in &manifest.extensions.extras {
+        if extras.insert(extra.relative_path.as_str(), extra).is_some() {
+            return Err(invalid("Duplicate archive extra"));
+        }
+    }
+    let target_handle = target_dir(target)?;
+    let stage = tempfile::tempdir()?;
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&manifest_bytes);
+    hasher.update(&index.to_le_bytes());
+    hasher.update(target.to_string_lossy().as_bytes());
+    hash_directory_identity(&target_handle, &mut hasher)?;
+    let mut files = Vec::new();
+    let mut conflicts = Vec::new();
+    let mut originals = Vec::new();
+    let mut names = HashSet::new();
+    let mut used_extras = HashSet::new();
+    let mut total_size = 0u64;
+    for (number, file) in set.files.iter().enumerate() {
+        let parts = path_parts(&file.relative_path)?;
+        let name_key = if cfg!(windows) { file.relative_path.to_lowercase() } else { file.relative_path.clone() };
+        if !names.insert(name_key) || !used_extras.insert(&file.extra_path) {
+            return Err(invalid("Duplicate saved file or archive extra"));
+        }
+        let entry = extras.get(file.extra_path.as_str()).ok_or_else(|| invalid("Save extra metadata is missing"))?;
+        if entry.size_bytes > MAX_FILE {
+            return Err(invalid("Save file exceeds size limit"));
+        }
+        total_size = total_size.checked_add(entry.size_bytes).ok_or_else(|| invalid("Save set is too large"))?;
+        if total_size > MAX_FILE { return Err(invalid("Save set exceeds size limit")); }
+        let mut reader = source_reader(&source, &file.extra_path)?.take(entry.size_bytes + 1);
+        let mut output = std::fs::File::create(stage.path().join(number.to_string()))?;
+        let mut digest = blake3::Hasher::new();
+        let mut buffer = [0u8; 65536];
+        let mut total = 0u64;
+        loop {
+            let n = reader.read(&mut buffer)?;
+            if n == 0 { break; }
+            total += n as u64;
+            digest.update(&buffer[..n]);
+            output.write_all(&buffer[..n])?;
+        }
+        if total != entry.size_bytes || digest.finalize().to_hex().as_str() != entry.blake3 {
+            return Err(invalid(format!("Save checksum mismatch: {}", file.relative_path)));
+        }
+        output.sync_all()?;
+        hasher.update(&(file.relative_path.len() as u64).to_le_bytes());
+        hasher.update(file.relative_path.as_bytes());
+        let original = target_hash(&target_handle, &parts)?;
+        if let Some(hash) = original {
+            conflicts.push(file.relative_path.clone());
+            hasher.update(b"existing");
+            hasher.update(hash.as_bytes());
+        } else { hasher.update(b"missing"); }
+        originals.push(original);
+        files.push(file.relative_path.clone());
+    }
+    let mut sorted: Vec<_> = if cfg!(windows) { files.iter().map(|path| path.to_lowercase()).collect() } else { files.clone() };
+    sorted.sort();
+    if sorted.windows(2).any(|pair| pair[1].starts_with(&(pair[0].clone() + "/"))) {
+        return Err(invalid("A saved file overlaps another file's directory"));
+    }
+    Ok(Prepared { stage, target: target_handle, preview: SaveRestorePreview {
+        source: set.source.clone(), target: target.to_path_buf(), files, conflicts,
+        token: hasher.finalize().to_hex().to_string(),
+    }, originals })
+}
+
+pub fn preview_save_restore(volume: &Path, index: usize, target: &Path) -> Result<SaveRestorePreview> {
+    Ok(prepare(volume, index, target)?.preview)
+}
+
+pub fn restore_save_set(volume: &Path, index: usize, target: &Path, expected_token: &str) -> Result<SaveRestoreResult> {
+    let prepared = prepare(volume, index, target)?;
+    if prepared.preview.token != expected_token {
+        return Err(invalid("Save archive or target changed after preview; inspect again"));
+    }
+
+    let root = &prepared.target;
+    let safety_name = format!(".coldshelf-save-safety-{}", uuid::Uuid::new_v4());
+    let safety = if prepared.preview.conflicts.is_empty() { None } else {
+        root.create_dir(&safety_name)?;
+        Some(root.open_dir_nofollow(&safety_name)?)
+    };
+    let install = (|| -> Result<()> {
+        for (number, path) in prepared.preview.files.iter().enumerate() {
+            if prepared.originals[number].is_none() { continue; }
+            let parts = path_parts(path)?;
+            let parent = open_parent(root, &parts, false)?.ok_or_else(|| invalid("Existing save disappeared"))?;
+            let old = open_nofollow(&parent, parts[parts.len() - 1])?.ok_or_else(|| invalid("Existing save disappeared"))?;
+            let backup_parent = open_parent(safety.as_ref().unwrap(), &parts, true)?.unwrap();
+            let mut backup = backup_parent.open_with(parts[parts.len() - 1], OpenOptions::new().write(true).create_new(true))?;
+            if io::copy(&mut old.take(MAX_FILE + 1), &mut backup)? > MAX_FILE {
+                return Err(invalid("Existing save exceeds size limit"));
+            }
+            backup.sync_all()?;
+            drop(backup);
+            if target_hash(safety.as_ref().unwrap(), &parts)? != prepared.originals[number]
+                || target_hash(root, &parts)? != prepared.originals[number] {
+                return Err(invalid("Existing save changed"));
+            }
+        }
+        let displaced = if let Some(safety) = &safety {
+            let name = format!(".coldshelf-displaced-{}", uuid::Uuid::new_v4());
+            safety.create_dir(&name)?;
+            Some(safety.open_dir_nofollow(&name)?)
+        } else { None };
+        for (number, path) in prepared.preview.files.iter().enumerate() {
+            let parts = path_parts(path)?;
+            if target_hash(root, &parts)? != prepared.originals[number] {
+                return Err(invalid("Target changed after preview"));
+            }
+            let parent = open_parent(root, &parts, true)?.unwrap();
+            let name = parts[parts.len() - 1];
+            let temp_name = format!(".coldshelf-save-{}", uuid::Uuid::new_v4());
+            let write = (|| -> Result<()> {
+                let mut temp = parent.open_with(&temp_name, OpenOptions::new().write(true).create_new(true))?;
+                let mut input = std::fs::File::open(prepared.stage.path().join(number.to_string()))?;
+                io::copy(&mut input, &mut temp)?;
+                temp.sync_all()?;
+                drop(temp);
+                if let Some(expected) = prepared.originals[number] {
+                    let displaced = displaced.as_ref().unwrap();
+                    let displaced_name = number.to_string();
+                    displace_existing(&parent, name, displaced, &displaced_name, expected)?;
+                }
+                install_new_file(&parent, &temp_name, name)?;
+                Ok(())
+            })();
+            if let Err(error) = write {
+                match parent.remove_file(&temp_name) {
+                    Ok(()) => {}
+                    Err(cleanup) if cleanup.kind() == io::ErrorKind::NotFound => {}
+                    Err(cleanup) => return Err(invalid(format!("{error}; temporary file cleanup failed: {cleanup}"))),
+                }
+                return Err(error);
+            }
+        }
+        Ok(())
+    })();
+    if let Err(error) = install {
+        return Err(invalid(format!(
+            "Save restore may be partial; safety copy: {}. Error: {error}",
+            if safety.is_some() { target.join(&safety_name).display().to_string() } else { "none (no existing files)".into() }
+        )));
+    }
+    Ok(SaveRestoreResult {
+        safety_directory: safety.map(|_| target.join(safety_name)),
+        restored_files: prepared.preview.files.len(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refuses_unsafe_relative_paths() {
+        for path in ["", "../save", "folder/../../save", "/absolute", "C:/save", "folder\\save", "folder//save", "folder./save", "CON.txt", "aux /slot", "lpt¹.sav", "file?.sav", "bad\u{1}name"] {
+            assert!(path_parts(path).is_err(), "{path}");
+        }
+        assert!(path_parts("profile/slot.sav").is_ok());
+    }
+
+    #[test]
+    fn refuses_to_replace_file_created_after_check() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = Dir::open_ambient_dir(temp.path(), ambient_authority()).unwrap();
+        std::fs::write(temp.path().join("staged"), b"archived").unwrap();
+        std::fs::write(temp.path().join("save"), b"new progress").unwrap();
+        assert!(install_new_file(&root, "staged", "save").is_err());
+        assert_eq!(std::fs::read(temp.path().join("save")).unwrap(), b"new progress");
+    }
+
+    #[test]
+    fn retains_file_changed_immediately_before_displacement() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = Dir::open_ambient_dir(temp.path(), ambient_authority()).unwrap();
+        root.create_dir("safety").unwrap();
+        let safety = root.open_dir_nofollow("safety").unwrap();
+        std::fs::write(temp.path().join("save"), b"new progress").unwrap();
+        assert!(displace_existing(&root, "save", &safety, "displaced", blake3::hash(b"old progress")).is_err());
+        assert_eq!(std::fs::read(temp.path().join("safety").join("displaced")).unwrap(), b"new progress");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_symlinks_in_target() {
+        let temp = tempfile::tempdir().unwrap();
+        let target = temp.path().join("target");
+        let elsewhere = temp.path().join("elsewhere");
+        std::fs::create_dir(&target).unwrap();
+        std::fs::create_dir(&elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, target.join("profile")).unwrap();
+        let root = target_dir(&target).unwrap();
+        assert!(open_parent(&root, &["profile", "slot.sav"], false).is_err());
+        std::fs::write(elsewhere.join("slot.sav"), b"outside").unwrap();
+        std::os::unix::fs::symlink(elsewhere.join("slot.sav"), target.join("slot.sav")).unwrap();
+        assert!(open_nofollow(&root, "slot.sav").is_err());
+    }
+}

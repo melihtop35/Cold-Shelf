@@ -17,6 +17,7 @@ import {
 } from "../../utils/ambientPalette";
 import { resolveCachedImageDataUrl, useCachedImageDataUrl } from "../../utils/artworkCache";
 import { localizeMediaLabel } from "../../utils/i18nFormat";
+import { personalGameCover, personalGameHero, personalGameTitle } from "../../utils/personalFilters";
 import { StoreIcon } from "../StoreIcon";
 import type { DisplayGroupItem } from "./types";
 
@@ -65,6 +66,7 @@ export const GamePosterCard = memo(function GamePosterCard({
   onRestoreArchivePath,
 }: PosterCardProps) {
   const { t } = useTranslation();
+  const displayTitle = personalGameTitle(group, game);
   const cardRef = useRef<HTMLElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const cancelIdleRef = useRef<(() => void) | null>(null);
@@ -76,10 +78,11 @@ export const GamePosterCard = memo(function GamePosterCard({
   const coverSourceMeta = game.metadata?.coverPath
     ? game.metadata
     : group.copies.find((c) => c.metadata?.coverPath)?.metadata ?? game.metadata;
-  const coverPath = coverSourceMeta?.coverPath ?? null;
+  const personalCover = personalGameCover(group);
+  const coverPath = personalCover ?? coverSourceMeta?.coverPath ?? null;
   const artPath =
     coverPath ??
-    game.metadata?.heroPath ??
+    personalGameHero(group, game.metadata?.heroPath) ??
     game.metadata?.iconPath ??
     group.copies.find((c) => c.metadata?.heroPath || c.metadata?.iconPath)?.metadata
       ?.heroPath ??
@@ -131,8 +134,8 @@ export const GamePosterCard = memo(function GamePosterCard({
 
   const firstShelf = game.shelfArchives[0];
   const isLandscapeCover =
-    coverSourceMeta?.coverAspect === "landscape" ||
-    (coverSourceMeta?.coverAspect !== "portrait" && detectedLandscape);
+    (!personalCover && coverSourceMeta?.coverAspect === "landscape") ||
+    ((personalCover || coverSourceMeta?.coverAspect !== "portrait") && detectedLandscape);
   const badges =
     group.storeBadges.length > 0
       ? group.storeBadges
@@ -295,7 +298,7 @@ export const GamePosterCard = memo(function GamePosterCard({
               <img
                 ref={imgRef}
                 src={coverUrl}
-                alt={game.title}
+                alt={displayTitle}
                 decoding="async"
                 loading="lazy"
                 onLoad={handleImgLoad}
@@ -307,7 +310,7 @@ export const GamePosterCard = memo(function GamePosterCard({
             <img
               ref={imgRef}
               src={coverUrl}
-              alt={game.title}
+              alt={displayTitle}
               decoding="async"
               loading="lazy"
               onLoad={handleImgLoad}
@@ -321,7 +324,7 @@ export const GamePosterCard = memo(function GamePosterCard({
               {t(`stores.${game.store}`)}
             </span>
             <p className="line-clamp-4 text-sm font-bold leading-snug text-white">
-              {game.title}
+              {displayTitle}
             </p>
             <span className="font-mono text-[10px] text-zinc-500">
               {game.sizeBytes > 0
@@ -363,7 +366,7 @@ export const GamePosterCard = memo(function GamePosterCard({
       {/* Clean tactile action strip */}
       <div className="flex items-center justify-between gap-2 border-t border-white/[0.06] bg-[#0D0F14] px-2.5 py-2">
         <div className="min-w-0">
-          <h3 title={game.title} className="line-clamp-2 text-xs font-semibold text-white">{game.title}</h3>
+          <h3 title={displayTitle} className="line-clamp-2 text-xs font-semibold text-white">{displayTitle}</h3>
           <p className="truncate font-mono text-[10px] text-zinc-500">
             {t(`stores.${game.store}`)}
             {group.copies.length > 1 ? ` (+${group.copies.length - 1})` : ""}
@@ -378,7 +381,7 @@ export const GamePosterCard = memo(function GamePosterCard({
               e.stopPropagation();
               onArchiveGame(game.installedGame!);
             }}
-            aria-label={`${t("views.library.archiveAction")}: ${game.title}`}
+            aria-label={`${t("views.library.archiveAction")}: ${displayTitle}`}
             title={t("views.library.archiveAction")}
             className="shrink-0 rounded-sm border border-amber-500/40 bg-amber-500/15 px-2 py-1 font-mono text-[10px] font-bold uppercase text-amber-300 hover:bg-amber-500 hover:text-zinc-950"
           >
@@ -391,7 +394,7 @@ export const GamePosterCard = memo(function GamePosterCard({
               e.stopPropagation();
               onRestoreArchivePath(firstShelf.archivePath);
             }}
-            aria-label={`${t("views.library.restoreAction")}: ${game.title}`}
+            aria-label={`${t("views.library.restoreAction")}: ${displayTitle}`}
             title={t("views.library.restoreAction")}
             className="shrink-0 rounded-sm border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 font-mono text-[10px] font-bold uppercase text-emerald-300 hover:bg-emerald-500 hover:text-zinc-950"
           >

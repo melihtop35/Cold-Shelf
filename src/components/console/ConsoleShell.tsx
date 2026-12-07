@@ -9,6 +9,7 @@ import type {
   AppSettings,
   ConsoleViewMode,
   GroupedGameEntry,
+  PersonalGameCopy,
   StorageDeviceDto,
   StoreKind,
   UnifiedGameEntry,
@@ -56,6 +57,7 @@ interface ConsoleShellProps {
     imagePath?: string | null,
   ) => void;
   onRefreshLibrary: () => void;
+  onPersonalDataSaved: (copies: PersonalGameCopy[]) => void;
   onRefreshDevices: () => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onSettingsSaved: (settings: AppSettings) => void;
@@ -85,6 +87,7 @@ export function ConsoleShell({
   onRestoreCompleted,
   onFocusGame,
   onRefreshLibrary,
+  onPersonalDataSaved,
   onRefreshDevices,
   onUpdateSettings,
   onSettingsSaved,
@@ -276,6 +279,7 @@ export function ConsoleShell({
             controllerFamily={controllerFamily}
             onFocusGame={onFocusGame}
             onRestoreArchivePath={onOpenRestore}
+            onPersonalDataSaved={onPersonalDataSaved}
             onOverlayChange={setGamesOverlayOpen}
           />
         )}

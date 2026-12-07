@@ -26,6 +26,10 @@ import {
   type ManualGameSpec,
   type MetadataSearchCandidate,
   type OAuthConfigUrls,
+  PersonalGameCopy,
+  PersonalGameData,
+  PersonalGamePatch,
+  PersonalGameRevision,
   type PhysicalSpecsCatalog,
   type PrintCaseRequest,
   type PrintCaseResult,
@@ -162,6 +166,8 @@ let mockSettings: AppSettings = {
   storePriorityOrder: DEFAULT_PRIORITY_ORDER,
   includeXboxGamePass: false,
   runInBackground: true,
+  localPlaytimeTracking: true,
+  scheduledBackupDir: null,
   libraryViewMode: "grid",
   consoleViewMode: "slider",
   uiMode: "desktop",
@@ -275,7 +281,96 @@ const MOCK_UNIFIED_GAMES: UnifiedGameEntry[] = [
   },
 ];
 
+const mockPersonalGames = new Map<string, PersonalGameData>();
+const mockPersonalHistory: PersonalGameRevision[] = [];
+const mockPersonalArtwork = new Map<string, string>();
+
+function preserveMockPersonalGame(copy: PersonalGameCopy, next: PersonalGameData) {
+  if (copy.data && JSON.stringify(copy.data) !== JSON.stringify(next)) {
+    mockPersonalHistory.push({
+      id: mockPersonalHistory.length + 1,
+      gameKey: copy.gameKey,
+      savedAt: Math.floor(Date.now() / 1000),
+      data: structuredClone(copy.data),
+    });
+  }
+}
+
 export const mockIpc = {
+  uploadPersonalArtwork(data: string): string {
+    const token = `personal-artwork:${String(mockPersonalArtwork.size + 1).padStart(64, "0")}.png`;
+    mockPersonalArtwork.set(token, data);
+    return token;
+  },
+  readPersonalArtwork(token: string): string | null {
+    return mockPersonalArtwork.get(token) ?? null;
+  },
+  reconcilePersonalGameGroup(keys: string[]): PersonalGameCopy[] {
+    const copies = [...new Set(keys)].sort().map((gameKey) => ({
+      gameKey,
+      data: mockPersonalGames.get(gameKey) ?? null,
+    }));
+    const existing = copies.filter((copy) => copy.data !== null);
+    if (existing.length && existing.every((copy) => JSON.stringify(copy.data) === JSON.stringify(existing[0].data))) {
+      for (const copy of copies) {
+        if (copy.data === null) {
+          copy.data = structuredClone(existing[0].data);
+          if (copy.data) mockPersonalGames.set(copy.gameKey, copy.data);
+        }
+      }
+    }
+    return structuredClone(copies);
+  },
+
+  savePersonalGameGroup(expected: PersonalGameCopy[], data: PersonalGameData): void {
+    if (expected.some((copy) => JSON.stringify(copy.data) !== JSON.stringify(mockPersonalGames.get(copy.gameKey) ?? null))) {
+      throw new Error("Personal game data changed; reload it before saving");
+    }
+    for (const copy of expected) {
+      preserveMockPersonalGame(copy, data);
+      mockPersonalGames.set(copy.gameKey, structuredClone(data));
+    }
+  },
+
+  personalGameHistory(keys: string[]): PersonalGameRevision[] {
+    return structuredClone(mockPersonalHistory.filter((revision) => keys.includes(revision.gameKey)).reverse());
+  },
+
+  patchPersonalGameGroups(groups: PersonalGameCopy[][], patch: PersonalGamePatch): PersonalGameCopy[] {
+    if (!groups.length || !Object.values(patch).some((value) => value != null)) throw new Error("No groups or changes selected");
+    const seen = new Set<string>();
+    const updates: PersonalGameCopy[] = [];
+    for (const group of groups) {
+      if (!group.length) throw new Error("No game copies selected");
+      for (const copy of group) {
+        if (seen.has(copy.gameKey)) throw new Error("Duplicate game key");
+        seen.add(copy.gameKey);
+        if (JSON.stringify(copy.data) !== JSON.stringify(mockPersonalGames.get(copy.gameKey) ?? null)) {
+          throw new Error("Personal game data changed; reload it before saving");
+        }
+      }
+      const values = group.flatMap((copy) => copy.data ? [copy.data] : []);
+      if (values.some((value) => JSON.stringify(value) !== JSON.stringify(values[0]))) {
+        throw new Error("Personal game data changed; reload it before saving");
+      }
+      const data: PersonalGameData = {
+        ...(values[0] ?? { favorite: false, playStatus: "unspecified", tags: [], collections: [], notes: "" }),
+        ...(patch.favorite != null ? { favorite: patch.favorite } : {}),
+        ...(patch.playStatus != null ? { playStatus: patch.playStatus } : {}),
+        ...(patch.tags != null ? { tags: patch.tags } : {}),
+        ...(patch.collections != null ? { collections: patch.collections } : {}),
+      };
+      updates.push(...group.map((copy) => ({ gameKey: copy.gameKey, data })));
+    }
+    for (const copy of updates) {
+      if (copy.data) {
+        preserveMockPersonalGame({ gameKey: copy.gameKey, data: mockPersonalGames.get(copy.gameKey) ?? null }, copy.data);
+        mockPersonalGames.set(copy.gameKey, structuredClone(copy.data));
+      }
+    }
+    return structuredClone(updates);
+  },
+
   getAppInfo(): AppInfo {
     return {
       name: "ColdShelf",

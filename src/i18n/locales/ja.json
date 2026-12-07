@@ -1,4 +1,20 @@
 {
+  "saveProtection": { "title":"セーブファイル", "selectHint":"任意：このゲームのファイルまたはフォルダーを選択します。すべてのセーブを検出できるとは限りません。アーカイブは暗号化されず、元のパスが記録されます。作成前にゲームを終了してください。", "discover":"ローカル候補を検索", "files":"ファイルを選択", "folder":"フォルダーを選択", "none":"候補が見つかりません。手動で選択してください。", "candidateHint":"Steam userdata remote キャッシュは候補にすぎません。不完全または別アカウントの可能性があります。", "add":"追加", "remove":"削除", "confirmSelection":"パスを確認し、このゲームのアーカイブに含めます。", "confirmRequired":"選択した各ゲームのセーブパスを確認してください。", "restoreTitle":"セーブを復元", "restoreHint":"アーカイブ内のセットと既存の保存先フォルダーを選択します。元のパスは参考情報です。", "list":"保存済みセットを確認", "noSets":"構造化されたセーブセットはありません。古い追加ファイルは自動復元されません。", "fileCount":"{{count}} ファイル", "chooseTarget":"保存先を選択", "target":"保存先", "preview":"検証してプレビュー", "restoreWarning":"ゲームを終了し、クラウド同期を一時停止してください。競合ファイルは置換され、元のファイルは保存先にバックアップされます。クラウドがコピーを上書きする場合があります。", "filesToRestore":"復元するファイル", "conflicts":"置換する既存ファイル", "restoreConfirm":"復元を確認", "restored":"{{count}} ファイルを復元しました。", "safety":"安全コピー" },
+  "scheduledBackup": { "title": "定期バックアップ", "hint": "任意：ColdShelf の実行中、最大 24 時間に 1 回バックアップします。削除するまで全件保存されるため空き容量を確認してください。無効化後も実行中の処理は完了する場合があります。復元後は無効になります。", "folder": "バックアップフォルダー", "enable": "フォルダーを選択", "change": "フォルダーを変更", "disable": "定期バックアップを無効化", "confirm": "このフォルダーで定期バックアップを有効にしますか？", "confirmButton": "有効化", "last": "前回の定期バックアップ", "error": "定期バックアップエラー" },
+  "appRestore": { "restore": "このバックアップを復元", "warning": "安全用バックアップを作成した後、カタログと設定を置き換えます。トレイを含むすべての ColdShelf を終了し、再起動してください。再ログインが必要です。利用できないパスを確認してください。", "confirm": "復元を予約", "scheduled": "復元を予約しました。トレイを含むすべての ColdShelf を終了し、再起動してください。", "cancel": "予約を取り消す", "cancelled": "復元の予約を取り消しました。", "succeeded": "復元完了。再ログインしてください", "failed": "復元に失敗しました", "safetyBackup": "安全用バックアップ", "dismiss": "閉じる" },
+  "appBackup": { "title": "アプリデータのバックアップ", "hint": "カタログ、設定、履歴を含む個人画像が含まれます。ゲームやアーカイブ、アカウント連携、認証情報、セッションは含まれません。バックアップは暗号化されません。", "create": "バックアップを作成", "inspect": "バックアップを検査", "confirm": "この場所にバックアップを作成しますか？既存ファイルは上書きしません。", "confirmButton": "作成を確認", "saved": "バックアップを作成しました。", "error": "バックアップエラー", "preview": "{{count}} ファイル、{{bytes}} バイト。整合性を確認しました。", "restoreUnavailable": "復元はまだ利用できません。", "missingPaths": "このコンピューターで利用できないパス：" },
+  "localActivity": { "title": "ローカルアクティビティ", "setting": "ローカルプレイ時間を記録", "hint": "ColdShelf の実行中に、明示的に特定された GOG と手動追加の実行ファイルのみを記録します。他のゲーム、ランチャー、アクセスできないプロセス、終了中の時間は含まれない場合があります。ストアのデータとは別です。", "error": "ローカルアクティビティエラー", "unknown": "ローカルアクティビティは未記録", "playtime": "ローカルプレイ時間", "lastPlayed": "最後のローカルプレイ", "sort": { "lastPlayed": "最後のローカルプレイ", "playtime": "ローカルプレイ時間" } },
+  "personalGame": {
+    "coverOverride": "カスタムカバー", "heroOverride": "カスタム背景", "clearArtwork": "ダウンロード画像を使う", "artworkUnavailable": "{{label}}を読み込めませんでした。", "artworkTooLarge": "画像は10 MiB以下にしてください。",
+    "history": "以前のバージョン", "historyHint": "編集するバージョンを選び、保存すると表示中のすべてのコピーに適用されます。現在の値も保持されます。", "historyEmpty": "以前のバージョンはありません。",
+    "titleOverride": "カスタムタイトル", "descriptionOverride": "カスタム説明", "overrideHint": "ダウンロードした情報を使用するには空欄にしてください。",
+    "consoleHint": "最初のゲームで左スティックを上に倒すと、個人フィルターに移動します。決定ボタンで値を切り替えます。",
+    "bulk": { "title": "一括編集", "choose": "ゲームを選択", "fields": "変更する項目を選択", "preview": "変更を確認", "review": "次のゲームの選択した項目が以下の内容に置き換わります:", "back": "戻る", "apply": "変更を確定", "enabled": "オン", "disabled": "オフ", "conflict": "先に個人データの競合を解決してください", "selectionChanged": "選択が変更されました。閉じてからゲームを選び直してください。", "replaceHint": "選択したタグとコレクションは既存の値を置き換えます。空欄で消去します。" },
+    "title": "マイゲーム", "favorite": "お気に入り", "status": "プレイ状況", "allStatuses": "すべてのプレイ状況", "filterTags": "個人タグで絞り込み", "filterCollections": "コレクションで絞り込み",
+    "statuses": { "unspecified": "未設定", "playing": "プレイ中", "completed": "クリア済み", "planned": "プレイ予定", "abandoned": "中断" },
+    "tags": "タグ（カンマ区切り）", "collections": "コレクション（カンマ区切り）", "notes": "メモ",
+    "save": "保存", "saved": "保存しました", "choose": "選択", "conflict": "これらのコピーには異なる個人データがあります。編集するデータを選択してください。保存すると表示中のすべてのコピーのデータが置き換わります。"
+  },
   "app": {
     "name": "ColdShelf",
     "studioSubtitle": "コールドストレージスタジオ",
