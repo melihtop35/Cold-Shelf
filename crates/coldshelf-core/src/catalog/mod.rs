@@ -1,23 +1,24 @@
 //! Local SQLite ColdShelf Catalog tracking archived shelf media, synced cloud ownership,
 //! cached metadata, Print Studio designs, and Duplicate Hider exclusions.
 
+mod activity;
 mod dedup_repo;
 mod games;
-mod activity;
 mod metadata_repo;
 mod personal;
 mod print_designs;
-mod snapshot;
 pub mod shelf_sync;
+mod snapshot;
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod personal_tests;
+#[cfg(test)]
+mod tests;
 
 pub use shelf_sync::{
     delete_archive_from_storage_with_volumes, delete_shelf_archive_with_volumes,
-    reconcile_shelf_with_archive_folders, reconcile_shelf_with_mounted_volumes, DeleteShelfArchiveResult, ReconcileShelfResult,
+    reconcile_shelf_with_archive_folders, reconcile_shelf_with_mounted_volumes,
+    DeleteShelfArchiveResult, ReconcileShelfResult,
 };
 
 use crate::error::Result;
@@ -170,6 +171,10 @@ impl ColdShelfCatalog {
                 elapsed_millis INTEGER NOT NULL,
                 last_played INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS local_activity_executables (
+                game_key TEXT PRIMARY KEY,
+                relative_path TEXT NOT NULL
+            );
             CREATE INDEX IF NOT EXISTS idx_print_designs_updated ON print_designs(updated_at DESC);
             ",
         )?;
@@ -178,7 +183,10 @@ impl ColdShelfCatalog {
         let _ = conn.execute("ALTER TABLE shelf_archives ADD COLUMN vault_label TEXT", []);
         let _ = conn.execute("ALTER TABLE game_metadata ADD COLUMN franchise TEXT", []);
         let _ = conn.execute("ALTER TABLE game_metadata ADD COLUMN canonical_id TEXT", []);
-        let _ = conn.execute("ALTER TABLE game_metadata ADD COLUMN match_confidence REAL", []);
+        let _ = conn.execute(
+            "ALTER TABLE game_metadata ADD COLUMN match_confidence REAL",
+            [],
+        );
         let _ = conn.execute(
             "ALTER TABLE game_metadata ADD COLUMN schema_version INTEGER NOT NULL DEFAULT 1",
             [],
@@ -188,8 +196,14 @@ impl ColdShelfCatalog {
             [],
         );
         let _ = conn.execute("ALTER TABLE game_metadata ADD COLUMN cover_aspect TEXT", []);
-        let _ = conn.execute("ALTER TABLE game_metadata ADD COLUMN cover_width INTEGER", []);
-        let _ = conn.execute("ALTER TABLE game_metadata ADD COLUMN cover_height INTEGER", []);
+        let _ = conn.execute(
+            "ALTER TABLE game_metadata ADD COLUMN cover_width INTEGER",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE game_metadata ADD COLUMN cover_height INTEGER",
+            [],
+        );
         let _ = conn.execute(
             "ALTER TABLE game_metadata ADD COLUMN gallery_assets_json TEXT NOT NULL DEFAULT '[]'",
             [],

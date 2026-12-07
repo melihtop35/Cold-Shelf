@@ -59,6 +59,7 @@ impl ColdShelfCatalog {
             "personal_group_snapshot",
             "personal_group_membership",
             "local_game_activity",
+            "local_activity_executables",
             "sqlite_sequence",
         ];
         let mut schema = conn.prepare(
@@ -145,16 +146,27 @@ mod tests {
         writer
             .execute(
                 "INSERT INTO personal_games VALUES (?1, ?2)",
-                ["steam:42", "{}"],
+                ["steam:42", r#"{"favorite":false,"playStatus":"unspecified","tags":[],"collections":[],"notes":""}"#],
             )
+            .unwrap();
+        catalog
+            .set_local_activity_executable("steam:42", Some("bin/game.exe"))
             .unwrap();
         let snapshot = dir.path().join("snapshot.sqlite");
         catalog.snapshot_to(&snapshot).unwrap();
+        ColdShelfCatalog::snapshot_personal_artwork_references(&snapshot).unwrap();
         catalog
             .record_local_game_activity(&["steam:42".into()], 1000, 100)
             .unwrap();
 
         let copy = Connection::open(&snapshot).unwrap();
+        let selected: String = copy
+            .query_row(
+                "SELECT relative_path FROM local_activity_executables WHERE game_key = 'steam:42'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
         let key: String = copy
             .query_row("SELECT game_key FROM personal_games", [], |row| row.get(0))
             .unwrap();
@@ -167,6 +179,7 @@ mod tests {
             .query_row("PRAGMA integrity_check", [], |row| row.get(0))
             .unwrap();
         assert_eq!(key, "steam:42");
+        assert_eq!(selected, "bin/game.exe");
         assert_eq!(count, 0);
         assert_eq!(integrity, "ok");
     }

@@ -1,9 +1,42 @@
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocalActivity } from "../hooks/useLocalActivity";
+import { clearActivityExecutable, getActivityExecutable, pickActivityExecutable } from "../types/ipc";
 
-export function LocalActivity({ gameKey }: { gameKey: string }) {
+export function LocalActivity({ gameKey, installed }: { gameKey: string; installed: boolean }) {
   const { t, i18n } = useTranslation();
   const { snapshot, error } = useLocalActivity();
+  const [selected, setSelected] = useState<string | null>(null);
+  const [selectionLoaded, setSelectionLoaded] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [selectionError, setSelectionError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!installed) return;
+    let active = true;
+    void getActivityExecutable(gameKey).then(([path, error]) => {
+      if (active) { setSelected(path); setSelectionError(error); setSelectionLoaded(true); }
+    }).catch((reason: unknown) => {
+      if (active) setSelectionError(String(reason));
+    });
+    return () => { active = false; };
+  }, [gameKey, installed]);
+
+  async function choose() {
+    setBusy(true);
+    try {
+      const path = await pickActivityExecutable(gameKey);
+      if (path !== null) { setSelected(path); setSelectionError(null); }
+    } catch (reason) { setSelectionError(String(reason)); }
+    finally { setBusy(false); }
+  }
+
+  async function clear() {
+    setBusy(true);
+    setSelectionError(null);
+    try { await clearActivityExecutable(gameKey); setSelected(null); }
+    catch (reason) { setSelectionError(String(reason)); }
+    finally { setBusy(false); }
+  }
   const activity = snapshot?.games[gameKey];
   const minutes = activity ? Math.floor(activity.elapsedMillis / 60000) : 0;
   return (
@@ -19,6 +52,21 @@ export function LocalActivity({ gameKey }: { gameKey: string }) {
           <div><dt className="text-zinc-400">{t("localActivity.lastPlayed")}</dt>
             <dd>{new Date(activity.lastPlayed * 1000).toLocaleString(i18n.resolvedLanguage)}</dd></div>
         </dl>}
+      {installed && <div className="space-y-2 border-t border-white/10 pt-3">
+        <p className="text-xs text-zinc-400">{t("activitySetup.hint")}</p>
+        {selected && <p className="break-all text-xs text-zinc-300">{t("activitySetup.selected")}: {selected}</p>}
+        {selectionError && <p role="alert" className="break-words text-xs text-amber-300">{t("common.errorPrefix")}: {selectionError}</p>}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={busy || !selectionLoaded} onClick={() => void choose()}
+            className="rounded-sm border border-white/15 px-3 py-2 text-xs text-zinc-200 disabled:opacity-50">
+            {t("activitySetup.choose")}
+          </button>
+          {selected && <button type="button" disabled={busy} onClick={() => void clear()}
+            className="rounded-sm border border-white/15 px-3 py-2 text-xs text-zinc-200 disabled:opacity-50">
+            {t("activitySetup.reset")}
+          </button>}
+        </div>
+      </div>}
     </section>
   );
 }

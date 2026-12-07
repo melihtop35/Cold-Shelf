@@ -14,10 +14,10 @@ vi.mock("../hooks/useLocalActivity", () => ({
 
 describe("local activity", () => {
   it("shows stored activity separately and leaves unknown games unknown", () => {
-    const { rerender } = render(<LocalActivity gameKey="steam:42" />);
+    const { rerender } = render(<LocalActivity gameKey="steam:42" installed={false} />);
     expect(screen.getByText("Local playtime")).toBeInTheDocument();
     expect(screen.getByText(/1h 1m/i)).toBeInTheDocument();
-    rerender(<LocalActivity gameKey="gog:missing" />);
+    rerender(<LocalActivity gameKey="gog:missing" installed={false} />);
     expect(screen.getByText("No local activity recorded")).toBeInTheDocument();
   });
 

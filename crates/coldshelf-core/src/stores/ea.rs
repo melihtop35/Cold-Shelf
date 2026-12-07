@@ -116,6 +116,20 @@ fn normalize_ea_exe_path(raw: &str) -> Option<String> {
 }
 
 impl EaAdapter {
+    /// Only accept a single executable explicitly declared by the matching installer metadata.
+    pub fn declared_activity_executable(game: &GameEntry) -> Option<String> {
+        if game.store != StoreKind::Ea {
+            return None;
+        }
+        let xml = fs::read_to_string(Self::installer_xml_path(&game.install_path)?).ok()?;
+        let id =
+            extract_tag_text(&xml, "contentID").unwrap_or_else(|| game.install_dir_name.clone());
+        if id != game.store_app_id || xml.matches("<filePath").count() != 1 {
+            return None;
+        }
+        extract_tag_text(&xml, "filePath").and_then(|path| normalize_ea_exe_path(&path))
+    }
+
     fn candidate_roots() -> Vec<PathBuf> {
         let mut roots = Vec::new();
         #[cfg(target_os = "windows")]
@@ -133,7 +147,8 @@ impl EaAdapter {
                 if let Ok(games_key) = hklm.open_subkey(key_path) {
                     for sub_name in games_key.enum_keys().flatten() {
                         if let Ok(game_key) = games_key.open_subkey(&sub_name) {
-                            if let Ok(install_dir) = game_key.get_value::<String, _>("Install Dir") {
+                            if let Ok(install_dir) = game_key.get_value::<String, _>("Install Dir")
+                            {
                                 if !install_dir.trim().is_empty() {
                                     roots.push(PathBuf::from(install_dir.trim()));
                                 }
@@ -201,8 +216,7 @@ impl EaAdapter {
             .unwrap_or("EA Game")
             .to_owned();
 
-        let store_app_id =
-            extract_tag_text(&xml, "contentID").unwrap_or_else(|| dir_name.clone());
+        let store_app_id = extract_tag_text(&xml, "contentID").unwrap_or_else(|| dir_name.clone());
         let title = extract_preferred_game_title(&xml)
             .or_else(|| extract_tag_text(&xml, "title"))
             .unwrap_or_else(|| dir_name.clone());

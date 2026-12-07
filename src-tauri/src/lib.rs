@@ -1,12 +1,13 @@
-pub mod auth_webview;
 pub mod activity_tracking;
-mod personal_artwork;
 pub mod application_backup;
 pub mod application_restore;
-pub mod scheduled_backup;
+pub mod auth_webview;
+mod autostart;
 pub mod commands;
 pub mod diagnostics;
 pub mod gamepad;
+mod personal_artwork;
+pub mod scheduled_backup;
 pub mod sleep_inhibitor;
 pub mod state;
 pub mod watcher;
@@ -86,7 +87,9 @@ fn install_deb_apt_update() -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
         if !is_deb_installation() {
-            return Err("APT updates are only supported for Debian package installations".to_owned());
+            return Err(
+                "APT updates are only supported for Debian package installations".to_owned(),
+            );
         }
         let update_command =
             format!("apt-get update && apt-get install --only-upgrade -y {DEBIAN_PACKAGE_NAME}");
@@ -100,7 +103,10 @@ fn install_deb_apt_update() -> Result<(), String> {
             let detail = String::from_utf8_lossy(&output.stderr);
             let detail = detail.trim();
             if detail.is_empty() {
-                Err(format!("The privileged APT update failed with {}", output.status))
+                Err(format!(
+                    "The privileged APT update failed with {}",
+                    output.status
+                ))
             } else {
                 Err(format!("The privileged APT update failed: {detail}"))
             }
@@ -117,7 +123,10 @@ async fn latest_deb_update_version() -> Result<String, String> {
     #[cfg(target_os = "linux")]
     {
         if !is_deb_installation() {
-            return Err("Stable APT update checks are only supported for Debian package installations".to_owned());
+            return Err(
+                "Stable APT update checks are only supported for Debian package installations"
+                    .to_owned(),
+            );
         }
 
         let response = reqwest::get(
@@ -188,6 +197,7 @@ pub fn run() {
             let app_state = app.state::<AppState>();
             let catalog_path = app_state.catalog_path.clone();
             let watcher_control = std::sync::Arc::clone(&app_state.watcher_control);
+            let mut tray_ready = false;
             if let Ok(open_item) =
                 MenuItemBuilder::with_id("tray-open", "Open ColdShelf").build(app)
             {
@@ -237,13 +247,21 @@ pub fn run() {
                         if let Some(icon) = app.default_window_icon().cloned() {
                             tray_builder = tray_builder.icon(icon);
                         }
-                        if let Err(err) = tray_builder.build(app) {
-                            diagnostics::append_log("WARN", "tray", &err.to_string());
+                        match tray_builder.build(app) {
+                            Ok(_) => tray_ready = true,
+                            Err(err) => diagnostics::append_log("WARN", "tray", &err.to_string()),
                         }
                     }
                 }
             }
             if let Some(main_window) = app.get_webview_window("main") {
+                if autostart::should_start_hidden(tray_ready, std::env::args_os()) {
+                    if let Err(error) = main_window.hide() {
+                        diagnostics::append_log("ERROR", "autostart", &error.to_string());
+                    } else {
+                        watcher_control.set_visible(false);
+                    }
+                }
                 let focus_control = std::sync::Arc::clone(&watcher_control);
                 let app_handle = app.handle().clone();
                 let window_handle = main_window.clone();
@@ -299,6 +317,8 @@ pub fn run() {
             commands::relaunch_as_admin_cmd,
             commands::get_settings,
             commands::save_settings,
+            autostart::get_autostart_cmd,
+            autostart::set_autostart_cmd,
             commands::cancel_job,
             commands::cancel_active_jobs_and_quit,
             gamepad::get_native_gamepad_state_cmd,
@@ -308,6 +328,9 @@ pub fn run() {
             commands::library::get_cached_grouped_library_cmd,
             commands::library::get_grouped_library_cmd,
             commands::library::get_local_activity_cmd,
+            activity_tracking::get_activity_executable_cmd,
+            activity_tracking::pick_activity_executable_cmd,
+            activity_tracking::clear_activity_executable_cmd,
             application_backup::pick_application_backup_cmd,
             application_backup::create_application_backup_cmd,
             application_backup::inspect_application_backup_cmd,

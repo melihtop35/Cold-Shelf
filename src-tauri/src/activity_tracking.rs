@@ -1,9 +1,9 @@
 use crate::state::AppState;
 use chrono::Utc;
 use coldshelf_core::{ColdShelfCatalog, GameEntry, ManualGameSpec, ScanConfig, StoreKind};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 use sysinfo::{get_current_pid, Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
@@ -11,6 +11,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 const POLL: Duration = Duration::from_secs(5);
 const MAX_INTERVAL: Duration = Duration::from_secs(12);
+static EXECUTABLES_REVISION: AtomicU64 = AtomicU64::new(0);
 type ProcessIdentity = (Pid, u64);
 
 #[cfg(target_os = "windows")]
@@ -90,68 +91,262 @@ fn is_launcher(path: &Path) -> bool {
         .and_then(|stem| stem.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
-    ["launcher", "updater", "setup", "installer", "uninstall"]
-        .iter()
-        .any(|name| stem.contains(name))
+    [
+        "launcher",
+        "updater",
+        "setup",
+        "installer",
+        "uninstall",
+        "crash",
+        "redist",
+        "anticheat",
+        "anti_cheat",
+        "bootstrap",
+    ]
+    .iter()
+    .any(|name| stem.contains(name))
+        || matches!(
+            stem.as_str(),
+            "steam"
+                | "steamwebhelper"
+                | "epicgameslauncher"
+                | "origin"
+                | "eadesktop"
+                | "eabackgroundservice"
+                | "ealauncher"
+                | "upc"
+                | "uplay"
+                | "ubisoftconnect"
+                | "galaxyclient"
+                | "galaxyclientservice"
+                | "amazongames"
+                | "xbox"
+                | "gamingservices"
+                | "coldshelf"
+        )
+}
+
+fn validated_executable(root: &Path, relative: &Path) -> Result<PathBuf, String> {
+    if relative.as_os_str().is_empty()
+        || relative.is_absolute()
+        || relative.components().any(|part| {
+            matches!(
+                part,
+                std::path::Component::ParentDir
+                    | std::path::Component::Prefix(_)
+                    | std::path::Component::RootDir
+            )
+        })
+    {
+        return Err("The executable must be inside the game installation folder.".into());
+    }
+    let root = root
+        .canonicalize()
+        .map_err(|error| format!("Cannot access the game installation: {error}"))?;
+    let executable = root
+        .join(relative)
+        .canonicalize()
+        .map_err(|error| format!("Cannot access the selected executable: {error}"))?;
+    if !executable.starts_with(&root) || !executable.is_file() {
+        return Err("The executable must be a file inside the game installation folder.".into());
+    }
+    #[cfg(target_os = "windows")]
+    if !executable
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+    {
+        return Err("Select a Windows executable (.exe) file.".into());
+    }
+    if is_launcher(&executable) {
+        return Err(
+            "Launchers, clients, installers and known helper programs cannot be tracked as games."
+                .into(),
+        );
+    }
+    Ok(executable)
 }
 
 fn executable_candidates(
     games: &[GameEntry],
     manual_games: &[ManualGameSpec],
+    overrides: &BTreeMap<String, String>,
+    epic_paths: &[PathBuf],
 ) -> Result<HashMap<PathBuf, Option<Candidate>>, String> {
     let mut paths = HashMap::new();
+    let mut explicit_paths = HashSet::new();
+    let epic_declared =
+        coldshelf_core::stores::epic::EpicAdapter::declared_activity_executables(epic_paths);
     for game in games {
-        let relative = match game.store {
-            StoreKind::Gog => {
-                coldshelf_core::stores::gog::GogAdapter::declared_primary_executable(game)
-                    .map_err(|error| error.to_string())?
+        let key = format!("{}:{}", game.store.as_str(), game.store_app_id);
+        let explicit = overrides.contains_key(&key);
+        let relative = if let Some(path) = overrides.get(&key) {
+            Some(path.clone())
+        } else {
+            match game.store {
+                StoreKind::Gog => {
+                    coldshelf_core::stores::gog::GogAdapter::declared_primary_executable(game)
+                        .map_err(|error| error.to_string())?
+                }
+                StoreKind::Manual => manual_games
+                    .iter()
+                    .find(|manual| {
+                        manual.title == game.title
+                            && manual.install_path == game.install_path
+                            && manual.executable_rel_path.is_some()
+                            && manual.executable_rel_path == game.executable_rel_path
+                    })
+                    .and_then(|manual| manual.executable_rel_path.clone()),
+                StoreKind::Ea => {
+                    coldshelf_core::stores::ea::EaAdapter::declared_activity_executable(game)
+                }
+                StoreKind::Xbox => {
+                    coldshelf_core::stores::xbox::XboxAdapter::declared_activity_executable(game)
+                }
+                StoreKind::Epic => game.install_path.canonicalize().ok().and_then(|root| {
+                    epic_declared
+                        .get(&(game.store_app_id.clone(), root))
+                        .cloned()
+                        .flatten()
+                }),
+                _ => None,
             }
-            StoreKind::Manual => manual_games
-                .iter()
-                .find(|manual| {
-                    manual.title == game.title
-                        && manual.install_path == game.install_path
-                        && manual.executable_rel_path.is_some()
-                        && manual.executable_rel_path == game.executable_rel_path
-                })
-                .and_then(|manual| manual.executable_rel_path.clone()),
-            _ => None,
         };
         let Some(relative) = relative else { continue };
-        let relative = Path::new(&relative);
-        if relative.is_absolute()
-            || relative
-                .components()
-                .any(|part| matches!(part, std::path::Component::ParentDir))
-        {
-            continue;
-        }
-        if is_launcher(relative) {
-            continue;
-        }
         let Ok(root) = game.install_path.canonicalize() else {
             continue;
         };
-        let Ok(executable) = root.join(relative).canonicalize() else {
+        let Ok(executable) = validated_executable(&root, Path::new(&relative)) else {
             continue;
         };
-        if !executable.starts_with(&root) || !executable.is_file() {
-            continue;
+        let candidate = Candidate { key, root };
+        if explicit && !explicit_paths.contains(&executable) {
+            paths.insert(executable.clone(), Some(candidate));
+            explicit_paths.insert(executable);
+        } else if explicit || !explicit_paths.contains(&executable) {
+            paths
+                .entry(executable)
+                .and_modify(|previous: &mut Option<Candidate>| {
+                    if previous.as_ref() != Some(&candidate) {
+                        *previous = None;
+                    }
+                })
+                .or_insert(Some(candidate));
         }
-        let candidate = Candidate {
-            key: format!("{}:{}", game.store.as_str(), game.store_app_id),
-            root,
-        };
-        paths
-            .entry(executable)
-            .and_modify(|previous: &mut Option<Candidate>| {
-                if previous.as_ref() != Some(&candidate) {
-                    *previous = None;
-                }
-            })
-            .or_insert(Some(candidate));
     }
     Ok(paths)
+}
+
+#[tauri::command]
+pub fn get_activity_executable_cmd(
+    state: tauri::State<'_, AppState>,
+    game_key: String,
+) -> Result<(Option<String>, Option<String>), String> {
+    let catalog = ColdShelfCatalog::open(&state.catalog_path).map_err(|error| error.to_string())?;
+    let selected = catalog
+        .list_local_activity_executables()
+        .map_err(|error| error.to_string())?
+        .remove(&game_key);
+    let error = selected.as_ref().and_then(|path| {
+        let Some(games) = state.cached_installed_games(Duration::from_secs(u64::MAX)) else {
+            return Some(
+                "Wait for the installed game scan to verify the selected executable.".into(),
+            );
+        };
+        let Some(game) = games
+            .iter()
+            .find(|game| format!("{}:{}", game.store.as_str(), game.store_app_id) == game_key)
+        else {
+            return Some(
+                "The selected game installation was not found; refresh the library.".into(),
+            );
+        };
+        validated_executable(&game.install_path, Path::new(path)).err()
+    });
+    Ok((selected, error))
+}
+
+#[tauri::command]
+pub async fn pick_activity_executable_cmd(
+    state: tauri::State<'_, AppState>,
+    game_key: String,
+) -> Result<Option<String>, String> {
+    let games = state
+        .cached_installed_games(Duration::from_secs(u64::MAX))
+        .ok_or("Wait for the installed game scan before choosing an executable.")?;
+    let mut matching = games
+        .iter()
+        .filter(|game| format!("{}:{}", game.store.as_str(), game.store_app_id) == game_key);
+    let game = matching
+        .next()
+        .ok_or("The selected game is not installed or was not found.")?;
+    if matching.next().is_some() {
+        return Err(
+            "The game installation is ambiguous; refresh the library before selecting a file."
+                .into(),
+        );
+    }
+    let Some(file) = rfd::AsyncFileDialog::new()
+        .set_directory(&game.install_path)
+        .pick_file()
+        .await
+    else {
+        return Ok(None);
+    };
+    let root = game
+        .install_path
+        .canonicalize()
+        .map_err(|error| format!("Cannot access the game installation: {error}"))?;
+    let path = file
+        .path()
+        .canonicalize()
+        .map_err(|error| format!("Cannot access the selected executable: {error}"))?;
+    let relative = path
+        .strip_prefix(&root)
+        .map_err(|_| "The executable must be inside the game installation folder.")?;
+    validated_executable(&root, relative)?;
+    let relative = relative
+        .to_str()
+        .ok_or("The selected executable path is not valid Unicode.")?
+        .to_owned();
+    let catalog = ColdShelfCatalog::open(&state.catalog_path).map_err(|error| error.to_string())?;
+    let mut overrides = catalog
+        .list_local_activity_executables()
+        .map_err(|error| error.to_string())?;
+    overrides.insert(game_key.clone(), relative.clone());
+    let config = state
+        .settings
+        .lock()
+        .map_err(|error| error.to_string())
+        .map(|settings| crate::commands::scan_config_from_settings(&settings))?;
+    let candidates =
+        executable_candidates(&games, &config.manual_games, &overrides, &config.epic_paths)?;
+    if candidates
+        .get(&path)
+        .and_then(Option::as_ref)
+        .map(|candidate| candidate.key.as_str())
+        != Some(game_key.as_str())
+    {
+        return Err("This executable is already selected for another game. Clear the other selection first.".into());
+    }
+    catalog
+        .set_local_activity_executable(&game_key, Some(&relative))
+        .map_err(|error| error.to_string())?;
+    EXECUTABLES_REVISION.fetch_add(1, Ordering::SeqCst);
+    Ok(Some(relative))
+}
+
+#[tauri::command]
+pub fn clear_activity_executable_cmd(
+    state: tauri::State<'_, AppState>,
+    game_key: String,
+) -> Result<(), String> {
+    let catalog = ColdShelfCatalog::open(&state.catalog_path).map_err(|error| error.to_string())?;
+    catalog
+        .set_local_activity_executable(&game_key, None)
+        .map_err(|error| error.to_string())?;
+    EXECUTABLES_REVISION.fetch_add(1, Ordering::SeqCst);
+    Ok(())
 }
 
 fn tracking_games(
@@ -245,6 +440,40 @@ fn associate_processes(
     observed
 }
 
+fn current_user_processes(
+    system: &mut System,
+) -> Result<HashMap<ProcessIdentity, (Option<Pid>, PathBuf)>, String> {
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing()
+            .with_exe(UpdateKind::Always)
+            .with_user(UpdateKind::Always),
+    );
+    let uid = get_current_pid()
+        .ok()
+        .and_then(|pid| system.process(pid))
+        .and_then(|process| process.user_id())
+        .cloned()
+        .ok_or(
+            "Cannot determine the current process owner; local playtime tracking is unavailable.",
+        )?;
+    let mut processes = HashMap::new();
+    for (pid, process) in system.processes() {
+        if process.user_id() != Some(&uid) {
+            continue;
+        }
+        let Some(started) = precise_process_start(*pid) else {
+            continue;
+        };
+        let Some(exe) = process.exe() else { continue };
+        if let Ok(path) = exe.canonicalize() {
+            processes.insert((*pid, started), (process.parent(), path));
+        }
+    }
+    Ok(processes)
+}
+
 fn set_error(app: &AppHandle, error: Option<String>) {
     let state = app.state::<AppState>();
     let mut changed = false;
@@ -283,6 +512,7 @@ pub fn spawn_activity_tracker(app: AppHandle) {
         let mut last_time: Option<(Instant, i64, Option<Duration>)> = None;
         let mut candidates = HashMap::new();
         let mut last_candidates: Option<Instant> = None;
+        let mut last_revision = 0;
         let mut scan_error: Option<String> = None;
         #[cfg(target_os = "windows")]
         let mut clock_error: Option<String> = None;
@@ -312,13 +542,38 @@ pub fn spawn_activity_tracker(app: AppHandle) {
                 set_error(&app, None);
                 continue;
             }
-            if last_candidates.is_none_or(|last| last.elapsed() >= Duration::from_secs(60)) {
+            let revision = EXECUTABLES_REVISION.load(Ordering::SeqCst);
+            if revision != last_revision
+                || last_candidates.is_none_or(|last| last.elapsed() >= Duration::from_secs(60))
+            {
+                if revision != last_revision {
+                    previous.clear();
+                    last_time = None;
+                }
                 let games = tracking_games(
                     state.cached_installed_games(Duration::from_secs(u64::MAX)),
                     &scan_config,
                     coldshelf_core::scan_all_games,
                 );
-                candidates = match executable_candidates(&games, &scan_config.manual_games) {
+                let overrides = match ColdShelfCatalog::open(&state.catalog_path)
+                    .and_then(|catalog| catalog.list_local_activity_executables())
+                {
+                    Ok(overrides) => overrides,
+                    Err(error) => {
+                        let error = error.to_string();
+                        set_error(&app, Some(error.clone()));
+                        scan_error = Some(error);
+                        previous.clear();
+                        last_time = None;
+                        continue;
+                    }
+                };
+                candidates = match executable_candidates(
+                    &games,
+                    &scan_config.manual_games,
+                    &overrides,
+                    &scan_config.epic_paths,
+                ) {
                     Ok(candidates) => candidates,
                     Err(error) => {
                         set_error(&app, Some(error.clone()));
@@ -335,43 +590,21 @@ pub fn spawn_activity_tracker(app: AppHandle) {
                     .collect();
                 previous.retain(|_, observation| valid_candidates.contains(&observation.candidate));
                 last_candidates = Some(Instant::now());
+                last_revision = revision;
                 if let Some(error) = scan_error.take() {
                     clear_error_if(&app, &error);
                 }
             }
-            system.refresh_processes_specifics(
-                ProcessesToUpdate::All,
-                true,
-                ProcessRefreshKind::nothing()
-                    .with_exe(UpdateKind::Always)
-                    .with_user(UpdateKind::Always),
-            );
-            let current_uid = get_current_pid()
-                .ok()
-                .and_then(|pid| system.process(pid))
-                .and_then(|process| process.user_id())
-                .cloned();
-            let Some(current_uid) = current_uid else {
-                set_error(&app, Some("Cannot determine the current process owner; local playtime tracking is unavailable.".into()));
-                previous.clear();
-                last_time = None;
-                continue;
+            let parents = match current_user_processes(&mut system) {
+                Ok(processes) => processes,
+                Err(error) => {
+                    set_error(&app, Some(error));
+                    previous.clear();
+                    last_time = None;
+                    continue;
+                }
             };
             clear_error_if(&app, "Cannot determine the current process owner; local playtime tracking is unavailable.");
-            let mut parents = HashMap::new();
-            for (pid, process) in system.processes() {
-                if process.user_id() != Some(&current_uid) {
-                    continue;
-                }
-                let Some(started) = precise_process_start(*pid) else {
-                    continue;
-                };
-                let id = (*pid, started);
-                let Some(exe) = process.exe() else { continue };
-                if let Ok(path) = exe.canonicalize() {
-                    parents.insert(id, (process.parent(), path));
-                }
-            }
             let observed = associate_processes(&parents, &previous, &candidates);
             let now = Instant::now();
             let wall = Utc::now().timestamp_millis();
@@ -457,14 +690,25 @@ mod tests {
             executable_rel_path: Some(executable.into()),
             version_tag: None,
         };
-        let config = ScanConfig { manual_games: vec![spec.clone()], ..ScanConfig::default() };
+        let config = ScanConfig {
+            manual_games: vec![spec.clone()],
+            ..ScanConfig::default()
+        };
         let games = tracking_games(None, &config, |config| {
             assert!(!config.discover_drm_free);
             coldshelf_core::stores::scan_games_isolated(config)
         });
         assert_eq!(games.len(), 1);
-        assert_eq!(executable_candidates(&games, &[spec]).unwrap().len(), 1);
-        assert!(tracking_games(Some(Vec::new()), &config, |_| panic!("cache must be reused")).is_empty());
+        assert_eq!(
+            executable_candidates(&games, &[spec], &BTreeMap::new(), &[])
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(tracking_games(Some(Vec::new()), &config, |_| panic!(
+            "cache must be reused"
+        ))
+        .is_empty());
     }
 
     fn game(root: &Path, executable: &str, id: &str) -> GameEntry {
@@ -505,8 +749,13 @@ mod tests {
         first.store = StoreKind::Manual;
         second.store = StoreKind::Manual;
         traversal.store = StoreKind::Manual;
-        let unique =
-            executable_candidates(std::slice::from_ref(&first), &[manual(&first)]).unwrap();
+        let unique = executable_candidates(
+            std::slice::from_ref(&first),
+            &[manual(&first)],
+            &BTreeMap::new(),
+            &[],
+        )
+        .unwrap();
         assert_eq!(
             unique
                 .get(&exe.canonicalize().unwrap())
@@ -515,7 +764,9 @@ mod tests {
             Some("manual:1")
         );
         let specs = [manual(&first), manual(&second), manual(&traversal)];
-        let paths = executable_candidates(&[first, second, traversal], &specs).unwrap();
+        let paths =
+            executable_candidates(&[first, second, traversal], &specs, &BTreeMap::new(), &[])
+                .unwrap();
         assert_eq!(paths.len(), 1);
         assert_eq!(paths.get(&exe.canonicalize().unwrap()), Some(&None));
     }
@@ -526,7 +777,9 @@ mod tests {
         let root = exe.parent().unwrap();
         let name = exe.file_name().unwrap().to_str().unwrap();
         let steam = game(root, name, "1");
-        assert!(executable_candidates(&[steam], &[]).unwrap().is_empty());
+        assert!(executable_candidates(&[steam], &[], &BTreeMap::new(), &[])
+            .unwrap()
+            .is_empty());
 
         let dir = std::env::temp_dir().join(format!("coldshelf-activity-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -534,16 +787,18 @@ mod tests {
         std::fs::copy(&exe, dir.join(filename)).unwrap();
         let mut gog = game(&dir, filename, "42");
         gog.store = StoreKind::Gog;
-        assert!(executable_candidates(&[gog.clone()], &[])
-            .unwrap()
-            .is_empty());
+        assert!(
+            executable_candidates(&[gog.clone()], &[], &BTreeMap::new(), &[])
+                .unwrap()
+                .is_empty()
+        );
         std::fs::write(
             dir.join("goggame-42.info"),
             format!(r#"{{"gameId":"42","playTasks":[{{"isPrimary":true,"path":"{filename}"}}]}}"#),
         )
         .unwrap();
         assert_eq!(
-            executable_candidates(&[gog], &[])
+            executable_candidates(&[gog], &[], &BTreeMap::new(), &[])
                 .unwrap()
                 .values()
                 .next()
@@ -552,6 +807,213 @@ mod tests {
             Some("gog:42")
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn selected_executables_work_for_each_installed_store_without_tracking_clients() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("game.exe"), b"game").unwrap();
+        for name in [
+            "steam.exe",
+            "EpicGamesLauncher.exe",
+            "EADesktop.exe",
+            "upc.exe",
+            "GalaxyClient.exe",
+            "AmazonGames.exe",
+            "Xbox.exe",
+            "game_launcher.exe",
+            "EasyAntiCheat.exe",
+        ] {
+            std::fs::write(root.join(name), b"client").unwrap();
+            assert!(
+                validated_executable(root, Path::new(name)).is_err(),
+                "{name}"
+            );
+        }
+        assert!(validated_executable(root, Path::new("../outside.exe")).is_err());
+        for store in [
+            StoreKind::Steam,
+            StoreKind::Epic,
+            StoreKind::Gog,
+            StoreKind::Ea,
+            StoreKind::Ubisoft,
+            StoreKind::Amazon,
+            StoreKind::Xbox,
+        ] {
+            let mut item = game(root, "game.exe", "42");
+            item.store = store;
+            let key = format!("{}:42", store.as_str());
+            let overrides = BTreeMap::from([(key.clone(), "game.exe".into())]);
+            let candidates = executable_candidates(&[item], &[], &overrides, &[]).unwrap();
+            assert_eq!(
+                candidates
+                    .values()
+                    .next()
+                    .and_then(Option::as_ref)
+                    .map(|value| &value.key),
+                Some(&key)
+            );
+        }
+    }
+
+    #[test]
+    fn explicit_choice_resolves_shared_install_but_conflicting_choices_are_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("game.exe"), b"game").unwrap();
+        std::fs::write(
+            root.join("goggame-1.info"),
+            r#"{"gameId":"1","playTasks":[{"isPrimary":true,"path":"game.exe"}]}"#,
+        )
+        .unwrap();
+        let mut gog = game(root, "game.exe", "1");
+        gog.store = StoreKind::Gog;
+        let steam = game(root, "game.exe", "2");
+        let game_path = root.join("game.exe").canonicalize().unwrap();
+        let selected = BTreeMap::from([("steam:2".into(), "game.exe".into())]);
+        for games in [[gog.clone(), steam.clone()], [steam.clone(), gog.clone()]] {
+            let paths = executable_candidates(&games, &[], &selected, &[]).unwrap();
+            assert_eq!(paths[&game_path].as_ref().unwrap().key, "steam:2");
+        }
+        let conflicting = BTreeMap::from([
+            ("steam:2".into(), "game.exe".into()),
+            ("gog:1".into(), "game.exe".into()),
+        ]);
+        let paths = executable_candidates(&[gog, steam], &[], &conflicting, &[]).unwrap();
+        assert_eq!(paths[&game_path], None);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn observes_a_real_selected_process_without_counting_a_launcher() {
+        struct TestProcess(std::process::Child);
+        impl Drop for TestProcess {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let system_root = std::env::var_os("SystemRoot").expect("SystemRoot");
+        let ping = PathBuf::from(system_root).join("System32").join("PING.EXE");
+        for name in ["game.exe", "game_launcher.exe"] {
+            std::fs::copy(&ping, dir.path().join(name)).unwrap();
+        }
+        let launch = |name| {
+            TestProcess(
+                std::process::Command::new(dir.path().join(name))
+                    .args(["-n", "15", "127.0.0.1"])
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                    .unwrap(),
+            )
+        };
+        let game_process = launch("game.exe");
+        let launcher = launch("game_launcher.exe");
+        let game = game(dir.path(), "game.exe", "42");
+        let paths = executable_candidates(
+            &[game],
+            &[],
+            &BTreeMap::from([("steam:42".into(), "game.exe".into())]),
+            &[],
+        )
+        .unwrap();
+        let mut system = System::new();
+        let mut first = HashMap::new();
+        for _ in 0..30 {
+            let processes = current_user_processes(&mut system).unwrap();
+            first = associate_processes(&processes, &HashMap::new(), &paths);
+            if first
+                .keys()
+                .any(|(pid, _)| pid.as_u32() == game_process.0.id())
+            {
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        assert!(first
+            .keys()
+            .any(|(pid, _)| pid.as_u32() == game_process.0.id()));
+        assert!(!first.keys().any(|(pid, _)| pid.as_u32() == launcher.0.id()));
+        let second = associate_processes(
+            &current_user_processes(&mut system).unwrap(),
+            &first,
+            &paths,
+        );
+        let keys = continuously_observed(&first, &second);
+        assert_eq!(keys, vec!["steam:42"]);
+        let mut catalog = ColdShelfCatalog::open(&dir.path().join("catalog.sqlite")).unwrap();
+        catalog
+            .record_local_game_activity(&keys, 1000, 100)
+            .unwrap();
+        assert_eq!(
+            catalog
+                .get_local_game_activity("steam:42")
+                .unwrap()
+                .unwrap()
+                .elapsed_millis,
+            1000
+        );
+    }
+
+    #[test]
+    fn declared_store_executables_are_matched_without_accepting_guesses() {
+        let dir = tempfile::tempdir().unwrap();
+        let ea_root = dir.path().join("ea");
+        let xbox_root = dir.path().join("xbox");
+        let epic_root = dir.path().join("epic");
+        let epic_manifests = dir.path().join("manifests");
+        for root in [&ea_root, &xbox_root, &epic_root, &epic_manifests] {
+            std::fs::create_dir_all(root).unwrap();
+        }
+        for root in [&ea_root, &xbox_root, &epic_root] {
+            std::fs::write(root.join("game.exe"), b"game").unwrap();
+        }
+        std::fs::write(
+            ea_root.join("installerdata.xml"),
+            "<contentID>ea-id</contentID><filePath>game.exe</filePath>",
+        )
+        .unwrap();
+        std::fs::write(
+            xbox_root.join("MicrosoftGame.config"),
+            "<Game><Identity Name=\"xbox-id\"/><Executable Name=\"game.exe\"/></Game>",
+        )
+        .unwrap();
+        std::fs::write(
+            epic_manifests.join("game.item"),
+            serde_json::json!({
+                "AppName":"epic-id", "InstallLocation":epic_root, "LaunchExecutable":"game.exe"
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let mut ea = game(&ea_root, "wrong.exe", "ea-id");
+        ea.store = StoreKind::Ea;
+        let mut xbox = game(&xbox_root, "wrong.exe", "xbox-id");
+        xbox.store = StoreKind::Xbox;
+        let mut epic = game(&epic_root, "wrong.exe", "epic-id");
+        epic.store = StoreKind::Epic;
+        let candidates = executable_candidates(
+            &[ea.clone(), xbox.clone(), epic.clone()],
+            &[],
+            &BTreeMap::new(),
+            &[epic_manifests],
+        )
+        .unwrap();
+        assert_eq!(candidates.len(), 3);
+        std::fs::write(
+            ea_root.join("installerdata.xml"),
+            "<contentID>other</contentID><filePath>game.exe</filePath>",
+        )
+        .unwrap();
+        std::fs::write(xbox_root.join("MicrosoftGame.config"), "<Game><Identity Name=\"xbox-id\"/><Executable Name=\"game.exe\"/><Executable Name=\"other.exe\"/></Game>").unwrap();
+        assert!(
+            executable_candidates(&[ea, xbox], &[], &BTreeMap::new(), &[])
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

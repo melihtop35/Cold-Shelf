@@ -534,7 +534,7 @@ export function GameDetailModal({
               {game.store !== "manual" && (
                 <GameActivity key={makeCopyKey(game)} appId={game.storeAppId} store={game.store} />
               )}
-              <LocalActivity gameKey={`${game.store}:${game.storeAppId}`} />
+              <LocalActivity key={`local:${makeCopyKey(game)}`} gameKey={makeCopyKey(game)} installed={game.status.installed && Boolean(game.installPath)} />
             </div>
           </div>
           <PersonalGameEditor key={JSON.stringify(group.copies.map(makeCopyKey).sort())} keys={group.copies.map(makeCopyKey)} onSaved={onPersonalDataSaved} />

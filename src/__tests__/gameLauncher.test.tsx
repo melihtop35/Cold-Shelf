@@ -15,6 +15,8 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: (cmd: string, ...args: unknown[]) => (
     cmd === "get_steam_game_activity_cmd" || cmd === "get_store_game_activity_cmd"
       ? activityInvoke(cmd, ...args)
+      : cmd === "get_activity_executable_cmd"
+      ? Promise.resolve([null, null])
       : invoke(cmd, ...args)
   ),
 }));

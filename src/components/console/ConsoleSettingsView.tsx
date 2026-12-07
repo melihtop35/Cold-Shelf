@@ -24,6 +24,7 @@ import { activateFocusedElement, moveSpatialFocus, scrollActiveScope } from "../
 import { configureHaptics, testHapticFeedback, triggerFeedback } from "../../utils/haptics";
 import { ArchiveFoldersSettings } from "../settings/ArchiveFoldersSettings";
 import { ApplicationBackupSettings } from "../settings/ApplicationBackupSettings";
+import { AutostartSettings } from "../settings/AutostartSettings";
 import { ScheduledBackupSettings } from "../settings/ScheduledBackupSettings";
 import { LanguageSwitcher } from "../LanguageSwitcher";
 
@@ -92,6 +93,7 @@ export function ConsoleSettingsView({
       <ArchiveFoldersSettings settings={settings} onSettingsSaved={onSettingsSaved} />
       <ApplicationBackupSettings />
       <ScheduledBackupSettings settings={settings} onSettingsSaved={onSettingsSaved} />
+      <AutostartSettings />
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-white/10 bg-[#0E1017] p-5">
         <div><p className="text-sm font-semibold text-white">{t("localActivity.setting")}</p>
           <p className="text-xs text-zinc-400">{t("localActivity.hint")}</p>

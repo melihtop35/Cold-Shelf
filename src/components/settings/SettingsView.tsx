@@ -29,6 +29,7 @@ import { AccountsSettings } from "./AccountsSettings";
 import { AboutSettings } from "./AboutSettings";
 import { ArchiveFoldersSettings } from "./ArchiveFoldersSettings";
 import { ApplicationBackupSettings } from "./ApplicationBackupSettings";
+import { AutostartSettings } from "./AutostartSettings";
 import { ScheduledBackupSettings } from "./ScheduledBackupSettings";
 import { GeneralSettings } from "./GeneralSettings";
 import { MetadataSettings } from "./MetadataSettings";
@@ -299,6 +300,7 @@ export function SettingsView({
             <ArchiveFoldersSettings settings={settings} onSettingsSaved={onSettingsSaved} />
             <ApplicationBackupSettings />
             <ScheduledBackupSettings settings={settings} onSettingsSaved={onSettingsSaved} />
+            <AutostartSettings />
             <StorePathsSettings
               steamText={steamText}
               setSteamText={setSteamText}

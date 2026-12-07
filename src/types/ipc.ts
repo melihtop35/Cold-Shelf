@@ -149,6 +149,32 @@ export async function getLocalActivity(): Promise<LocalActivitySnapshot> {
   return invokeOrDevMock("get_local_activity_cmd", undefined, () => ({ games: {}, error: null }));
 }
 
+export async function getActivityExecutable(gameKey: string): Promise<[string | null, string | null]> {
+  return invokeOrDevMock("get_activity_executable_cmd", { gameKey }, () => [null, null]);
+}
+
+export async function pickActivityExecutable(gameKey: string): Promise<string | null> {
+  return invokeOrDevMock("pick_activity_executable_cmd", { gameKey }, () => {
+    throw new Error("Choosing an executable requires the desktop application.");
+  });
+}
+
+export async function clearActivityExecutable(gameKey: string): Promise<void> {
+  return invokeOrDevMock("clear_activity_executable_cmd", { gameKey }, () => {
+    throw new Error("Changing the executable requires the desktop application.");
+  });
+}
+
+export async function getAutostart(): Promise<boolean> {
+  return invokeOrDevMock("get_autostart_cmd", undefined, () => false);
+}
+
+export async function setAutostart(enabled: boolean): Promise<boolean> {
+  return invokeOrDevMock("set_autostart_cmd", { enabled }, () => {
+    throw new Error("Automatic startup requires the desktop application.");
+  });
+}
+
 export async function pickApplicationBackup(save: boolean): Promise<string | null> {
   return invokeOrDevMock("pick_application_backup_cmd", { save }, () => null);
 }

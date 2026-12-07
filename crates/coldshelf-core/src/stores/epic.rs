@@ -5,8 +5,7 @@ use crate::error::Result;
 use crate::manifest::ArchiveManifest;
 use crate::model::{GameEntry, Platform, StoreKind, StoreManifestFormat, StoreManifestRef};
 use crate::stores::{
-    calculate_dir_size, find_candidate_executable, join_drive_root, RestorePostAction,
-    StoreAdapter,
+    calculate_dir_size, find_candidate_executable, join_drive_root, RestorePostAction, StoreAdapter,
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -144,6 +143,76 @@ fn non_empty_trimmed(raw: Option<&str>) -> Option<String> {
 pub struct EpicAdapter;
 
 impl EpicAdapter {
+    /// Collect executable paths explicitly declared by matching installation records.
+    pub fn declared_activity_executables(
+        custom_paths: &[PathBuf],
+    ) -> HashMap<(String, PathBuf), Option<String>> {
+        let mut sources = Self::default_manifest_dirs();
+        sources.extend(custom_paths.iter().cloned());
+        let mut declared: HashMap<(String, PathBuf), Option<String>> = HashMap::new();
+        let mut add = |id: String, root: PathBuf, path: String| {
+            let Ok(root) = root.canonicalize() else {
+                return;
+            };
+            let path = path.replace('\\', "/");
+            declared
+                .entry((id, root))
+                .and_modify(|previous| {
+                    if previous.as_deref() != Some(path.as_str()) {
+                        *previous = None;
+                    }
+                })
+                .or_insert(Some(path));
+        };
+        let mut seen = HashSet::new();
+        for source in sources {
+            if !seen.insert(source.clone()) {
+                continue;
+            }
+            let v2 = if source.is_dir() {
+                source.join("installations.jsonl")
+            } else {
+                source.clone()
+            };
+            if v2.file_name().and_then(|name| name.to_str()) == Some("installations.jsonl") {
+                for entry in Self::parse_v2_installations_entries(&v2) {
+                    if let Some(path) = entry.launch_executable {
+                        add(entry.artifact_id, entry.install_path, path);
+                    }
+                }
+            }
+            let items: Vec<PathBuf> = if source.is_dir() {
+                fs::read_dir(&source)
+                    .ok()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+                    .collect()
+            } else {
+                vec![source]
+            };
+            for item in items {
+                if item.extension().and_then(|extension| extension.to_str()) != Some("item") {
+                    continue;
+                }
+                let Some(item) = fs::read(&item)
+                    .ok()
+                    .and_then(|raw| serde_json::from_slice::<EpicItemManifest>(&raw).ok())
+                else {
+                    continue;
+                };
+                if let (Some(id), Some(root), Some(path)) =
+                    (item.app_name, item.install_location, item.launch_executable)
+                {
+                    if !id.trim().is_empty() && !path.trim().is_empty() {
+                        add(id, PathBuf::from(root), path);
+                    }
+                }
+            }
+        }
+        declared
+    }
+
     pub(crate) fn default_v2_data_roots() -> Vec<PathBuf> {
         let mut roots = Vec::new();
         if cfg!(target_os = "windows") {
@@ -167,17 +236,17 @@ impl EpicAdapter {
             dirs_list.push(v2_root.join("installations.jsonl"));
         }
         if cfg!(target_os = "windows") {
-            if let Some(program_data) = std::env::var_os("ProgramData")
-                .map(PathBuf::from)
-                .or_else(|| {
-                    std::env::var_os("SystemDrive")
-                        .map(|sd| join_drive_root(&sd, "ProgramData"))
-                })
+            if let Some(program_data) =
+                std::env::var_os("ProgramData")
+                    .map(PathBuf::from)
+                    .or_else(|| {
+                        std::env::var_os("SystemDrive")
+                            .map(|sd| join_drive_root(&sd, "ProgramData"))
+                    })
             {
                 dirs_list.push(program_data.join(r"Epic\EpicGamesLauncher\Data\Manifests"));
-                dirs_list.push(
-                    program_data.join(r"Epic\UnrealEngineLauncher\LauncherInstalled.dat"),
-                );
+                dirs_list
+                    .push(program_data.join(r"Epic\UnrealEngineLauncher\LauncherInstalled.dat"));
             }
         }
         if let Some(home) = dirs::home_dir() {
@@ -190,7 +259,10 @@ impl EpicAdapter {
     fn load_v2_enrichment(eglv2_dir: &Path) -> EpicV2Enrichment {
         let mut enrichment = EpicV2Enrichment::default();
 
-        let catalog_cache_path = eglv2_dir.join("cache").join("prod").join("catalog-cache.json");
+        let catalog_cache_path = eglv2_dir
+            .join("cache")
+            .join("prod")
+            .join("catalog-cache.json");
         if let Ok(raw) = fs::read_to_string(&catalog_cache_path) {
             if let Ok(parsed) = serde_json::from_str::<EpicV2CatalogCacheFile>(&raw) {
                 for (item_id, record) in parsed.items {
@@ -517,8 +589,8 @@ impl EpicAdapter {
 
         for jsonl_path in Self::v2_jsonl_candidates_in_sources(sources) {
             for entry in Self::parse_v2_installations_entries(&jsonl_path) {
-                let matches_id = entry.artifact_id == target_id
-                    || entry.item_id.as_deref() == Some(target_id);
+                let matches_id =
+                    entry.artifact_id == target_id || entry.item_id.as_deref() == Some(target_id);
                 if !matches_id {
                     continue;
                 }
@@ -586,7 +658,8 @@ impl EpicAdapter {
                     let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
                         continue;
                     };
-                    let ns = non_empty_trimmed(val.get("CatalogNamespace").and_then(|v| v.as_str()));
+                    let ns =
+                        non_empty_trimmed(val.get("CatalogNamespace").and_then(|v| v.as_str()));
                     let cid = non_empty_trimmed(val.get("CatalogItemId").and_then(|v| v.as_str()));
                     let art = non_empty_trimmed(val.get("AppName").and_then(|v| v.as_str()));
                     if let (Some(ns), Some(cid), Some(art)) = (ns, cid, art) {
@@ -635,9 +708,8 @@ impl EpicAdapter {
                                 if item.app_name.as_deref() == Some(app_name)
                                     || item.catalog_item_id.as_deref() == Some(app_name)
                                 {
-                                    let item_id = item
-                                        .main_game_catalog_item_id
-                                        .or(item.catalog_item_id);
+                                    let item_id =
+                                        item.main_game_catalog_item_id.or(item.catalog_item_id);
                                     return Some((item.catalog_namespace, item_id));
                                 }
                             }
@@ -931,7 +1003,13 @@ mod tests {
         let twentyxx_dir = games_root.join("TwentyXX");
         let pending_dir = games_root.join("PendingOnly");
         let deleted_dir = games_root.join("DeletedGame");
-        for dir in [&astro_dir, &twd_dir, &twentyxx_dir, &pending_dir, &deleted_dir] {
+        for dir in [
+            &astro_dir,
+            &twd_dir,
+            &twentyxx_dir,
+            &pending_dir,
+            &deleted_dir,
+        ] {
             fs::create_dir_all(dir).unwrap();
         }
         fs::write(astro_dir.join("AstroDuel2_EOS.exe"), b"MZ").unwrap();
@@ -1076,7 +1154,10 @@ mod tests {
         assert_eq!(twentyxx.executable_rel_path.as_deref(), Some("20XX.exe"));
         assert_eq!(twentyxx.size_bytes, 1_663_566_884);
 
-        let astro = games.iter().find(|g| g.store_app_id == "art-astro").unwrap();
+        let astro = games
+            .iter()
+            .find(|g| g.store_app_id == "art-astro")
+            .unwrap();
         assert_eq!(astro.title, "Astro Duel 2");
         assert_eq!(astro.size_bytes, 2);
 
@@ -1091,7 +1172,8 @@ mod tests {
         assert_eq!(target.catalog_item_id, "item-20xx");
         assert_eq!(target.artifact_id, "Quail");
 
-        let lib_target = EpicAdapter::read_v2_library_cache_target_in_root(&v2_root, "Quail").unwrap();
+        let lib_target =
+            EpicAdapter::read_v2_library_cache_target_in_root(&v2_root, "Quail").unwrap();
         assert_eq!(lib_target.namespace, "ns-20xx");
         assert_eq!(lib_target.catalog_item_id, "item-20xx");
         assert_eq!(lib_target.artifact_id, "Quail");
@@ -1138,7 +1220,8 @@ mod tests {
         )
         .unwrap();
 
-        let games = EpicAdapter.scan_paths_only(&[v2_dir.join("installations.jsonl"), v1_dir.clone()]);
+        let games =
+            EpicAdapter.scan_paths_only(&[v2_dir.join("installations.jsonl"), v1_dir.clone()]);
         assert_eq!(games.len(), 1);
         assert_eq!(games[0].build_version, "2.0");
 

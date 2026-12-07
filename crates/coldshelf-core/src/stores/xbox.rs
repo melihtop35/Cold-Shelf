@@ -209,6 +209,63 @@ fn clean_package_fallback_title(package_name: &str) -> String {
 pub struct XboxAdapter;
 
 impl XboxAdapter {
+    /// Use a uniquely declared application executable, never the scan's guessed fallback.
+    pub fn declared_activity_executable(game: &GameEntry) -> Option<String> {
+        if game.store != StoreKind::Xbox {
+            return None;
+        }
+        for (path, in_content, tag, attr) in [
+            (
+                game.install_path
+                    .join("Content")
+                    .join("MicrosoftGame.config"),
+                true,
+                "Executable",
+                "Name",
+            ),
+            (
+                game.install_path.join("MicrosoftGame.config"),
+                false,
+                "Executable",
+                "Name",
+            ),
+            (
+                game.install_path.join("Content").join("AppxManifest.xml"),
+                true,
+                "Application",
+                "Executable",
+            ),
+            (
+                game.install_path.join("AppxManifest.xml"),
+                false,
+                "Application",
+                "Executable",
+            ),
+        ] {
+            if !path.is_file() {
+                continue;
+            }
+            let xml = fs::read_to_string(path).ok()?;
+            let id = extract_tag_text(&xml, "StoreId")
+                .filter(|value| looks_like_store_id(value))
+                .or_else(|| extract_element_attr(&xml, "Identity", "Name"))
+                .unwrap_or_else(|| game.install_dir_name.clone());
+            if id != game.store_app_id || xml.matches(&format!("<{tag} ")).count() != 1 {
+                return None;
+            }
+            let executable = extract_element_attr(&xml, tag, attr)?.replace('\\', "/");
+            let executable = executable.trim_start_matches('/');
+            return Some(
+                if in_content && !executable.to_ascii_lowercase().starts_with("content/") {
+                    format!("Content/{executable}")
+                } else {
+                    executable.to_owned()
+                },
+            );
+        }
+        None
+    }
+
     fn default_xbox_roots() -> Vec<PathBuf> {
         let mut roots = BTreeSet::new();
 
@@ -349,7 +406,9 @@ impl XboxAdapter {
                     norm
                 }
             })
-            .or_else(|| find_candidate_executable(&dir.join("Content")).map(|e| format!("Content/{e}")))
+            .or_else(|| {
+                find_candidate_executable(&dir.join("Content")).map(|e| format!("Content/{e}"))
+            })
             .or_else(|| find_candidate_executable(dir));
 
         let size_bytes = calculate_dir_size(dir);
@@ -401,9 +460,8 @@ impl XboxAdapter {
                             let pkg_full: String = entry_key
                                 .get_value::<String, _>("Package")
                                 .unwrap_or_default();
-                            let root_str: String = entry_key
-                                .get_value::<String, _>("Root")
-                                .unwrap_or_default();
+                            let root_str: String =
+                                entry_key.get_value::<String, _>("Root").unwrap_or_default();
                             let clean_root = root_str
                                 .trim()
                                 .trim_start_matches(r"\\?\")
@@ -411,7 +469,8 @@ impl XboxAdapter {
                                 .to_owned();
                             if !pkg_full.is_empty() {
                                 game_config_packages.insert(pkg_full.to_ascii_lowercase());
-                                let path_opt = (!clean_root.is_empty()).then(|| PathBuf::from(clean_root));
+                                let path_opt =
+                                    (!clean_root.is_empty()).then(|| PathBuf::from(clean_root));
                                 reg_candidates.push((pkg_full, path_opt));
                             }
                         }
@@ -670,7 +729,10 @@ mod tests {
         for unit in "XboxGames\0".encode_utf16() {
             bytes.extend_from_slice(&unit.to_le_bytes());
         }
-        assert_eq!(parse_gaming_root_bytes(&bytes), Some(PathBuf::from("XboxGames")));
+        assert_eq!(
+            parse_gaming_root_bytes(&bytes),
+            Some(PathBuf::from("XboxGames"))
+        );
 
         assert!(parse_gaming_root_bytes(b"NOPE\x01\x00\x00\x00").is_none());
         assert!(parse_gaming_root_bytes(b"RGBX").is_none());
@@ -739,9 +801,15 @@ mod tests {
         let games = XboxAdapter.scan_paths_only(&[root.path().to_path_buf()]);
         assert_eq!(games.len(), 2);
 
-        let alpha = games.iter().find(|g| g.store_app_id == "9ABC1234DEF5").unwrap();
+        let alpha = games
+            .iter()
+            .find(|g| g.store_app_id == "9ABC1234DEF5")
+            .unwrap();
         assert_eq!(alpha.title, "Alpha GDK Title");
-        assert_eq!(alpha.executable_rel_path.as_deref(), Some("Content/AlphaGame.exe"));
+        assert_eq!(
+            alpha.executable_rel_path.as_deref(),
+            Some("Content/AlphaGame.exe")
+        );
         assert!(alpha.size_bytes > 0);
         assert_eq!(
             inspect_xbox_archival_capability(&alpha.install_path),
@@ -749,14 +817,20 @@ mod tests {
         );
         assert!(XboxAdapter.prepare_snapshot(alpha).is_ok());
 
-        let beta = games.iter().find(|g| g.store_app_id == "Studio.BetaBuilder").unwrap();
+        let beta = games
+            .iter()
+            .find(|g| g.store_app_id == "Studio.BetaBuilder")
+            .unwrap();
         assert_eq!(beta.title, "Beta Block Builder");
     }
 
     #[test]
     fn handles_protected_windowsapps_paths_gracefully_without_panicking() {
         let root = tempdir().unwrap();
-        let protected = root.path().join("WindowsApps").join("Studio.ProtectedGame_1.0_x64");
+        let protected = root
+            .path()
+            .join("WindowsApps")
+            .join("Studio.ProtectedGame_1.0_x64");
         fs::create_dir_all(&protected).unwrap();
         assert_eq!(
             inspect_xbox_archival_capability(&protected),

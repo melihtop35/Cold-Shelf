@@ -5,6 +5,44 @@ use rusqlite::{params, OptionalExtension, TransactionBehavior};
 use std::collections::{BTreeMap, BTreeSet};
 
 impl ColdShelfCatalog {
+    pub fn list_local_activity_executables(&self) -> Result<BTreeMap<String, String>> {
+        let mut statement = self.conn.prepare(
+            "SELECT game_key, relative_path FROM local_activity_executables ORDER BY game_key",
+        )?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let mut paths = BTreeMap::new();
+        for row in rows {
+            let (key, path) = row?;
+            paths.insert(key, path);
+        }
+        Ok(paths)
+    }
+
+    pub fn set_local_activity_executable(
+        &self,
+        key: &str,
+        relative_path: Option<&str>,
+    ) -> Result<()> {
+        if key.trim().is_empty() || relative_path.is_some_and(|path| path.trim().is_empty()) {
+            return Err(ColdShelfError::InvalidInput(
+                "invalid local activity executable".into(),
+            ));
+        }
+        if let Some(path) = relative_path {
+            self.conn.execute(
+                "INSERT INTO local_activity_executables (game_key, relative_path) VALUES (?1, ?2)
+                 ON CONFLICT(game_key) DO UPDATE SET relative_path = excluded.relative_path",
+                params![key, path],
+            )?;
+        } else {
+            self.conn.execute(
+                "DELETE FROM local_activity_executables WHERE game_key = ?1",
+                [key],
+            )?;
+        }
+        Ok(())
+    }
+
     /// Commits observed intervals only; unknown or unobserved time is never inferred.
     pub fn record_local_game_activity(
         &mut self,
@@ -97,6 +135,32 @@ impl ColdShelfCatalog {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn executable_choices_persist_per_copy_and_can_be_cleared() {
+        let dir = tempdir().unwrap();
+        let db = dir.path().join("catalog.sqlite");
+        let catalog = ColdShelfCatalog::open(&db).unwrap();
+        catalog
+            .set_local_activity_executable("steam:42", Some("bin/game.exe"))
+            .unwrap();
+        catalog
+            .set_local_activity_executable("epic:42", Some("game.exe"))
+            .unwrap();
+        drop(catalog);
+        let catalog = ColdShelfCatalog::open(&db).unwrap();
+        assert_eq!(
+            catalog.list_local_activity_executables().unwrap()["steam:42"],
+            "bin/game.exe"
+        );
+        catalog
+            .set_local_activity_executable("steam:42", None)
+            .unwrap();
+        assert_eq!(catalog.list_local_activity_executables().unwrap().len(), 1);
+        assert!(catalog
+            .set_local_activity_executable("", Some("game.exe"))
+            .is_err());
+    }
 
     #[test]
     fn observed_time_is_deduplicated_and_persists_without_replacing_newer_date() {

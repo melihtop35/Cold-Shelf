@@ -279,7 +279,7 @@ export function ConsoleGameSheet({
 
         {/* Scrollable Content */}
         <div className="space-y-5 px-4 py-6 sm:px-6">
-          <LocalActivity gameKey={`${game.store}:${game.storeAppId}`} />
+          <LocalActivity key={`local:${makeCopyKey(game)}`} gameKey={makeCopyKey(game)} installed={game.status.installed && Boolean(game.installPath)} />
           <PersonalGameEditor
             key={JSON.stringify(group.copies.map(makeCopyKey).sort())}
             keys={group.copies.map(makeCopyKey)}
