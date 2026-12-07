@@ -131,6 +131,7 @@ export const IPC_EVENTS = {
   GAMEPAD_SCROLL: "coldshelf://gamepad-scroll",
   LOCAL_ACTIVITY_UPDATED: "coldshelf://local-activity-updated",
   LOCAL_ACTIVITY_STATUS: "coldshelf://local-activity-status",
+  INSTALLED_SCAN_PARTIAL: "coldshelf://installed-scan-partial",
   SCHEDULED_BACKUP_STATUS: "coldshelf://scheduled-backup-status",
 } as const;
 

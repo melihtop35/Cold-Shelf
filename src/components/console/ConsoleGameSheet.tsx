@@ -26,6 +26,7 @@ import { triggerFeedback } from "../../utils/haptics";
 import { localizeBuildVersion, localizeMediaLabel } from "../../utils/i18nFormat";
 import { personalGameCover, personalGameDescription, personalGameHero, personalGameTitle } from "../../utils/personalFilters";
 import { ExtrasViewer } from "../ExtrasViewer";
+import { GameActivity } from "../GameActivity";
 import { PersonalGameEditor } from "../PersonalGameEditor";
 import { LocalActivity } from "../LocalActivity";
 import { getStoreButtonTheme, StoreIcon } from "../StoreIcon";
@@ -202,16 +203,16 @@ export function ConsoleGameSheet({
     >
       <div
         ref={sheetRef}
-        className="console-chamfer relative flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden border border-white/15 bg-[#0B0D13] shadow-2xl"
+        className="console-chamfer relative max-h-[calc(100dvh-2rem)] w-full max-w-4xl overflow-y-auto overscroll-contain border border-white/15 bg-[#0B0D13] shadow-2xl"
       >
         {/* Top Hero Banner */}
-        <div className="relative h-52 shrink-0 overflow-hidden bg-[#12151E]">
+        <div className="relative min-h-52 overflow-hidden bg-[#12151E]">
           {heroUrl && (
             <img
               src={heroUrl}
               alt=""
               aria-hidden="true"
-              className="h-full w-full object-cover opacity-45"
+              className="absolute inset-0 h-full w-full object-cover opacity-45"
             />
           )}
           <div
@@ -227,7 +228,7 @@ export function ConsoleGameSheet({
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
 
-          <div className="absolute inset-x-6 bottom-4 flex items-end gap-4">
+          <div className="relative flex min-h-52 items-end gap-4 px-4 pb-4 pt-16 sm:px-6">
             {coverUrl && (
               <img
                 src={coverUrl}
@@ -265,10 +266,10 @@ export function ConsoleGameSheet({
                 <img
                   src={logoUrl}
                   alt={displayTitle}
-                  className="mt-2 max-h-14 max-w-xs object-contain"
+                  className="mt-2 max-h-14 max-w-full object-contain"
                 />
               ) : (
-                <h2 className="mt-1.5 truncate text-2xl font-extrabold tracking-tight text-white">
+                <h2 className="mt-1.5 text-2xl font-extrabold tracking-tight text-white [overflow-wrap:anywhere]">
                   {displayTitle}
                 </h2>
               )}
@@ -277,7 +278,7 @@ export function ConsoleGameSheet({
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 space-y-5 overflow-y-auto p-6">
+        <div className="space-y-5 px-4 py-6 sm:px-6">
           <LocalActivity gameKey={`${game.store}:${game.storeAppId}`} />
           <PersonalGameEditor
             key={JSON.stringify(group.copies.map(makeCopyKey).sort())}
@@ -374,8 +375,12 @@ export function ConsoleGameSheet({
             </div>
           )}
 
+          {game.store !== "manual" && (
+            <GameActivity key={makeCopyKey(game)} appId={game.storeAppId} store={game.store} />
+          )}
+
           {/* Description & Specs */}
-          <p className="text-sm leading-relaxed text-zinc-300">
+          <p className="text-sm leading-relaxed text-zinc-300 [overflow-wrap:anywhere]">
             {displayDescription || t("views.library.noHeroDescription")}
           </p>
 

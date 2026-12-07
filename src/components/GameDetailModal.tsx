@@ -307,7 +307,7 @@ export function GameDetailModal({
     >
       <div
         data-store-theme={game.store}
-        className={`relative flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-md border bg-[#0D0F14] transition-colors duration-200 ${storeTheme.modalBorderClass}`}
+        className={`relative max-h-[calc(100dvh-2rem)] w-full max-w-4xl overflow-y-auto overscroll-contain rounded-md border bg-[#0D0F14] transition-colors duration-200 ${storeTheme.modalBorderClass}`}
       >
         <div
           aria-hidden="true"
@@ -369,7 +369,7 @@ export function GameDetailModal({
             {t("drawer.close")}
           </button>
 
-          <div className="relative z-10 flex flex-col gap-5 p-6 sm:flex-row sm:items-end">
+          <div className="relative z-10 flex flex-col gap-5 px-4 pb-6 pt-16 sm:flex-row sm:items-end sm:px-6">
             {/* Vertical Poster Frame with anti-crop landscape fallback */}
             <div className={`relative aspect-[2/3] w-28 shrink-0 overflow-hidden rounded-sm border bg-[#181B22] shadow-xl transition-colors duration-200 sm:w-36 ${storeTheme.posterBorderClass}`}>
               {coverUrl && !coverFailed ? (
@@ -418,7 +418,7 @@ export function GameDetailModal({
             </div>
 
             <div className="min-w-0 flex-1 space-y-2.5">
-              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-wider">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-wider [overflow-wrap:anywhere]">
                 <span className={`inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 font-bold ${storeTheme.badgeClass}`}>
                   <StoreIcon store={game.store} size={13} />
                   {t(`stores.${game.store}`)}
@@ -445,10 +445,10 @@ export function GameDetailModal({
                   src={logoUrl}
                   alt={displayTitle}
                   onError={() => setLogoFailed(true)}
-                  className="max-h-16 max-w-sm object-contain"
+                  className="max-h-16 max-w-full object-contain"
                 />
               ) : (
-                <h2 className="text-2xl font-extrabold tracking-tight text-white">{displayTitle}</h2>
+                <h2 className="text-2xl font-extrabold tracking-tight text-white [overflow-wrap:anywhere]">{displayTitle}</h2>
               )}
 
               {displayMeta?.genres && displayMeta.genres.length > 0 && (
@@ -468,8 +468,7 @@ export function GameDetailModal({
         </div>
 
         {/* Scrollable Details & Telemetry Body */}
-        <div className="flex-1 space-y-5 overflow-y-auto overscroll-contain p-6">
-          <PersonalGameEditor key={JSON.stringify(group.copies.map(makeCopyKey).sort())} keys={group.copies.map(makeCopyKey)} onSaved={onPersonalDataSaved} />
+        <div className="space-y-5 px-4 py-6 sm:px-6">
           {group.copies.length > 1 && (
             <div className="space-y-2">
               <span className="block font-mono text-[10px] uppercase tracking-wider text-zinc-400">
@@ -527,13 +526,18 @@ export function GameDetailModal({
             </div>
           )}
 
-          <p className="text-sm leading-relaxed text-zinc-300">
-            {displayDescription || t("views.library.noHeroDescription")}
-          </p>
-          <LocalActivity gameKey={`${game.store}:${game.storeAppId}`} />
-          {game.store !== "manual" && (
-            <GameActivity key={makeCopyKey(game)} appId={game.storeAppId} store={game.store} />
-          )}
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+            <p className="order-2 min-w-0 text-sm leading-relaxed text-zinc-300 [overflow-wrap:anywhere] lg:order-1">
+              {displayDescription || t("views.library.noHeroDescription")}
+            </p>
+            <div className="order-1 min-w-0 space-y-3 lg:order-2">
+              {game.store !== "manual" && (
+                <GameActivity key={makeCopyKey(game)} appId={game.storeAppId} store={game.store} />
+              )}
+              <LocalActivity gameKey={`${game.store}:${game.storeAppId}`} />
+            </div>
+          </div>
+          <PersonalGameEditor key={JSON.stringify(group.copies.map(makeCopyKey).sort())} keys={group.copies.map(makeCopyKey)} onSaved={onPersonalDataSaved} />
 
           {group.copies.some((copy) => copy.gamePassCatalog) && (
             <p className="text-xs text-emerald-200">{t("views.library.gamePassNotice")}</p>
@@ -672,7 +676,7 @@ export function GameDetailModal({
         </div>
 
         {/* Footer Action Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] bg-[#090A0D] px-6 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] bg-[#090A0D] px-4 py-4 sm:px-6">
           <div className="flex flex-wrap items-center gap-2.5">
             {canOpenStoreOrLaunch && (
               <button

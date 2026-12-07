@@ -208,6 +208,7 @@ export function App() {
   restoreJobRef.current = restoreJob;
 
   const libraryRefreshInFlightRef = useRef(false);
+  const libraryRefreshSequenceRef = useRef(0);
   const cachedPrefetchStartedRef = useRef(false);
   const enrichedOnceRef = useRef(false);
   const dynamicAmbientRef = useRef(settings.dynamicAmbientLighting);
@@ -344,6 +345,7 @@ export function App() {
   const refreshLibrary = useCallback(async (forceRefresh = false) => {
     if (libraryRefreshInFlightRef.current) return;
     libraryRefreshInFlightRef.current = true;
+    libraryRefreshSequenceRef.current += 1;
     setLoadingGames(true);
     try {
       const [list, stats] = await Promise.all([
@@ -705,11 +707,6 @@ export function App() {
 
   useEffect(() => {
     let mounted = true;
-    void (async () => {
-      if (!mounted) return;
-      await bootstrapApp();
-    })();
-
     let disposed = false;
     const unlisteners: Array<() => void> = [];
 
@@ -753,6 +750,34 @@ export function App() {
         unlisteners.push(un);
       }
     };
+
+    void (async () => {
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const subscription = register(IPC_EVENTS.INSTALLED_SCAN_PARTIAL, () => {
+          if (!libraryRefreshInFlightRef.current) return;
+          const sequence = libraryRefreshSequenceRef.current;
+          void getGroupedLibrary(false).then((groups) => {
+            if (!disposed && libraryRefreshInFlightRef.current && sequence === libraryRefreshSequenceRef.current) {
+              setGroupedGames((previous) => mergeGroupedLibraryDiff(previous, groups));
+            }
+          }).catch((error) => {
+            if (!disposed && libraryRefreshInFlightRef.current && sequence === libraryRefreshSequenceRef.current) {
+              setIpcError(error instanceof Error ? error.message : String(error));
+            }
+          });
+        }).catch((error) => {
+          console.error("Could not subscribe to installed game scan progress:", error);
+        });
+        await Promise.race([
+          subscription,
+          new Promise<void>((resolve) => { timeout = setTimeout(resolve, 250); }),
+        ]);
+      } finally {
+        if (timeout !== undefined) clearTimeout(timeout);
+      }
+      if (mounted) await bootstrapApp();
+    })();
 
     void register<StorageDeviceDto>(IPC_EVENTS.MEDIA_MOUNTED, (dev) => {
       plannerCache.invalidateAll();

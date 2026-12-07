@@ -1,6 +1,6 @@
 use crate::state::AppState;
 use chrono::Utc;
-use coldshelf_core::{ColdShelfCatalog, GameEntry, ManualGameSpec, StoreKind};
+use coldshelf_core::{ColdShelfCatalog, GameEntry, ManualGameSpec, ScanConfig, StoreKind};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -154,6 +154,18 @@ fn executable_candidates(
     Ok(paths)
 }
 
+fn tracking_games(
+    cached: Option<Vec<GameEntry>>,
+    config: &ScanConfig,
+    scan: impl FnOnce(&ScanConfig) -> Vec<GameEntry>,
+) -> Vec<GameEntry> {
+    cached.unwrap_or_else(|| {
+        let mut config = config.clone();
+        config.discover_drm_free = false;
+        scan(&config)
+    })
+}
+
 fn continuously_observed(
     previous: &HashMap<ProcessIdentity, Observation>,
     current: &HashMap<ProcessIdentity, Observation>,
@@ -280,10 +292,10 @@ pub fn spawn_activity_tracker(app: AppHandle) {
             if state.quitting.load(Ordering::SeqCst) {
                 break;
             }
-            let (enabled, manual_games) = match state.settings.lock() {
+            let (enabled, scan_config) = match state.settings.lock() {
                 Ok(settings) => (
                     settings.local_playtime_tracking,
-                    settings.manual_games.clone(),
+                    crate::commands::scan_config_from_settings(&settings),
                 ),
                 Err(error) => {
                     set_error(&app, Some(error.to_string()));
@@ -301,18 +313,12 @@ pub fn spawn_activity_tracker(app: AppHandle) {
                 continue;
             }
             if last_candidates.is_none_or(|last| last.elapsed() >= Duration::from_secs(60)) {
-                let Some(games) = state.cached_installed_games(Duration::from_secs(u64::MAX))
-                else {
-                    let error =
-                        "Waiting for the installed game scan before tracking local playtime."
-                            .to_owned();
-                    set_error(&app, Some(error.clone()));
-                    scan_error = Some(error);
-                    previous.clear();
-                    last_time = None;
-                    continue;
-                };
-                candidates = match executable_candidates(&games, &manual_games) {
+                let games = tracking_games(
+                    state.cached_installed_games(Duration::from_secs(u64::MAX)),
+                    &scan_config,
+                    coldshelf_core::scan_all_games,
+                );
+                candidates = match executable_candidates(&games, &scan_config.manual_games) {
                     Ok(candidates) => candidates,
                     Err(error) => {
                         set_error(&app, Some(error.clone()));
@@ -439,6 +445,27 @@ pub fn spawn_activity_tracker(app: AppHandle) {
 mod tests {
     use super::*;
     use coldshelf_core::{Platform, StoreKind};
+
+    #[test]
+    fn tracker_scans_configured_games_if_library_cache_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let executable = if cfg!(windows) { "game.exe" } else { "game" };
+        std::fs::write(dir.path().join(executable), b"game").unwrap();
+        let spec = ManualGameSpec {
+            title: "Test".into(),
+            install_path: dir.path().to_path_buf(),
+            executable_rel_path: Some(executable.into()),
+            version_tag: None,
+        };
+        let config = ScanConfig { manual_games: vec![spec.clone()], ..ScanConfig::default() };
+        let games = tracking_games(None, &config, |config| {
+            assert!(!config.discover_drm_free);
+            coldshelf_core::stores::scan_games_isolated(config)
+        });
+        assert_eq!(games.len(), 1);
+        assert_eq!(executable_candidates(&games, &[spec]).unwrap().len(), 1);
+        assert!(tracking_games(Some(Vec::new()), &config, |_| panic!("cache must be reused")).is_empty());
+    }
 
     fn game(root: &Path, executable: &str, id: &str) -> GameEntry {
         GameEntry {

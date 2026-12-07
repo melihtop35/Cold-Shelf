@@ -525,6 +525,72 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
     });
   });
 
+  it("shows installed store games before deep discovery finishes", async () => {
+    const baseImpl = mockInvoke.getMockImplementation()!;
+    let resolveFull: ((groups: ReturnType<typeof wrapSingletonGroups>) => void) | undefined;
+    let calls = 0;
+    mockInvoke.mockImplementation((cmd: string, args: Record<string, unknown> = {}) => {
+      if (cmd === "get_grouped_library_cmd") {
+        calls += 1;
+        if (calls === 1) return new Promise((resolve) => { resolveFull = resolve; });
+        return Promise.resolve(wrapSingletonGroups(SAMPLE_UNIFIED_GAMES));
+      }
+      return baseImpl(cmd, args);
+    });
+    render(<App />);
+    await waitFor(() => expect(resolveFull).toBeTypeOf("function"));
+    expect(screen.queryByRole("button", { name: /Archive to Cold Storage: Portal 2/i })).not.toBeInTheDocument();
+    await act(async () => {
+      eventHandlers.get("coldshelf://installed-scan-partial")?.({ payload: null });
+    });
+    expect(await screen.findByRole("button", { name: /Archive to Cold Storage: Portal 2/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Refresh/i })).toHaveAttribute("aria-busy", "true");
+    await act(async () => resolveFull!(wrapSingletonGroups(SAMPLE_UNIFIED_GAMES)));
+  });
+
+  it("starts the library scan even if progress subscription is delayed", async () => {
+    const listen = mockListen.getMockImplementation()!;
+    let resolveSubscription: ((unlisten: () => void) => void) | undefined;
+    mockListen.mockImplementation((eventName, callback) => {
+      if (eventName === "coldshelf://installed-scan-partial") {
+        return new Promise((resolve) => { resolveSubscription = resolve; });
+      }
+      return listen(eventName, callback);
+    });
+    const { unmount } = render(<App />);
+    expect(await screen.findByRole("button", { name: /Archive to Cold Storage: Portal 2/i })).toBeInTheDocument();
+    unmount();
+    const unlisten = vi.fn();
+    await act(async () => resolveSubscription!(unlisten));
+    expect(unlisten).toHaveBeenCalledOnce();
+    mockListen.mockImplementation(listen);
+  });
+
+  it("does not replace a completed scan with a late partial result", async () => {
+    const baseImpl = mockInvoke.getMockImplementation()!;
+    let resolveFull: ((groups: ReturnType<typeof wrapSingletonGroups>) => void) | undefined;
+    let resolvePartial: ((groups: ReturnType<typeof wrapSingletonGroups>) => void) | undefined;
+    let calls = 0;
+    mockInvoke.mockImplementation((cmd: string, args: Record<string, unknown> = {}) => {
+      if (cmd === "get_grouped_library_cmd") {
+        calls += 1;
+        return new Promise((resolve) => {
+          if (calls === 1) resolveFull = resolve;
+          else resolvePartial = resolve;
+        });
+      }
+      return baseImpl(cmd, args);
+    });
+    render(<App />);
+    await waitFor(() => expect(resolveFull).toBeTypeOf("function"));
+    act(() => eventHandlers.get("coldshelf://installed-scan-partial")?.({ payload: null }));
+    await waitFor(() => expect(resolvePartial).toBeTypeOf("function"));
+    await act(async () => resolveFull!(wrapSingletonGroups([SAMPLE_UNIFIED_GAMES[1]])));
+    await act(async () => resolvePartial!(wrapSingletonGroups([SAMPLE_UNIFIED_GAMES[0]])));
+    expect(screen.queryByRole("button", { name: /Archive to Cold Storage: Portal 2/i })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /10 Second Ninja X/i }).length).toBeGreaterThan(0);
+  });
+
   it("Flow 1: Slide-Over Archive Drawer passes gamePath to recommend_best_fit_cmd, supports Change Game, Back to Library, and Extras", async () => {
     const user = userEvent.setup();
     render(<App />);

@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 const SCAN_CACHE_TTL: Duration = Duration::from_secs(15);
 const ENRICHMENT_SCAN_CACHE_TTL: Duration = Duration::from_secs(30);
@@ -246,12 +246,17 @@ pub async fn get_grouped_library_cmd(
     };
 
     let (grouped, fresh_installed) = tauri::async_runtime::spawn_blocking(move || {
-        let reporter = TauriTaskProgressReporter::new(app, "scan_library");
+        let reporter = TauriTaskProgressReporter::new(app.clone(), "scan_library");
         let (installed, scanned_fresh) = match cached_installed {
             Some(cached) => (cached, None),
             None => {
                 reporter.emit_stage("scanning_stores", 1, 3, "");
-                let scanned = scan_all_games(&cfg);
+                let scanned = coldshelf_core::stores::scan_all_games_with_progress(&cfg, |games| {
+                    app.state::<AppState>().store_installed_games(games.to_vec());
+                    if let Err(error) = app.emit("coldshelf://installed-scan-partial", ()) {
+                        crate::diagnostics::append_log("WARN", "scan_library", &format!("Failed to publish installed game scan: {error}"));
+                    }
+                });
                 (scanned.clone(), Some(scanned))
             }
         };

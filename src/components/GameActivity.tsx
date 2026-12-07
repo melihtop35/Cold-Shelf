@@ -1,5 +1,5 @@
 import { Activity, CalendarDays, Check, Clock3, Info, LockKeyhole, RefreshCw, Trophy } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { getSteamGameActivity, getStoreGameActivity, type StoreGameActivity as ActivityData } from "../types/ipc";
 import { getStoreButtonTheme, StoreIcon } from "./StoreIcon";
@@ -8,25 +8,35 @@ type ActivityStore = "steam" | "xbox" | "playstation" | "epic" | "gog" | "ea" | 
 
 export function GameActivity({ appId, store }: { appId: string; store: ActivityStore }) {
   const { t, i18n } = useTranslation();
-  const [activity, setActivity] = useState<ActivityData | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const language = i18n.resolvedLanguage ?? i18n.language;
+  const requestKey = JSON.stringify([store, appId, language, refresh]);
+  const [result, setResult] = useState<
+    { key: string; activity: ActivityData; failed: false } | { key: string; activity: null; failed: true } | null
+  >(null);
+  const currentResult = result?.key === requestKey ? result : null;
+  const activity = currentResult?.activity ?? null;
+  const loadFailed = currentResult?.failed ?? false;
+  const loading = store !== "amazon" && !currentResult;
 
-  async function load() {
+  useEffect(() => {
     if (store === "amazon") return;
-    setLoading(true);
-    setLoadFailed(false);
-    setActivity(null);
-    try {
-      const language = i18n.resolvedLanguage ?? i18n.language;
-      setActivity(await (store === "steam" ? getSteamGameActivity(appId, language) : getStoreGameActivity(store, appId, language)));
-    } catch (reason) {
-      console.warn("Could not load store activity", store, reason);
-      setLoadFailed(true);
-    } finally {
-      setLoading(false);
-    }
-  }
+    let active = true;
+    // Let StrictMode's immediate cleanup cancel the first effect before starting a request.
+    void Promise.resolve().then(async () => {
+      if (!active) return;
+      try {
+        const activity = await (store === "steam" ? getSteamGameActivity(appId, language) : getStoreGameActivity(store, appId, language));
+        if (active) setResult({ key: requestKey, activity, failed: false });
+      } catch (reason) {
+        if (active) {
+          console.warn("Could not load store activity", store, reason);
+          setResult({ key: requestKey, activity: null, failed: true });
+        }
+      }
+    });
+    return () => { active = false; };
+  }, [store, appId, language, requestKey]);
 
   const date = (seconds: number) => new Date(seconds * 1000).toLocaleDateString(i18n.resolvedLanguage);
   const brand = t(`stores.${store}`);
@@ -53,10 +63,10 @@ export function GameActivity({ appId, store }: { appId: string; store: ActivityS
             </div>
           </div>
           {store !== "amazon" && (
-            <button type="button" onClick={() => void load()} disabled={loading}
+            <button type="button" onClick={() => setRefresh((value) => value + 1)} disabled={loading}
               className={`inline-flex min-h-9 items-center justify-center gap-2 rounded-sm px-3 py-2 text-xs font-semibold transition-colors ${theme.buttonClass}`}>
               <RefreshCw aria-hidden="true" className={`h-3.5 w-3.5 ${loading ? "motion-safe:animate-spin" : ""}`} />
-              {loading ? t("common.loading") : label("load")}
+              {loading ? t("common.loading") : t("common.refresh")}
             </button>
           )}
         </div>

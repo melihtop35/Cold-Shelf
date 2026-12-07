@@ -112,6 +112,14 @@ impl Default for ScanConfig {
 
 /// Scans all supported storefronts and returns sorted game entries.
 pub fn scan_all_games(config: &ScanConfig) -> Vec<GameEntry> {
+    scan_all_games_with_progress(config, |_| {})
+}
+
+/// Reports storefront and explicitly configured games before slower DRM-free discovery.
+pub fn scan_all_games_with_progress(
+    config: &ScanConfig,
+    on_store_scan: impl FnOnce(&[GameEntry]),
+) -> Vec<GameEntry> {
     let mut all = Vec::new();
     if let Ok(mut steam) = SteamAdapter.scan_games(&config.steam_paths) {
         all.append(&mut steam);
@@ -142,6 +150,8 @@ pub fn scan_all_games(config: &ScanConfig) -> Vec<GameEntry> {
             all.push(entry);
         }
     }
+    all.sort_by_key(|a| a.title.to_lowercase());
+    on_store_scan(&all);
     if config.discover_drm_free {
         let mut seen_paths: std::collections::BTreeSet<String> = all
             .iter()
