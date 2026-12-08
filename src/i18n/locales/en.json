@@ -48,7 +48,7 @@
   },
   "restoreOperations": {
     "title": "Restore operation notices",
-    "hint": "A previous operation may have changed the destination even if it did not finish. Inspect the destination and any save safety directory before proceeding. This notice does not provide resume or rollback.",
+    "hint": "A previous operation did not finish or failed. Inspect the destination, roll back changes, or resume from a verified stage when supported by the target filesystem.",
     "active": "{{kind}} restore started {{time}} is still running.",
     "unresolved": "{{kind}} restore started {{time}} did not record successful completion; the destination may be partial.",
     "game": "Game",
@@ -56,7 +56,28 @@
     "source": "Archive",
     "target": "Destination",
     "acknowledge": "I reviewed this destination — dismiss notice",
-    "error": "Could not read or update restore notices"
+    "error": "Could not read or update restore notices",
+    "stageLabel": "Stage: {{stage}}",
+    "progressCounts": "Installed: {{installed}}/{{total}} · Backed up: {{backedUp}}",
+    "lastError": "Last error",
+    "unsupportedRecovery": "Recovery unsupported: {{reason}}",
+    "rollbackUnavailable": "Rollback unavailable: {{reason}}",
+    "resumeUnavailable": "Resume unavailable: {{reason}}",
+    "rollbackButton": "Roll back changes",
+    "resumeButton": "Resume restore",
+    "working": "Recovering…",
+    "rollbackSuccess": "Rollback complete: restored {{restored}} original file(s) and removed {{removed}} new file(s).",
+    "resumeSuccess": "Resume complete: installed {{installed}} verified file(s).",
+    "stages": {
+      "preparing": "Preparing",
+      "staging": "Staging & verifying",
+      "staged_verified": "Staged & verified",
+      "installing": "Installing",
+      "registering": "Registering store",
+      "rolling_back": "Rolling back",
+      "completed": "Completed",
+      "failed": "Failed"
+    }
   },
   "steamCloudPathHint": "The destination matches this game's Steam userdata remote folder layout. Steam Cloud may overwrite restored files; actual sync status and remote saves are not checked.",
   "shelfArchives": {
@@ -78,8 +99,18 @@
     "loading": "Checking destination…",
     "summary": "{{files}} files listed in the archive; {{conflicts}} existing paths may conflict.",
     "truncated": "Showing the first {{count}} conflicts.",
-    "hint": "Based only on the volume 1 checksum list, not a verified payload. The destination or archive can change before restore; other conflicts may exist. This does not provide rollback.",
-    "error": "Could not preview conflicts"
+    "hint": "Based only on the volume 1 checksum list, not a verified payload. The destination or archive can change before restore; other conflicts may exist.",
+    "error": "Could not preview conflicts",
+    "destinationLabel": "Destination",
+    "recoveryStrategyLabel": "Recovery strategy",
+    "strategyBackupAndRollback": "Safe backup & rollback (stage on same filesystem and back up replaced files before overwriting)",
+    "strategyDirectReplace": "Direct replace without rollback (for unsupported filesystems; partial interruption cannot be rolled back)",
+    "spaceSummary": "Required: {{required}} · Available: {{available}} · Filesystem: {{fs}}",
+    "unknownSpace": "Unknown",
+    "unknownFs": "Unknown",
+    "insufficientSpace": "Insufficient space at destination: need {{required}}, only {{available}} available.",
+    "recoverySupported": "Target filesystem supports durable staging, resume, and rollback.",
+    "recoveryUnsupported": "Rollback/resume unsupported on target filesystem: {{reason}}"
   },
   "additionalRestoreGuide": {
     "gog": "After restoring, check whether GOG GALAXY recognizes the game or locate its executable. Recognition and launch requirements vary by game.",

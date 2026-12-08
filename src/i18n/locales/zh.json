@@ -48,7 +48,7 @@
   },
   "restoreOperations": {
     "title": "恢复操作提示",
-    "hint": "之前的操作即使未完成，也可能已更改目标。继续前请检查目标和存档安全备份文件夹（如有）。此提示不提供继续或回滚功能。",
+    "hint": "先前的恢复操作未完成或失败。如果目标文件系统支持，请检查目标目录、回滚更改或从已验证阶段继续。",
     "active": "{{time}} 开始的{{kind}}恢复仍在进行。",
     "unresolved": "{{time}} 开始的{{kind}}恢复未记录成功完成；目标可能不完整。",
     "game": "游戏",
@@ -56,7 +56,28 @@
     "source": "归档",
     "target": "目标",
     "acknowledge": "已检查目标 — 关闭提示",
-    "error": "无法读取或更新恢复提示"
+    "error": "无法读取或更新恢复提示",
+    "stageLabel": "阶段：{{stage}}",
+    "progressCounts": "已安装：{{installed}}/{{total}} · 已备份：{{backedUp}}",
+    "lastError": "上次错误",
+    "unsupportedRecovery": "不支持恢复：{{reason}}",
+    "rollbackUnavailable": "无法回滚：{{reason}}",
+    "resumeUnavailable": "无法继续：{{reason}}",
+    "rollbackButton": "回滚更改",
+    "resumeButton": "继续恢复",
+    "working": "正在恢复…",
+    "rollbackSuccess": "回滚完成：已恢复 {{restored}} 个原始文件并移除 {{removed}} 个新文件。",
+    "resumeSuccess": "继续完成：已安装 {{installed}} 个已验证文件。",
+    "stages": {
+      "preparing": "准备中",
+      "staging": "暂存与校验中",
+      "staged_verified": "已暂存并校验",
+      "installing": "安装中",
+      "registering": "注册商店中",
+      "rolling_back": "回滚中",
+      "completed": "已完成",
+      "failed": "失败"
+    }
   },
   "steamCloudPathHint": "目标路径符合此游戏的 Steam userdata remote 文件夹结构。Steam Cloud 可能覆盖恢复的文件；未检查实际同步状态和云存档。",
   "shelfArchives": {
@@ -78,8 +99,18 @@
     "loading": "正在检查目标…",
     "summary": "归档列表中有 {{files}} 个文件；{{conflicts}} 个现有路径可能冲突。",
     "truncated": "显示前 {{count}} 个冲突。",
-    "hint": "仅依据第 1 卷的校验和列表，不验证数据。恢复前目标或归档可能改变，也可能存在其他冲突。此功能不提供回滚。",
-    "error": "无法预览冲突"
+    "hint": "仅基于第 1 卷校验和列表，而非已验证的负载数据。恢复前目标或归档可能发生变化。",
+    "error": "无法预览冲突",
+    "destinationLabel": "目标路径",
+    "recoveryStrategyLabel": "恢复策略",
+    "strategyBackupAndRollback": "安全备份与回滚（在同一文件系统上暂存并在覆盖前备份原文件）",
+    "strategyDirectReplace": "直接替换且不回滚（适用于不支持的文件系统；中断后无法回滚）",
+    "spaceSummary": "需要：{{required}} · 可用：{{available}} · 文件系统：{{fs}}",
+    "unknownSpace": "未知",
+    "unknownFs": "未知",
+    "insufficientSpace": "目标空间不足：需要 {{required}}，仅剩 {{available}}。",
+    "recoverySupported": "目标文件系统支持持久暂存、继续和回滚。",
+    "recoveryUnsupported": "目标文件系统不支持回滚/继续：{{reason}}"
   },
   "additionalRestoreGuide": {
     "gog": "恢复后，请检查 GOG GALAXY 是否识别游戏，或找到其可执行文件。识别和启动要求因游戏而异。",

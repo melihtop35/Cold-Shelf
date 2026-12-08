@@ -6,8 +6,8 @@ use crate::diagnostics::append_log;
 use crate::state::AppState;
 use coldshelf_core::{
     encode_base64, inspect_volume, list_archive_extras, read_archive_extra_bytes,
-    resolve_store_restore_targets, restore_archive, verify_archive, ArchiveManifest,
-    ColdShelfError, ExtraFileEntry, ManualGameSpec, RestoreJobOptions, RestoreResult,
+    resolve_store_restore_targets, restore_archive_with_recovery, verify_archive, ArchiveManifest,
+    ColdShelfError, ExtraFileEntry, ManualGameSpec, RestoreJobOptions, RestoreRecoveryStrategy,
     RestoreTargetSuggestion, SiblingOnlyVolumeProvider, StoreKind, VerifyReport, VolumeProvider,
 };
 use serde::{Deserialize, Serialize};
@@ -39,6 +39,8 @@ pub struct RestoreJobRequest {
     pub destination_dir: PathBuf,
     pub verify_extracted_files: bool,
     pub register_with_store: bool,
+    #[serde(default)]
+    pub recovery_strategy: RestoreRecoveryStrategy,
 }
 
 type SwapWaiterMap = Arc<Mutex<std::collections::HashMap<String, mpsc::Sender<PathBuf>>>>;
@@ -414,17 +416,9 @@ pub async fn restore_save_set_cmd(app: AppHandle, state: State<'_, AppState>, pa
     let base = state.base_dir();
     let details = format!("archive={path:?} set_index={index} target={target:?}");
     run_logged_save_step("restore", details, move || {
-        let pending = crate::restore_journal::PendingRestore::begin(&base, "save", &path, &target)
-            .map_err(|error| format!("Could not create save restore operation record: {error}"))?;
         let _ = app.emit("coldshelf://restore-operations-changed", ());
-        let result = coldshelf_core::restore::saves::restore_save_set(&path, index, &target, &expected_token)
-           .map_err(|e| e.to_string());
-        let result = match result {
-           Ok(value) => pending.complete()
-               .map(|()| value)
-               .map_err(|e| format!("Save restore completed, but its operation record could not be cleared: {e}")),
-           Err(error) => { drop(pending); Err(error) }
-        };
+        let result = coldshelf_core::restore::saves::restore_save_set_with_journal(&path, index, &target, &expected_token, &base)
+            .map_err(|e| e.to_string());
         let _ = app.emit("coldshelf://restore-operations-changed", ());
         result
     }, |result| format!("restored_files={} safety_copy={}", result.restored_files, result.safety_directory.is_some())).await
@@ -567,10 +561,7 @@ pub fn start_restore_job(
     state: State<'_, AppState>,
     request: RestoreJobRequest,
 ) -> Result<JobStartedDto, String> {
-    let pending = crate::restore_journal::PendingRestore::begin(
-        &state.base_dir(), "game", &request.volume_one_path, &request.destination_dir,
-    )?;
-    let _ = app.emit("coldshelf://restore-operations-changed", ());
+    let journal_base = state.base_dir();
     let job_id = Uuid::new_v4().to_string();
     let cancel = Arc::new(AtomicBool::new(false));
     if let Ok(mut map) = state.cancel_tokens.lock() {
@@ -583,11 +574,12 @@ pub fn start_restore_job(
         "INFO",
         "restore_job",
         &format!(
-            "Spawning restore job job_id={} vol1='{}' dest='{}' verify={}",
+            "Spawning restore job job_id={} vol1='{}' dest='{}' verify={} strategy={:?}",
             jid,
             request.volume_one_path.display(),
             request.destination_dir.display(),
-            request.verify_extracted_files
+            request.verify_extracted_files,
+            request.recovery_strategy
         ),
     );
     thread::spawn(move || {
@@ -604,16 +596,20 @@ pub fn start_restore_job(
             destination_dir: request.destination_dir,
             verify_extracted_files: request.verify_extracted_files,
             register_with_store: request.register_with_store,
+            recovery_strategy: request.recovery_strategy,
         };
         let preloaded_manifest = inspect_volume(&opts.volume_one_path).ok();
-        let result = restore_archive(&opts, &provider, Some(&reporter), Some(&cancel))
-            .map_err(|err| err.to_string());
-        let res: Result<RestoreResult, String> = match result {
-            Ok(value) => pending.complete()
-                .map(|()| value)
-                .map_err(|e| format!("Game restore completed, but its operation record could not be cleared: {e}")),
-            Err(error) => { drop(pending); Err(error) }
-        };
+        let _ = app.emit("coldshelf://restore-operations-changed", ());
+        let res = restore_archive_with_recovery(
+            &opts,
+            Some(&journal_base),
+            &provider,
+            Some(&reporter),
+            Some(&cancel),
+            None,
+            None,
+        )
+        .map_err(|err| err.to_string());
         let _ = app.emit("coldshelf://restore-operations-changed", ());
         remove_cancel_token(&app, &jid);
         match res {

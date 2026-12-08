@@ -1,5 +1,7 @@
 use super::{CliProgress, StdinVolumeProvider};
-use coldshelf_core::{restore_archive, verify_archive, RestoreJobOptions};
+use coldshelf_core::{
+    restore_archive, verify_archive, RestoreJobOptions, RestoreRecoveryStrategy,
+};
 use std::path::PathBuf;
 
 pub fn handle_verify(path: PathBuf) -> coldshelf_core::Result<()> {
@@ -29,6 +31,7 @@ pub fn handle_restore(
             destination_dir: target,
             verify_extracted_files: true,
             register_with_store: !no_register,
+            recovery_strategy: RestoreRecoveryStrategy::BackupAndRollback,
         },
         &StdinVolumeProvider,
         Some(&progress),

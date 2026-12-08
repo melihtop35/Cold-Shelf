@@ -36,6 +36,7 @@ import {
   type JobErrorPayload,
   type JobFinishedPayload,
   type JobProgressEvent,
+  type RestoreRecoveryStrategy,
   type RestoreResult,
   type RestoreTargetSuggestion,
   type VolumeSwapEvent,
@@ -86,6 +87,8 @@ export function RestoreWizard({
   const [targetDir, setTargetDir] = useState(initialTargetDir ?? "");
   const [verifyFiles, setVerifyFiles] = useState(true);
   const [registerStore, setRegisterStore] = useState(true);
+  const [recoveryStrategy, setRecoveryStrategy] =
+    useState<RestoreRecoveryStrategy>("backup_and_rollback");
   const [restoreRiskAccepted, setRestoreRiskAccepted] = useState(false);
   const [gamePreview, setGamePreview] = useState<GameRestorePreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -133,6 +136,7 @@ export function RestoreWizard({
 
   useEffect(() => {
     setRestoreRiskAccepted(false);
+    setRecoveryStrategy("backup_and_rollback");
     setGamePreview(null);
     setPreviewError(null);
     setPreviewing(false);
@@ -308,6 +312,7 @@ export function RestoreWizard({
         destinationDir: targetDir.trim(),
         verifyExtractedFiles: verifyFiles,
         registerWithStore: registerStore,
+        recoveryStrategy,
       });
       if (jobController) {
         jobController.onJobStarted({
@@ -332,7 +337,12 @@ export function RestoreWizard({
     setPreviewError(null);
     try {
       const preview = await previewGameRestore(sourcePath.trim(), targetDir.trim());
-      if (previewGeneration.current === generation) setGamePreview(preview);
+      if (previewGeneration.current === generation) {
+        setGamePreview(preview);
+        if (preview.recovery && !preview.recovery.supportsRollback) {
+          setRecoveryStrategy("direct_replace_no_rollback");
+        }
+      }
     } catch (reason: unknown) {
       if (previewGeneration.current === generation) setPreviewError(String(reason));
     } finally {
@@ -828,8 +838,53 @@ export function RestoreWizard({
           </label>
         </div>
 
-        <div className="space-y-2 rounded-sm border border-amber-500/40 p-3 text-xs text-amber-200">
+        <div className="space-y-3 rounded-sm border border-amber-500/40 p-3 text-xs text-amber-200">
           <p>{t("restoreSafety.warning")}</p>
+          <p className="break-all font-mono text-[11px] text-zinc-200">
+            {t("gameRestorePreview.destinationLabel")}:{" "}
+            {targetDir.trim() || t("views.restore.targetPlaceholder")}
+          </p>
+
+          <div className="space-y-1.5 rounded-sm border border-white/10 bg-[#090A0D]/70 p-2.5 text-zinc-200">
+            <p className="font-semibold text-amber-100">
+              {t("gameRestorePreview.recoveryStrategyLabel")}
+            </p>
+            <label
+              className={`-mx-1 flex select-none items-start gap-2 rounded-sm border border-transparent px-2 py-1.5 transition-colors ${
+                activeJobId || gamePreview?.recovery?.supportsRollback === false
+                  ? "cursor-not-allowed opacity-55"
+                  : "cursor-pointer hover:border-amber-400/30 hover:bg-amber-500/10 hover:text-amber-100"
+              }`}
+            >
+              <input
+                type="radio"
+                name="game-recovery-strategy"
+                checked={recoveryStrategy === "backup_and_rollback"}
+                disabled={Boolean(activeJobId) || gamePreview?.recovery?.supportsRollback === false}
+                onChange={() => setRecoveryStrategy("backup_and_rollback")}
+                className="mt-0.5 cursor-pointer accent-amber-500 disabled:cursor-not-allowed"
+              />
+              <span>{t("gameRestorePreview.strategyBackupAndRollback")}</span>
+            </label>
+            <label
+              className={`-mx-1 flex select-none items-start gap-2 rounded-sm border border-transparent px-2 py-1.5 transition-colors ${
+                activeJobId
+                  ? "cursor-not-allowed opacity-55"
+                  : "cursor-pointer hover:border-amber-400/30 hover:bg-amber-500/10 hover:text-amber-100"
+              }`}
+            >
+              <input
+                type="radio"
+                name="game-recovery-strategy"
+                checked={recoveryStrategy === "direct_replace_no_rollback"}
+                disabled={Boolean(activeJobId)}
+                onChange={() => setRecoveryStrategy("direct_replace_no_rollback")}
+                className="mt-0.5 cursor-pointer accent-amber-500 disabled:cursor-not-allowed"
+              />
+              <span>{t("gameRestorePreview.strategyDirectReplace")}</span>
+            </label>
+          </div>
+
           <button
             type="button"
             disabled={Boolean(activeJobId) || previewing || !sourcePath.trim() || !targetDir.trim()}
@@ -839,12 +894,47 @@ export function RestoreWizard({
             {t(previewing ? "gameRestorePreview.loading" : "gameRestorePreview.action")}
           </button>
           {previewError && <p role="alert">{t("gameRestorePreview.error")}: {previewError}</p>}
-          {gamePreview && <div>
-            <p>{t("gameRestorePreview.summary", { files: gamePreview.fileCount, conflicts: gamePreview.conflictCount })}</p>
-            <ul className="max-h-40 list-inside list-disc overflow-auto break-all">{gamePreview.conflicts.map((path) => <li key={path}>{path}</li>)}</ul>
-            {gamePreview.conflictCount > gamePreview.conflicts.length && <p>{t("gameRestorePreview.truncated", { count: gamePreview.conflicts.length })}</p>}
-            <p>{t("gameRestorePreview.hint")}</p>
-          </div>}
+          {gamePreview && (
+            <div className="space-y-1.5">
+              <p>{t("gameRestorePreview.summary", { files: gamePreview.fileCount, conflicts: gamePreview.conflictCount })}</p>
+              <ul className="max-h-40 list-inside list-disc overflow-auto break-all">{gamePreview.conflicts.map((path) => <li key={path}>{path}</li>)}</ul>
+              {gamePreview.conflictCount > gamePreview.conflicts.length && <p>{t("gameRestorePreview.truncated", { count: gamePreview.conflicts.length })}</p>}
+              {gamePreview.recovery && (
+                <div className="space-y-1 rounded-sm border border-white/10 bg-[#090A0D]/70 p-2 text-[11px] text-zinc-200">
+                  <p className="font-mono">
+                    {t("gameRestorePreview.spaceSummary", {
+                      required: formatBytes(gamePreview.recovery.requiredBytes),
+                      available:
+                        gamePreview.recovery.availableBytes !== null
+                          ? formatBytes(gamePreview.recovery.availableBytes)
+                          : t("gameRestorePreview.unknownSpace"),
+                      fs: gamePreview.recovery.filesystemType || t("gameRestorePreview.unknownFs"),
+                    })}
+                  </p>
+                  {gamePreview.recovery.hasSufficientSpace === false && (
+                    <p role="alert" className="font-semibold text-rose-300">
+                      {t("gameRestorePreview.insufficientSpace", {
+                        required: formatBytes(gamePreview.recovery.requiredBytes),
+                        available: formatBytes(gamePreview.recovery.availableBytes ?? 0),
+                      })}
+                    </p>
+                  )}
+                  {gamePreview.recovery.supportsRollback ? (
+                    <p className="text-emerald-300">{t("gameRestorePreview.recoverySupported")}</p>
+                  ) : (
+                    <p role="alert" className="text-amber-300">
+                      {t("gameRestorePreview.recoveryUnsupported", {
+                        reason:
+                          gamePreview.recovery.unsupportedReason ||
+                          t("gameRestorePreview.unknownFs"),
+                      })}
+                    </p>
+                  )}
+                </div>
+              )}
+              <p>{t("gameRestorePreview.hint")}</p>
+            </div>
+          )}
           <label
             className={`flex select-none items-start gap-2 rounded-sm border border-transparent px-2 py-1.5 -mx-2 transition-colors ${
               activeJobId
@@ -878,7 +968,14 @@ export function RestoreWizard({
           {savePending && <p role="status" className="w-full text-xs text-amber-200">{t("integratedSaveRestore.pending")}</p>}
           <button
             type="submit"
-            disabled={Boolean(activeJobId) || startingRestore || saveBusy || savePending || !restoreRiskAccepted}
+            disabled={
+              Boolean(activeJobId) ||
+              startingRestore ||
+              saveBusy ||
+              savePending ||
+              !restoreRiskAccepted ||
+              gamePreview?.recovery?.hasSufficientSpace === false
+            }
             className="inline-flex cursor-pointer items-center gap-2 rounded-sm border border-amber-300/40 bg-amber-500 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-zinc-950 shadow-sm transition-all duration-150 enabled:hover:bg-amber-400 enabled:hover:shadow-[0_0_18px_rgba(245,158,11,0.38)] enabled:active:translate-y-px disabled:cursor-not-allowed disabled:border-white/10 disabled:opacity-45"
           >
             <HardDriveDownload className="h-4 w-4" aria-hidden="true" />

@@ -9,7 +9,10 @@ use coldshelf_app_lib::auth_webview::AccountAuthEventPayload;
 use coldshelf_app_lib::application_backup::BackupPreview;
 use coldshelf_app_lib::application_restore::ApplicationRestoreResult;
 use coldshelf_app_lib::scheduled_backup::ScheduledBackupStatus;
-use coldshelf_app_lib::restore_journal::RestoreOperation;
+use coldshelf_app_lib::restore_journal::{
+    RestoreOperation, RestoreOperationStage, RestoreRecoveryOutcome, RestoreRecoveryPreflight,
+    RestoreRecoveryStrategy,
+};
 use coldshelf_app_lib::commands::archive::{ArchiveJobRequest, StagedExtraItemDto};
 use coldshelf_app_lib::commands::launcher::StoreHandoff;
 use coldshelf_app_lib::commands::library::{ClearMetadataCacheResult, LocalActivitySnapshot, MetadataUpdatedPayload};
@@ -88,6 +91,10 @@ fn render_ipc_ts_file() -> String {
         BackupPreview::decl(),
         ApplicationRestoreResult::decl(),
         ScheduledBackupStatus::decl(),
+        RestoreRecoveryStrategy::decl(),
+        RestoreOperationStage::decl(),
+        RestoreRecoveryPreflight::decl(),
+        RestoreRecoveryOutcome::decl(),
         RestoreOperation::decl(),
         ArchiveCopyLocation::decl(),
         ArchiveFolderScanError::decl(),

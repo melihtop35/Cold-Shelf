@@ -77,7 +77,7 @@ export function SaveRestore({ path, disabled, expectedArchiveId, onBusyChange, o
         const selected = await pickArchiveOutputDir(target);
         if (selected && index !== null) { markIncomplete(index); setTarget(selected); setPreview(null); setCloudReviewed(false); setResult(null); setPreview(await previewSaveRestore(path, index, selected)); }
       })} className={secondaryButtonClass}>{t("saveProtection.chooseTarget")}</button>
-      {target && <p className="break-all text-xs">{t("saveProtection.target")}: {target}</p>}
+      {target && !preview && <p className="break-all text-xs">{t("saveProtection.target")}: {target}</p>}
       <button type="button" disabled={busy || disabled || index === null || !target} onClick={() => void run(async () => {
         if (index !== null && target) { markIncomplete(index); setPreview(null); setCloudReviewed(false); setResult(null); setPreview(await previewSaveRestore(path, index, target)); }
       })} className={secondaryButtonClass}>{t("saveProtection.preview")}</button>

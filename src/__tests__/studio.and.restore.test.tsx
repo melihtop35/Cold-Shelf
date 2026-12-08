@@ -244,7 +244,26 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
         case "list_archive_extras_cmd":
           return [];
         case "preview_game_restore_cmd":
-          return { fileCount: 2, conflictCount: 1, conflicts: ["game.dat"] };
+          return {
+            fileCount: 2,
+            conflictCount: 1,
+            conflicts: ["game.dat"],
+            recovery: {
+              destination: "D:\\SteamLibrary\\steamapps\\common\\Portal 2",
+              destinationExists: true,
+              filesystemType: "NTFS",
+              sameFilesystemStaging: true,
+              supportsRollback: true,
+              supportsResume: true,
+              supportsHardLinks: true,
+              requiredBytes: 12_000_000_000,
+              availableBytes: 250_000_000_000,
+              hasSufficientSpace: true,
+              conflictBytes: 1024,
+              recommendedStrategy: "backup_and_rollback",
+              unsupportedReason: null,
+            },
+          };
         case "resolve_restore_target_cmd":
           return {
             store: "steam",
@@ -291,14 +310,40 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
     });
     fireEvent.change(targetInput, { target: { value: "Z:\\Other" } });
     expect(screen.queryByText("game.dat")).not.toBeInTheDocument();
-    let finishPreview!: (value: { fileCount: number; conflictCount: number; conflicts: string[] }) => void;
+    let finishPreview!: (value: {
+      fileCount: number;
+      conflictCount: number;
+      conflicts: string[];
+      recovery: Record<string, unknown>;
+    }) => void;
     const previousInvoke = mockInvoke.getMockImplementation()!;
     mockInvoke.mockImplementation((cmd: string, args?: unknown) => cmd === "preview_game_restore_cmd"
       ? new Promise((resolve) => { finishPreview = resolve; })
       : previousInvoke(cmd, args));
     fireEvent.click(screen.getByRole("button", { name: "Preview destination conflicts" }));
     fireEvent.change(targetInput, { target: { value: "Z:\\Changed" } });
-    await act(async () => { finishPreview({ fileCount: 1, conflictCount: 1, conflicts: ["stale.dat"] }); });
+    await act(async () => {
+      finishPreview({
+        fileCount: 1,
+        conflictCount: 1,
+        conflicts: ["stale.dat"],
+        recovery: {
+          destination: "Z:\\Other",
+          destinationExists: true,
+          filesystemType: "NTFS",
+          sameFilesystemStaging: true,
+          supportsRollback: true,
+          supportsResume: true,
+          supportsHardLinks: true,
+          requiredBytes: 1024,
+          availableBytes: 10_000_000,
+          hasSufficientSpace: true,
+          conflictBytes: 512,
+          recommendedStrategy: "backup_and_rollback",
+          unsupportedReason: null,
+        },
+      });
+    });
     expect(screen.queryByText("stale.dat")).not.toBeInTheDocument();
 
     expect(
@@ -329,6 +374,47 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
         "D:\\SteamLibrary\\steamapps\\common\\Portal 2",
       );
     });
+  });
+
+  it("RestoreWizard reports insufficient space and unsupported rollback strategy before starting restore", async () => {
+    mockInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "preview_game_restore_cmd") {
+        return {
+          fileCount: 5,
+          conflictCount: 2,
+          conflicts: ["a.bin", "b.bin"],
+          recovery: {
+            destination: "N:\\Share\\Game",
+            destinationExists: true,
+            filesystemType: "cifs",
+            sameFilesystemStaging: false,
+            supportsRollback: false,
+            supportsResume: false,
+            supportsHardLinks: false,
+            requiredBytes: 8_000_000,
+            availableBytes: 1_000_000,
+            hasSufficientSpace: false,
+            conflictBytes: 4096,
+            recommendedStrategy: "direct_replace_no_rollback",
+            unsupportedReason: "Network filesystem (cifs) does not support atomic rename rollback.",
+          },
+        };
+      }
+      return null;
+    });
+
+    render(<RestoreWizard initialSourcePath="E:\\ColdShelf\\netgame" initialTargetDir="N:\\Share\\Game" />);
+    fireEvent.click(screen.getByRole("button", { name: "Preview destination conflicts" }));
+
+    expect(await screen.findByText(/Insufficient space at destination/i)).toBeInTheDocument();
+    expect(screen.getByText(/Network filesystem \(cifs\)/i)).toBeInTheDocument();
+    const safeRadio = screen.getByRole("radio", { name: /Safe backup & rollback/i });
+    const directRadio = screen.getByRole("radio", { name: /Direct replace without rollback/i });
+    expect(safeRadio).toBeDisabled();
+    expect(directRadio).toBeChecked();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /I understand existing files may be replaced/ }));
+    expect(screen.getByRole("button", { name: "Verify & Restore to SSD" })).toBeDisabled();
   });
 
   it("PrintStudioView supports multi-slot selection, gallery import, undo/redo, and 3D controls for all 6 templates", async () => {

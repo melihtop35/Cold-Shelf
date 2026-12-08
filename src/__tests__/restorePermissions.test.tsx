@@ -147,7 +147,7 @@ describe("RestoreWizard Windows permission recovery & elevated relaunch", () => 
     await act(async () => finishSaveInspection([{ source: "C:\\Documents\\Child of Light", isDirectory: true, fileCount: 1 }]));
     expect(await screen.findByText(/C:\\Documents\\Child of Light/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Verify & Restore to SSD" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("radio"));
+    fireEvent.click(screen.getByRole("radio", { name: /C:\\Documents\\Child of Light/ }));
     fireEvent.click(screen.getByRole("button", { name: "Use original folder (create if missing)" }));
     await screen.findByText("Existing files to replace: 0");
     expect(screen.getByRole("button", { name: "Verify & Restore to SSD" })).toBeDisabled();

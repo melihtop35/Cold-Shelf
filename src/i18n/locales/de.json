@@ -48,7 +48,7 @@
   },
   "restoreOperations": {
     "title": "Hinweise zu Wiederherstellungen",
-    "hint": "Ein früherer Vorgang kann das Ziel auch ohne Abschluss geändert haben. Prüfe Ziel und gegebenenfalls den Sicherungsordner. Dieser Hinweis ermöglicht weder Fortsetzen noch Rückgängig.",
+    "hint": "Ein vorheriger Vorgang wurde unterbrochen oder ist fehlgeschlagen. Prüfen Sie das Ziel, machen Sie Änderungen rückgängig oder setzen Sie ab dem geprüften Stand fort, sofern das Dateisystem dies unterstützt.",
     "active": "{{kind}}-Wiederherstellung vom {{time}} läuft noch.",
     "unresolved": "Für die {{kind}}-Wiederherstellung vom {{time}} wurde kein erfolgreicher Abschluss erfasst; das Ziel kann unvollständig sein.",
     "game": "Spiel",
@@ -56,7 +56,28 @@
     "source": "Archiv",
     "target": "Ziel",
     "acknowledge": "Ziel geprüft — Hinweis schließen",
-    "error": "Wiederherstellungshinweise konnten nicht gelesen oder aktualisiert werden"
+    "error": "Wiederherstellungshinweise konnten nicht gelesen oder aktualisiert werden",
+    "stageLabel": "Phase: {{stage}}",
+    "progressCounts": "Installiert: {{installed}}/{{total}} · Gesichert: {{backedUp}}",
+    "lastError": "Letzter Fehler",
+    "unsupportedRecovery": "Wiederherstellung nicht unterstützt: {{reason}}",
+    "rollbackUnavailable": "Rollback nicht verfügbar: {{reason}}",
+    "resumeUnavailable": "Fortsetzen nicht verfügbar: {{reason}}",
+    "rollbackButton": "Änderungen zurücksetzen",
+    "resumeButton": "Wiederherstellung fortsetzen",
+    "working": "Wird wiederhergestellt…",
+    "rollbackSuccess": "Rollback abgeschlossen: {{restored}} Originaldatei(en) wiederhergestellt und {{removed}} neue Datei(en) entfernt.",
+    "resumeSuccess": "Fortsetzung abgeschlossen: {{installed}} geprüfte Datei(en) installiert.",
+    "stages": {
+      "preparing": "Vorbereitung",
+      "staging": "Bereitstellung & Prüfung",
+      "staged_verified": "Bereitgestellt & geprüft",
+      "installing": "Installation",
+      "registering": "Store-Registrierung",
+      "rolling_back": "Zurücksetzen",
+      "completed": "Abgeschlossen",
+      "failed": "Fehlgeschlagen"
+    }
   },
   "steamCloudPathHint": "Das Ziel entspricht dem Steam-userdata-remote-Ordnerschema dieses Spiels. Steam Cloud kann Dateien überschreiben; Synchronisierungsstatus und Cloud-Spielstände werden nicht geprüft.",
   "shelfArchives": {
@@ -78,8 +99,18 @@
     "loading": "Ziel wird geprüft…",
     "summary": "{{files}} Dateien im Archiv aufgeführt; {{conflicts}} vorhandene Pfade können kollidieren.",
     "truncated": "Die ersten {{count}} Konflikte werden angezeigt.",
-    "hint": "Basiert nur auf der Prüfsummenliste von Datenträger 1, nicht auf geprüften Nutzdaten. Ziel oder Archiv können sich ändern; weitere Konflikte sind möglich. Kein Rollback.",
-    "error": "Konflikte konnten nicht geprüft werden"
+    "hint": "Basiert nur auf der Prüfsummenliste von Volume 1, nicht auf geprüften Nutzdaten. Ziel oder Archiv können sich vor der Wiederherstellung ändern.",
+    "error": "Konflikte konnten nicht geprüft werden",
+    "destinationLabel": "Ziel",
+    "recoveryStrategyLabel": "Wiederherstellungsstrategie",
+    "strategyBackupAndRollback": "Sicheres Backup & Rollback (Staging auf demselben Dateisystem und Sicherung ersetzter Dateien)",
+    "strategyDirectReplace": "Direktes Ersetzen ohne Rollback (für nicht unterstützte Dateisysteme)",
+    "spaceSummary": "Erforderlich: {{required}} · Verfügbar: {{available}} · Dateisystem: {{fs}}",
+    "unknownSpace": "Unbekannt",
+    "unknownFs": "Unbekannt",
+    "insufficientSpace": "Nicht genügend Speicherplatz am Ziel: {{required}} benötigt, nur {{available}} verfügbar.",
+    "recoverySupported": "Das Zieldateisystem unterstützt dauerhaftes Staging, Fortsetzen und Rollback.",
+    "recoveryUnsupported": "Rollback/Fortsetzen wird auf dem Zieldateisystem nicht unterstützt: {{reason}}"
   },
   "additionalRestoreGuide": {
     "gog": "Prüfen Sie nach der Wiederherstellung, ob GOG GALAXY das Spiel erkennt, oder suchen Sie die ausführbare Datei. Anforderungen variieren je nach Spiel.",

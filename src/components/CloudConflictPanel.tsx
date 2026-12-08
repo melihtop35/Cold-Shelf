@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import type { SaveRestorePreview } from "../types/ipc";
+import { formatBytes, type SaveRestorePreview } from "../types/ipc";
 
 export interface CloudConflictPanelProps {
   preview: SaveRestorePreview;
@@ -41,9 +41,50 @@ export function CloudConflictPanel({
         ? "saveCloudConflict.riskMedium"
         : "saveCloudConflict.riskUnknown";
 
+  const recovery = preview.recovery;
+  const recoveryBlocked =
+    recovery?.hasSufficientSpace === false ||
+    recovery?.supportsHardLinks === false ||
+    recovery?.supportsRollback === false;
+
   return (
     <div className="space-y-2 rounded border border-amber-500/40 p-3 text-xs">
       <p className="text-amber-200">{t("saveProtection.restoreWarning")}</p>
+      <p className="break-all font-mono text-[11px] text-zinc-200">
+        {t("saveProtection.target")}: {preview.target}
+      </p>
+      {recovery && (
+        <div className="space-y-1 rounded-sm border border-white/10 bg-[#090A0D]/70 p-2 text-[11px] text-zinc-200">
+          <p className="font-mono">
+            {t("gameRestorePreview.spaceSummary", {
+              required: formatBytes(recovery.requiredBytes),
+              available:
+                recovery.availableBytes !== null
+                  ? formatBytes(recovery.availableBytes)
+                  : t("gameRestorePreview.unknownSpace"),
+              fs: recovery.filesystemType || t("gameRestorePreview.unknownFs"),
+            })}
+          </p>
+          {recovery.hasSufficientSpace === false && (
+            <p role="alert" className="font-semibold text-rose-300">
+              {t("gameRestorePreview.insufficientSpace", {
+                required: formatBytes(recovery.requiredBytes),
+                available: formatBytes(recovery.availableBytes ?? 0),
+              })}
+            </p>
+          )}
+          {recovery.supportsRollback && recovery.supportsHardLinks ? (
+            <p className="text-emerald-300">{t("gameRestorePreview.recoverySupported")}</p>
+          ) : (
+            <p role="alert" className="text-amber-300">
+              {t("gameRestorePreview.recoveryUnsupported", {
+                reason:
+                  recovery.unsupportedReason || t("gameRestorePreview.unknownFs"),
+              })}
+            </p>
+          )}
+        </div>
+      )}
       <p>{t("saveProtection.filesToRestore")}</p>
       <ul className="max-h-40 list-inside list-disc overflow-auto break-all font-mono text-[11px]">
         {preview.files.map((file) => (
@@ -150,7 +191,7 @@ export function CloudConflictPanel({
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          disabled={busy || confirmDisabled || !cloudReviewed}
+          disabled={busy || confirmDisabled || !cloudReviewed || recoveryBlocked}
           onClick={onConfirm}
           className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-sm border border-amber-300/40 bg-amber-500 px-3.5 py-2 text-xs font-bold text-zinc-950 shadow-sm transition-all duration-150 enabled:hover:bg-amber-400 enabled:hover:shadow-[0_0_14px_rgba(245,158,11,0.35)] enabled:active:translate-y-px disabled:cursor-not-allowed disabled:border-white/10 disabled:opacity-45"
         >

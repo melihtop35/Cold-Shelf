@@ -48,7 +48,7 @@
   },
   "restoreOperations": {
     "title": "Avis de restauration",
-    "hint": "Une opération précédente a pu modifier la destination sans se terminer. Vérifiez la destination et le dossier de sécurité des sauvegardes, s'il existe. Cet avis ne permet ni reprise ni annulation.",
+    "hint": "Une opération précédente ne s'est pas terminée ou a échoué. Inspectez la destination, annulez les modifications ou reprenez à partir de l'étape vérifiée si le système de fichiers le permet.",
     "active": "La restauration {{kind}} commencée {{time}} est en cours.",
     "unresolved": "La restauration {{kind}} commencée {{time}} n'a pas été enregistrée comme terminée ; la destination peut être partielle.",
     "game": "du jeu",
@@ -56,7 +56,28 @@
     "source": "Archive",
     "target": "Destination",
     "acknowledge": "Destination vérifiée — fermer l'avis",
-    "error": "Impossible de lire ou modifier les avis"
+    "error": "Impossible de lire ou modifier les avis",
+    "stageLabel": "Étape : {{stage}}",
+    "progressCounts": "Installés : {{installed}}/{{total}} · Sauvegardés : {{backedUp}}",
+    "lastError": "Dernière erreur",
+    "unsupportedRecovery": "Récupération non prise en charge : {{reason}}",
+    "rollbackUnavailable": "Annulation indisponible : {{reason}}",
+    "resumeUnavailable": "Reprise indisponible : {{reason}}",
+    "rollbackButton": "Annuler les modifications",
+    "resumeButton": "Reprendre la restauration",
+    "working": "Récupération…",
+    "rollbackSuccess": "Annulation terminée : {{restored}} fichier(s) d'origine restauré(s) et {{removed}} nouveau(x) fichier(s) supprimé(s).",
+    "resumeSuccess": "Reprise terminée : {{installed}} fichier(s) vérifié(s) installé(s).",
+    "stages": {
+      "preparing": "Préparation",
+      "staging": "Préparation et vérification",
+      "staged_verified": "Préparé et vérifié",
+      "installing": "Installation",
+      "registering": "Enregistrement boutique",
+      "rolling_back": "Annulation en cours",
+      "completed": "Terminé",
+      "failed": "Échoué"
+    }
   },
   "steamCloudPathHint": "La destination correspond à la structure userdata remote de Steam pour ce jeu. Steam Cloud peut écraser les fichiers ; la synchronisation et les sauvegardes distantes ne sont pas vérifiées.",
   "shelfArchives": {
@@ -78,8 +99,18 @@
     "loading": "Vérification de la destination…",
     "summary": "{{files}} fichiers dans la liste de l'archive ; {{conflicts}} chemins existants peuvent être en conflit.",
     "truncated": "Affichage des {{count}} premiers conflits.",
-    "hint": "Basé uniquement sur les sommes de contrôle du volume 1, sans vérification des données. La destination ou l'archive peut changer ; d'autres conflits sont possibles. Aucun retour arrière n'est fourni.",
-    "error": "Impossible de prévisualiser les conflits"
+    "hint": "Basé uniquement sur la liste de sommes de contrôle du volume 1, pas sur des données vérifiées. La destination ou l'archive peut changer avant la restauration.",
+    "error": "Impossible de prévisualiser les conflits",
+    "destinationLabel": "Destination",
+    "recoveryStrategyLabel": "Stratégie de récupération",
+    "strategyBackupAndRollback": "Sauvegarde et annulation sûres (préparation sur le même système de fichiers et sauvegarde des fichiers remplacés)",
+    "strategyDirectReplace": "Remplacement direct sans annulation (pour les systèmes de fichiers non pris en charge)",
+    "spaceSummary": "Requis : {{required}} · Disponible : {{available}} · Système de fichiers : {{fs}}",
+    "unknownSpace": "Inconnu",
+    "unknownFs": "Inconnu",
+    "insufficientSpace": "Espace insuffisant sur la destination : {{required}} requis, seulement {{available}} disponible.",
+    "recoverySupported": "Le système de fichiers cible prend en charge la préparation durable, la reprise et l'annulation.",
+    "recoveryUnsupported": "Annulation/reprise non prise en charge sur le système de fichiers cible : {{reason}}"
   },
   "additionalRestoreGuide": {
     "gog": "Après restauration, vérifiez si GOG GALAXY reconnaît le jeu ou localisez son exécutable. Les exigences varient selon le jeu.",

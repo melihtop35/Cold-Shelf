@@ -49,6 +49,7 @@ import type {
   QrMatrixDto,
   RestoreJobRequest,
   RestoreOperation,
+  RestoreRecoveryOutcome,
   RememberedArchiveLocation,
   RestoreTargetSuggestion,
   SavedPrintDesign,
@@ -237,6 +238,18 @@ export async function listRestoreOperations(): Promise<RestoreOperation[]> {
 export async function acknowledgeRestoreOperation(id: string): Promise<void> {
   return invokeOrDevMock("acknowledge_restore_operation_cmd", { id }, () => {
     throw new Error("Restore operation acknowledgement requires the desktop application.");
+  });
+}
+
+export async function rollbackRestoreOperation(id: string): Promise<RestoreRecoveryOutcome> {
+  return invokeOrDevMock("rollback_restore_operation_cmd", { id }, () => {
+    throw new Error("Restore rollback requires the desktop application.");
+  });
+}
+
+export async function resumeRestoreOperation(id: string): Promise<RestoreRecoveryOutcome> {
+  return invokeOrDevMock("resume_restore_operation_cmd", { id }, () => {
+    throw new Error("Restore resume requires the desktop application.");
   });
 }
 

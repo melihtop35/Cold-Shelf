@@ -48,7 +48,7 @@
   },
   "restoreOperations": {
     "title": "Avisos de restauración",
-    "hint": "Una operación anterior pudo modificar el destino sin terminar. Revisa el destino y la carpeta de seguridad de partidas, si existe. Este aviso no permite continuar ni deshacer.",
+    "hint": "Una operación anterior no terminó o falló. Inspecciona el destino, revierte los cambios o reanuda desde la etapa verificada cuando el sistema de archivos lo permita.",
     "active": "La restauración de {{kind}} iniciada {{time}} sigue en curso.",
     "unresolved": "No se registró la finalización de la restauración de {{kind}} iniciada {{time}}; el destino podría estar incompleto.",
     "game": "juego",
@@ -56,7 +56,28 @@
     "source": "Archivo",
     "target": "Destino",
     "acknowledge": "He revisado el destino — cerrar aviso",
-    "error": "No se pudieron leer o actualizar los avisos"
+    "error": "No se pudieron leer o actualizar los avisos",
+    "stageLabel": "Etapa: {{stage}}",
+    "progressCounts": "Instalados: {{installed}}/{{total}} · Respaldados: {{backedUp}}",
+    "lastError": "Último error",
+    "unsupportedRecovery": "Recuperación no compatible: {{reason}}",
+    "rollbackUnavailable": "Reversión no disponible: {{reason}}",
+    "resumeUnavailable": "Reanudación no disponible: {{reason}}",
+    "rollbackButton": "Revertir cambios",
+    "resumeButton": "Reanudar restauración",
+    "working": "Recuperando…",
+    "rollbackSuccess": "Reversión completa: se restauraron {{restored}} archivo(s) original(es) y se eliminaron {{removed}} archivo(s) nuevo(s).",
+    "resumeSuccess": "Reanudación completa: se instalaron {{installed}} archivo(s) verificado(s).",
+    "stages": {
+      "preparing": "Preparando",
+      "staging": "Preparando y verificando",
+      "staged_verified": "Preparado y verificado",
+      "installing": "Instalando",
+      "registering": "Registrando tienda",
+      "rolling_back": "Revirtiendo",
+      "completed": "Completado",
+      "failed": "Fallido"
+    }
   },
   "steamCloudPathHint": "El destino coincide con la estructura userdata remote de Steam para este juego. Steam Cloud podría sobrescribir archivos; no se comprueban la sincronización ni las partidas remotas.",
   "shelfArchives": {
@@ -78,8 +99,18 @@
     "loading": "Comprobando destino…",
     "summary": "{{files}} archivos en la lista del archivo; {{conflicts}} rutas existentes pueden entrar en conflicto.",
     "truncated": "Se muestran los primeros {{count}} conflictos.",
-    "hint": "Solo se basa en la lista de sumas del volumen 1, no en datos verificados. El destino o el archivo pueden cambiar; puede haber otros conflictos. No permite deshacer.",
-    "error": "No se pudieron previsualizar los conflictos"
+    "hint": "Basado solo en la lista de sumas de verificación del volumen 1, no en un payload verificado. El destino o el archivo pueden cambiar antes de restaurar.",
+    "error": "No se pudieron previsualizar los conflictos",
+    "destinationLabel": "Destino",
+    "recoveryStrategyLabel": "Estrategia de recuperación",
+    "strategyBackupAndRollback": "Respaldo y reversión seguros (preparar en el mismo sistema de archivos y respaldar archivos reemplazados)",
+    "strategyDirectReplace": "Reemplazo directo sin reversión (para sistemas de archivos no compatibles)",
+    "spaceSummary": "Requerido: {{required}} · Disponible: {{available}} · Sistema de archivos: {{fs}}",
+    "unknownSpace": "Desconocido",
+    "unknownFs": "Desconocido",
+    "insufficientSpace": "Espacio insuficiente en el destino: se necesitan {{required}}, solo hay {{available}} disponibles.",
+    "recoverySupported": "El sistema de archivos de destino admite preparación duradera, reanudación y reversión.",
+    "recoveryUnsupported": "Reversión/reanudación no compatible en el sistema de archivos de destino: {{reason}}"
   },
   "additionalRestoreGuide": {
     "gog": "Tras restaurar, comprueba si GOG GALAXY reconoce el juego o localiza su ejecutable. Los requisitos varían según el juego.",

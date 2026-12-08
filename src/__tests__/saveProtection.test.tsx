@@ -47,6 +47,25 @@ function report(candidates: ipc.SaveCandidate[] = []): ipc.SaveDiscoveryReport {
   };
 }
 
+function sampleRecovery(overrides: Partial<ipc.RestoreRecoveryPreflight> = {}): ipc.RestoreRecoveryPreflight {
+  return {
+    destination: "C:\\target",
+    destinationExists: true,
+    filesystemType: "NTFS",
+    sameFilesystemStaging: true,
+    supportsRollback: true,
+    supportsResume: true,
+    supportsHardLinks: true,
+    requiredBytes: 1024,
+    availableBytes: 10_000_000,
+    hasSufficientSpace: true,
+    conflictBytes: 512,
+    recommendedStrategy: "backup_and_rollback",
+    unsupportedReason: null,
+    ...overrides,
+  };
+}
+
 describe("save protection", () => {
   beforeEach(async () => {
     vi.resetAllMocks();
@@ -240,7 +259,7 @@ describe("save protection", () => {
   it("previews conflicts and restores only after explicit confirmation", async () => {
     vi.mocked(ipc.listSaveSets).mockResolvedValue([{ source: "C:\\old", isDirectory: true, fileCount: 1 }]);
     vi.mocked(ipc.pickArchiveOutputDir).mockResolvedValue("C:\\new");
-    vi.mocked(ipc.previewSaveRestore).mockResolvedValue({ source: "C:\\old", target: "C:\\new", files: ["slot.sav"], conflicts: ["slot.sav"], steamCloudPath: true, token: "verified" });
+    vi.mocked(ipc.previewSaveRestore).mockResolvedValue({ source: "C:\\old", target: "C:\\new", files: ["slot.sav"], conflicts: ["slot.sav"], steamCloudPath: true, token: "verified", recovery: sampleRecovery({ destination: "C:\\new" }) });
     vi.mocked(ipc.restoreSaveSet).mockResolvedValue({ safetyDirectory: "C:\\new\\safety", restoredFiles: 1 });
     const user = userEvent.setup();
     render(<SaveRestore path={"C:\\archive"} disabled={false} />);
@@ -262,7 +281,7 @@ describe("save protection", () => {
   it("offers the archived folder as a destination without restoring until confirmed", async () => {
     vi.mocked(ipc.listSaveSets).mockResolvedValue([{ source: "C:\\Documents\\20XX", isDirectory: true, fileCount: 1 }]);
     vi.mocked(ipc.createOriginalSaveDirectory).mockResolvedValue("C:\\Documents\\20XX");
-    vi.mocked(ipc.previewSaveRestore).mockResolvedValue({ source: "C:\\Documents\\20XX", target: "C:\\Documents\\20XX", files: ["slot.sav"], conflicts: ["slot.sav"], steamCloudPath: false, token: "verified" });
+    vi.mocked(ipc.previewSaveRestore).mockResolvedValue({ source: "C:\\Documents\\20XX", target: "C:\\Documents\\20XX", files: ["slot.sav"], conflicts: ["slot.sav"], steamCloudPath: false, token: "verified", recovery: sampleRecovery({ destination: "C:\\Documents\\20XX" }) });
     vi.mocked(ipc.restoreSaveSet).mockResolvedValue({ safetyDirectory: "C:\\Documents\\20XX\\safety", restoredFiles: 1 });
     const user = userEvent.setup();
     render(<SaveRestore path={"C:\\archive"} expectedArchiveId="archive-id" disabled={false} />);
@@ -295,7 +314,7 @@ describe("save protection", () => {
       { source: "C:\\second", isDirectory: true, fileCount: 1 },
     ]);
     vi.mocked(ipc.pickArchiveOutputDir).mockResolvedValue("C:\\target");
-    vi.mocked(ipc.previewSaveRestore).mockResolvedValue({ source: "C:\\first", target: "C:\\target", files: ["slot.sav"], conflicts: [], steamCloudPath: false, token: "verified" });
+    vi.mocked(ipc.previewSaveRestore).mockResolvedValue({ source: "C:\\first", target: "C:\\target", files: ["slot.sav"], conflicts: [], steamCloudPath: false, token: "verified", recovery: sampleRecovery() });
     vi.mocked(ipc.restoreSaveSet).mockResolvedValue({ safetyDirectory: null, restoredFiles: 1 });
     const onPendingChange = vi.fn();
     const user = userEvent.setup();
@@ -344,7 +363,7 @@ describe("save protection", () => {
   it("requires cloud-risk confirmation again for each preview", async () => {
     vi.mocked(ipc.listSaveSets).mockResolvedValue([{ source: "C:\\old", isDirectory: true, fileCount: 1 }]);
     vi.mocked(ipc.pickArchiveOutputDir).mockResolvedValue("C:\\new");
-    vi.mocked(ipc.previewSaveRestore).mockResolvedValue({ source: "C:\\old", target: "C:\\new", files: ["slot.sav"], conflicts: [], steamCloudPath: false, token: "verified" });
+    vi.mocked(ipc.previewSaveRestore).mockResolvedValue({ source: "C:\\old", target: "C:\\new", files: ["slot.sav"], conflicts: [], steamCloudPath: false, token: "verified", recovery: sampleRecovery({ destination: "C:\\new" }) });
     const user = userEvent.setup();
     render(<SaveRestore path="C:\\archive" disabled={false} />);
     await user.click(screen.getByRole("button", { name: "Inspect archived save sets" }));
@@ -491,6 +510,7 @@ describe("save protection", () => {
       conflicts: ["slot1.sav"],
       steamCloudPath: false,
       token: "tok-v1",
+      recovery: sampleRecovery({ destination: "C:\\restore_v1" }),
     });
     vi.mocked(ipc.restoreSaveBackup).mockResolvedValue({
       safetyDirectory: "C:\\restore_v1\\safety",
@@ -573,6 +593,7 @@ describe("save protection", () => {
         conflicts: ["slot1.sav"],
         steamCloudPath: true,
         token: "tok-cloud",
+        recovery: sampleRecovery({ destination: "C:\\Steam\\userdata\\1\\620\\remote" }),
         cloudReport: {
           riskLevel: "high",
           remoteServerChecked: false,
@@ -604,6 +625,7 @@ describe("save protection", () => {
         conflicts: [],
         steamCloudPath: false,
         token: "tok-separate",
+        recovery: sampleRecovery({ destination: "D:\\SafeSeparateSaves" }),
         cloudReport: {
           riskLevel: "unknown",
           remoteServerChecked: false,
@@ -630,5 +652,41 @@ describe("save protection", () => {
     expect(ipc.previewSaveRestore).toHaveBeenLastCalledWith("A:\\arch", 0, "D:\\SafeSeparateSaves");
     expect(await screen.findByText("No local sync signal detected")).toBeInTheDocument();
     expect(ipc.restoreSaveSet).not.toHaveBeenCalled();
+  });
+
+  it("blocks save restore confirmation on unsupported hard-link filesystems or insufficient space while keeping separate target enabled", async () => {
+    vi.mocked(ipc.listSaveSets).mockResolvedValue([{ source: "C:\\old", isDirectory: true, fileCount: 1 }]);
+    vi.mocked(ipc.pickArchiveOutputDir).mockResolvedValue("F:\\FAT32Saves");
+    vi.mocked(ipc.previewSaveRestore).mockResolvedValue({
+      source: "C:\\old",
+      target: "F:\\FAT32Saves",
+      files: ["slot.sav"],
+      conflicts: ["slot.sav"],
+      steamCloudPath: false,
+      token: "tok-fat32",
+      recovery: sampleRecovery({
+        destination: "F:\\FAT32Saves",
+        filesystemType: "FAT32",
+        supportsHardLinks: false,
+        supportsRollback: false,
+        supportsResume: false,
+        hasSufficientSpace: false,
+        availableBytes: 128,
+        requiredBytes: 4096,
+        recommendedStrategy: "direct_replace_no_rollback",
+        unsupportedReason: "Target filesystem (FAT32) does not support hard links.",
+      }),
+    });
+
+    const user = userEvent.setup();
+    render(<SaveRestore path="A:\\arch" disabled={false} />);
+    await user.click(await screen.findByRole("radio"));
+    await user.click(screen.getByRole("button", { name: "Choose destination folder" }));
+
+    expect(await screen.findByText(/Insufficient space at destination/i)).toBeInTheDocument();
+    expect(screen.getByText(/FAT32.*does not support hard links/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: /I understand the cloud overwrite risk/ }));
+    expect(screen.getByRole("button", { name: "Confirm save restore" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Restore to a separate folder instead" })).toBeEnabled();
   });
 });

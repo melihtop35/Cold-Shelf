@@ -121,11 +121,18 @@ pub use metadata::{
 };
 pub use metadata::providers::inspect_image_dimensions_path;
 pub use restore::{
-    decode_base64, encode_base64, free_bytes_for_path, inspect_volume, is_path_writable,
-    list_archive_extras, read_archive_extra_bytes, resolve_store_restore_targets, restore_archive,
-    sanitize_install_dir_name, try_free_bytes_for_path, verify_archive, RestoreJobOptions,
-    RestoreResult, RestoreTargetCandidate, RestoreTargetSuggestion, SiblingOnlyVolumeProvider,
-    VerifyReport, VolumeProvider,
+    acknowledge_restore_operation, are_on_same_filesystem, decode_base64, encode_base64,
+    free_bytes_for_path, inspect_volume, is_path_writable, list_archive_extras,
+    list_restore_operations, preview_game_restore, probe_filesystem_recovery,
+    probe_filesystem_recovery_with_override, read_archive_extra_bytes,
+    resolve_store_restore_targets, restore_archive, restore_archive_with_recovery,
+    resume_restore_operation, resume_restore_operation_with_hook, rollback_restore_operation,
+    rollback_restore_operation_with_hook, sanitize_install_dir_name, try_free_bytes_for_path,
+    verify_archive, BeginRestoreOperation, GameRestorePreview, PendingRestoreOperation,
+    RecoveryProbeOverride, RestoreFaultHook, RestoreHookPoint, RestoreJobOptions,
+    RestoreOperation, RestoreOperationStage, RestoreRecoveryOutcome, RestoreRecoveryPreflight,
+    RestoreRecoveryStrategy, RestoreResult, RestoreTargetCandidate, RestoreTargetSuggestion,
+    SiblingOnlyVolumeProvider, VerifyReport, VolumeProvider,
 };
 pub use storage::{
     assert_eligible_archive_target, assert_removable_archive_target, list_classified_storage_volumes, ClassifiedStorageVolume,

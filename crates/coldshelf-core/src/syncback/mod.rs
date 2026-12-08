@@ -409,6 +409,7 @@ mod tests {
                 destination_dir: restored.clone(),
                 verify_extracted_files: true,
                 register_with_store: false,
+                recovery_strategy: crate::restore::RestoreRecoveryStrategy::BackupAndRollback,
             },
             &SiblingOnlyVolumeProvider,
             None,

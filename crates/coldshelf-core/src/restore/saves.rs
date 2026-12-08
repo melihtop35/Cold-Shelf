@@ -1,3 +1,9 @@
+use super::recovery::{
+    probe_filesystem_recovery_with_override, write_operation_plan, BeginRestoreOperation,
+    OperationPlan, PendingRestoreOperation, PlannedRestoreFile, RecoveryProbeOverride,
+    RestoreFaultHook, RestoreHookPoint, RestoreOperationStage, RestoreRecoveryPreflight,
+    RestoreRecoveryStrategy,
+};
 use super::VolumeSource;
 use crate::cloud_conflict::{detect_cloud_conflicts, CloudConflictContext, CloudConflictReport};
 use crate::error::{ColdShelfError, Result};
@@ -7,8 +13,10 @@ use cap_std::ambient_authority;
 use cap_std::fs::{Dir, OpenOptions};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use uuid::Uuid;
 
 pub(crate) const MAX_MANIFEST: u64 = 4 * 1024 * 1024;
 pub(crate) const MAX_FILE: u64 = 10 * 1024 * 1024 * 1024;
@@ -36,6 +44,7 @@ pub struct SaveRestorePreview {
     pub token: String,
     #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub cloud_report: Option<CloudConflictReport>,
+    pub recovery: RestoreRecoveryPreflight,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -240,6 +249,8 @@ struct Prepared {
     target: Dir,
     preview: SaveRestorePreview,
     originals: Vec<Option<blake3::Hash>>,
+    file_blake3s: Vec<String>,
+    archive_id: String,
 }
 
 #[cfg(unix)]
@@ -270,10 +281,11 @@ pub(crate) fn hash_directory_identity(_dir: &Dir, _hash: &mut blake3::Hasher) ->
     Err(invalid("Save restoration is unsupported on this platform"))
 }
 
-pub(crate) fn target_hash(root: &Dir, parts: &[&str]) -> Result<Option<blake3::Hash>> {
+pub(crate) fn target_hash_and_len(root: &Dir, parts: &[&str]) -> Result<Option<(blake3::Hash, u64)>> {
     let Some(parent) = open_parent(root, parts, false)? else { return Ok(None) };
     let Some(file) = open_nofollow(&parent, parts[parts.len() - 1])? else { return Ok(None) };
-    if file.metadata()?.len() > MAX_FILE { return Err(invalid("Existing save exceeds size limit")); }
+    let len = file.metadata()?.len();
+    if len > MAX_FILE { return Err(invalid("Existing save exceeds size limit")); }
     let mut reader = file.take(MAX_FILE + 1);
     let mut hash = blake3::Hasher::new();
     let mut bytes = 0u64;
@@ -285,16 +297,20 @@ pub(crate) fn target_hash(root: &Dir, parts: &[&str]) -> Result<Option<blake3::H
         if bytes > MAX_FILE { return Err(invalid("Existing save exceeds size limit")); }
         hash.update(&buffer[..count]);
     }
-    Ok(Some(hash.finalize()))
+    Ok(Some((hash.finalize(), len)))
 }
 
-fn install_new_file(parent: &Dir, temporary: &str, name: &str) -> Result<()> {
+pub(crate) fn target_hash(root: &Dir, parts: &[&str]) -> Result<Option<blake3::Hash>> {
+    Ok(target_hash_and_len(root, parts)?.map(|(hash, _)| hash))
+}
+
+pub(crate) fn install_new_file(parent: &Dir, temporary: &str, name: &str) -> Result<()> {
     parent.hard_link(temporary, parent, name)?;
     parent.remove_file(temporary)?;
     Ok(())
 }
 
-fn displace_existing(parent: &Dir, name: &str, safety: &Dir, displaced_name: &str, expected: blake3::Hash) -> Result<()> {
+pub(crate) fn displace_existing(parent: &Dir, name: &str, safety: &Dir, displaced_name: &str, expected: blake3::Hash) -> Result<()> {
     parent.rename(name, safety, displaced_name)?;
     if target_hash(safety, &[displaced_name])? != Some(expected) {
         return Err(invalid("Existing save changed during restore; the displaced file was retained in the safety directory"));
@@ -302,11 +318,12 @@ fn displace_existing(parent: &Dir, name: &str, safety: &Dir, displaced_name: &st
     Ok(())
 }
 
-fn prepare(
+fn prepare_with_override(
     volume: &Path,
     index: usize,
     target: &Path,
     cloud_ctx: Option<&CloudConflictContext>,
+    probe_override: Option<&RecoveryProbeOverride>,
 ) -> Result<Prepared> {
     let source = VolumeSource::open_path(volume)?;
     let (manifest, manifest_bytes) = read_manifest(&source)?;
@@ -328,11 +345,13 @@ fn prepare(
     hasher.update(target.to_string_lossy().as_bytes());
     hash_directory_identity(&target_handle, &mut hasher)?;
     let mut files = Vec::new();
+    let mut file_blake3s = Vec::new();
     let mut conflicts = Vec::new();
     let mut originals = Vec::new();
     let mut names = HashSet::new();
     let mut used_extras = HashSet::new();
     let mut total_size = 0u64;
+    let mut conflict_bytes = 0u64;
     for (number, file) in set.files.iter().enumerate() {
         let parts = path_parts(&file.relative_path)?;
         let name_key = if cfg!(windows) { file.relative_path.to_lowercase() } else { file.relative_path.clone() };
@@ -357,19 +376,23 @@ fn prepare(
             digest.update(&buffer[..n]);
             output.write_all(&buffer[..n])?;
         }
-        if total != entry.size_bytes || digest.finalize().to_hex().as_str() != entry.blake3 {
+        let actual_hex = digest.finalize().to_hex().to_string();
+        if total != entry.size_bytes || actual_hex != entry.blake3 {
             return Err(invalid(format!("Save checksum mismatch: {}", file.relative_path)));
         }
         output.sync_all()?;
         hasher.update(&(file.relative_path.len() as u64).to_le_bytes());
         hasher.update(file.relative_path.as_bytes());
-        let original = target_hash(&target_handle, &parts)?;
-        if let Some(hash) = original {
+        let original_info = target_hash_and_len(&target_handle, &parts)?;
+        let original = original_info.map(|(h, _)| h);
+        if let Some((hash, len)) = original_info {
             conflicts.push(file.relative_path.clone());
+            conflict_bytes = conflict_bytes.saturating_add(len);
             hasher.update(b"existing");
             hasher.update(hash.as_bytes());
         } else { hasher.update(b"missing"); }
         originals.push(original);
+        file_blake3s.push(actual_hex);
         files.push(file.relative_path.clone());
     }
     let mut sorted: Vec<_> = if cfg!(windows) { files.iter().map(|path| path.to_lowercase()).collect() } else { files.clone() };
@@ -397,12 +420,20 @@ fn prepare(
         ctx.steam_cloud_path = steam_cloud_path;
         detect_cloud_conflicts(&ctx)
     });
+    let recovery = probe_filesystem_recovery_with_override(
+        target,
+        total_size.saturating_add(conflict_bytes),
+        conflict_bytes,
+        true,
+        probe_override,
+    );
     Ok(Prepared { stage, target: target_handle, preview: SaveRestorePreview {
         source: set.source.clone(), target: target.to_path_buf(), files, conflicts,
         steam_cloud_path,
         token: hasher.finalize().to_hex().to_string(),
         cloud_report,
-    }, originals })
+        recovery,
+    }, originals, file_blake3s, archive_id: manifest.archive_id })
 }
 
 pub fn preview_save_restore(volume: &Path, index: usize, target: &Path) -> Result<SaveRestorePreview> {
@@ -415,24 +446,188 @@ pub fn preview_save_restore_with_context(
     target: &Path,
     context: &CloudConflictContext,
 ) -> Result<SaveRestorePreview> {
-    Ok(prepare(volume, index, target, Some(context))?.preview)
+    Ok(prepare_with_override(volume, index, target, Some(context), None)?.preview)
 }
 
-pub(crate) fn commit_staged_save_restore(
-    root: &Dir,
+pub fn preview_save_restore_with_override(
+    volume: &Path,
+    index: usize,
     target: &Path,
-    stage: &Path,
-    files: &[String],
-    conflicts: &[String],
-    originals: &[Option<blake3::Hash>],
+    probe_override: Option<&RecoveryProbeOverride>,
+) -> Result<SaveRestorePreview> {
+    Ok(prepare_with_override(volume, index, target, None, probe_override)?.preview)
+}
+
+pub(crate) struct CommitSaveArgs<'a> {
+    pub root: &'a Dir,
+    pub target: &'a Path,
+    pub stage: &'a Path,
+    pub files: &'a [String],
+    pub file_blake3s: &'a [String],
+    pub conflicts: &'a [String],
+    pub originals: &'a [Option<blake3::Hash>],
+    pub recovery: &'a RestoreRecoveryPreflight,
+    pub source: &'a Path,
+    pub archive_id: Option<&'a str>,
+    pub save_set_index: usize,
+    pub save_source_kind: &'a str,
+    pub journal_base: Option<&'a Path>,
+    pub hook: Option<&'a dyn RestoreFaultHook>,
+}
+
+pub(crate) fn commit_staged_save_restore_with_recovery(
+    args: CommitSaveArgs<'_>,
 ) -> Result<SaveRestoreResult> {
-    let safety_name = format!(".coldshelf-save-safety-{}", uuid::Uuid::new_v4());
+    let CommitSaveArgs {
+        root,
+        target,
+        stage,
+        files,
+        file_blake3s,
+        conflicts,
+        originals,
+        recovery,
+        source,
+        archive_id,
+        save_set_index,
+        save_source_kind,
+        journal_base,
+        hook,
+    } = args;
+
+    if recovery.has_sufficient_space == Some(false) {
+        return Err(ColdShelfError::InsufficientSpace {
+            target_path: target.display().to_string(),
+            required_bytes: recovery.required_bytes,
+            available_bytes: recovery.available_bytes.unwrap_or(0),
+            estimated_payload_bytes: recovery.required_bytes,
+            estimated_parity_bytes: 0,
+            metadata_margin_bytes: 0,
+        });
+    }
+    if !recovery.supports_rollback || !recovery.supports_hard_links {
+        return Err(ColdShelfError::UnsupportedRecovery {
+            reason: recovery
+                .unsupported_reason
+                .clone()
+                .unwrap_or_else(|| "Target filesystem does not support safe save restore".to_owned()),
+        });
+    }
+
+    let op_id = Uuid::new_v4().to_string();
+    let ws_name = format!(".coldshelf-op-{op_id}");
+    let workspace = target.join(&ws_name);
+    let op_stage_dir = workspace.join("stage");
+    fs::create_dir_all(&op_stage_dir)?;
+
+    let mut planned_files = Vec::with_capacity(files.len());
+    for (number, rel_path) in files.iter().enumerate() {
+        let dst_stage = op_stage_dir.join(rel_path);
+        if let Some(parent) = dst_stage.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut src_file = fs::File::open(stage.join(number.to_string()))?;
+        let mut out_file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&dst_stage)?;
+        std::io::copy(&mut src_file, &mut out_file)?;
+        out_file.sync_all()?;
+
+        planned_files.push(PlannedRestoreFile {
+            rel_path: rel_path.clone(),
+            expected_blake3: file_blake3s
+                .get(number)
+                .cloned()
+                .unwrap_or_default(),
+            existed_before: originals[number].is_some(),
+            original_blake3: originals[number].map(|h| h.to_hex().to_string()),
+            original_size_bytes: None,
+        });
+    }
+
+    let created_dirs = super::recovery::collect_missing_dirs_deepest_first(
+        target,
+        files.iter().map(String::as_str),
+    );
+    let plan = OperationPlan {
+        version: 1,
+        operation_id: op_id.clone(),
+        kind: "save".to_owned(),
+        archive_id: archive_id.map(str::to_owned),
+        destination: std::path::absolute(target).unwrap_or_else(|_| target.to_path_buf()),
+        destination_existed_before: true,
+        created_dirs,
+        files: planned_files,
+        store_files: Vec::new(),
+    };
+    write_operation_plan(&workspace, &plan)?;
+
+    let safety_name = format!(".coldshelf-save-safety-{}", Uuid::new_v4());
+    let safety_path = if conflicts.is_empty() {
+        None
+    } else {
+        Some(target.join(&safety_name))
+    };
+
+    let mut pending = if let Some(base) = journal_base {
+        let mut p = PendingRestoreOperation::begin(
+            base,
+            BeginRestoreOperation {
+                id: op_id.clone(),
+                kind: "save".to_owned(),
+                source: source.to_path_buf(),
+                target: target.to_path_buf(),
+                strategy: RestoreRecoveryStrategy::BackupAndRollback,
+                archive_id: archive_id.map(str::to_owned),
+                save_set_index: Some(save_set_index),
+                save_source_kind: Some(save_source_kind.to_owned()),
+                workspace_dir: Some(workspace.clone()),
+                safety_dir: safety_path.clone(),
+                destination_existed_before: true,
+                verify_extracted_files: true,
+                register_with_store: false,
+                filesystem_type: recovery.filesystem_type.clone(),
+                recovery_supported: true,
+                unsupported_reason: None,
+            },
+        )?;
+        let count = files.len();
+        p.update(|rec| {
+            rec.stage = RestoreOperationStage::StagedVerified;
+            rec.total_files = count;
+            rec.staged_files = count;
+        })?;
+        Some(p)
+    } else {
+        None
+    };
+
+    if let Some(h) = hook {
+        if let Err(err) = h.on_point(&RestoreHookPoint::AfterStagedVerified) {
+            if let Some(mut p) = pending {
+                let _ = p.record_failure(&err.to_string());
+            } else {
+                let _ = fs::remove_dir_all(&workspace);
+            }
+            return Err(err);
+        }
+    }
+
     let safety = if conflicts.is_empty() {
         None
     } else {
         root.create_dir(&safety_name)?;
         Some(root.open_dir_nofollow(&safety_name)?)
     };
+
+    if let Some(ref mut p) = pending {
+        let _ = p.update(|rec| {
+            rec.stage = RestoreOperationStage::Installing;
+        });
+    }
+
+    let backup_root = workspace.join("backup");
     let install = (|| -> Result<()> {
         for (number, path) in files.iter().enumerate() {
             if originals[number].is_none() {
@@ -463,14 +658,20 @@ pub(crate) fn commit_staged_save_restore(
                 return Err(invalid("Existing save changed"));
             }
         }
+        let displaced_name_dir = format!(".coldshelf-displaced-{}", Uuid::new_v4());
         let displaced = if let Some(safety) = &safety {
-            let name = format!(".coldshelf-displaced-{}", uuid::Uuid::new_v4());
-            safety.create_dir(&name)?;
-            Some(safety.open_dir_nofollow(&name)?)
+            safety.create_dir(&displaced_name_dir)?;
+            Some(safety.open_dir_nofollow(&displaced_name_dir)?)
         } else {
             None
         };
         for (number, path) in files.iter().enumerate() {
+            if let Some(h) = hook {
+                h.on_point(&RestoreHookPoint::BeforeBackupFile {
+                    rel_path: path.clone(),
+                    file_index: number,
+                })?;
+            }
             let parts = path_parts(path)?;
             if target_hash(root, &parts)? != originals[number] {
                 return Err(invalid("Target changed after preview"));
@@ -478,13 +679,14 @@ pub(crate) fn commit_staged_save_restore(
             let parent = open_parent(root, &parts, true)?
                 .ok_or_else(|| invalid("Target parent directory is missing"))?;
             let name = parts[parts.len() - 1];
-            let temp_name = format!(".coldshelf-save-{}", uuid::Uuid::new_v4());
+            let temp_name = format!(".coldshelf-save-{}", Uuid::new_v4());
+            let staged_src = op_stage_dir.join(path);
             let write = (|| -> Result<()> {
                 let mut temp = parent.open_with(
                     &temp_name,
                     OpenOptions::new().write(true).create_new(true),
                 )?;
-                let mut input = std::fs::File::open(stage.join(number.to_string()))?;
+                let mut input = std::fs::File::open(&staged_src)?;
                 io::copy(&mut input, &mut temp)?;
                 temp.sync_all()?;
                 drop(temp);
@@ -494,8 +696,32 @@ pub(crate) fn commit_staged_save_restore(
                         .ok_or_else(|| invalid("Displaced directory is missing"))?;
                     let displaced_name = number.to_string();
                     displace_existing(&parent, name, displaced, &displaced_name, expected)?;
+                    // Link displaced original into recovery workspace/backup/<rel_path>
+                    let ws_bkp = backup_root.join(path);
+                    if let Some(bkp_parent) = ws_bkp.parent() {
+                        fs::create_dir_all(bkp_parent)?;
+                    }
+                    let displaced_disk = target
+                        .join(&safety_name)
+                        .join(&displaced_name_dir)
+                        .join(&displaced_name);
+                    if fs::hard_link(&displaced_disk, &ws_bkp).is_err() {
+                        fs::copy(&displaced_disk, &ws_bkp)?;
+                    }
+                    if let Some(ref mut p) = pending {
+                        let _ = p.update(|rec| {
+                            rec.backed_up_files += 1;
+                        });
+                    }
+                }
+                if let Some(h) = hook {
+                    h.on_point(&RestoreHookPoint::AfterBackupBeforeInstall {
+                        rel_path: path.clone(),
+                        file_index: number,
+                    })?;
                 }
                 install_new_file(&parent, &temp_name, name)?;
+                let _ = fs::remove_file(&staged_src);
                 Ok(())
             })();
             if let Err(error) = write {
@@ -510,18 +736,41 @@ pub(crate) fn commit_staged_save_restore(
                 }
                 return Err(error);
             }
+            if let Some(ref mut p) = pending {
+                let _ = p.update(|rec| {
+                    rec.installed_files = number + 1;
+                });
+            }
+            if let Some(h) = hook {
+                h.on_point(&RestoreHookPoint::AfterInstallFile {
+                    rel_path: path.clone(),
+                    file_index: number,
+                })?;
+            }
         }
         Ok(())
     })();
+
     if let Err(error) = install {
-        return Err(invalid(format!(
+        let message = format!(
             "Save restore may be partial; safety copy: {}. Error: {error}",
             if safety.is_some() {
                 target.join(&safety_name).display().to_string()
             } else {
                 "none (no existing files)".into()
             }
-        )));
+        );
+        if let Some(mut p) = pending {
+            let _ = p.record_failure(&message);
+        } else {
+            let _ = fs::remove_dir_all(&workspace);
+        }
+        return Err(invalid(message));
+    }
+
+    let _ = fs::remove_dir_all(&workspace);
+    if let Some(p) = pending {
+        p.complete()?;
     }
     Ok(SaveRestoreResult {
         safety_directory: safety.map(|_| target.join(safety_name)),
@@ -530,18 +779,56 @@ pub(crate) fn commit_staged_save_restore(
 }
 
 pub fn restore_save_set(volume: &Path, index: usize, target: &Path, expected_token: &str) -> Result<SaveRestoreResult> {
-    let prepared = prepare(volume, index, target, None)?;
+    restore_save_set_with_recovery(volume, index, target, expected_token, None, None, None)
+}
+
+pub fn restore_save_set_with_journal(
+    volume: &Path,
+    index: usize,
+    target: &Path,
+    expected_token: &str,
+    journal_base: &Path,
+) -> Result<SaveRestoreResult> {
+    restore_save_set_with_recovery(
+        volume,
+        index,
+        target,
+        expected_token,
+        Some(journal_base),
+        None,
+        None,
+    )
+}
+
+pub fn restore_save_set_with_recovery(
+    volume: &Path,
+    index: usize,
+    target: &Path,
+    expected_token: &str,
+    journal_base: Option<&Path>,
+    hook: Option<&dyn RestoreFaultHook>,
+    probe_override: Option<&RecoveryProbeOverride>,
+) -> Result<SaveRestoreResult> {
+    let prepared = prepare_with_override(volume, index, target, None, probe_override)?;
     if prepared.preview.token != expected_token {
         return Err(invalid("Save archive or target changed after preview; inspect again"));
     }
-    commit_staged_save_restore(
-        &prepared.target,
+    commit_staged_save_restore_with_recovery(CommitSaveArgs {
+        root: &prepared.target,
         target,
-        prepared.stage.path(),
-        &prepared.preview.files,
-        &prepared.preview.conflicts,
-        &prepared.originals,
-    )
+        stage: prepared.stage.path(),
+        files: &prepared.preview.files,
+        file_blake3s: &prepared.file_blake3s,
+        conflicts: &prepared.preview.conflicts,
+        originals: &prepared.originals,
+        recovery: &prepared.preview.recovery,
+        source: volume,
+        archive_id: Some(&prepared.archive_id),
+        save_set_index: index,
+        save_source_kind: "archive",
+        journal_base,
+        hook,
+    })
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@ use coldshelf_core::cloud_conflict::CloudConflictContext;
 use coldshelf_core::restore::saves::{SaveRestorePreview, SaveRestoreResult};
 use coldshelf_core::save_backups::{
     create_original_save_backup_directory, create_save_backup, delete_save_backup,
-    list_save_backups, preview_save_backup_restore_with_context, restore_save_backup,
+    list_save_backups, preview_save_backup_restore_with_context, restore_save_backup_with_journal,
     SaveBackupVersionSummary,
 };
 use coldshelf_core::{ColdShelfCatalog, GameEntry, VerifiedSaveLocation};
@@ -205,25 +205,15 @@ pub async fn restore_save_backup_cmd(
         "backup_restore",
         details,
         move || {
-            let pending = crate::restore_journal::PendingRestore::begin(
-                &base,
-                "save",
-                &backup_path,
-                &target,
-            )
-            .map_err(|error| format!("Could not create save restore operation record: {error}"))?;
             let _ = app.emit("coldshelf://restore-operations-changed", ());
-            let result =
-                restore_save_backup(&backup_path, index, &target, &expected_token).map_err(|e| e.to_string());
-            let result = match result {
-                Ok(value) => pending.complete().map(|()| value).map_err(|e| {
-                    format!("Save restore completed, but its operation record could not be cleared: {e}")
-                }),
-                Err(error) => {
-                    drop(pending);
-                    Err(error)
-                }
-            };
+            let result = restore_save_backup_with_journal(
+                &backup_path,
+                index,
+                &target,
+                &expected_token,
+                &base,
+            )
+            .map_err(|e| e.to_string());
             let _ = app.emit("coldshelf://restore-operations-changed", ());
             result
         },

@@ -59,7 +59,15 @@ export type ApplicationRestoreResult = { success: boolean, detail: string, safet
 
 export type ScheduledBackupStatus = { lastPath: string | null, lastAt: number | null, freeBytes: number | null, error: string | null, };
 
-export type RestoreOperation = { id: string, kind: string, source: string, target: string, startedAt: string, active: boolean, };
+export type RestoreRecoveryStrategy = "backup_and_rollback" | "direct_replace_no_rollback";
+
+export type RestoreOperationStage = "preparing" | "staging" | "staged_verified" | "installing" | "registering" | "rolling_back" | "completed" | "failed";
+
+export type RestoreRecoveryPreflight = { destination: string, destinationExists: boolean, filesystemType: string | null, sameFilesystemStaging: boolean, supportsRollback: boolean, supportsResume: boolean, supportsHardLinks: boolean, requiredBytes: number, availableBytes: number | null, hasSufficientSpace: boolean | null, conflictBytes: number, recommendedStrategy: RestoreRecoveryStrategy, unsupportedReason: string | null, };
+
+export type RestoreRecoveryOutcome = { operationId: string, action: string, kind: string, destination: string, restoredOriginalFiles: number, removedNewFiles: number, installedFiles: number, cleanedWorkspace: boolean, detail: string, };
+
+export type RestoreOperation = { id: string, kind: string, source: string, target: string, startedAt: string, active: boolean, updatedAt: string | null, stage: RestoreOperationStage, strategy: RestoreRecoveryStrategy, archiveId: string | null, saveSetIndex: number | null, saveSourceKind: string | null, workspaceDir: string | null, safetyDir: string | null, destinationExistedBefore: boolean, verifyExtractedFiles: boolean, registerWithStore: boolean, totalFiles: number, stagedFiles: number, installedFiles: number, backedUpFiles: number, filesystemType: string | null, recoverySupported: boolean, unsupportedReason: string | null, lastError: string | null, canRollback: boolean, rollbackReason: string | null, canResume: boolean, resumeReason: string | null, };
 
 export type ArchiveCopyLocation = { path: string, lastVerifiedAt: string | null, };
 
@@ -81,13 +89,13 @@ export type CloudConflictSignal = { kind: CloudConflictSignalKind, severity: str
 
 export type CloudConflictReport = { riskLevel: string, remoteServerChecked: boolean, cloudClientRunning: string | null, signals: Array<CloudConflictSignal>, };
 
-export type SaveRestorePreview = { source: string, target: string, files: Array<string>, conflicts: Array<string>, steamCloudPath: boolean, token: string, cloudReport?: CloudConflictReport, };
+export type SaveRestorePreview = { source: string, target: string, files: Array<string>, conflicts: Array<string>, steamCloudPath: boolean, token: string, cloudReport?: CloudConflictReport, recovery: RestoreRecoveryPreflight, };
 
 export type SaveBackupVersionSummary = { backupId: string, backupPath: string, gameKey: string, gameTitle: string, store: StoreKind, storeAppId: string, createdAt: string, label: string | null, saveSets: Array<SaveSetSummary>, totalFiles: number, totalBytes: number, };
 
 export type VerifiedSaveLocation = { gameKey: string, path: string, verifiedAt: string, exists: boolean, isDirectory: boolean, fileCount: number, sizeBytes: number, };
 
-export type GameRestorePreview = { fileCount: number, conflictCount: number, conflicts: Array<string>, };
+export type GameRestorePreview = { fileCount: number, conflictCount: number, conflicts: Array<string>, recovery: RestoreRecoveryPreflight, };
 
 export type VolumeDiscoveryIssue = { index: number, path: string, message: string, };
 
@@ -215,7 +223,7 @@ export type ArchiveJobRequest = { game: GameEntry, outputDir: string, mediaPrese
 
 export type StagedExtraItemDto = { path: string, fileName: string, sizeBytes: number, isDir: boolean, fileCount: number, category: string, };
 
-export type RestoreJobRequest = { volumeOnePath: string, destinationDir: string, verifyExtractedFiles: boolean, registerWithStore: boolean, };
+export type RestoreJobRequest = { volumeOnePath: string, destinationDir: string, verifyExtractedFiles: boolean, registerWithStore: boolean, recoveryStrategy: RestoreRecoveryStrategy, };
 
 export type ArtworkBundle = { gameTitle: string, source: string, coverPath: string | null, gridPath: string | null, heroPath: string | null, logoPath: string | null, notes: Array<string>, };
 

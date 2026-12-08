@@ -531,6 +531,7 @@ pub fn verify_archive(
         cancel,
         extract_to: None,
         verify_files: true,
+        hook: None,
     })?;
 
     Ok(VerifyReport {

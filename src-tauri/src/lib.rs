@@ -343,6 +343,8 @@ pub fn run() {
             scheduled_backup::scheduled_backup_status_cmd,
             restore_journal::list_restore_operations_cmd,
             restore_journal::acknowledge_restore_operation_cmd,
+            restore_journal::rollback_restore_operation_cmd,
+            restore_journal::resume_restore_operation_cmd,
             commands::restore::list_save_sets_cmd,
             commands::restore::create_original_save_directory_cmd,
             commands::restore::preview_save_restore_cmd,

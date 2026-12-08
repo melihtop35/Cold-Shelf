@@ -48,7 +48,7 @@
   },
   "restoreOperations": {
     "title": "Geri yükleme işlem bildirimleri",
-    "hint": "Önceki bir işlem tamamlanmasa bile hedefi değiştirmiş olabilir. Devam etmeden önce hedefi ve varsa kayıt güvenlik klasörünü inceleyin. Bu bildirim devam ettirme veya geri alma sağlamaz.",
+    "hint": "Önceki bir işlem tamamlanmadı veya başarısız oldu. Hedefi inceleyin; hedef dosya sistemi destekliyorsa değişiklikleri geri alın veya doğrulanan aşamadan devam edin.",
     "active": "{{time}} tarihinde başlayan {{kind}} geri yüklemesi sürüyor.",
     "unresolved": "{{time}} tarihinde başlayan {{kind}} geri yüklemesinin başarıyla tamamlandığı kaydedilmedi; hedef kısmi kalmış olabilir.",
     "game": "Oyun",
@@ -56,7 +56,28 @@
     "source": "Arşiv",
     "target": "Hedef",
     "acknowledge": "Hedefi inceledim — bildirimi kapat",
-    "error": "Geri yükleme bildirimleri okunamadı veya güncellenemedi"
+    "error": "Geri yükleme bildirimleri okunamadı veya güncellenemedi",
+    "stageLabel": "Aşama: {{stage}}",
+    "progressCounts": "Kurulan: {{installed}}/{{total}} · Yedeklenen: {{backedUp}}",
+    "lastError": "Son hata",
+    "unsupportedRecovery": "Kurtarma desteklenmiyor: {{reason}}",
+    "rollbackUnavailable": "Geri alma kullanılamıyor: {{reason}}",
+    "resumeUnavailable": "Devam etme kullanılamıyor: {{reason}}",
+    "rollbackButton": "Değişiklikleri geri al",
+    "resumeButton": "Geri yüklemeye devam et",
+    "working": "Kurtarılıyor…",
+    "rollbackSuccess": "Geri alma tamamlandı: {{restored}} özgün dosya geri yüklendi ve {{removed}} yeni dosya kaldırıldı.",
+    "resumeSuccess": "Devam etme tamamlandı: doğrulanmış {{installed}} dosya kuruldu.",
+    "stages": {
+      "preparing": "Hazırlanıyor",
+      "staging": "Aşamalandırılıyor ve doğrulanıyor",
+      "staged_verified": "Aşamalandırıldı ve doğrulandı",
+      "installing": "Kuruluyor",
+      "registering": "Mağaza kaydı yapılıyor",
+      "rolling_back": "Geri alınıyor",
+      "completed": "Tamamlandı",
+      "failed": "Başarısız"
+    }
   },
   "steamCloudPathHint": "Hedef, bu oyunun Steam userdata remote klasör düzeniyle eşleşiyor. Steam Cloud geri yüklenen dosyaları değiştirebilir; gerçek eşitleme durumu ve bulut kayıtları kontrol edilmez.",
   "shelfArchives": {
@@ -78,8 +99,18 @@
     "loading": "Hedef kontrol ediliyor…",
     "summary": "Arşiv listesinde {{files}} dosya; çakışabilecek {{conflicts}} mevcut yol var.",
     "truncated": "İlk {{count}} çakışma gösteriliyor.",
-    "hint": "Yalnızca 1. birimin sağlama toplamı listesine dayanır; oyun verisi doğrulanmaz. Hedef veya arşiv geri yüklemeden önce değişebilir; başka çakışmalar olabilir. Bu işlem geri alma sağlamaz.",
-    "error": "Çakışmalar önizlenemedi"
+    "hint": "Yalnızca 1. birimin sağlama toplamı listesine dayanır; oyun verisi doğrulanmaz. Hedef veya arşiv geri yüklemeden önce değişebilir; başka çakışmalar olabilir.",
+    "error": "Çakışmalar önizlenemedi",
+    "destinationLabel": "Hedef",
+    "recoveryStrategyLabel": "Kurtarma stratejisi",
+    "strategyBackupAndRollback": "Güvenli yedekleme ve geri alma (aynı dosya sisteminde hazırla ve değiştirmeden önce mevcut dosyaları yedekle)",
+    "strategyDirectReplace": "Geri almasız doğrudan değiştirme (desteklenmeyen dosya sistemleri için; yarıda kesilirse geri alınamaz)",
+    "spaceSummary": "Gerekli: {{required}} · Kullanılabilir: {{available}} · Dosya sistemi: {{fs}}",
+    "unknownSpace": "Bilinmiyor",
+    "unknownFs": "Bilinmiyor",
+    "insufficientSpace": "Hedefte yetersiz alan: {{required}} gerekiyor, yalnızca {{available}} kullanılabilir.",
+    "recoverySupported": "Hedef dosya sistemi kalıcı hazırlama, devam etme ve geri almayı destekliyor.",
+    "recoveryUnsupported": "Hedef dosya sisteminde geri alma/devam etme desteklenmiyor: {{reason}}"
   },
   "additionalRestoreGuide": {
     "gog": "Geri yükledikten sonra GOG GALAXY'nin oyunu tanıyıp tanımadığını kontrol edin veya oyunun çalıştırılabilir dosyasını bulun. Tanınma ve çalıştırma koşulları oyuna göre değişir.",

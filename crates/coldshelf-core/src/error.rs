@@ -106,6 +106,14 @@ pub enum ColdShelfError {
     /// Filesystem write permission denied (e.g., protected Windows Program Files directory).
     #[error("permission denied writing to '{path}': {detail}")]
     PermissionDenied { path: String, detail: String },
+
+    /// Target filesystem or layout cannot support durable rollback or resume.
+    #[error("recovery strategy unsupported for target filesystem: {reason}")]
+    UnsupportedRecovery { reason: String },
+
+    /// Rollback or resume failed while preserving safety artifacts.
+    #[error("restore recovery failed: {detail}")]
+    RecoveryFailed { detail: String },
 }
 
 /// Convenience result alias for `coldshelf-core`.

@@ -106,11 +106,13 @@ crates/coldshelf-core/src/
 ├── iso/
 │   └── mod.rs        # Pure-Rust ISO 9660 (+ Joliet) DiskN.iso builder & reader
 └── restore/
-    ├── mod.rs        # Public DTOs & restore/verify exports
+    ├── mod.rs        # Public DTOs & restore/verify/recovery exports
+    ├── recovery.rs   # Durable operation journal, fs capability preflight, rollback & resume engine
     ├── source.rs     # Directory/ISO VolumeSource, sibling discovery, path sanitization, extras readers
     ├── target_resolver.rs # Multi-store dynamic install root discovery & candidate ranking
     ├── verify.rs     # Streaming multi-volume BLAKE3 chunk/stream/file verifier
-    ├── extract.rs    # Streaming zstd -> tar extraction & restore_archive
+    ├── extract.rs    # Streaming zstd -> tar extraction, preflight & restore_archive_with_recovery
+    ├── saves.rs      # Verified save-set preview, cloud-conflict & durable hard-link save restore
     └── store_register.rs # Post-restore store snapshot & adapter registration helper
 
 crates/coldshelf-cli/src/
@@ -209,8 +211,8 @@ Each store adapter implements:
 | **2.17** | `default_save_backups_dir_cmd` / `create_save_backup_cmd` / `list_save_backups_cmd` / `delete_save_backup_cmd` | `{ game?, savePaths?, label?, backupPath?, expectedBackupId?, backupRoot? }` | `string` / `SaveBackupVersionSummary` / `SaveBackupVersionSummary[]` / `void` | Creates, lists, and explicitly deletes immutable timestamped save backup snapshots independent of game archives. |
 | **2.17** | `create_original_save_backup_directory_cmd` / `preview_save_backup_restore_cmd` / `restore_save_backup_cmd` | `{ backupPath, index, expectedBackupId?, target?, expectedToken? }` | `string` / `SaveRestorePreview` / `SaveRestoreResult` | Prepares original folder (if missing), verifies BLAKE3 + conflicts + local `CloudConflictReport` signals (`sysinfo` process + client metadata + OS/NTFS sync checks), and safely restores a chosen backup version with safety copies and operation notice logging. |
 | **1** | `start_restore_job` | `RestoreJobRequest` | `{ jobId: string }` | Starts background verify & restore job. |
-| **2.18** | `preview_game_restore_cmd` | `{ path, target }` | `GameRestorePreview` | Read-only checksum-list conflict snapshot; does not verify payloads or guarantee rollback. |
-| **2.18** | `list_restore_operations_cmd`, `acknowledge_restore_operation_cmd` | none / `{ id }` | `RestoreOperation[]` / `void` | Desktop restore notices persist until successful completion or explicit acknowledgement; running operations cannot be dismissed. Notices do not implement recovery. |
+| **2.18** | `preview_game_restore_cmd` | `{ path, target }` | `GameRestorePreview` | Read-only checksum-list conflict snapshot, space check, and `RestoreRecoveryPreflight` filesystem capability report; does not modify destination or verify archive payload. |
+| **2.18** | `list_restore_operations_cmd`, `acknowledge_restore_operation_cmd`, `rollback_restore_operation_cmd`, `resume_restore_operation_cmd` | none / `{ id }` | `RestoreOperation[]` / `void` / `RestoreRecoveryOutcome` | Persists durable game and save restore state (`restore-operations/<id>.json` + `.coldshelf-op-<id>/`) across errors or process interruption; supports safe same-filesystem rollback and verified-stage resume, explicit unsupported-filesystem reporting, and manual dismissal. |
 | **2.19** | `get_offline_play_attestation_cmd`, `set_offline_play_attestation_cmd` | archive path and ID, plus explicit report flag for writes | `string \| null` | Local, user-reported offline tests are keyed by canonical archive location and ID; ColdShelf does not verify the reported test. |
 | **2.19** | `list_save_sets_cmd` | `{ path, expectedArchiveId? }` | `SaveSetSummary[]` | When supplied, the expected ID is checked against the manifest read for the save-set list; a mismatch is reported instead of attributing another archive's saves to the inspected archive. |
 | **2.17** | `create_original_save_directory_cmd` | `{ path, index, expectedArchiveId }` | `string` | On explicit request, checks archive identity and creates the original directory save target if its parent exists; save restoration still requires preview and confirmation. |

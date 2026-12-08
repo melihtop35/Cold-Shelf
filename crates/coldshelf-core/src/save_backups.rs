@@ -3,10 +3,14 @@
 use crate::cloud_conflict::{detect_cloud_conflicts, CloudConflictContext};
 use crate::error::{ColdShelfError, Result};
 use crate::model::{GameEntry, StoreKind};
+use crate::restore::recovery::{
+    probe_filesystem_recovery_with_override, RecoveryProbeOverride, RestoreFaultHook,
+};
 use crate::restore::saves::{
-    commit_staged_save_restore, create_original_directory_from_set, hash_directory_identity,
-    matches_steam_cloud_path, open_nofollow, path_parts, target_dir, target_hash,
-    SaveRestorePreview, SaveRestoreResult, SaveSetSummary, MAX_FILE, MAX_FILES, MAX_MANIFEST,
+    commit_staged_save_restore_with_recovery, create_original_directory_from_set,
+    hash_directory_identity, matches_steam_cloud_path, open_nofollow, path_parts, target_dir,
+    target_hash_and_len, CommitSaveArgs, SaveRestorePreview, SaveRestoreResult, SaveSetSummary,
+    MAX_FILE, MAX_FILES, MAX_MANIFEST,
 };
 use crate::stores::discovery::normalize_path_key;
 use cap_fs_ext::DirExt;
@@ -571,6 +575,8 @@ struct PreparedBackupRestore {
     target: Dir,
     preview: SaveRestorePreview,
     originals: Vec<Option<blake3::Hash>>,
+    file_blake3s: Vec<String>,
+    backup_id: String,
 }
 
 fn open_payload_file(backup_root: &Dir, payload_path: &str) -> Result<cap_std::fs::File> {
@@ -594,6 +600,7 @@ fn prepare_backup_restore(
     index: usize,
     target: &Path,
     cloud_ctx: Option<&CloudConflictContext>,
+    probe_override: Option<&RecoveryProbeOverride>,
 ) -> Result<PreparedBackupRestore> {
     let (backup_root, manifest, manifest_bytes) = read_backup_manifest(backup_dir)?;
     let set = manifest
@@ -615,11 +622,13 @@ fn prepare_backup_restore(
     hash_directory_identity(&target_handle, &mut hasher)?;
 
     let mut files = Vec::new();
+    let mut file_blake3s = Vec::new();
     let mut conflicts = Vec::new();
     let mut originals = Vec::new();
     let mut names = HashSet::new();
     let mut used_payloads = HashSet::new();
     let mut total_size = 0u64;
+    let mut conflict_bytes = 0u64;
 
     for (number, file) in set.files.iter().enumerate() {
         let parts = path_parts(&file.relative_path)?;
@@ -655,7 +664,8 @@ fn prepare_backup_restore(
             digest.update(&buffer[..n]);
             output.write_all(&buffer[..n])?;
         }
-        if total != file.size_bytes || digest.finalize().to_hex().as_str() != file.blake3 {
+        let actual_hex = digest.finalize().to_hex().to_string();
+        if total != file.size_bytes || actual_hex != file.blake3 {
             return Err(invalid(format!(
                 "Save backup checksum mismatch: {}",
                 file.relative_path
@@ -665,15 +675,18 @@ fn prepare_backup_restore(
 
         hasher.update(&(file.relative_path.len() as u64).to_le_bytes());
         hasher.update(file.relative_path.as_bytes());
-        let original = target_hash(&target_handle, &parts)?;
-        if let Some(hash) = original {
+        let original_info = target_hash_and_len(&target_handle, &parts)?;
+        let original = original_info.map(|(h, _)| h);
+        if let Some((hash, len)) = original_info {
             conflicts.push(file.relative_path.clone());
+            conflict_bytes = conflict_bytes.saturating_add(len);
             hasher.update(b"existing");
             hasher.update(hash.as_bytes());
         } else {
             hasher.update(b"missing");
         }
         originals.push(original);
+        file_blake3s.push(actual_hex);
         files.push(file.relative_path.clone());
     }
 
@@ -703,6 +716,14 @@ fn prepare_backup_restore(
         detect_cloud_conflicts(&ctx)
     });
 
+    let recovery = probe_filesystem_recovery_with_override(
+        target,
+        total_size.saturating_add(conflict_bytes),
+        conflict_bytes,
+        true,
+        probe_override,
+    );
+
     Ok(PreparedBackupRestore {
         stage,
         target: target_handle,
@@ -714,8 +735,11 @@ fn prepare_backup_restore(
             steam_cloud_path,
             token: hasher.finalize().to_hex().to_string(),
             cloud_report,
+            recovery,
         },
         originals,
+        file_blake3s,
+        backup_id: manifest.backup_id,
     })
 }
 
@@ -740,7 +764,7 @@ pub fn preview_save_backup_restore_with_context(
     target: &Path,
     context: &CloudConflictContext,
 ) -> Result<SaveRestorePreview> {
-    Ok(prepare_backup_restore(backup_dir, index, target, Some(context))?.preview)
+    Ok(prepare_backup_restore(backup_dir, index, target, Some(context), None)?.preview)
 }
 
 /// Restores a verified save-backup set into `target`, preserving conflicting originals in a safety directory.
@@ -750,20 +774,59 @@ pub fn restore_save_backup(
     target: &Path,
     expected_token: &str,
 ) -> Result<SaveRestoreResult> {
-    let prepared = prepare_backup_restore(backup_dir, index, target, None)?;
+    restore_save_backup_with_recovery(backup_dir, index, target, expected_token, None, None, None)
+}
+
+/// Restores a verified save-backup set into `target` with durable recovery journaling.
+pub fn restore_save_backup_with_journal(
+    backup_dir: &Path,
+    index: usize,
+    target: &Path,
+    expected_token: &str,
+    journal_base: &Path,
+) -> Result<SaveRestoreResult> {
+    restore_save_backup_with_recovery(
+        backup_dir,
+        index,
+        target,
+        expected_token,
+        Some(journal_base),
+        None,
+        None,
+    )
+}
+
+pub fn restore_save_backup_with_recovery(
+    backup_dir: &Path,
+    index: usize,
+    target: &Path,
+    expected_token: &str,
+    journal_base: Option<&Path>,
+    hook: Option<&dyn RestoreFaultHook>,
+    probe_override: Option<&RecoveryProbeOverride>,
+) -> Result<SaveRestoreResult> {
+    let prepared = prepare_backup_restore(backup_dir, index, target, None, probe_override)?;
     if prepared.preview.token != expected_token {
         return Err(invalid(
             "Save backup or target changed after preview; inspect again",
         ));
     }
-    commit_staged_save_restore(
-        &prepared.target,
+    commit_staged_save_restore_with_recovery(CommitSaveArgs {
+        root: &prepared.target,
         target,
-        prepared.stage.path(),
-        &prepared.preview.files,
-        &prepared.preview.conflicts,
-        &prepared.originals,
-    )
+        stage: prepared.stage.path(),
+        files: &prepared.preview.files,
+        file_blake3s: &prepared.file_blake3s,
+        conflicts: &prepared.preview.conflicts,
+        originals: &prepared.originals,
+        recovery: &prepared.preview.recovery,
+        source: backup_dir,
+        archive_id: Some(&prepared.backup_id),
+        save_set_index: index,
+        save_source_kind: "backup",
+        journal_base,
+        hook,
+    })
 }
 
 /// Explicitly deletes a single immutable save-backup version strictly contained under `root`.

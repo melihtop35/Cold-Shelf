@@ -280,14 +280,15 @@
   - [x] Isolated automated verification passed across Windows, Linux Docker, and Vitest (`save_discovery`, `cloud_conflict`, `catalog::saves_repo`, `save_backups` multi-version restore comparison + conflict preservation + stale token/tamper rejection + Steam `remotecache`/`localconfig` preview, `ipc_contract`, and `saveProtection.test.tsx`); `SPEC.md`, `ARCHITECTURE.md`, `README.md`, and `MANUAL_TESTING.md` updated.
 
 ### Phase 2.18 — Interrupted Restore Recovery
-- [ ] Extend game and save restore workflows with durable operation state and a safe recovery strategy for interruption or partial installation.
+- [x] Extend game and save restore workflows with durable operation state and a safe recovery strategy for interruption or partial installation.
   - [x] Warn about replacement and partial game restores in the desktop wizard and require explicit acknowledgement.
-  - [x] Persist desktop game and save operation notices after errors or process interruption until reviewed.
-  - Notices do not provide safe resume or rollback, and sudden power-loss durability is unverified.
-- [ ] Show the destination, existing-file conflicts and recovery choices before changes; support safe resume or rollback where the target filesystem permits it, and report unsupported cases explicitly.
-  - [x] Preview existing paths from the first volume's checksum list without modifying the destination.
-  - This is a point-in-time, incomplete preview, not payload verification or rollback.
-- [ ] Test interruption at multiple stages, existing destination files, insufficient space and recovery failure without risking unrelated files.
+  - [x] Persist desktop game and save operation notices (`restore-operations/<id>.json` with OS file locking, `fsync`/temp-rename durability, stage tracking, and workspace `.coldshelf-op-<id>/`) across errors or process interruption until recovered or dismissed.
+  - Sudden hardware power-loss write-cache durability depends on host OS/storage hardware and remains outside automated CI.
+- [x] Show the destination, existing-file conflicts and recovery choices before changes; support safe resume or rollback where the target filesystem permits it, and report unsupported cases explicitly.
+  - [x] Preview destination path, existing conflicting paths from the first volume's checksum list (plus save conflict/cloud previews), required vs available space, filesystem capability (`RestoreRecoveryPreflight`), and recovery strategy choices (`backup_and_rollback` vs `direct_replace_no_rollback`) without modifying the destination.
+  - [x] Support safe same-filesystem rollback (restoring pre-existing conflicting files + Steam `.acf`, removing only newly added files/empty created dirs, and preserving unrelated files and save safety copies on failure) and verified-stage resume (`rollback_restore_operation_cmd`, `resume_restore_operation_cmd`), while reporting read-only/network/cross-filesystem/no-hard-link targets explicitly.
+- [x] Test interruption at multiple stages, existing destination files, insufficient space and recovery failure without risking unrelated files.
+  - [x] Verified across Windows, Linux Docker (`restore_recovery`, `roundtrip`, `save_backups`, `restore_journal`), and Vitest (`restoreOperations.test.tsx`, `studio.and.restore.test.tsx`, `saveProtection.test.tsx`, `restorePermissions.test.tsx`), including real OS child-process crash mid-install, read-only conflicting files, Steam `.acf` rollback, mid-rollback interruption, insufficient space, unsupported filesystems, tampered-stage/missing-backup recovery failures, and a disposable Windows CLI host check.
 
 ### Phase 2.19 — Game Recoverability Overview
 - [ ] Present archive integrity, save inclusion, launcher and license dependencies, known restore steps and offline-play verification separately for each game or archive.

@@ -583,7 +583,7 @@ export function GameSaveBackups({ game }: { game: UnifiedGameEntry }) {
               )}
             </div>
 
-            {target && (
+            {target && !preview && (
               <p className="break-all font-mono text-[11px] text-zinc-300">
                 {t("saveProtection.target")}: {target}
               </p>
