@@ -291,6 +291,8 @@ export function GameDetailModal({
   const canOpenStoreOrLaunch =
     (platform === "windows" || platform === "linux") &&
     (game.store !== "manual" || game.status.installed);
+  const footerActionClass =
+    "inline-flex min-w-[min(6rem,100%)] flex-1 items-center justify-center gap-1.5 rounded-sm px-2 py-2 text-center text-xs leading-tight [overflow-wrap:anywhere]";
 
   return (
     <div
@@ -676,95 +678,93 @@ export function GameDetailModal({
         </div>
 
         {/* Footer Action Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] bg-[#090A0D] px-4 py-4 sm:px-6">
-          <div className="flex flex-wrap items-center gap-2.5">
-            {canOpenStoreOrLaunch && (
-              <button
-                type="button"
-                disabled={openingStore}
-                onClick={() => void handleOpenStore()}
-                className={`inline-flex items-center gap-2 rounded-sm px-4 py-2 text-xs font-bold uppercase tracking-wider transition-colors ${storeTheme.buttonClass}`}
-              >
-                <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                {openingStore
-                  ? t("gameDetail.openingStore")
-                  : t(getStoreActionLabelKey(game.store, game.status.installed))}
-              </button>
-            )}
-            {game.installedGame && isGameArchivable(game) && (
-              <button
-                type="button"
-                onClick={() => {
-                  const installed = game.installedGame!;
-                  onClose();
-                  onArchiveGame(installed);
-                }}
-                className="inline-flex items-center gap-2 rounded-sm bg-amber-500 px-4 py-2 text-xs font-bold uppercase tracking-wider text-zinc-950 hover:bg-amber-400"
-              >
-                <Archive className="h-3.5 w-3.5" aria-hidden="true" />
-                {t("views.library.archiveAction")}
-              </button>
-            )}
+        <div className="flex flex-wrap items-stretch gap-2 border-t border-white/[0.08] bg-[#090A0D] px-4 py-4 sm:px-6">
+          {canOpenStoreOrLaunch && (
+            <button
+              type="button"
+              disabled={openingStore}
+              onClick={() => void handleOpenStore()}
+              className={`${footerActionClass} font-bold uppercase tracking-wider transition-colors ${storeTheme.buttonClass}`}
+            >
+              <Play className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{openingStore
+                ? t("gameDetail.openingStore")
+                : t(getStoreActionLabelKey(game.store, game.status.installed))}</span>
+            </button>
+          )}
+          {game.installedGame && isGameArchivable(game) && (
+            <button
+              type="button"
+              onClick={() => {
+                const installed = game.installedGame!;
+                onClose();
+                onArchiveGame(installed);
+              }}
+              className={`${footerActionClass} bg-amber-500 font-bold uppercase tracking-wider text-zinc-950 hover:bg-amber-400`}
+            >
+              <Archive className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{t("views.library.archiveAction")}</span>
+            </button>
+          )}
 
-            {firstShelf && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onRestoreArchivePath(firstShelf.archivePath);
-                }}
-                className="inline-flex items-center gap-2 rounded-sm bg-emerald-500 px-4 py-2 text-xs font-bold uppercase tracking-wider text-zinc-950 hover:bg-emerald-400"
-              >
-                <HardDriveDownload className="h-3.5 w-3.5" aria-hidden="true" />
-                {t("views.library.restoreAction")}
-              </button>
-            )}
-
+          {firstShelf && (
             <button
               type="button"
               onClick={() => {
                 onClose();
-                onPrintBoxArt(game);
+                onRestoreArchivePath(firstShelf.archivePath);
               }}
-              className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-amber-400"
+              className={`${footerActionClass} bg-emerald-500 font-bold uppercase tracking-wider text-zinc-950 hover:bg-emerald-400`}
             >
-              <Printer className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-              {t("views.shelf.printArtAction")}
+              <HardDriveDownload className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{t("views.library.restoreAction")}</span>
             </button>
+          )}
 
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onPrintBoxArt(game);
+            }}
+            className={`${footerActionClass} border border-white/15 bg-[#181B22] font-medium text-zinc-200 hover:border-amber-400`}
+          >
+            <Printer className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden="true" />
+            <span>{t("views.shelf.printArtAction")}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onFixMatch(game);
+            }}
+            className={`${footerActionClass} border border-white/15 bg-[#181B22] font-medium text-zinc-200 hover:border-emerald-400`}
+          >
+            <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
+            <span>{t("views.library.fixMatchButton")}</span>
+          </button>
+
+          {game.installPath && (
             <button
               type="button"
-              onClick={() => {
-                onClose();
-                onFixMatch(game);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-emerald-400"
+              onClick={() => void handleOpenInstallFolder()}
+              className={`${footerActionClass} border border-white/15 bg-[#181B22] font-medium text-zinc-200 hover:border-white/30`}
             >
-              <Sparkles className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-              {t("views.library.fixMatchButton")}
+              <FolderOpen className="h-3.5 w-3.5 shrink-0 text-zinc-300" aria-hidden="true" />
+              <span>{t("gameDetail.openFolderButton")}</span>
             </button>
-
-            {game.installPath && (
-              <button
-                type="button"
-                onClick={() => void handleOpenInstallFolder()}
-                className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-white/30"
-              >
-                <FolderOpen className="h-3.5 w-3.5 text-zinc-300" aria-hidden="true" />
-                {t("gameDetail.openFolderButton")}
-              </button>
-            )}
-          </div>
+          )}
 
           {group.copies.length > 1 && onSplitCopy && (
             <button
               type="button"
               disabled={splitting}
               onClick={() => void handleSplitDuplicate()}
-              className="inline-flex items-center gap-1.5 rounded-sm border border-white/10 bg-[#111318] px-3 py-2 text-xs text-zinc-300 hover:border-amber-400/50 hover:text-amber-200 disabled:opacity-50"
+              className={`${footerActionClass} border border-white/10 bg-[#111318] text-zinc-300 hover:border-amber-400/50 hover:text-amber-200 disabled:opacity-50`}
             >
-              <Scissors className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
-              {splitting ? t("gameDetail.splittingLabel") : t("gameDetail.splitDuplicateButton")}
+              <Scissors className="h-3.5 w-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
+              <span>{splitting ? t("gameDetail.splittingLabel") : t("gameDetail.splitDuplicateButton")}</span>
             </button>
           )}
         </div>

@@ -83,6 +83,44 @@ describe("Windows store handoff", () => {
     delete window.__TAURI_INTERNALS__;
   });
 
+  it("keeps all available game actions together, including splitting a duplicate", async () => {
+    const installed = entry("epic", true, "epic-id");
+    installed.installPath = "C:\\Games\\Test";
+    installed.installedGame = {
+      title: installed.title, store: installed.store, storeAppId: installed.storeAppId,
+      buildVersion: installed.buildVersion, installPath: installed.installPath,
+      installDirName: "Test", sizeBytes: 0, platform: "windows",
+    };
+    installed.shelfArchives = [{
+      archiveId: "archive", store: "epic", storeAppId: "epic-id", title: "Test game",
+      buildVersion: "1", mediaLabel: "USB", shelfId: null, volumeCount: 1,
+      originalSizeBytes: 1, compressedSizeBytes: 1, archivePath: "F:\\archive",
+      archivedAt: "2026-01-01",
+    }];
+    const onSplitCopy = vi.fn();
+    render(
+      <GameDetailModal
+        group={group(installed, entry("steam", false, "620"))}
+        platform="windows"
+        onClose={() => {}}
+        onArchiveGame={() => {}}
+        onRestoreArchivePath={() => {}}
+        onPrintBoxArt={() => {}}
+        onFixMatch={() => {}}
+        onSplitCopy={onSplitCopy}
+      />,
+    );
+
+    const actions = [
+      "Play with Epic Games", "Archive to Cold Storage", "Restore from Shelf",
+      "Print Box Art", "Fix Match", "Open Install Folder", "Split Duplicate (Show Separately)",
+    ].map((name) => screen.getByRole("button", { name }));
+    const actionBar = actions[0].parentElement;
+    expect(actions.every((button) => button.parentElement === actionBar)).toBe(true);
+    await userEvent.setup().click(actions[6]);
+    expect(onSplitCopy).toHaveBeenCalledWith("epic:epic-id");
+  });
+
   it("shows archived extras from another copy, including notes and preview errors", async () => {
     const installed = entry("manual", true, "installed");
     const archived = entry("manual", false, "archived");

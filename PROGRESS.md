@@ -703,3 +703,8 @@ Chronological log of architectural decisions, implementation milestones, verific
 
 - Raised the library content stacking layer while its modal overlay is open, keeping game details above the fixed bottom hint bar. Added a regression test for opening and closing the game details modal.
 - Validation: `npm exec vitest run src/__tests__/libraryViewModes.test.tsx` passed (2 tests); `npm run typecheck` passed.
+
+## 2026-12-08 — Responsive Game Modal Actions
+
+- Made the desktop game modal's available actions share a flexible row, including duplicate splitting; labels wrap and buttons move to additional rows when space is too narrow.
+- Validation: `npm exec vitest run src\__tests__\gameLauncher.test.tsx src\__tests__\libraryViewModes.test.tsx` passed (36 tests; jsdom reported unimplemented scroll methods); `npm run build` passed with a Vite chunk-size warning. Browser preview checks with six actions in Turkish, German, Japanese and Arabic showed one row at viewport widths of 800 and 1000 pixels and no button overflow at 380 pixels.
