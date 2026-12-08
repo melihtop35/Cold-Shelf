@@ -89,12 +89,223 @@ impl VolumeProvider for TauriVolumeSwapProvider {
 #[tauri::command]
 pub async fn verify_archive_cmd(app: AppHandle, path: PathBuf) -> Result<VerifyReport, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let catalog_path = app.state::<AppState>().catalog_path.clone();
         let reporter = TauriTaskProgressReporter::new(app, "verify_archive");
-        verify_archive(&path, &SiblingOnlyVolumeProvider, Some(&reporter), None)
-            .map_err(|e| e.to_string())
+        verify_and_record(&path, &catalog_path, Some(&reporter))
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+fn verify_and_record(
+    path: &Path,
+    catalog_path: &Path,
+    reporter: Option<&dyn coldshelf_core::ProgressReporter>,
+) -> Result<VerifyReport, String> {
+    let canonical = std::fs::canonicalize(path).map_err(|e| e.to_string())?;
+    let report = verify_archive(path, &SiblingOnlyVolumeProvider, reporter, None)
+        .map_err(|e| e.to_string())?;
+    if std::fs::canonicalize(path).map_err(|e| e.to_string())? != canonical {
+        return Err("Archive location changed during verification; result was not recorded".into());
+    }
+    let key = canonical.to_str().ok_or("Archive path is not valid Unicode")?;
+    let catalog = coldshelf_core::ColdShelfCatalog::open(catalog_path)
+        .map_err(|e| format!("Game payload verification succeeded, but its history could not be saved: {e}"))?;
+    catalog.record_archive_verification(key, &report.archive_id, chrono::Utc::now())
+        .map_err(|e| format!("Game payload verification succeeded, but its history could not be saved: {e}"))?;
+    Ok(report)
+}
+
+#[tauri::command]
+pub async fn last_archive_verification_cmd(
+    state: State<'_, AppState>,
+    path: PathBuf,
+    archive_id: String,
+) -> Result<Option<String>, String> {
+    let catalog_path = state.catalog_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let canonical = std::fs::canonicalize(path).map_err(|e| e.to_string())?;
+        let key = canonical.to_str().ok_or("Archive path is not valid Unicode")?;
+        let catalog = coldshelf_core::ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        catalog.last_archive_verification(key, &archive_id).map_err(|e| e.to_string())
+    }).await.map_err(|e| e.to_string())?
+}
+
+fn checked_archive_key(path: &Path, archive_id: &str) -> Result<String, String> {
+    let canonical = std::fs::canonicalize(path).map_err(|e| e.to_string())?;
+    let manifest = inspect_volume(path).map_err(|e| e.to_string())?;
+    if manifest.archive_id != archive_id || std::fs::canonicalize(path).map_err(|e| e.to_string())? != canonical {
+        return Err("Archive identity or location changed".into());
+    }
+    canonical.to_str().map(str::to_owned).ok_or("Archive path is not valid Unicode".into())
+}
+
+#[tauri::command]
+pub async fn get_offline_play_attestation_cmd(
+    state: State<'_, AppState>, path: PathBuf, archive_id: String,
+) -> Result<Option<String>, String> {
+    let catalog_path = state.catalog_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let key = checked_archive_key(&path, &archive_id)?;
+        let catalog = coldshelf_core::ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        catalog.last_offline_play_attestation(&key, &archive_id).map_err(|e| e.to_string())
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn set_offline_play_attestation_cmd(
+    state: State<'_, AppState>, path: PathBuf, archive_id: String, reported: bool,
+) -> Result<Option<String>, String> {
+    let catalog_path = state.catalog_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let key = checked_archive_key(&path, &archive_id)?;
+        let catalog = coldshelf_core::ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        if reported {
+            catalog.record_offline_play_attestation(&key, &archive_id, chrono::Utc::now()).map_err(|e| e.to_string())?;
+        } else {
+            catalog.clear_offline_play_attestation(&key, &archive_id).map_err(|e| e.to_string())?;
+        }
+        catalog.last_offline_play_attestation(&key, &archive_id).map_err(|e| e.to_string())
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveCopyLocation {
+    pub path: PathBuf,
+    pub last_verified_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveFolderScanError {
+    pub folder: PathBuf,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveCopySearchResult {
+    pub copies: Vec<ArchiveCopyLocation>,
+    pub errors: Vec<ArchiveFolderScanError>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum RememberedLocationStatus {
+    Matching,
+    Unavailable,
+    Changed,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct RememberedArchiveLocation {
+    pub path: PathBuf,
+    pub status: RememberedLocationStatus,
+    pub detail: Option<String>,
+    pub last_verified_at: Option<String>,
+}
+
+fn remembered_locations(catalog_path: &Path, archive_id: &str) -> Result<Vec<RememberedArchiveLocation>, String> {
+    let catalog = coldshelf_core::ColdShelfCatalog::open(catalog_path).map_err(|e| e.to_string())?;
+    let mut locations = Vec::new();
+    for path in catalog.remembered_archive_locations(archive_id).map_err(|e| e.to_string())? {
+        let last_verified_at = catalog.last_archive_verification(&path, archive_id).map_err(|e| e.to_string())?;
+        let observed = (|| {
+            let canonical = std::fs::canonicalize(&path).map_err(|e| (RememberedLocationStatus::Unavailable, e.to_string()))?;
+            if canonical != Path::new(&path) {
+                return Err((RememberedLocationStatus::Changed, "The location resolves to a different path".to_owned()));
+            }
+            let manifest = inspect_volume(&canonical).map_err(|e| (RememberedLocationStatus::Unavailable, e.to_string()))?;
+            if manifest.archive_id != archive_id {
+                return Err((RememberedLocationStatus::Changed, "The location contains a different archive".to_owned()));
+            }
+            if std::fs::canonicalize(&path).map_err(|e| (RememberedLocationStatus::Unavailable, e.to_string()))? != canonical {
+                return Err((RememberedLocationStatus::Changed, "The location changed while being checked".to_owned()));
+            }
+            Ok(())
+        })();
+        let (status, detail) = match observed {
+            Ok(()) => (RememberedLocationStatus::Matching, None),
+            Err((status, detail)) => (status, Some(detail)),
+        };
+        locations.push(RememberedArchiveLocation {
+            path: PathBuf::from(path), status, detail, last_verified_at,
+        });
+    }
+    Ok(locations)
+}
+
+#[tauri::command]
+pub async fn list_remembered_archive_locations_cmd(
+    state: State<'_, AppState>, archive_id: String,
+) -> Result<Vec<RememberedArchiveLocation>, String> {
+    let catalog_path = state.catalog_path.clone();
+    tauri::async_runtime::spawn_blocking(move || remembered_locations(&catalog_path, &archive_id))
+        .await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn remember_archive_location_cmd(
+    state: State<'_, AppState>, path: PathBuf, archive_id: String,
+) -> Result<(), String> {
+    let catalog_path = state.catalog_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let key = checked_archive_key(&path, &archive_id)?;
+        let catalog = coldshelf_core::ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        catalog.remember_archive_location(&key, &archive_id).map_err(|e| e.to_string())
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn forget_archive_location_cmd(
+    state: State<'_, AppState>, path: String, archive_id: String,
+) -> Result<(), String> {
+    let catalog_path = state.catalog_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let catalog = coldshelf_core::ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        catalog.forget_archive_location(&path, &archive_id).map_err(|e| e.to_string())
+    }).await.map_err(|e| e.to_string())?
+}
+
+fn scan_registered_archive_locations(
+    folders: &[PathBuf],
+    archive_id: &str,
+    catalog_path: &Path,
+) -> Result<ArchiveCopySearchResult, String> {
+    let catalog = coldshelf_core::ColdShelfCatalog::open(catalog_path).map_err(|e| e.to_string())?;
+    let mut paths = std::collections::BTreeSet::new();
+    let mut errors = Vec::new();
+    for folder in folders {
+        match coldshelf_core::storage::find_archive_locations(folder, archive_id) {
+            Ok(found) => paths.extend(found),
+            Err(error) => errors.push(ArchiveFolderScanError { folder: folder.clone(), message: error.to_string() }),
+        }
+    }
+    let mut copies = Vec::new();
+    for path in paths {
+        let key = path.to_str().ok_or("Archive path is not valid Unicode")?;
+        let last_verified_at = catalog.last_archive_verification(key, archive_id).map_err(|e| e.to_string())?;
+        copies.push(ArchiveCopyLocation { path, last_verified_at });
+    }
+    Ok(ArchiveCopySearchResult { copies, errors })
+}
+
+#[tauri::command]
+pub async fn find_archive_copies_cmd(
+    state: State<'_, AppState>,
+    archive_id: String,
+) -> Result<ArchiveCopySearchResult, String> {
+    let folders = state.settings.lock().map_err(|e| e.to_string())?.archive_folders.clone();
+    let catalog_path = state.catalog_path.clone();
+    tauri::async_runtime::spawn_blocking(move || scan_registered_archive_locations(&folders, &archive_id, &catalog_path))
+        .await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -110,8 +321,34 @@ pub async fn preview_save_restore_cmd(path: PathBuf, index: usize, target: PathB
 }
 
 #[tauri::command]
-pub async fn restore_save_set_cmd(path: PathBuf, index: usize, target: PathBuf, expected_token: String) -> Result<coldshelf_core::restore::saves::SaveRestoreResult, String> {
-    tauri::async_runtime::spawn_blocking(move || coldshelf_core::restore::saves::restore_save_set(&path, index, &target, &expected_token).map_err(|e| e.to_string()))
+pub async fn preview_game_restore_cmd(path: PathBuf, target: PathBuf) -> Result<coldshelf_core::restore::extract::GameRestorePreview, String> {
+    tauri::async_runtime::spawn_blocking(move || coldshelf_core::restore::extract::preview_game_restore(&path, &target).map_err(|e| e.to_string()))
+        .await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn discover_sibling_volumes_cmd(path: PathBuf) -> Result<coldshelf_core::restore::source::VolumeDiscoveryReport, String> {
+    tauri::async_runtime::spawn_blocking(move || coldshelf_core::restore::source::discover_sibling_volumes(&path).map_err(|e| e.to_string()))
+        .await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn restore_save_set_cmd(app: AppHandle, state: State<'_, AppState>, path: PathBuf, index: usize, target: PathBuf, expected_token: String) -> Result<coldshelf_core::restore::saves::SaveRestoreResult, String> {
+    let base = state.base_dir();
+    tauri::async_runtime::spawn_blocking(move || {
+        let pending = crate::restore_journal::PendingRestore::begin(&base, "save", &path, &target)?;
+        let _ = app.emit("coldshelf://restore-operations-changed", ());
+        let result = coldshelf_core::restore::saves::restore_save_set(&path, index, &target, &expected_token)
+           .map_err(|e| e.to_string());
+        let result = match result {
+           Ok(value) => pending.complete()
+               .map(|()| value)
+               .map_err(|e| format!("Save restore completed, but its operation record could not be cleared: {e}")),
+           Err(error) => { drop(pending); Err(error) }
+        };
+        let _ = app.emit("coldshelf://restore-operations-changed", ());
+        result
+    })
         .await.map_err(|e| e.to_string())?
 }
 
@@ -252,6 +489,10 @@ pub fn start_restore_job(
     state: State<'_, AppState>,
     request: RestoreJobRequest,
 ) -> Result<JobStartedDto, String> {
+    let pending = crate::restore_journal::PendingRestore::begin(
+        &state.base_dir(), "game", &request.volume_one_path, &request.destination_dir,
+    )?;
+    let _ = app.emit("coldshelf://restore-operations-changed", ());
     let job_id = Uuid::new_v4().to_string();
     let cancel = Arc::new(AtomicBool::new(false));
     if let Ok(mut map) = state.cancel_tokens.lock() {
@@ -287,8 +528,15 @@ pub fn start_restore_job(
             register_with_store: request.register_with_store,
         };
         let preloaded_manifest = inspect_volume(&opts.volume_one_path).ok();
-        let res: Result<RestoreResult, ColdShelfError> =
-            restore_archive(&opts, &provider, Some(&reporter), Some(&cancel));
+        let result = restore_archive(&opts, &provider, Some(&reporter), Some(&cancel))
+            .map_err(|err| err.to_string());
+        let res: Result<RestoreResult, String> = match result {
+            Ok(value) => pending.complete()
+                .map(|()| value)
+                .map_err(|e| format!("Game restore completed, but its operation record could not be cleared: {e}")),
+            Err(error) => { drop(pending); Err(error) }
+        };
+        let _ = app.emit("coldshelf://restore-operations-changed", ());
         remove_cancel_token(&app, &jid);
         match res {
             Ok(result) => {
@@ -490,6 +738,180 @@ mod tests {
     use std::collections::{BTreeMap, HashMap};
     use std::sync::atomic::AtomicU64;
     use std::time::Instant;
+
+    #[test]
+    fn game_restore_preview_is_read_only_and_lists_existing_paths() {
+        use coldshelf_core::{pack_archive, ArchiveJobOptions, GameEntry};
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("game");
+        std::fs::create_dir_all(source.join("nested")).unwrap();
+        std::fs::write(source.join("nested").join("game.bin"), b"new").unwrap();
+        std::fs::write(source.join("other.bin"), b"new").unwrap();
+        let game = GameEntry {
+            title: "Test".into(), store: StoreKind::Manual, store_app_id: "test".into(),
+            build_version: "1".into(), install_path: source.clone(), install_dir_name: "game".into(),
+            executable_rel_path: None, size_bytes: 6, platform: Platform::current(),
+        };
+        let packed = pack_archive(&game, &ArchiveJobOptions {
+            source_dir: source, output_dir: temp.path().join("archive"),
+            media_preset: MediaPreset::SingleDrive, custom_volume_bytes: None, max_chunk_bytes: None,
+            compression_level: 1, emit_iso: false, parity_redundancy_pct: None,
+            extra_files: Vec::new(), extra_notes: Default::default(),
+        }, None, None).unwrap();
+        assert_eq!(
+            checked_archive_key(&packed.output_paths[0], &packed.manifest.archive_id).unwrap(),
+            std::fs::canonicalize(&packed.output_paths[0]).unwrap().to_str().unwrap()
+        );
+        assert!(checked_archive_key(&packed.output_paths[0], "other-archive").is_err());
+        let catalog_path = temp.path().join("catalog.sqlite");
+        let catalog = coldshelf_core::ColdShelfCatalog::open(&catalog_path).unwrap();
+        let key = checked_archive_key(&packed.output_paths[0], &packed.manifest.archive_id).unwrap();
+        catalog.remember_archive_location(&key, &packed.manifest.archive_id).unwrap();
+        let remembered = remembered_locations(&catalog_path, &packed.manifest.archive_id).unwrap();
+        assert!(matches!(remembered[0].status, RememberedLocationStatus::Matching));
+        let moved = temp.path().join("temporarily-moved");
+        std::fs::rename(&packed.output_paths[0], &moved).unwrap();
+        let remembered = remembered_locations(&catalog_path, &packed.manifest.archive_id).unwrap();
+        assert!(matches!(remembered[0].status, RememberedLocationStatus::Unavailable));
+        std::fs::rename(&moved, &packed.output_paths[0]).unwrap();
+        let manifest_path = packed.output_paths[0].join("coldshelf.toml");
+        let original_manifest = std::fs::read(&manifest_path).unwrap();
+        let mut other_manifest = packed.manifest.clone();
+        other_manifest.archive_id = "different".into();
+        std::fs::write(&manifest_path, other_manifest.to_toml_string().unwrap()).unwrap();
+        let remembered = remembered_locations(&catalog_path, &packed.manifest.archive_id).unwrap();
+        assert!(matches!(remembered[0].status, RememberedLocationStatus::Changed));
+        std::fs::write(&manifest_path, original_manifest).unwrap();
+        let target = temp.path().join("target");
+        let preview = coldshelf_core::restore::extract::preview_game_restore(&packed.output_paths[0], &target).unwrap();
+        assert_eq!(preview.file_count, 2);
+        assert_eq!(preview.conflict_count, 0);
+        assert!(!target.exists());
+        std::fs::create_dir_all(target.join("nested")).unwrap();
+        std::fs::write(target.join("nested").join("game.bin"), b"old").unwrap();
+        std::fs::write(target.join("unrelated"), b"keep").unwrap();
+        let preview = coldshelf_core::restore::extract::preview_game_restore(&packed.output_paths[0], &target).unwrap();
+        assert_eq!(preview.conflicts, vec!["nested/game.bin"]);
+        assert_eq!(preview.conflict_count, 1);
+        assert_eq!(std::fs::read(target.join("nested").join("game.bin")).unwrap(), b"old");
+        assert_eq!(std::fs::read(target.join("unrelated")).unwrap(), b"keep");
+        assert!(coldshelf_core::restore::extract::preview_game_restore(&temp.path().join("missing"), &target).is_err());
+        assert!(coldshelf_core::restore::extract::preview_game_restore(&packed.output_paths[0], Path::new("")).is_err());
+        let blocked_target = temp.path().join("blocked");
+        std::fs::create_dir(&blocked_target).unwrap();
+        std::fs::write(blocked_target.join("nested"), b"not a directory").unwrap();
+        assert!(coldshelf_core::restore::extract::preview_game_restore(&packed.output_paths[0], &blocked_target).is_err());
+        let siblings = temp.path().join("siblings");
+        let first = siblings.join("vol_001");
+        let second = siblings.join("vol_002");
+        let third = siblings.join("vol_003");
+        for dir in [&first, &second, &third] { std::fs::create_dir_all(dir).unwrap(); }
+        let mut manifest = packed.manifest.clone();
+        manifest.volume.total = 3;
+        std::fs::write(first.join("coldshelf.toml"), manifest.to_toml_string().unwrap()).unwrap();
+        manifest.volume.index = 2;
+        manifest.archive_id = "wrong-id".into();
+        std::fs::write(second.join("coldshelf.toml"), manifest.to_toml_string().unwrap()).unwrap();
+        manifest.volume.index = 3;
+        manifest.archive_id = packed.manifest.archive_id.clone();
+        std::fs::write(third.join("coldshelf.toml"), manifest.to_toml_string().unwrap()).unwrap();
+        let discovery = coldshelf_core::restore::source::discover_sibling_volumes(&first).unwrap();
+        assert_eq!(discovery.total, 3);
+        assert_eq!(discovery.not_discovered, vec![2]);
+        assert_eq!(discovery.issues.len(), 1);
+        assert_eq!(discovery.issues[0].index, 2);
+    }
+
+    #[test]
+    fn verification_history_records_success_but_not_corrupted_attempts() {
+        use coldshelf_core::{pack_archive, ArchiveJobOptions, GameEntry};
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("game");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("game.bin"), vec![42; 8192]).unwrap();
+        let game = GameEntry {
+            title: "Test".into(),
+            store: StoreKind::Manual,
+            store_app_id: "test".into(),
+            build_version: "1".into(),
+            install_path: source.clone(),
+            install_dir_name: "game".into(),
+            executable_rel_path: None,
+            size_bytes: 8192,
+            platform: Platform::current(),
+        };
+        let packed = pack_archive(&game, &ArchiveJobOptions {
+            source_dir: source,
+            output_dir: temp.path().join("archive"),
+            media_preset: MediaPreset::SingleDrive,
+            custom_volume_bytes: None,
+            max_chunk_bytes: None,
+            compression_level: 1,
+            emit_iso: false,
+            parity_redundancy_pct: None,
+            extra_files: Vec::new(),
+            extra_notes: Default::default(),
+        }, None, None).unwrap();
+        let volume = &packed.output_paths[0];
+        let catalog_path = temp.path().join("catalog.sqlite");
+        let report = verify_and_record(volume, &catalog_path, None).unwrap();
+        let key = std::fs::canonicalize(volume).unwrap().to_str().unwrap().to_owned();
+        let catalog = coldshelf_core::ColdShelfCatalog::open(&catalog_path).unwrap();
+        let recorded = catalog.last_archive_verification(&key, &report.archive_id).unwrap().unwrap();
+        let copied = temp.path().join("copy");
+        for entry in walkdir::WalkDir::new(volume) {
+            let entry = entry.unwrap();
+            let target = copied.join(entry.path().strip_prefix(volume).unwrap());
+            if entry.file_type().is_dir() {
+                std::fs::create_dir_all(target).unwrap();
+            } else {
+                std::fs::copy(entry.path(), target).unwrap();
+            }
+        }
+        let copied_key = std::fs::canonicalize(&copied).unwrap().to_str().unwrap().to_owned();
+        assert_eq!(catalog.last_archive_verification(&copied_key, &report.archive_id).unwrap(), None);
+        let vault_root = temp.path().join("vault");
+        let vault_game = vault_root.join("games").join("test");
+        std::fs::create_dir_all(&vault_game).unwrap();
+        std::fs::copy(volume.join("coldshelf.toml"), vault_game.join("coldshelf.toml")).unwrap();
+        let now = chrono::Utc::now();
+        let vault = coldshelf_core::vault::VaultManifest {
+            spec_version: coldshelf_core::vault::VAULT_SPEC_VERSION.into(),
+            vault_id: "vault".into(), vault_label: "Test".into(), created_at: now, updated_at: now,
+            created_by: "test".into(),
+            games: vec![coldshelf_core::vault::VaultGameRecord {
+                archive_id: report.archive_id.clone(), title: "Test".into(), store: StoreKind::Manual,
+                store_app_id: "test".into(), build_version: "1".into(), rel_dir: "games/test".into(),
+                original_size_bytes: 8192, compressed_size_bytes: 1, archived_at: now,
+            }],
+        };
+        coldshelf_core::vault::write_vault_manifest_atomic(&vault_root, &vault).unwrap();
+        let locations = scan_registered_archive_locations(
+            &[temp.path().to_path_buf(), copied.clone(), temp.path().join("offline")],
+            &report.archive_id,
+            &catalog_path,
+        ).unwrap();
+        assert_eq!(locations.copies.len(), 3);
+        assert_eq!(locations.errors.len(), 1);
+        assert!(locations.copies.iter().any(|item| item.path == vault_game.canonicalize().unwrap()));
+        assert!(locations.copies.iter().find(|item| item.path == copied.canonicalize().unwrap()).unwrap().last_verified_at.is_none());
+        assert!(locations.copies.iter().find(|item| item.path == volume.canonicalize().unwrap()).unwrap().last_verified_at.is_some());
+        let mut escaping_vault = vault;
+        escaping_vault.games[0].rel_dir = "../copy".into();
+        coldshelf_core::vault::write_vault_manifest_atomic(&vault_root, &escaping_vault).unwrap();
+        let unsafe_location = scan_registered_archive_locations(&[vault_root], &report.archive_id, &catalog_path).unwrap();
+        assert!(unsafe_location.copies.is_empty());
+        assert_eq!(unsafe_location.errors.len(), 1);
+        assert_eq!(verify_and_record(&copied, &catalog_path, None).unwrap().archive_id, report.archive_id);
+        assert!(catalog.last_archive_verification(&copied_key, &report.archive_id).unwrap().is_some());
+        let invalid_parent = temp.path().join("not-a-directory");
+        std::fs::write(&invalid_parent, b"file").unwrap();
+        let error = verify_and_record(&copied, &invalid_parent.join("catalog.sqlite"), None).unwrap_err();
+        assert!(error.contains("verification succeeded, but its history could not be saved"));
+        std::fs::write(volume.join(&packed.manifest.volume.chunks[0].path), b"corrupted").unwrap();
+        assert!(verify_and_record(volume, &catalog_path, None).is_err());
+        assert_eq!(catalog.last_archive_verification(&key, &report.archive_id).unwrap(), Some(recorded));
+    }
 
     fn test_app_state(root: &Path) -> AppState {
         AppState {

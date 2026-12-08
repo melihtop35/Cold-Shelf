@@ -262,6 +262,93 @@
   - [x] Align PlayStation (PSN) with Playnite-style paginated `gamelist/v2` + `trophy/v1` import, best-effort profile label resolution, and manual NPSSO (`ssocookie`) token linking (`link_playstation_npsso_cmd`), while marking PlayStation explicitly as **BETA** (untested live account, console catalog-only, zero PC install/archival).
   - [x] Synchronize `README.md`, `ARCHITECTURE.md`, `SPEC.md`, `ROADMAP.md`, `PROGRESS.md`, and `CONTRIBUTING.md`.
 
+### Phase 2.17 — Game Save Discovery & Protection
+- [ ] Extend the existing save protection workflow with game-specific discovery beyond the current Steam candidates; present suggestions as unverified until the user confirms them.
+  - [x] Suggest common save-named directories inside installed games, Steam userdata and exact install-folder-name matches under Documents/My Games and local data/Saved/SaveGames as unverified candidates.
+  - Broader discovery and phase verification remain pending.
+- [ ] Make missing or unconfirmed save locations visible before archiving and support user-verified locations and versioned save backups.
+  - [x] Show absent, unconfirmed or confirmed save selections in the archive wizard, including when the selector is collapsed.
+  - [x] Allow selection among a game's existing archives on the shelf; independent versioned save backups remain pending.
+- [ ] Detect and explain potential cloud-sync conflicts during restore; require an explicit user decision rather than silently overwriting progress.
+  - [x] Require acknowledgement of the cloud overwrite risk and flag destinations matching this Steam game's `userdata/<account>/<app>/remote` layout.
+  - The Steam warning is only a path hint; actual cloud sync and remote save state are not detected.
+- [ ] Verify discovery, missing saves, version selection, conflicts and safe restoration with isolated tests; update format and user documentation if behavior or schemas change.
+
+### Phase 2.18 — Interrupted Restore Recovery
+- [ ] Extend game and save restore workflows with durable operation state and a safe recovery strategy for interruption or partial installation.
+  - [x] Warn about replacement and partial game restores in the desktop wizard and require explicit acknowledgement.
+  - [x] Persist desktop game and save operation notices after errors or process interruption until reviewed.
+  - Notices do not provide safe resume or rollback, and sudden power-loss durability is unverified.
+- [ ] Show the destination, existing-file conflicts and recovery choices before changes; support safe resume or rollback where the target filesystem permits it, and report unsupported cases explicitly.
+  - [x] Preview existing paths from the first volume's checksum list without modifying the destination.
+  - This is a point-in-time, incomplete preview, not payload verification or rollback.
+- [ ] Test interruption at multiple stages, existing destination files, insufficient space and recovery failure without risking unrelated files.
+
+### Phase 2.19 — Game Recoverability Overview
+- [ ] Present archive integrity, save inclusion, launcher and license dependencies, known restore steps and offline-play verification separately for each game or archive.
+  - [x] Show session-only game-payload verification, structured save-set count, source-specific guidance and unverified launch/activation limitations during archive inspection.
+  - [x] Allow users to record or remove their own dated offline-play report for an archive location; ColdShelf does not run or independently verify that test.
+- [x] Distinguish verified facts from unknown or unavailable information; do not imply that file integrity guarantees activation, server availability or offline play.
+- [ ] Test incomplete metadata, multiple copies and archives, and the distinction between unverified and confirmed states.
+
+### Phase 2.20 — Store Integration Reliability
+- [ ] Validate supported account integrations with real accounts on applicable Windows and Linux environments: sign-in, repeat and bulk sync, expiration, partial results and sign-out during in-flight work.
+- [ ] Show the last successful sync and distinguish stale, partial and failed results without replacing a complete cached library with incomplete data.
+  - [x] Preserve the previous sync time on warning-bearing fallback refreshes and avoid reporting a new complete-sync time for incomplete Steam, Amazon, EA, Ubisoft, Xbox and PlayStation link paths.
+  - [x] Retain cached titles during partial EA and Xbox session imports, and known Xbox package identities unless mappings conflict.
+  - Full status classification and provider verification remain pending.
+- [ ] Document provider-specific limitations and unverified scenarios; never include credentials, cookies, tokens or credential-bearing URLs in test evidence.
+- [ ] Add isolated regression tests for failure and concurrency paths; record real-account and platform coverage separately from automated tests.
+
+### Phase 2.21 — Application Backup Lifecycle
+- [ ] Extend existing scheduled application backups with an explicit retention policy, free-space warnings, last-success status and a way to inspect or rehearse recovery.
+  - [x] Show available space when measurable, warn below 1 GiB and allow inspection of the last scheduled backup.
+  - Retention and the remaining lifecycle work are still pending.
+- [ ] Clearly distinguish application data backups from game archives, saves, excluded account links and credentials.
+- [ ] Evaluate optional encryption and safe key handling before choosing an implementation; never imply that existing unencrypted backups are protected.
+- [ ] Test retention boundaries, insufficient space and restore recovery; automatic deletion must require explicit user configuration and preserve recoverable backups.
+
+### Phase 2.22 — Archive Health Dashboard
+- [ ] Surface the last verification time, unavailable media, missing volumes and healthy, repairable or unrepairable status using existing verification and parity capabilities.
+  - [x] Check cataloged locations and conventional sibling manifests sequentially, show historical payload verification and offer a separate parity check for a directory volume.
+  - Undiscovered siblings may be elsewhere; old verification does not establish current integrity. Periodic verification, real removable-media checks and broader availability handling remain pending.
+- [ ] Provide optional periodic verification with clear resource and media-availability expectations; do not treat an unverified archive as healthy.
+- [ ] Test disconnected media, incomplete multi-volume sets, verification failures and repair status without modifying unrelated archives.
+
+### Phase 2.23 — Independent Copies, Network Storage & Devices
+- [ ] Show independently identified archive copies, their locations and individual verification status without treating a local sync folder as proof of a remote copy.
+  - [x] Search registered folders for matching directory archive locations and display per-location historical verification.
+  - [x] Remember inspected or discovered locations and check whether their manifests still match; unavailable and changed locations remain recorded until forgotten.
+  - These checks do not establish physical independence, remote synchronization or current health.
+- [ ] Evaluate NAS/network storage and cross-device workflows separately, including filesystem support, interrupted transfers, conflict handling and trust boundaries.
+- [x] Document which operations are local, which remote state can actually be verified and which guarantees depend on an external sync client.
+- [ ] Test disconnected and stale copies and any supported network workflows; do not advertise remote backup guarantees without verification.
+
+### Phase 2.24 — Emulator Profiles & Game Discovery
+- [ ] Evaluate emulator profiles, separate game/ROM folder scanning, per-game launch configuration and supported platforms while preserving existing emulator-bundled game discovery.
+- [ ] Define legal-use responsibilities and avoid promising distribution of protected game data or firmware.
+- [ ] Test profile selection, discovery and launch behavior for supported configurations before claiming compatibility.
+
+### Phase 2.25 — Advanced Game Actions & Activity
+- [ ] Evaluate per-game alternative launch actions, arguments and working directories alongside existing store and local launch handoffs.
+- [ ] Improve configurable process tracking for games with launchers or child processes while keeping local activity estimates distinct from store activity.
+- [ ] Test argument-safe execution, launch failures, process matching and tracking gaps on supported platforms.
+
+### Phase 2.26 — Metadata & Library Management
+- [ ] Identify high-value metadata fields and filters, such as platform, edition, personal rating and missing information, based on demonstrated user needs.
+- [ ] Evaluate field-level source selection while preserving existing personal overrides, collections, bulk editing and duplicate grouping.
+- [ ] Test metadata refresh, conflicting copies and user-owned values so enrichment does not silently replace personal data.
+
+### Phase 2.27 — Playnite Interoperability & Ecosystem
+- [ ] Assess Playnite library import and interoperability before committing to a general extension or theme system; identify portable data, conflicts and unsupported fields.
+- [ ] Evaluate extension security, permissions, compatibility and maintenance separately if demand warrants a broader ecosystem.
+- [ ] Preserve the Phase 3 external-launcher bridge as future work; an interoperability assessment does not complete or authorize that bridge.
+
+### Phase 2.28 — Performance, Accessibility & Device Validation
+- [ ] Measure startup, browsing and resource use with representative large libraries and lower-end hardware; record dataset, platform and results.
+- [ ] Validate keyboard and screen-reader access, high-DPI layouts and supported gamepads; document limitations rather than assuming accessibility.
+- [ ] Validate real removable media and Steam Deck workflows where available, keeping automated CI coverage distinct from physical-device evidence.
+
 ---
 
 ## Phase 3 — Hardware Ecosystem & Direct Optical Burning *(DO NOT IMPLEMENT YET)*

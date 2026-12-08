@@ -34,15 +34,18 @@ describe("save protection", () => {
     }
     const user = userEvent.setup();
     render(<Harness />);
+    expect(screen.getByText("No save locations selected")).toBeInTheDocument();
     await user.click(screen.getByText(`Save files: ${game.title}`));
     await user.click(screen.getByRole("button", { name: "Find local candidates" }));
     expect(await screen.findByText("C:\\saves")).toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add" }));
+    expect(screen.getByText("1 selected location(s) not confirmed")).toBeInTheDocument();
     const confirmation = await screen.findByRole("checkbox");
     expect(confirmation).not.toBeChecked();
     await user.click(confirmation);
     expect(confirmation).toBeChecked();
+    expect(screen.getByText("1 selected location(s) confirmed")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Remove" }));
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
@@ -50,7 +53,7 @@ describe("save protection", () => {
   it("previews conflicts and restores only after explicit confirmation", async () => {
     vi.mocked(ipc.listSaveSets).mockResolvedValue([{ source: "C:\\old", isDirectory: true, fileCount: 1 }]);
     vi.mocked(ipc.pickArchiveOutputDir).mockResolvedValue("C:\\new");
-    vi.mocked(ipc.previewSaveRestore).mockResolvedValue({ source: "C:\\old", target: "C:\\new", files: ["slot.sav"], conflicts: ["slot.sav"], token: "verified" });
+    vi.mocked(ipc.previewSaveRestore).mockResolvedValue({ source: "C:\\old", target: "C:\\new", files: ["slot.sav"], conflicts: ["slot.sav"], steamCloudPath: true, token: "verified" });
     vi.mocked(ipc.restoreSaveSet).mockResolvedValue({ safetyDirectory: "C:\\new\\safety", restoredFiles: 1 });
     const user = userEvent.setup();
     render(<SaveRestore path={"C:\\archive"} disabled={false} />);
@@ -60,8 +63,42 @@ describe("save protection", () => {
     await user.click(screen.getByRole("button", { name: "Verify and preview" }));
     expect(await screen.findByText("Existing files to replace: 1")).toBeInTheDocument();
     expect(ipc.restoreSaveSet).not.toHaveBeenCalled();
+    expect(screen.getByText(/Cloud synchronization status and cloud saves are not checked/)).toBeInTheDocument();
+    expect(screen.getByText(/destination matches this game's Steam userdata remote folder layout/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Confirm save restore" })).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: /I understand the cloud overwrite risk/ }));
     await user.click(screen.getByRole("button", { name: "Confirm save restore" }));
     expect(ipc.restoreSaveSet).toHaveBeenCalledWith("C:\\archive", 0, "C:\\new", "verified");
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("C:\\new\\safety"));
+  });
+
+  it("requires cloud-risk confirmation again for each preview", async () => {
+    vi.mocked(ipc.listSaveSets).mockResolvedValue([{ source: "C:\\old", isDirectory: true, fileCount: 1 }]);
+    vi.mocked(ipc.pickArchiveOutputDir).mockResolvedValue("C:\\new");
+    vi.mocked(ipc.previewSaveRestore).mockResolvedValue({ source: "C:\\old", target: "C:\\new", files: ["slot.sav"], conflicts: [], steamCloudPath: false, token: "verified" });
+    const user = userEvent.setup();
+    render(<SaveRestore path="C:\\archive" disabled={false} />);
+    await user.click(screen.getByRole("button", { name: "Inspect archived save sets" }));
+    await user.click(await screen.findByRole("radio"));
+    await user.click(screen.getByRole("button", { name: "Choose destination folder" }));
+    await user.click(screen.getByRole("button", { name: "Verify and preview" }));
+    expect(screen.queryByText(/destination matches this game's Steam userdata remote folder layout/)).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("checkbox"));
+    expect(screen.getByRole("button", { name: "Confirm save restore" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Verify and preview" }));
+    expect(await screen.findByRole("checkbox")).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Confirm save restore" })).toBeDisabled();
+  });
+
+  it("labels installation-folder candidates as unverified without calling them Steam cache", async () => {
+    const game = mockIpc.getUnifiedLibrary()[0].installedGame!;
+    vi.mocked(ipc.discoverSaveCandidates).mockResolvedValue([{ path: "C:\\game\\Saves", source: "game_directory", confidence: "candidate" }]);
+    const user = userEvent.setup();
+    render(<SaveSelector game={game} selection={{ items: [], confirmed: false }} onChange={vi.fn()} disabled={false} />);
+    await user.click(screen.getByText(`Save files: ${game.title}`));
+    await user.click(screen.getByRole("button", { name: "Find local candidates" }));
+    expect(await screen.findByText(/unverified candidates/)).toBeInTheDocument();
+    expect(screen.queryByText(/Steam userdata remote cache/)).not.toBeInTheDocument();
   });
 });

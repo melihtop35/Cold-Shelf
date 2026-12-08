@@ -15,7 +15,8 @@ const mockListen = vi.fn(
 );
 
 vi.mock("@tauri-apps/api/core", () => ({
-  invoke: (cmd: string, args?: unknown) => mockInvoke(cmd, args),
+  invoke: (cmd: string, args?: unknown) => cmd === "list_restore_operations_cmd" ? Promise.resolve([])
+    : cmd === "get_offline_play_attestation_cmd" ? Promise.resolve(null) : mockInvoke(cmd, args),
 }));
 
 vi.mock("@tauri-apps/api/event", () => ({
@@ -242,6 +243,8 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
         case "list_archive_extras":
         case "list_archive_extras_cmd":
           return [];
+        case "preview_game_restore_cmd":
+          return { fileCount: 2, conflictCount: 1, conflicts: ["game.dat"] };
         case "resolve_restore_target_cmd":
           return {
             store: "steam",
@@ -280,6 +283,23 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
         "D:\\SteamLibrary\\steamapps\\common\\Portal 2",
       );
     });
+    fireEvent.click(screen.getByRole("button", { name: "Preview destination conflicts" }));
+    expect(await screen.findByText("game.dat")).toBeInTheDocument();
+    expect(screen.getByText(/not a verified payload/)).toBeInTheDocument();
+    expect(mockInvoke).toHaveBeenCalledWith("preview_game_restore_cmd", {
+      path: "G:\\\\ColdShelf\\\\portal-2", target: "D:\\SteamLibrary\\steamapps\\common\\Portal 2",
+    });
+    fireEvent.change(targetInput, { target: { value: "Z:\\Other" } });
+    expect(screen.queryByText("game.dat")).not.toBeInTheDocument();
+    let finishPreview!: (value: { fileCount: number; conflictCount: number; conflicts: string[] }) => void;
+    const previousInvoke = mockInvoke.getMockImplementation()!;
+    mockInvoke.mockImplementation((cmd: string, args?: unknown) => cmd === "preview_game_restore_cmd"
+      ? new Promise((resolve) => { finishPreview = resolve; })
+      : previousInvoke(cmd, args));
+    fireEvent.click(screen.getByRole("button", { name: "Preview destination conflicts" }));
+    fireEvent.change(targetInput, { target: { value: "Z:\\Changed" } });
+    await act(async () => { finishPreview({ fileCount: 1, conflictCount: 1, conflicts: ["stale.dat"] }); });
+    expect(screen.queryByText("stale.dat")).not.toBeInTheDocument();
 
     expect(
       await screen.findByText(/Detected Steam library -> Portal 2/i),
@@ -507,6 +527,75 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
     expect(
       await screen.findByText(/Removed 'Half-Life 2' from the Physical Shelf and deleted its archive files from storage/i),
     ).toBeTruthy();
+  });
+
+  it("uses the chosen archive for inspection, restore and deletion", async () => {
+    mockInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "list_saved_print_designs_cmd") return [];
+      if (cmd === "archive_available_cmd") return true;
+      if (cmd === "delete_shelf_archive_cmd") return {
+        archiveId: "older", removedFromCatalog: true, deletedFromStorage: false,
+        storageWasOffline: false, deletedPaths: [], updatedVault: false,
+      };
+      return null;
+    });
+    const record = {
+      archiveId: "newer", store: "steam" as const, storeAppId: "220", title: "Half-Life 2",
+      buildVersion: "1", mediaLabel: "USB", shelfId: "SHELF-A1", volumeCount: 1,
+      originalSizeBytes: 10, compressedSizeBytes: 5, archivePath: "C:\\new",
+      archivedAt: "2026-11-27T12:00:00Z", vaultId: null, vaultLabel: null,
+    };
+    const game: UnifiedGameEntry = {
+      ...SAMPLE_GAMES[0],
+      status: { installed: true, archivedOnShelf: true, ownedCloudOnly: false },
+      shelfArchives: [record, { ...record, archiveId: "older", archivePath: "D:\\old", archivedAt: "2026-11-26T12:00:00Z" }],
+    };
+    const restore = vi.fn();
+    const inspect = vi.fn();
+    render(<ShelfView games={[game]} soundEnabled={false} dynamicAmbientLighting={false}
+      onFocusGame={vi.fn()} onRestoreArchivePath={restore} onPrintBoxArt={vi.fn()} onInspectMediaPath={inspect} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Half-Life 2" }));
+    const select = await screen.findByRole("combobox", { name: "Archive to inspect or restore" });
+    fireEvent.change(select, { target: { value: "older" } });
+    fireEvent.click(screen.getByRole("button", { name: "Restore to SSD" }));
+    fireEvent.click(screen.getByRole("button", { name: "Health Check" }));
+    expect(restore).toHaveBeenCalledWith("D:\\old");
+    expect(inspect).toHaveBeenCalledWith("D:\\old");
+    fireEvent.click(screen.getByRole("button", { name: /Remove from Shelf/i }));
+    expect(select).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: /Confirm Remove/i }));
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("delete_shelf_archive_cmd", {
+      archiveId: "older", deleteFilesOnStorage: false,
+    }));
+  });
+
+  it("does not apply an old verification result after an archive is inspected again", async () => {
+    let finishVerification!: (value: unknown) => void;
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "inspect_coldshelf_media") return Promise.resolve({
+        archive_id: "archive-a",
+        game: { title: "Game A", store: "steam" },
+        archive: { compressed_size_bytes: 100 },
+        volume: { index: 1, total: 1 },
+      });
+      if (cmd === "list_save_sets_cmd") return Promise.resolve([]);
+      if (cmd === "verify_archive_cmd") return new Promise((resolve) => { finishVerification = resolve; });
+      return Promise.resolve(null);
+    });
+    render(<MediaView devices={[]} installedGames={[]} defaultCompressionLevel={6}
+      initialInspectPath="archive-a" onRefresh={vi.fn()} onRestorePath={vi.fn()} />);
+    const inspect = screen.getByRole("button", { name: "Inspect" });
+    fireEvent.click(inspect);
+    await screen.findByText("Archive integrity has not been verified during this session.");
+    fireEvent.click(screen.getByRole("button", { name: "Verify BLAKE3" }));
+    fireEvent.click(inspect);
+    await screen.findByText("Archive integrity has not been verified during this session.");
+    await act(async () => finishVerification({
+      archiveId: "archive-a", gameTitle: "Game A", volumeCount: 1,
+      verifiedChunks: 1, verifiedFiles: 1, streamBlake3Valid: true,
+    }));
+    expect(screen.queryByText(/The game payload was verified/)).not.toBeInTheDocument();
+    expect(screen.getByText("Archive integrity has not been verified during this session.")).toBeInTheDocument();
   });
 
   it("MediaView deletes a game directly from mounted storage and removes it from the shelf", async () => {
@@ -1255,7 +1344,20 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
       );
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /Verify & Restore to SSD/i }));
+    const start = screen.getByRole("button", { name: /Verify & Restore to SSD/i });
+    const acknowledgement = screen.getByRole("checkbox", { name: /I understand existing files may be replaced/ });
+    expect(start).toBeDisabled();
+    fireEvent.submit(start.closest("form")!);
+    expect(mockInvoke).not.toHaveBeenCalledWith("start_restore_job", expect.anything());
+    expect(screen.getByText(/Review and acknowledge the restore risk before continuing\./)).toBeInTheDocument();
+    fireEvent.click(acknowledgement);
+    expect(start).toBeEnabled();
+    fireEvent.change(targetInput, { target: { value: "D:\\another-game" } });
+    expect(acknowledgement).not.toBeChecked();
+    expect(start).toBeDisabled();
+    fireEvent.change(targetInput, { target: { value: "D:\\SteamLibrary\\steamapps\\common\\Portal 2" } });
+    fireEvent.click(acknowledgement);
+    fireEvent.click(start);
 
     await waitFor(() => {
       expect(mockInvoke).toHaveBeenCalledWith("start_restore_job", expect.anything());

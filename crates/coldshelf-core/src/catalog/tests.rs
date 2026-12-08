@@ -9,6 +9,67 @@ use std::path::PathBuf;
 use tempfile::tempdir;
 
 #[test]
+fn offline_play_reports_are_scoped_to_archive_and_location_and_survive_snapshot() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("catalog.sqlite");
+    let catalog = ColdShelfCatalog::open(&path).unwrap();
+    let at = chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap();
+    catalog.record_offline_play_attestation("copy-a", "one", at).unwrap();
+    assert_eq!(catalog.last_offline_play_attestation("copy-a", "one").unwrap(), Some(at.to_rfc3339()));
+    assert_eq!(catalog.last_offline_play_attestation("copy-b", "one").unwrap(), None);
+    assert_eq!(catalog.last_offline_play_attestation("copy-a", "two").unwrap(), None);
+    let snapshot = dir.path().join("snapshot.sqlite");
+    catalog.snapshot_to(&snapshot).unwrap();
+    ColdShelfCatalog::snapshot_personal_artwork_references(&snapshot).unwrap();
+    let backup = ColdShelfCatalog::open(&snapshot).unwrap();
+    assert_eq!(backup.last_offline_play_attestation("copy-a", "one").unwrap(), Some(at.to_rfc3339()));
+    catalog.clear_offline_play_attestation("copy-a", "one").unwrap();
+    assert_eq!(catalog.last_offline_play_attestation("copy-a", "one").unwrap(), None);
+}
+
+#[test]
+fn remembered_locations_are_scoped_and_can_be_forgotten_without_deleting_files() {
+    let dir = tempdir().unwrap();
+    let catalog = ColdShelfCatalog::open(&dir.path().join("catalog.sqlite")).unwrap();
+    let file = dir.path().join("archive-marker");
+    std::fs::write(&file, b"keep").unwrap();
+    let location = file.to_str().unwrap();
+    catalog.remember_archive_location(location, "one").unwrap();
+    catalog.remember_archive_location(location, "one").unwrap();
+    catalog.remember_archive_location(location, "two").unwrap();
+    assert_eq!(catalog.remembered_archive_locations("one").unwrap(), vec![location]);
+    let snapshot = dir.path().join("snapshot.sqlite");
+    catalog.snapshot_to(&snapshot).unwrap();
+    ColdShelfCatalog::snapshot_personal_artwork_references(&snapshot).unwrap();
+    let backup = ColdShelfCatalog::open(&snapshot).unwrap();
+    assert_eq!(backup.remembered_archive_locations("one").unwrap(), vec![location]);
+    catalog.forget_archive_location(location, "one").unwrap();
+    assert!(catalog.remembered_archive_locations("one").unwrap().is_empty());
+    assert_eq!(catalog.remembered_archive_locations("two").unwrap(), vec![location]);
+    assert_eq!(std::fs::read(file).unwrap(), b"keep");
+}
+
+#[test]
+fn verification_history_is_persistent_and_scoped_to_archive_and_location() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("catalog.sqlite");
+    let catalog = ColdShelfCatalog::open(&path).unwrap();
+    let older = chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap();
+    let newer = chrono::DateTime::from_timestamp(1_700_000_100, 0).unwrap();
+    catalog.record_archive_verification("copy-a", "archive", newer).unwrap();
+    catalog.record_archive_verification("copy-a", "archive", older).unwrap();
+    assert_eq!(catalog.last_archive_verification("copy-a", "archive").unwrap(), Some(newer.to_rfc3339()));
+    assert_eq!(catalog.last_archive_verification("copy-b", "archive").unwrap(), None);
+    assert_eq!(catalog.last_archive_verification("copy-a", "other").unwrap(), None);
+    let snapshot = dir.path().join("snapshot.sqlite");
+    catalog.snapshot_to(&snapshot).unwrap();
+    ColdShelfCatalog::snapshot_personal_artwork_references(&snapshot).unwrap();
+    drop(catalog);
+    let reopened = ColdShelfCatalog::open(&path).unwrap();
+    assert_eq!(reopened.last_archive_verification("copy-a", "archive").unwrap(), Some(newer.to_rfc3339()));
+}
+
+#[test]
 fn xbox_identity_provenance_is_replaced_and_catalog_ids_are_not_guessed() {
     use crate::accounts::xbox::XboxPackageIdentity;
     let dir = tempdir().unwrap();

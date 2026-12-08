@@ -6,6 +6,7 @@ import type {
   ApplicationRestoreResult,
   BackupPreview,
   ArchiveJobRequest,
+  ArchiveCopySearchResult,
   ArchiveManifest,
   ArtworkBundle,
   ArtworkSlot,
@@ -23,6 +24,7 @@ import type {
   ExtraFileEntry,
   ExtraPreviewDto,
   GameEntry,
+  GameRestorePreview,
   GamepadStatePayload,
   GameRichMetadata,
   GroupedGameEntry,
@@ -46,6 +48,8 @@ import type {
   PrintCaseResult,
   QrMatrixDto,
   RestoreJobRequest,
+  RestoreOperation,
+  RememberedArchiveLocation,
   RestoreTargetSuggestion,
   SavedPrintDesign,
   ScheduledBackupStatus,
@@ -71,6 +75,7 @@ import type {
   VaultArchiveJobRequest,
   VaultBundlePlan,
   VaultSummary,
+  VolumeDiscoveryReport,
   VerifyReport,
 } from "./generated/ipc-types";
 
@@ -133,6 +138,7 @@ export const IPC_EVENTS = {
   LOCAL_ACTIVITY_STATUS: "coldshelf://local-activity-status",
   INSTALLED_SCAN_PARTIAL: "coldshelf://installed-scan-partial",
   SCHEDULED_BACKUP_STATUS: "coldshelf://scheduled-backup-status",
+  RESTORE_OPERATIONS_CHANGED: "coldshelf://restore-operations-changed",
 } as const;
 
 export function isTauriRuntime(): boolean {
@@ -218,7 +224,43 @@ export async function clearApplicationRestoreResult(): Promise<void> {
 }
 
 export async function getScheduledBackupStatus(): Promise<ScheduledBackupStatus> {
-  return invokeOrDevMock("scheduled_backup_status_cmd", undefined, () => ({ lastPath: null, lastAt: null, error: null }));
+  return invokeOrDevMock("scheduled_backup_status_cmd", undefined, () => ({ lastPath: null, lastAt: null, freeBytes: null, error: null }));
+}
+
+export async function listRestoreOperations(): Promise<RestoreOperation[]> {
+  return invokeOrDevMock("list_restore_operations_cmd", undefined, () => []);
+}
+
+export async function acknowledgeRestoreOperation(id: string): Promise<void> {
+  return invokeOrDevMock("acknowledge_restore_operation_cmd", { id }, () => {
+    throw new Error("Restore operation acknowledgement requires the desktop application.");
+  });
+}
+
+export async function getOfflinePlayAttestation(path: string, archiveId: string): Promise<string | null> {
+  return invokeOrDevMock("get_offline_play_attestation_cmd", { path, archiveId }, () => null);
+}
+
+export async function setOfflinePlayAttestation(path: string, archiveId: string, reported: boolean): Promise<string | null> {
+  return invokeOrDevMock("set_offline_play_attestation_cmd", { path, archiveId, reported }, () => {
+    throw new Error("Offline play reports require the desktop application.");
+  });
+}
+
+export async function listRememberedArchiveLocations(archiveId: string): Promise<RememberedArchiveLocation[]> {
+  return invokeOrDevMock("list_remembered_archive_locations_cmd", { archiveId }, () => []);
+}
+
+export async function rememberArchiveLocation(path: string, archiveId: string): Promise<void> {
+  return invokeOrDevMock("remember_archive_location_cmd", { path, archiveId }, () => {
+    throw new Error("Remembering archive locations requires the desktop application.");
+  });
+}
+
+export async function forgetArchiveLocation(path: string, archiveId: string): Promise<void> {
+  return invokeOrDevMock("forget_archive_location_cmd", { path, archiveId }, () => {
+    throw new Error("Forgetting archive locations requires the desktop application.");
+  });
 }
 
 export async function reconcilePersonalGameGroup(keys: string[]): Promise<PersonalGameCopy[]> {
@@ -457,6 +499,14 @@ export async function verifyArchive(path: string): Promise<VerifyReport> {
   return invokeOrDevMock("verify_archive_cmd", { path }, (m) => m.verifyArchive());
 }
 
+export async function lastArchiveVerification(path: string, archiveId: string): Promise<string | null> {
+  return invokeOrDevMock("last_archive_verification_cmd", { path, archiveId }, () => null);
+}
+
+export async function findArchiveCopies(archiveId: string): Promise<ArchiveCopySearchResult> {
+  return invokeOrDevMock("find_archive_copies_cmd", { archiveId }, () => ({ copies: [], errors: [] }));
+}
+
 export async function startArchiveJob(request: ArchiveJobRequest): Promise<JobStartedDto> {
   return invokeOrDevMock("start_archive_job", { request }, (m) => m.startArchiveJob());
 }
@@ -498,6 +548,18 @@ export async function listSaveSets(path: string): Promise<SaveSetSummary[]> {
 export async function previewSaveRestore(path: string, index: number, target: string): Promise<SaveRestorePreview> {
   return invokeOrDevMock("preview_save_restore_cmd", { path, index, target }, () => {
     throw new Error("Save restore requires the desktop application.");
+  });
+}
+
+export async function previewGameRestore(path: string, target: string): Promise<GameRestorePreview> {
+  return invokeOrDevMock("preview_game_restore_cmd", { path, target }, () => {
+    throw new Error("Game restore preview requires the desktop application.");
+  });
+}
+
+export async function discoverSiblingVolumes(path: string): Promise<VolumeDiscoveryReport> {
+  return invokeOrDevMock("discover_sibling_volumes_cmd", { path }, () => {
+    throw new Error("Volume discovery requires the desktop application.");
   });
 }
 

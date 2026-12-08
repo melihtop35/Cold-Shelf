@@ -25,12 +25,14 @@ import {
   openPathInOs,
   openRestoreLaunchUri,
   pickRestoreTargetDir,
+  previewGameRestore,
   relaunchAsAdmin,
   resolveRestoreTarget,
   startRestoreJob,
   subscribeEvent,
   type ArchiveManifest,
   type ExtraFileEntry,
+  type GameRestorePreview,
   type JobErrorPayload,
   type JobFinishedPayload,
   type JobProgressEvent,
@@ -42,6 +44,7 @@ import { formatDuration, localizeJobPhase, localizeRestorePostAction } from "../
 import { ExtrasViewer } from "./ExtrasViewer";
 import { MiniProgressBar } from "./MiniProgressBar";
 import { SaveRestore } from "./SaveRestore";
+import { RestoreOperations } from "./RestoreOperations";
 
 interface RestoreWizardProps {
   initialSourcePath: string;
@@ -83,6 +86,11 @@ export function RestoreWizard({
   const [targetDir, setTargetDir] = useState(initialTargetDir ?? "");
   const [verifyFiles, setVerifyFiles] = useState(true);
   const [registerStore, setRegisterStore] = useState(true);
+  const [restoreRiskAccepted, setRestoreRiskAccepted] = useState(false);
+  const [gamePreview, setGamePreview] = useState<GameRestorePreview | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const previewGeneration = useRef(0);
   const [manifest, setManifest] = useState<ArchiveManifest | null>(null);
   const [targetSuggestion, setTargetSuggestion] = useState<RestoreTargetSuggestion | null>(null);
   const [resolvingTarget, setResolvingTarget] = useState(false);
@@ -118,6 +126,14 @@ export function RestoreWizard({
   const userEditedTargetRef = useRef(Boolean(initialTargetDir?.trim()));
   const onRestoreCompletedRef = useRef(onRestoreCompleted);
   onRestoreCompletedRef.current = onRestoreCompleted;
+
+  useEffect(() => {
+    setRestoreRiskAccepted(false);
+    setGamePreview(null);
+    setPreviewError(null);
+    setPreviewing(false);
+    return () => { previewGeneration.current += 1; };
+  }, [sourcePath, targetDir]);
 
   const detectStoreTargetForManifest = useCallback(
     async (m: ArchiveManifest, forceOverride = false) => {
@@ -263,7 +279,14 @@ export function RestoreWizard({
 
   async function handleStart(e: React.FormEvent) {
     e.preventDefault();
+    if (!restoreRiskAccepted) {
+      setLocalError(t("restoreSafety.required"));
+      return;
+    }
     setLocalError(null);
+    previewGeneration.current += 1;
+    setGamePreview(null);
+    setPreviewing(false);
     setPostActionError(null);
     setLocalResult(null);
     setLocalProgress(null);
@@ -290,6 +313,21 @@ export function RestoreWizard({
       }
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handlePreviewGameRestore() {
+    const generation = ++previewGeneration.current;
+    setPreviewing(true);
+    setGamePreview(null);
+    setPreviewError(null);
+    try {
+      const preview = await previewGameRestore(sourcePath.trim(), targetDir.trim());
+      if (previewGeneration.current === generation) setGamePreview(preview);
+    } catch (reason: unknown) {
+      if (previewGeneration.current === generation) setPreviewError(String(reason));
+    } finally {
+      if (previewGeneration.current === generation) setPreviewing(false);
     }
   }
 
@@ -378,6 +416,7 @@ export function RestoreWizard({
 
   return (
     <div className="space-y-5">
+      <RestoreOperations />
       {activeJobId && (!progress || progress.totalBytes === 0) && (
         <div className="space-y-2.5 rounded-md border border-emerald-500/35 bg-[#111318] p-4 font-mono">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -778,6 +817,26 @@ export function RestoreWizard({
           </label>
         </div>
 
+        <div className="space-y-2 rounded-sm border border-amber-500/40 p-3 text-xs text-amber-200">
+          <p>{t("restoreSafety.warning")}</p>
+          <button type="button" disabled={Boolean(activeJobId) || previewing || !sourcePath.trim() || !targetDir.trim()}
+            onClick={() => void handlePreviewGameRestore()} className="rounded border border-white/15 px-3 py-2 disabled:opacity-50">
+            {t(previewing ? "gameRestorePreview.loading" : "gameRestorePreview.action")}
+          </button>
+          {previewError && <p role="alert">{t("gameRestorePreview.error")}: {previewError}</p>}
+          {gamePreview && <div>
+            <p>{t("gameRestorePreview.summary", { files: gamePreview.fileCount, conflicts: gamePreview.conflictCount })}</p>
+            <ul className="max-h-40 list-inside list-disc overflow-auto break-all">{gamePreview.conflicts.map((path) => <li key={path}>{path}</li>)}</ul>
+            {gamePreview.conflictCount > gamePreview.conflicts.length && <p>{t("gameRestorePreview.truncated", { count: gamePreview.conflicts.length })}</p>}
+            <p>{t("gameRestorePreview.hint")}</p>
+          </div>}
+          <label className="flex items-start gap-2">
+            <input type="checkbox" checked={restoreRiskAccepted} disabled={Boolean(activeJobId)}
+              onChange={(event) => setRestoreRiskAccepted(event.target.checked)} />
+            <span>{t("restoreSafety.confirm")}</span>
+          </label>
+        </div>
+
         {(loadingManifest || resolvingTarget) && (
           <MiniProgressBar
             label={
@@ -792,7 +851,7 @@ export function RestoreWizard({
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="submit"
-            disabled={Boolean(activeJobId)}
+            disabled={Boolean(activeJobId) || !restoreRiskAccepted}
             className="inline-flex items-center gap-2 rounded-sm bg-amber-500 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
           >
             <HardDriveDownload className="h-4 w-4" aria-hidden="true" />

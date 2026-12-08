@@ -493,6 +493,49 @@ pub(crate) fn scan_archive_folder(root: &Path) -> Result<ScannedArchiveFolder> {
     Ok((manifests, vaults))
 }
 
+/// Finds directory archives with the given ID inside a selected folder.
+/// This checks manifests only; it does not verify payloads or remote synchronization.
+pub fn find_archive_locations(root: &Path, archive_id: &str) -> Result<Vec<PathBuf>> {
+    let root = fs::canonicalize(root)?;
+    let (manifests, vaults) = scan_archive_folder(&root)?;
+    let mut candidates: Vec<PathBuf> = manifests
+        .into_iter()
+        .filter_map(|(path, manifest)| (manifest.archive_id == archive_id).then_some(path))
+        .collect();
+    for vault in vaults {
+        let vault_root = fs::canonicalize(vault.root_path)?;
+        for game in vault.games.into_iter().filter(|game| game.archive_id == archive_id) {
+            let path = fs::canonicalize(game.full_path)?;
+            if !path.starts_with(&vault_root) {
+                return Err(ColdShelfError::InvalidPath(
+                    "Vault archive escapes the vault folder".into(),
+                ));
+            }
+            candidates.push(path);
+        }
+    }
+    let mut locations = Vec::new();
+    for candidate in candidates {
+        let path = fs::canonicalize(candidate)?;
+        if !path.starts_with(&root) {
+            return Err(ColdShelfError::InvalidPath(
+                "Archive escapes the selected folder".into(),
+            ));
+        }
+        let manifest = inspect_volume(&path)?;
+        if manifest.archive_id != archive_id || manifest.volume.index != 1 {
+            return Err(ColdShelfError::InvalidPath(format!(
+                "Archive identity changed while scanning '{}'",
+                path.display()
+            )));
+        }
+        locations.push(path);
+    }
+    locations.sort();
+    locations.dedup();
+    Ok(locations)
+}
+
 /// Enumerates and dynamically classifies all mounted volumes on the current OS (read-only).
 pub fn list_classified_storage_volumes() -> Vec<ClassifiedStorageVolume> {
     #[cfg(target_os = "windows")]

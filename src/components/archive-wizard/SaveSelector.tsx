@@ -33,7 +33,14 @@ export function SaveSelector({ game, selection, onChange, disabled }: {
   }
 
   return <details className="rounded-md border border-white/10 bg-[#111318] p-3">
-    <summary tabIndex={0} className="cursor-pointer text-sm font-semibold text-white">{t("saveProtection.title")}: {game.title}</summary>
+    <summary tabIndex={0} className="cursor-pointer text-sm font-semibold text-white">
+      {t("saveProtection.title")}: {game.title}
+      <span className="ml-2 text-xs font-normal text-amber-200">
+        {selection.items.length === 0
+          ? t("saveSelectionStatus.none")
+          : t(selection.confirmed ? "saveSelectionStatus.confirmed" : "saveSelectionStatus.unconfirmed", { count: selection.items.length })}
+      </span>
+    </summary>
     <p className="mt-2 text-xs text-zinc-400">{t("saveProtection.selectHint")}</p>
     <div className="mt-2 flex flex-wrap gap-2">
       <button type="button" disabled={busy || disabled} onClick={() => void run(async () => setCandidates(await discoverSaveCandidates(game)))} className="rounded border border-white/15 px-3 py-2 text-xs">{t("saveProtection.discover")}</button>
@@ -41,7 +48,9 @@ export function SaveSelector({ game, selection, onChange, disabled }: {
       <button type="button" disabled={busy || disabled} onClick={() => void run(async () => { const item = await pickArchiveExtraFolder(); if (item) add([item]); })} className="rounded border border-white/15 px-3 py-2 text-xs">{t("saveProtection.folder")}</button>
     </div>
     {candidates && (candidates.length === 0 ? <p className="mt-2 text-xs text-zinc-400">{t("saveProtection.none")}</p> : <div className="mt-2 space-y-2">
-      <p className="text-xs text-amber-200">{t("saveProtection.candidateHint")}</p>
+      <p className="text-xs text-amber-200">{t("saveCandidateHint")}</p>
+      {candidates.some((candidate) => candidate.source === "steam_userdata_remote") &&
+        <p className="text-xs text-amber-200">{t("saveProtection.candidateHint")}</p>}
       {candidates.map((candidate) => <div key={candidate.path} className="flex flex-wrap items-center gap-2 text-xs">
         <span className="break-all">{candidate.path}</span>
         <button type="button" disabled={busy || disabled} onClick={() => void run(async () => add(await inspectArchiveExtraPaths([candidate.path])))} className="rounded border border-white/15 px-2 py-1">{t("saveProtection.add")}</button>

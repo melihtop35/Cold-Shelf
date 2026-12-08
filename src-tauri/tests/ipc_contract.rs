@@ -1,16 +1,19 @@
 use chrono::Utc;
 use coldshelf_core::accounts::{StoreAchievement, StoreGameActivity};
 use coldshelf_core::restore::saves::{SaveSetSummary, SaveRestorePreview, SaveRestoreResult};
+use coldshelf_core::restore::extract::GameRestorePreview;
+use coldshelf_core::restore::source::{VolumeDiscoveryIssue, VolumeDiscoveryReport};
 use coldshelf_core::save_discovery::SaveCandidate;
 use coldshelf_app_lib::auth_webview::AccountAuthEventPayload;
 use coldshelf_app_lib::application_backup::BackupPreview;
 use coldshelf_app_lib::application_restore::ApplicationRestoreResult;
 use coldshelf_app_lib::scheduled_backup::ScheduledBackupStatus;
+use coldshelf_app_lib::restore_journal::RestoreOperation;
 use coldshelf_app_lib::commands::archive::{ArchiveJobRequest, StagedExtraItemDto};
 use coldshelf_app_lib::commands::launcher::StoreHandoff;
 use coldshelf_app_lib::commands::library::{ClearMetadataCacheResult, LocalActivitySnapshot, MetadataUpdatedPayload};
 use coldshelf_app_lib::commands::media::{ArtworkSlot, CachedMediaAssetDto};
-use coldshelf_app_lib::commands::restore::{ExtraPreviewDto, RestoreJobRequest};
+use coldshelf_app_lib::commands::restore::{ArchiveCopyLocation, ArchiveCopySearchResult, ArchiveFolderScanError, RememberedArchiveLocation, RememberedLocationStatus, ExtraPreviewDto, RestoreJobRequest};
 use coldshelf_app_lib::commands::vault::VaultArchiveJobRequest;
 use coldshelf_app_lib::commands::{
     AppInfo, ConfirmQuitActiveJobPayload, JobErrorPayload, JobFinishedPayload, JobProgressPayload,
@@ -83,8 +86,17 @@ fn render_ipc_ts_file() -> String {
         BackupPreview::decl(),
         ApplicationRestoreResult::decl(),
         ScheduledBackupStatus::decl(),
+        RestoreOperation::decl(),
+        ArchiveCopyLocation::decl(),
+        ArchiveFolderScanError::decl(),
+        ArchiveCopySearchResult::decl(),
+        RememberedLocationStatus::decl(),
+        RememberedArchiveLocation::decl(),
         SaveSetSummary::decl(),
         SaveRestorePreview::decl(),
+        GameRestorePreview::decl(),
+        VolumeDiscoveryIssue::decl(),
+        VolumeDiscoveryReport::decl(),
         SaveRestoreResult::decl(),
         SaveCandidate::decl(),
         LinkedAccountInfo::decl(),

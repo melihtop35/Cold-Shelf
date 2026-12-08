@@ -103,6 +103,71 @@ pub fn inspect_volume(path: &Path) -> Result<ArchiveManifest> {
     VolumeSource::open_path(path)?.read_manifest()
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct VolumeDiscoveryIssue {
+    pub index: u32,
+    pub path: PathBuf,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct VolumeDiscoveryReport {
+    pub archive_id: String,
+    pub total: u32,
+    pub not_discovered: Vec<u32>,
+    pub issues: Vec<VolumeDiscoveryIssue>,
+}
+
+/// Checks conventional sibling locations only, without verifying archive data.
+pub fn discover_sibling_volumes(path: &Path) -> Result<VolumeDiscoveryReport> {
+    let first = inspect_volume(path)?;
+    if first.volume.index != 1 || first.volume.total == 0 || first.volume.total > 10_000 {
+        return Err(crate::error::ColdShelfError::InvalidInput(
+            "Expected volume 1 with a valid volume count (maximum 10000)".into(),
+        ));
+    }
+    let parent = path.parent().ok_or_else(|| crate::error::ColdShelfError::InvalidPath("Archive path has no parent".into()))?;
+    let mut report = VolumeDiscoveryReport {
+        archive_id: first.archive_id.clone(),
+        total: first.volume.total,
+        not_discovered: Vec::new(),
+        issues: Vec::new(),
+    };
+    for index in 2..=first.volume.total {
+        let mut found = false;
+        for candidate in [
+            parent.join(format!("Disk{index}.iso")),
+            parent.join(format!("vol_{index:03}")),
+            parent.join(format!("Volume{index}")),
+        ] {
+            match candidate.try_exists() {
+                Ok(false) => continue,
+                Err(error) => {
+                    report.issues.push(VolumeDiscoveryIssue { index, path: candidate, message: error.to_string() });
+                    continue;
+                }
+                Ok(true) => {}
+            }
+            match inspect_volume(&candidate) {
+                Ok(manifest) if manifest.archive_id == first.archive_id
+                    && manifest.volume.index == index && manifest.volume.total == first.volume.total => {
+                    found = true;
+                }
+                Ok(_) => report.issues.push(VolumeDiscoveryIssue {
+                    index, path: candidate, message: "Archive ID, volume index or volume count does not match".into(),
+                }),
+                Err(error) => report.issues.push(VolumeDiscoveryIssue { index, path: candidate, message: error.to_string() }),
+            }
+        }
+        if !found { report.not_discovered.push(index); }
+    }
+    Ok(report)
+}
+
 pub(crate) fn sanitize_rel_str(rel: &str) -> Result<String> {
     let trimmed = rel.trim().trim_start_matches("./").trim_start_matches('/');
     let mut parts = Vec::new();

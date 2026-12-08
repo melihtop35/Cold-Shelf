@@ -20,6 +20,83 @@ use std::sync::atomic::{AtomicBool, Ordering};
 const RESTORE_COPY_BUFFER_BYTES: usize = 1024 * 1024;
 const MAX_EXTRACT_WRITE_BUFFER_BYTES: usize = 4 * 1024 * 1024;
 const MIN_EXTRACT_WRITE_BUFFER_BYTES: usize = 64 * 1024;
+const MAX_PREVIEW_CHECKSUM_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_PREVIEW_CONFLICTS: usize = 500;
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct GameRestorePreview {
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub file_count: usize,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub conflict_count: usize,
+    pub conflicts: Vec<String>,
+}
+
+/// Read-only snapshot of conflicts for paths listed in volume one's checksum file.
+pub fn preview_game_restore(volume: &Path, destination: &Path) -> Result<GameRestorePreview> {
+    if volume.as_os_str().is_empty() || destination.as_os_str().is_empty() {
+        return Err(ColdShelfError::InvalidInput("Restore source and destination are required".into()));
+    }
+    let source = VolumeSource::open_path(volume)?;
+    let manifest = source.read_manifest()?;
+    if manifest.volume.index != 1 {
+        return Err(ColdShelfError::InvalidInput("Restore preview requires volume 1".into()));
+    }
+    let mut raw = Vec::new();
+    source.open_reader(".coldshelf/checksums.b3")?
+        .take(MAX_PREVIEW_CHECKSUM_BYTES + 1)
+        .read_to_end(&mut raw)?;
+    if raw.len() as u64 > MAX_PREVIEW_CHECKSUM_BYTES {
+        return Err(ColdShelfError::InvalidInput("Restore checksum list is too large to preview".into()));
+    }
+    let files = parse_checksums_b3(&raw)?;
+    let destination = std::path::absolute(destination)?;
+    let parent = destination.parent().ok_or_else(|| ColdShelfError::InvalidPath("restore destination must not be a filesystem root".into()))?;
+    let name = destination.file_name().ok_or_else(|| ColdShelfError::InvalidPath("invalid restore destination".into()))?;
+    let target = match Dir::open_ambient_dir(parent, ambient_authority()) {
+        Ok(parent) => match parent.open_dir_nofollow(name) {
+            Ok(dir) => Some(dir),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.into()),
+        },
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error.into()),
+    };
+    let mut conflict_count = 0;
+    let mut conflicts = Vec::new();
+    if let Some(target) = target {
+        for path in files.keys() {
+            let components: Vec<_> = Path::new(path).components().collect();
+            let mut dir = target.try_clone()?;
+            let mut missing = false;
+            for component in &components[..components.len() - 1] {
+                let Component::Normal(name) = component else {
+                    return Err(ColdShelfError::InvalidPath(format!("unsafe restore path '{path}'")));
+                };
+                match dir.open_dir_nofollow(name) {
+                    Ok(next) => dir = next,
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => { missing = true; break; }
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            if missing { continue; }
+            let Some(Component::Normal(name)) = components.last() else {
+                return Err(ColdShelfError::InvalidPath(format!("unsafe restore path '{path}'")));
+            };
+            match dir.symlink_metadata(name) {
+                Ok(_) => {
+                    conflict_count += 1;
+                    if conflicts.len() < MAX_PREVIEW_CONFLICTS { conflicts.push(path.clone()); }
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+    Ok(GameRestorePreview { file_count: files.len(), conflict_count, conflicts })
+}
 
 pub(crate) struct StreamVerifyArgs<'a> {
     pub volume_one_path: &'a Path,

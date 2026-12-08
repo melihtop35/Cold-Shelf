@@ -16,7 +16,7 @@ const mockListen = vi.fn(
 );
 
 vi.mock("@tauri-apps/api/core", () => ({
-  invoke: (cmd: string, args?: unknown) => mockInvoke(cmd, args),
+  invoke: (cmd: string, args?: unknown) => cmd === "list_restore_operations_cmd" ? Promise.resolve([]) : mockInvoke(cmd, args),
 }));
 
 vi.mock("@tauri-apps/api/event", () => ({
@@ -173,6 +173,7 @@ describe("RestoreWizard Windows permission recovery & elevated relaunch", () => 
     const sourceInput = screen.getByLabelText("Archive Volume 1 Folder or Disk1.iso");
     fireEvent.change(sourceInput, { target: { value: "E:\\ColdShelf\\child-of-light" } });
 
+    fireEvent.click(screen.getByRole("checkbox", { name: /I understand existing files may be replaced/ }));
     fireEvent.click(screen.getByRole("button", { name: "Verify & Restore to SSD" }));
     await waitFor(() => {
       expect(eventHandlers.has("coldshelf://job-error")).toBe(true);

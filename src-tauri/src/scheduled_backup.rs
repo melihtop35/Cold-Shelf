@@ -30,6 +30,8 @@ pub struct ScheduledBackupStatus {
     pub last_path: Option<PathBuf>,
     #[cfg_attr(feature = "ts-bindings", ts(type = "number | null"))]
     pub last_at: Option<i64>,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number | null"))]
+    pub free_bytes: Option<u64>,
     pub error: Option<String>,
 }
 
@@ -195,6 +197,11 @@ pub fn scheduled_backup_status_cmd(
     state: State<'_, AppState>,
 ) -> Result<ScheduledBackupStatus, String> {
     let last = read_last(&state.base_dir())?;
+    let settings = read_settings(&state.settings_path)?;
+    let free_bytes = settings
+        .and_then(|settings| settings.scheduled_backup_dir)
+        .filter(|directory| directory.is_dir())
+        .and_then(|directory| coldshelf_core::try_free_bytes_for_path(&directory));
     let error = state
         .scheduled_backup_error
         .lock()
@@ -203,6 +210,7 @@ pub fn scheduled_backup_status_cmd(
     Ok(ScheduledBackupStatus {
         last_path: last.as_ref().map(|value| value.path.clone()),
         last_at: last.map(|value| value.created_at.timestamp()),
+        free_bytes,
         error,
     })
 }

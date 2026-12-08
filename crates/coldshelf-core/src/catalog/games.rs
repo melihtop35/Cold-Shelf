@@ -41,6 +41,77 @@ fn row_to_shelf_archive(row: &rusqlite::Row<'_>) -> rusqlite::Result<ShelfArchiv
 }
 
 impl ColdShelfCatalog {
+    /// Records a successful game-payload verification for one archive location.
+    pub fn record_archive_verification(&self, path: &str, archive_id: &str, verified_at: DateTime<Utc>) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO archive_verification_history (archive_path, archive_id, verified_at)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT (archive_path, archive_id) DO UPDATE SET verified_at = excluded.verified_at
+             WHERE excluded.verified_at > archive_verification_history.verified_at",
+            params![path, archive_id, verified_at.to_rfc3339()],
+        )?;
+        Ok(())
+    }
+
+    /// Returns historical evidence, not a guarantee of current archive integrity.
+    pub fn last_archive_verification(&self, path: &str, archive_id: &str) -> Result<Option<String>> {
+        Ok(self.conn.query_row(
+            "SELECT verified_at FROM archive_verification_history WHERE archive_path = ?1 AND archive_id = ?2",
+            params![path, archive_id],
+            |row| row.get(0),
+        ).optional()?)
+    }
+
+    pub fn record_offline_play_attestation(&self, path: &str, archive_id: &str, at: DateTime<Utc>) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO offline_play_attestations (archive_path, archive_id, reported_at)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT (archive_path, archive_id) DO UPDATE SET reported_at = excluded.reported_at",
+            params![path, archive_id, at.to_rfc3339()],
+        )?;
+        Ok(())
+    }
+
+    pub fn last_offline_play_attestation(&self, path: &str, archive_id: &str) -> Result<Option<String>> {
+        Ok(self.conn.query_row(
+            "SELECT reported_at FROM offline_play_attestations WHERE archive_path = ?1 AND archive_id = ?2",
+            params![path, archive_id],
+            |row| row.get(0),
+        ).optional()?)
+    }
+
+    pub fn clear_offline_play_attestation(&self, path: &str, archive_id: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM offline_play_attestations WHERE archive_path = ?1 AND archive_id = ?2",
+            params![path, archive_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn remember_archive_location(&self, path: &str, archive_id: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO remembered_archive_locations (archive_id, archive_path) VALUES (?1, ?2)",
+            params![archive_id, path],
+        )?;
+        Ok(())
+    }
+
+    pub fn remembered_archive_locations(&self, archive_id: &str) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT archive_path FROM remembered_archive_locations WHERE archive_id = ?1 ORDER BY archive_path",
+        )?;
+        let rows = stmt.query_map([archive_id], |row| row.get(0))?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    pub fn forget_archive_location(&self, path: &str, archive_id: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM remembered_archive_locations WHERE archive_id = ?1 AND archive_path = ?2",
+            params![archive_id, path],
+        )?;
+        Ok(())
+    }
+
     /// Marks an archive whose absence can be caused by folder synchronization.
     pub fn preserve_missing_folder_archive(&self, archive_id: &str) -> Result<()> {
         self.conn.execute(

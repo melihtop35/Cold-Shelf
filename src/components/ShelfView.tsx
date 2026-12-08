@@ -51,6 +51,7 @@ import {
   scrollActiveScope,
 } from "../utils/gamepadSpatialNav";
 import { BoxArt3DViewer } from "./print-studio/BoxArt3DViewer";
+import { ArchiveHealthDashboard } from "./ArchiveHealthDashboard";
 import { buildAutoDesign, normalizeBoxArtDesign } from "./print-studio/templates";
 
 interface ShelfViewProps {
@@ -443,7 +444,17 @@ export function ShelfView({
     () => games.filter((g) => g.status.archivedOnShelf && g.shelfArchives.length > 0),
     [games],
   );
+  const shelfArchives = useMemo(() => {
+    const seen = new Set<string>();
+    return shelfGames.flatMap((game) => game.shelfArchives).filter((archive) => {
+      const key = `${archive.archiveId}\0${archive.archivePath}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [shelfGames]);
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [selectedArchive, setSelectedArchive] = useState<{ gameKey: string; archiveId: string } | null>(null);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [viewMode, setViewMode] = useState<ShelfRackViewMode>("spines");
   const [inspectorOpen, setInspectorOpen] = useState(false);
@@ -576,7 +587,10 @@ export function ShelfView({
   );
   const backBgUrl = useCachedImageDataUrl(selectedDesign?.backBgImagePath ?? null);
 
-  const activeArchive = selectedGame?.shelfArchives[0] ?? null;
+  const selectedGameKey = selectedGame ? `${selectedGame.store}:${selectedGame.storeAppId}` : null;
+  const activeArchive = selectedGame?.shelfArchives.find(
+    (archive) => selectedArchive?.gameKey === selectedGameKey && archive.archiveId === selectedArchive.archiveId,
+  ) ?? selectedGame?.shelfArchives[0] ?? null;
   const [archiveAvailability, setArchiveAvailability] = useState<boolean | null>(null);
   const [availabilityError, setAvailabilityError] = useState<string | null>(null);
   useEffect(() => {
@@ -836,6 +850,7 @@ export function ShelfView({
 
   return (
     <div className="space-y-5">
+      <ArchiveHealthDashboard archives={shelfArchives} onInspect={onInspectMediaPath} />
       {statusNotice && (
         <div className="rounded-sm border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200">
           {statusNotice}
@@ -1199,6 +1214,19 @@ export function ShelfView({
                   )}
                 </div>
                 <h2 className="mt-1 text-2xl font-bold text-white">{selectedGame.title}</h2>
+                {selectedGame.shelfArchives.length > 1 && <label className="mt-2 block text-xs text-zinc-300">
+                  <span>{t("shelfArchives.select")}</span>
+                  <select value={activeArchive.archiveId} disabled={deleting || deleteConfirmOpen}
+                    onChange={(event) => {
+                      setSelectedArchive({ gameKey: `${selectedGame.store}:${selectedGame.storeAppId}`, archiveId: event.target.value });
+                      setStatusNotice(null);
+                      setErrorNotice(null);
+                    }} className="mt-1 block max-w-full rounded border border-white/15 bg-[#090A0D] p-1 text-zinc-200">
+                    {selectedGame.shelfArchives.map((archive) => <option value={archive.archiveId} key={archive.archiveId}>
+                      {formatLocaleDate(archive.archivedAt, i18n.language)} · {archive.archivePath}
+                    </option>)}
+                  </select>
+                </label>}
                 <p className="mt-1 truncate font-mono text-xs text-zinc-400">
                   {activeArchive.archivePath}
                 </p>

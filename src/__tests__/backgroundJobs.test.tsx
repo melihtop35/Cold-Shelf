@@ -70,6 +70,8 @@ function setupAppInvokeMock(extraImpl?: (cmd: string, args?: unknown) => unknown
     const custom = extraImpl?.(cmd, args);
     if (custom !== undefined) return custom;
     switch (cmd) {
+      case "list_restore_operations_cmd":
+        return [];
       case "get_app_info":
         return {
           name: "ColdShelf",
@@ -385,6 +387,7 @@ describe("Background archive & restore job visibility", () => {
     const drawer = await screen.findByRole("dialog");
     expect(await within(drawer).findByText("Half-Life 2")).toBeTruthy();
 
+    fireEvent.click(within(drawer).getByRole("checkbox", { name: /I understand existing files may be replaced/i }));
     fireEvent.click(within(drawer).getByRole("button", { name: /Verify & Restore to SSD/i }));
     await waitFor(() => {
       expect(mockInvoke).toHaveBeenCalledWith("start_restore_job", expect.anything());

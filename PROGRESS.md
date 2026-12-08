@@ -565,3 +565,122 @@ Chronological log of architectural decisions, implementation milestones, verific
 - Added registered-folder discovery and catalog protection for temporarily missing folder archives; the shelf inspector reports an unavailable manifest. Archive output cannot overlap its source or overwrite a nonempty new destination.
 - Nextcloud and similar clients provide synchronization and on-demand hydration; direct NAS connections and confirmation of remote upload are outside ColdShelf's scope.
 - Validation: `cargo test -p coldshelf-core --lib --test roundtrip` passed (230 unit tests, 3 ignored; 9 round-trip tests); `cargo test -p coldshelf-app --test ipc_contract` and `npm run typecheck` passed. Focused archive/settings/shelf and localization Vitest tests passed. A live Nextcloud sync was not tested.
+
+## 2026-12-08 — Save Discovery and Recoverability: Initial Work
+
+- Added unverified candidates for common save-named directories immediately inside a game installation, in addition to Steam userdata candidates. Selection and confirmation remain explicit; candidate discovery does not establish save completeness.
+- Added an individual-archive recoverability overview with session-only game-payload verification, structured save-set counts and explicit launch, license and offline limitations. Save extras are not covered by game-payload verification. A late verification result is discarded after another inspection.
+- Validation: `cargo test -p coldshelf-core save_discovery --lib` passed (2 tests on Windows); `npx vitest run src\__tests__\saveProtection.test.tsx src\__tests__\recoverability.test.tsx src\__tests__\i18n.parity.test.ts src\__tests__\studio.and.restore.test.tsx` passed (24 tests); `npm run build` passed. The Unix-only linked-directory test was not run on this host.
+- `cargo clippy -p coldshelf-core --lib -- -D warnings` failed on an existing `unnecessary_sort_by` warning in `catalog/personal.rs`; the same check passed with `-A clippy::unnecessary_sort_by`. Phases 2.17–2.23 remain incomplete, including real-account and physical-media validation.
+
+## 2026-12-08 — Scheduled Backup Space Visibility
+
+- Scheduled backup settings show measurable available space, report unavailable measurements separately, and warn below 1 GiB. Stale refresh results do not replace newer status or a changed folder's status; the warning does not estimate backup size.
+- Validation: `npx vitest run src\__tests__\scheduledBackup.test.tsx src\__tests__\i18n.parity.test.ts` passed (7 tests); `cargo test -p coldshelf-app scheduled_backup --lib` passed (3 tests); `cargo test -p coldshelf-app --test ipc_contract` passed (4 tests); `npm run build` passed with a Vite chunk-size warning. Retention and the other outstanding Phase 2.17–2.23 work remain pending.
+
+## 2026-12-08 — Save Restore Cloud Risk Confirmation
+
+- Save restore previews explicitly state that cloud sync and cloud saves are not checked, and require the user to acknowledge the overwrite risk before each restore. Reopening the preview requires a fresh acknowledgement; actual cloud conflict detection remains pending.
+- Validation: `npx vitest run src\__tests__\saveProtection.test.tsx src\__tests__\i18n.parity.test.ts src\__tests__\studio.and.restore.test.tsx` passed (22 tests; jsdom reported unimplemented canvas and scroll methods); `npm run build` passed with a Vite chunk-size warning.
+
+## 2026-12-08 — Partial Store Refresh Timestamps
+
+- Amazon, EA, Ubisoft and Xbox refreshes retain the previous sync timestamp when they report a fallback warning rather than presenting a partial refresh as a new complete sync. Missing EA and Xbox sessions now produce a warning instead of silently appearing current. Existing timestamps may reflect older behavior.
+- Validation: `cargo test -p coldshelf-core accounts::tests --lib` passed (4 tests; 1 credential-manager test ignored). Live account and platform verification remain pending.
+
+## 2026-12-08 — Archive Restore Guidance
+
+- The recoverability overview now shows source-specific Steam and Epic restore guidance and the PlayStation catalog-only limitation; other stores retain general guidance. Activation and offline readiness are still explicitly unverified.
+- Validation: `npx vitest run src\__tests__\recoverability.test.tsx src\__tests__\i18n.parity.test.ts src\__tests__\studio.and.restore.test.tsx` passed (22 tests; jsdom reported unimplemented canvas and scroll methods); `npm run build` passed with a Vite chunk-size warning.
+
+## 2026-12-08 — Historical Archive Verification
+
+- Successful desktop game-payload verifications are recorded in the catalog by archive ID and canonical location and displayed as historical evidence, not current health. Failed verification does not update the recorded success; save extras are not covered. Catalog backup validation accepts the new table.
+- Validation: `cargo test -p coldshelf-core verification_history_is_persistent_and_scoped_to_archive_and_location --lib` passed; `cargo test -p coldshelf-app verification_history_records_success_but_not_corrupted_attempts --lib` passed, including separate copies and corruption; `cargo test -p coldshelf-app application_backup --lib` passed (3 tests); `cargo test -p coldshelf-app --test ipc_contract` passed (4 tests); `npx vitest run src\__tests__\recoverability.test.tsx src\__tests__\i18n.parity.test.ts src\__tests__\studio.and.restore.test.tsx` passed (23 tests); `npm run build` passed with a Vite chunk-size warning. Periodic verification, unavailable-media status and a complete health dashboard remain pending.
+
+## 2026-12-08 — Visible Save Selection State
+
+- The archive wizard's collapsed save selector now shows when no locations are selected, or selected locations remain unconfirmed; confirming selection does not establish save completeness.
+- Validation: `npx vitest run src\__tests__\saveProtection.test.tsx src\__tests__\i18n.parity.test.ts src\__tests__\studio.and.restore.test.tsx` passed (22 tests; jsdom reported unimplemented canvas and scroll methods); `npm run build` passed with a Vite chunk-size warning.
+
+## 2026-12-08 — Game Restore Risk Confirmation
+
+- The desktop restore wizard warns that existing files may be replaced and an interruption may leave a partial game without automatic rollback. It requires acknowledgement and resets it when the source or destination changes. This does not implement interruption recovery and does not change the CLI.
+- Validation: `npx vitest run src\__tests__\studio.and.restore.test.tsx src\__tests__\i18n.parity.test.ts` passed (18 tests; jsdom reported unimplemented canvas and scroll methods); `npm run build` passed with a Vite chunk-size warning.
+
+### Broader Regression Checks
+- `cargo test -p coldshelf-core --lib` passed (286 passed, 4 ignored); `cargo test -p coldshelf-app --lib` passed (81 passed, 2 ignored); the five focused frontend suites passed (32 tests).
+- Desktop Clippy with `-D warnings -A clippy::unnecessary_sort_by` failed on existing `suspicious_open_options`, `needless_borrows_for_generic_args` and `needless_return` warnings outside these changes. It passed with those three warning classes also allowed. These checks do not replace the pending real-account, removable-media and Linux verification.
+
+## 2026-12-08 — Inspect Last Scheduled Backup
+
+- Scheduled backup settings can inspect the last successful backup and display its size, file count and unavailable configured paths without starting a restore; inspection failures remain visible.
+- Validation: `npx vitest run src\__tests__\scheduledBackup.test.tsx src\__tests__\i18n.parity.test.ts` passed (8 tests); `npm run build` passed with a Vite chunk-size warning.
+- Follow-up race check: the same Vitest command passed (9 tests), including a folder change during inspection; `npm run build` passed.
+
+## 2026-12-08 — Registered Archive Location Discovery
+
+- Archive inspection can search registered folders for matching directory archives and Vault entries, open a found location and show its historical verification. Results are deduplicated by canonical path; folder errors remain visible. This does not verify physical separation, remote copies or current integrity, and does not search ISO images or unregistered folders.
+- Validation: `cargo test -p coldshelf-app --lib verification_history_records_success_but_not_corrupted_attempts` passed, including distinct locations, a Vault, an unavailable folder and a Vault path escaping its root; `cargo test -p coldshelf-app --test ipc_contract` passed (4 tests); `npx vitest run src\__tests__\recoverability.test.tsx src\__tests__\i18n.parity.test.ts` passed (9 tests); `npm run build` passed with a Vite chunk-size warning. Network, removable-media and Linux workflows remain unverified; Phase 2.23 remains open.
+
+## 2026-12-08 — Additional Store Restore Guidance
+
+- The recoverability overview now gives GOG, Amazon, EA, Ubisoft, Xbox and manually added games separate guidance. Client recognition, platform requirements, activation and offline use remain unverified.
+- Validation: `npx vitest run src\__tests__\recoverability.test.tsx src\__tests__\i18n.parity.test.ts src\__tests__\studio.and.restore.test.tsx` passed (30 tests; jsdom reported unimplemented canvas and scroll methods); `npm run build` passed with a Vite chunk-size warning. Live store and platform verification remains pending.
+
+## 2026-12-08 — Game Restore Conflict Preview
+
+- The desktop restore wizard can inspect existing target paths listed in volume one's checksum file before a game restore. It reports errors, limits the displayed names to 500, and discards results when source or destination changes. This read-only point-in-time preview does not verify the game payload, guarantee a complete conflict list, or provide rollback.
+- Validation: `cargo test -p coldshelf-app --lib game_restore_preview_is_read_only_and_lists_existing_paths` passed with a real archive, missing and blocked targets and preservation checks; `cargo test -p coldshelf-app --test ipc_contract` passed (4 tests); `npx vitest run src\__tests__\studio.and.restore.test.tsx src\__tests__\i18n.parity.test.ts src\__tests__\recoverability.test.tsx` passed (30 tests; jsdom reported unimplemented canvas and scroll methods); `npm run build` passed with a Vite chunk-size warning. Durable recovery and interruption testing remain pending.
+
+## 2026-12-08 — Account Sync Status Corrections
+
+- An EA refresh that succeeds without a display name retains the prior label rather than incorrectly reporting a missing session; failed fetches retain cached entries and show a warning. A Steam WebView link known to be incomplete no longer receives a successful-sync timestamp.
+- Validation: `cargo test -p coldshelf-core --lib accounts::tests` passed (6 tests; 1 Credential Manager test ignored). Live account and Linux verification remain pending.
+
+## 2026-12-08 — Sibling Volume Availability
+
+- Archive inspection can check the first volume and conventional sibling names, identify volumes not found there, and report mismatched or unreadable candidates. Other media may be supplied during restore; matching manifests do not verify payloads or current health.
+- Validation: `cargo test -p coldshelf-app --lib game_restore_preview_is_read_only_and_lists_existing_paths` passed, including a three-volume manifest fixture with a mismatched sibling; `cargo test -p coldshelf-app --test ipc_contract` passed (4 tests); `npx vitest run src\__tests__\recoverability.test.tsx src\__tests__\studio.and.restore.test.tsx src\__tests__\i18n.parity.test.ts` passed (31 tests; jsdom reported unimplemented canvas and scroll methods); `npm run build` passed with a Vite chunk-size warning. Real removable media, disconnected network storage and Linux remain unverified.
+
+## 2026-12-08 — Game-Named Save Candidates
+
+- Save discovery additionally suggests exact install-folder-name matches in Documents/My Games and local data's Saved/SaveGames, without following child links. These remain unverified candidates, not a guarantee of game identity or save completeness.
+- Validation: `cargo test -p coldshelf-core --lib save_discovery` passed (3 tests); `npx vitest run src\__tests__\saveProtection.test.tsx src\__tests__\i18n.parity.test.ts` passed (6 tests). The Unix-only linked-path test and real-game/platform checks were not run on this host.
+
+## 2026-12-08 — Shelf Archive Selection
+
+- When a game has multiple cataloged archives, the shelf inspector lets users select which archive to inspect, restore or remove. The selection is locked while a removal is being confirmed; this exposes existing archives, not independent save-only versioning.
+- Validation: `npx vitest run src\__tests__\studio.and.restore.test.tsx src\__tests__\i18n.parity.test.ts src\__tests__\recoverability.test.tsx` passed (32 tests; jsdom reported unimplemented canvas and scroll methods); `npm run build` passed with a Vite chunk-size warning.
+
+## 2026-12-08 — Steam Save Destination Hint
+
+- Save restore previews flag destinations matching the archived Steam game's userdata remote path layout. This is a path-pattern hint, not proof of a Steam installation, active cloud sync or a remote conflict; other cloud locations remain undetected.
+- Validation: `cargo test -p coldshelf-core --lib identifies_only_matching_steam_userdata_remote_layout` and `cargo test -p coldshelf-core --lib save_restore_requires_unchanged_preview_and_preserves_existing_data` passed; `UPDATE_TS_BINDINGS=1 cargo test -p coldshelf-app --test ipc_contract` passed (4 tests); `npx vitest run src\__tests__\saveProtection.test.tsx src\__tests__\i18n.parity.test.ts` passed (6 tests); `npm run build` passed with a Vite chunk-size warning. Real Steam Cloud state was not checked.
+- Combined regression: `cargo test -p coldshelf-core --lib` passed (290 tests; 4 ignored), and `npx vitest run src\__tests__\saveProtection.test.tsx src\__tests__\scheduledBackup.test.tsx src\__tests__\studio.and.restore.test.tsx src\__tests__\i18n.parity.test.ts src\__tests__\recoverability.test.tsx` passed (43 tests; jsdom reported unimplemented canvas and scroll methods).
+
+## 2026-12-08 — Incomplete Account Session Imports
+
+- Incomplete Steam refreshes no longer advance the last complete-sync time. Amazon fallback and incomplete EA, Ubisoft, Xbox and PlayStation link paths no longer claim a complete sync. Partial EA and Xbox session imports retain cached games; Xbox also retains known package identities unless an incoming mapping conflicts.
+- Validation: `cargo test -p coldshelf-core --lib accounts::tests` passed (9 tests; 1 Credential Manager test ignored); `cargo clippy -p coldshelf-core --lib -- -D warnings -A clippy::unnecessary_sort_by` passed. Live account, provider and Linux verification remain pending.
+
+## 2026-12-08 — Desktop Restore Operation Notices
+
+- Game and save restores persist a local source and destination notice before starting. Successful operations clear their notice; failed or process-interrupted operations remain visible until explicitly reviewed and dismissed. File locks prevent dismissing a running operation across app processes. Notices may also remain after a failure before any target change; they do not resume or roll back work. CLI restores and sudden power-loss durability remain outside this implementation.
+- Validation: `cargo test -p coldshelf-app --lib restore_journal::tests` passed (4 tests, including a separate process exiting without cleanup); `cargo test -p coldshelf-app --test ipc_contract` passed (4 tests); `npx vitest run src\__tests__\restoreOperations.test.tsx src\__tests__\restorePermissions.test.tsx src\__tests__\studio.and.restore.test.tsx src\__tests__\i18n.parity.test.ts` passed (24 tests; jsdom reported unimplemented canvas and scroll methods); `npm run build` passed with a Vite chunk-size warning.
+
+## 2026-12-08 — Shelf Health Overview
+
+- The shelf can check cataloged locations and conventional sibling manifests sequentially, display historical payload verification and run an on-demand parity scan of an individual directory volume. ISO parity scans are disabled; unavailable locations, mismatched manifests and changes during the scan are reported. This does not verify saves, all volumes, remote copies or current health based on historical results.
+- Validation: `npx vitest run src\__tests__\archiveHealthDashboard.test.tsx src\__tests__\studio.and.restore.test.tsx src\__tests__\i18n.parity.test.ts` passed (24 tests; jsdom reported unimplemented canvas and scroll methods); `npm run build` passed with a Vite chunk-size warning. Real removable media, Linux and periodic checks remain unverified.
+
+## 2026-12-08 — User-Reported Offline Play
+
+- Archive inspection can record or remove an explicitly confirmed user report of a successful offline test, keyed by archive ID and canonical location. The catalog snapshot preserves reports. These are dated user statements, not automatically verified launch, license or current offline-play guarantees.
+- Validation: `cargo test -p coldshelf-core --lib offline_play_reports_are_scoped_to_archive_and_location_and_survive_snapshot`, `cargo test -p coldshelf-app --lib game_restore_preview_is_read_only_and_lists_existing_paths`, and `cargo test -p coldshelf-app --test ipc_contract` passed (1, 1 and 4 tests); `npx vitest run src\__tests__\recoverability.test.tsx src\__tests__\studio.and.restore.test.tsx src\__tests__\i18n.parity.test.ts` passed (34 tests; jsdom reported unimplemented canvas and scroll methods); `npm run build` passed with a Vite chunk-size warning. No live offline-play test was performed.
+
+## 2026-12-08 — Remembered Archive Locations
+
+- Archive inspection can remember inspected or discovered locations and explicitly check matching, unavailable or changed manifests, alongside separate verification history. Forgetting removes only the catalog record; catalog snapshots include the records. Matching manifests do not prove current payload integrity, separate devices or remote synchronization.
+- Validation: `cargo test -p coldshelf-core --lib remembered_locations_are_scoped_and_can_be_forgotten_without_deleting_files` and `cargo test -p coldshelf-app --lib game_restore_preview_is_read_only_and_lists_existing_paths` passed (1 test each); `UPDATE_TS_BINDINGS=1 cargo test -p coldshelf-app --test ipc_contract` passed (4 tests); `npx vitest run src\__tests__\rememberedLocations.test.tsx src\__tests__\recoverability.test.tsx src\__tests__\i18n.parity.test.ts src\__tests__\studio.and.restore.test.tsx` passed (36 tests; jsdom reported unimplemented canvas and scroll methods); `npm run build` passed with a Vite chunk-size warning. Physical media, network storage and Linux remain unverified.
+- Combined regression: `cargo test -p coldshelf-core --lib` passed (295 tests; 4 ignored), `cargo test -p coldshelf-app --lib` passed (86 tests; 2 ignored), and `npm test` passed (11 tooling and 269 UI tests; jsdom reported unimplemented canvas and scroll methods). Strict desktop Clippy reports existing warnings; `cargo clippy -p coldshelf-app --lib -- -D warnings -A clippy::unnecessary_sort_by -A clippy::suspicious_open_options -A clippy::needless_borrows_for_generic_args -A clippy::needless_return` passed with those warning categories allowed.

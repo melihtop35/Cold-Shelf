@@ -1459,6 +1459,18 @@ mod tests {
         };
         let archive = pack_archive_with_saves(&game, &options, &[saves], None, None).unwrap();
         let volume = &archive.output_paths[0];
+        let steam_target = tmp.path().join("userdata").join("123").join("456").join("remote");
+        fs::create_dir_all(&steam_target).unwrap();
+        let manifest_path = volume.join("coldshelf.toml");
+        let original_manifest = fs::read(&manifest_path).unwrap();
+        let mut steam_manifest = archive.manifest.clone();
+        steam_manifest.game.store_app_id = "456".into();
+        fs::write(&manifest_path, steam_manifest.to_toml_string().unwrap()).unwrap();
+        assert!(!crate::restore::saves::preview_save_restore(volume, 0, &steam_target).unwrap().steam_cloud_path);
+        steam_manifest.game.store = StoreKind::Steam;
+        fs::write(&manifest_path, steam_manifest.to_toml_string().unwrap()).unwrap();
+        assert!(crate::restore::saves::preview_save_restore(volume, 0, &steam_target).unwrap().steam_cloud_path);
+        fs::write(&manifest_path, original_manifest).unwrap();
         let preview = crate::restore::saves::preview_save_restore(volume, 0, &target).unwrap();
         assert_eq!(preview.conflicts, vec!["profile/slot.sav"]);
         let iso_output = tmp.path().join("iso");

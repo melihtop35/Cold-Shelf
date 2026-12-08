@@ -31,6 +31,7 @@ pub struct SaveRestorePreview {
     pub target: PathBuf,
     pub files: Vec<String>,
     pub conflicts: Vec<String>,
+    pub steam_cloud_path: bool,
     pub token: String,
 }
 
@@ -45,6 +46,25 @@ pub struct SaveRestoreResult {
 
 fn invalid(message: impl Into<String>) -> ColdShelfError {
     ColdShelfError::InvalidPath(message.into())
+}
+
+fn matches_steam_cloud_path(target: &Path, app_id: &str) -> bool {
+    if app_id.is_empty() || !app_id.bytes().all(|byte| byte.is_ascii_digit()) {
+        return false;
+    }
+    target.ancestors().any(|remote| {
+        if !remote.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.eq_ignore_ascii_case("remote")) {
+            return false;
+        }
+        let Some(app) = remote.parent() else { return false };
+        let Some(account) = app.parent() else { return false };
+        let Some(userdata) = account.parent() else { return false };
+        app.file_name().and_then(|name| name.to_str()) == Some(app_id)
+            && account.file_name().and_then(|name| name.to_str())
+                .is_some_and(|name| !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_digit()))
+            && userdata.file_name().and_then(|name| name.to_str())
+                .is_some_and(|name| name.eq_ignore_ascii_case("userdata"))
+    })
 }
 
 fn read_manifest(source: &VolumeSource) -> Result<(ArchiveManifest, Vec<u8>)> {
@@ -301,6 +321,8 @@ fn prepare(volume: &Path, index: usize, target: &Path) -> Result<Prepared> {
     }
     Ok(Prepared { stage, target: target_handle, preview: SaveRestorePreview {
         source: set.source.clone(), target: target.to_path_buf(), files, conflicts,
+        steam_cloud_path: manifest.game.store == crate::model::StoreKind::Steam
+            && matches_steam_cloud_path(target, &manifest.game.store_app_id),
         token: hasher.finalize().to_hex().to_string(),
     }, originals })
 }
@@ -392,6 +414,17 @@ pub fn restore_save_set(volume: &Path, index: usize, target: &Path, expected_tok
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identifies_only_matching_steam_userdata_remote_layout() {
+        let target = PathBuf::from("steam").join("userdata").join("123").join("456").join("remote");
+        assert!(matches_steam_cloud_path(&target, "456"));
+        assert!(matches_steam_cloud_path(&target.join("profiles"), "456"));
+        assert!(!matches_steam_cloud_path(&target, "789"));
+        assert!(!matches_steam_cloud_path(&target, "../456"));
+        assert!(!matches_steam_cloud_path(&PathBuf::from("userdata").join("not-account").join("456").join("remote"), "456"));
+        assert!(!matches_steam_cloud_path(&target.parent().unwrap().join("local"), "456"));
+    }
 
     #[test]
     fn refuses_unsafe_relative_paths() {

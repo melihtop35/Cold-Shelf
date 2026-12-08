@@ -1,5 +1,5 @@
 import { CheckCircle2, Disc3, HardDrive, Layers, Lock, RefreshCw, ShieldAlert, ShieldCheck, Sparkles, Trash2, Wrench } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTaskProgress } from "../hooks/useTaskProgress";
 import { formatTaskProgressText, MiniProgressBar } from "./MiniProgressBar";
@@ -30,6 +30,7 @@ import {
   localizeHealthMessage,
   localizeRepairMessage,
 } from "../utils/i18nFormat";
+import { RecoverabilityOverview } from "./RecoverabilityOverview";
 
 interface MediaViewProps {
   devices: StorageDeviceDto[];
@@ -64,7 +65,8 @@ export function MediaView({
     null,
   );
   const [inspectedVault, setInspectedVault] = useState<VaultSummary | null>(null);
-  const [verifyReport, setVerifyReport] = useState<VerifyReport | null>(null);
+  const [verifyReport, setVerifyReport] = useState<{ path: string; report: VerifyReport } | null>(null);
+  const verifyGeneration = useRef(0);
   const [healthReport, setHealthReport] = useState<ShelfHealthReport | null>(null);
   const [repairReport, setRepairReport] = useState<ShelfRepairReport | null>(null);
   const [syncGameKey, setSyncGameKey] = useState("");
@@ -98,6 +100,11 @@ export function MediaView({
 
   async function handleInspect(e: React.FormEvent) {
     e.preventDefault();
+    await inspectArchivePath(inspectPath.trim());
+  }
+
+  async function inspectArchivePath(trimmed: string) {
+    verifyGeneration.current += 1;
     setError(null);
     setInspected(null);
     setInspectedVault(null);
@@ -106,7 +113,6 @@ export function MediaView({
     setRepairReport(null);
     setSyncPlan(null);
     setSyncResult(null);
-    const trimmed = inspectPath.trim();
     setActiveOp("inspect");
     try {
       const m = await inspectColdShelfMedia(trimmed);
@@ -130,15 +136,18 @@ export function MediaView({
   }
 
   async function handleVerify(path: string) {
+    const generation = ++verifyGeneration.current;
     setError(null);
     setVerifyReport(null);
     setActiveOp("verify");
     setBusyAction(true);
     try {
       const report = await verifyArchive(path);
-      setVerifyReport(report);
+      if (verifyGeneration.current === generation) setVerifyReport({ path, report });
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (verifyGeneration.current === generation) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
     } finally {
       setBusyAction(false);
       setActiveOp(null);
@@ -365,13 +374,14 @@ export function MediaView({
         </div>
       )}
 
-      {verifyReport && (
+      {verifyReport && inspected && verifyReport.path === inspected.path
+        && verifyReport.report.archiveId === inspected.manifest.archive_id && (
         <div className="flex items-center gap-2 rounded-sm border border-emerald-500/40 bg-emerald-500/10 p-3 font-mono text-xs text-emerald-200">
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
           <span>
             {t("views.media.verifiedOk", {
-              files: verifyReport.verifiedFiles,
-              volumes: verifyReport.volumeCount,
+              files: verifyReport.report.verifiedFiles,
+              volumes: verifyReport.report.volumeCount,
             })}
           </span>
         </div>
@@ -435,6 +445,18 @@ export function MediaView({
               </button>
             </div>
           </div>
+
+          <RecoverabilityOverview
+            key={inspected.path}
+            path={inspected.path}
+            archiveId={inspected.manifest.archive_id}
+            onInspectCopy={(path) => { setInspectPath(path); void inspectArchivePath(path); }}
+            disabled={busyAction || activeOp !== null}
+            store={inspected.manifest.game.store}
+            verified={verifyReport?.path === inspected.path
+              && verifyReport.report.archiveId === inspected.manifest.archive_id
+              && verifyReport.report.streamBlake3Valid}
+          />
 
           {healthReport && (
             <div className="space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-3 text-xs">

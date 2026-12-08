@@ -125,6 +125,8 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
 
     mockInvoke.mockImplementation(async (cmd: string, args: Record<string, unknown> = {}) => {
       switch (cmd) {
+        case "list_restore_operations_cmd":
+          return [];
         case "get_app_info":
           return {
             name: "ColdShelf",

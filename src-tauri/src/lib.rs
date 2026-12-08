@@ -7,6 +7,7 @@ pub mod commands;
 pub mod diagnostics;
 pub mod gamepad;
 mod personal_artwork;
+pub mod restore_journal;
 pub mod scheduled_backup;
 pub mod sleep_inhibitor;
 pub mod state;
@@ -340,8 +341,17 @@ pub fn run() {
             application_restore::scheduled_application_restore_cmd,
             application_restore::clear_application_restore_result_cmd,
             scheduled_backup::scheduled_backup_status_cmd,
+            restore_journal::list_restore_operations_cmd,
+            restore_journal::acknowledge_restore_operation_cmd,
             commands::restore::list_save_sets_cmd,
             commands::restore::preview_save_restore_cmd,
+            commands::restore::preview_game_restore_cmd,
+            commands::restore::get_offline_play_attestation_cmd,
+            commands::restore::set_offline_play_attestation_cmd,
+            commands::restore::list_remembered_archive_locations_cmd,
+            commands::restore::remember_archive_location_cmd,
+            commands::restore::forget_archive_location_cmd,
+            commands::restore::discover_sibling_volumes_cmd,
             commands::restore::restore_save_set_cmd,
             commands::archive::discover_save_candidates_cmd,
             commands::library::reconcile_personal_game_group_cmd,
@@ -379,6 +389,8 @@ pub fn run() {
             commands::archive::pick_archive_extra_folder_cmd,
             commands::archive::inspect_archive_extra_paths_cmd,
             commands::restore::verify_archive_cmd,
+            commands::restore::last_archive_verification_cmd,
+            commands::restore::find_archive_copies_cmd,
             commands::restore::start_restore_job,
             commands::restore::confirm_volume_swap,
             commands::restore::list_archive_extras_cmd,

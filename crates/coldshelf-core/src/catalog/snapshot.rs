@@ -47,6 +47,9 @@ impl ColdShelfCatalog {
         let allowed_tables = [
             "shelf_archives",
             "folder_archive_ids",
+            "archive_verification_history",
+            "offline_play_attestations",
+            "remembered_archive_locations",
             "owned_games",
             "epic_launch_targets",
             "xbox_package_identities",

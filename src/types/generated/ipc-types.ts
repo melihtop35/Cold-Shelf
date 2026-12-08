@@ -57,11 +57,29 @@ export type BackupPreview = { fileCount: number, totalBytes: number, inaccessibl
 
 export type ApplicationRestoreResult = { success: boolean, detail: string, safetyBackup: string | null, };
 
-export type ScheduledBackupStatus = { lastPath: string | null, lastAt: number | null, error: string | null, };
+export type ScheduledBackupStatus = { lastPath: string | null, lastAt: number | null, freeBytes: number | null, error: string | null, };
+
+export type RestoreOperation = { id: string, kind: string, source: string, target: string, startedAt: string, active: boolean, };
+
+export type ArchiveCopyLocation = { path: string, lastVerifiedAt: string | null, };
+
+export type ArchiveFolderScanError = { folder: string, message: string, };
+
+export type ArchiveCopySearchResult = { copies: Array<ArchiveCopyLocation>, errors: Array<ArchiveFolderScanError>, };
+
+export type RememberedLocationStatus = "matching" | "unavailable" | "changed";
+
+export type RememberedArchiveLocation = { path: string, status: RememberedLocationStatus, detail: string | null, lastVerifiedAt: string | null, };
 
 export type SaveSetSummary = { source: string, isDirectory: boolean, fileCount: number, };
 
-export type SaveRestorePreview = { source: string, target: string, files: Array<string>, conflicts: Array<string>, token: string, };
+export type SaveRestorePreview = { source: string, target: string, files: Array<string>, conflicts: Array<string>, steamCloudPath: boolean, token: string, };
+
+export type GameRestorePreview = { fileCount: number, conflictCount: number, conflicts: Array<string>, };
+
+export type VolumeDiscoveryIssue = { index: number, path: string, message: string, };
+
+export type VolumeDiscoveryReport = { archiveId: string, total: number, notDiscovered: Array<number>, issues: Array<VolumeDiscoveryIssue>, };
 
 export type SaveRestoreResult = { safetyDirectory: string | null, restoredFiles: number, };
 

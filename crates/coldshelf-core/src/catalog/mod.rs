@@ -90,6 +90,23 @@ impl ColdShelfCatalog {
             CREATE TABLE IF NOT EXISTS folder_archive_ids (
                 archive_id TEXT PRIMARY KEY
             );
+            CREATE TABLE IF NOT EXISTS archive_verification_history (
+                archive_path TEXT NOT NULL,
+                archive_id TEXT NOT NULL,
+                verified_at TEXT NOT NULL,
+                PRIMARY KEY (archive_path, archive_id)
+            );
+            CREATE TABLE IF NOT EXISTS offline_play_attestations (
+                archive_path TEXT NOT NULL,
+                archive_id TEXT NOT NULL,
+                reported_at TEXT NOT NULL,
+                PRIMARY KEY (archive_path, archive_id)
+            );
+            CREATE TABLE IF NOT EXISTS remembered_archive_locations (
+                archive_id TEXT NOT NULL,
+                archive_path TEXT NOT NULL,
+                PRIMARY KEY (archive_id, archive_path)
+            );
             CREATE TRIGGER IF NOT EXISTS delete_folder_archive_marker
             AFTER DELETE ON shelf_archives
             BEGIN
