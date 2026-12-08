@@ -177,10 +177,22 @@ pub async fn discover_save_candidates_cmd(
     state: State<'_, AppState>,
     game: GameEntry,
 ) -> Result<coldshelf_core::save_discovery::SaveDiscoveryReport, String> {
-    let roots = state.settings.lock().map_err(|e| e.to_string())?.steam_paths.clone();
+    let (steam_roots, ubisoft_roots) = {
+        let settings = state.settings.lock().map_err(|e| e.to_string())?;
+        (settings.steam_paths.clone(), settings.ubisoft_paths.clone())
+    };
     let cache_dir = state.cache_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || coldshelf_core::save_discovery::discover_save_locations(&game, &roots, &cache_dir).map_err(|e| e.to_string()))
-        .await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        coldshelf_core::save_discovery::discover_save_locations_with_roots(
+            &game,
+            &steam_roots,
+            &ubisoft_roots,
+            &cache_dir,
+        )
+        .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

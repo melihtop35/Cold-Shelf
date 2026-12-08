@@ -1,6 +1,7 @@
 use chrono::Utc;
 use coldshelf_core::accounts::{StoreAchievement, StoreGameActivity};
 use coldshelf_core::restore::saves::{SaveSetSummary, SaveRestorePreview, SaveRestoreResult};
+use coldshelf_core::save_backups::SaveBackupVersionSummary;
 use coldshelf_core::restore::extract::GameRestorePreview;
 use coldshelf_core::restore::source::{VolumeDiscoveryIssue, VolumeDiscoveryReport};
 use coldshelf_core::save_discovery::{SaveCandidate, SaveDatabaseStatus, SaveDiscoveryReport, SaveDiscoveryWarning};
@@ -49,7 +50,7 @@ use coldshelf_core::{
     StoreManifestFormat, StoreManifestRef, StudioSnapshotResult, SyncBackPlan, SyncBackResult,
     TemplateGeometry, TemplateGeometryCatalog, TriFoldEnvelopeSpec, UnifiedGameEntry,
     UsbConnectorKind, UsbCradleSpec, VaultBundlePlan, VaultGameSummary, VaultPackResult,
-    VaultSummary, VerifyReport, VolumeInfo, CURRENT_METADATA_SCHEMA_VERSION,
+    VaultSummary, VerifiedSaveLocation, VerifyReport, VolumeInfo, CURRENT_METADATA_SCHEMA_VERSION,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -94,6 +95,8 @@ fn render_ipc_ts_file() -> String {
         RememberedArchiveLocation::decl(),
         SaveSetSummary::decl(),
         SaveRestorePreview::decl(),
+        SaveBackupVersionSummary::decl(),
+        VerifiedSaveLocation::decl(),
         GameRestorePreview::decl(),
         VolumeDiscoveryIssue::decl(),
         VolumeDiscoveryReport::decl(),

@@ -14,7 +14,9 @@ vi.mock("@tauri-apps/api/core", () => ({
       matchedGame: null,
       warnings: ["unmatched_game"],
     })
-    : mockInvoke(cmd, args),
+    : cmd === "list_verified_save_locations_cmd"
+      ? Promise.resolve([])
+      : mockInvoke(cmd, args),
 }));
 
 vi.mock("@tauri-apps/api/event", () => ({

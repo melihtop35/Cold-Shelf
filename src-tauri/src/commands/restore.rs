@@ -333,7 +333,7 @@ pub async fn preview_save_restore_cmd(path: PathBuf, index: usize, target: PathB
     }, |preview| format!("files={} conflicts={} steam_cloud_path={}", preview.files.len(), preview.conflicts.len(), preview.steam_cloud_path)).await
 }
 
-fn trace_save_step<T>(
+pub(crate) fn trace_save_step<T>(
     step: &str,
     details: &str,
     operation: impl FnOnce() -> Result<T, String>,
@@ -357,7 +357,7 @@ fn trace_save_step<T>(
     result
 }
 
-async fn run_logged_save_step<T: Send + 'static>(
+pub(crate) async fn run_logged_save_step<T: Send + 'static>(
     step: &'static str,
     details: String,
     operation: impl FnOnce() -> Result<T, String> + Send + 'static,
@@ -798,9 +798,9 @@ mod tests {
         let log = |level: &str, source: &str, message: &str| {
             entries.borrow_mut().push((level.to_owned(), source.to_owned(), message.to_owned()));
         };
-        let value = trace_save_step("preview", "set_index=0", || Ok(5), |count| format!("files={count}"), &log).unwrap();
+        let value = trace_save_step("preview", "set_index=0", || Ok(5), |count| format!("files={count}"), log).unwrap();
         assert_eq!(value, 5);
-        let error = trace_save_step::<()>("restore", "set_index=0", || Err("Access denied (os error 5)".into()), |_| String::new(), &log).unwrap_err();
+        let error = trace_save_step::<()>("restore", "set_index=0", || Err("Access denied (os error 5)".into()), |_| String::new(), log).unwrap_err();
         assert_eq!(error, "Access denied (os error 5)");
         let entries = entries.borrow();
         assert_eq!(entries.len(), 4);

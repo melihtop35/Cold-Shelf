@@ -1,6 +1,6 @@
-import { Check, Save } from "lucide-react";
+import { Check, FolderOpen, Save } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { ControllerGlyphStyle, HapticIntensity } from "../../types/ipc";
+import { pickArchiveOutputDir, type ControllerGlyphStyle, type HapticIntensity } from "../../types/ipc";
 import { configureHaptics, testHapticFeedback, triggerFeedback } from "../../utils/haptics";
 
 interface StorePathsSettingsProps {
@@ -20,6 +20,9 @@ interface StorePathsSettingsProps {
   setTempDir: (val: string) => void;
   printOutputDir: string;
   setPrintOutputDir: (val: string) => void;
+  saveBackupsDir?: string;
+  setSaveBackupsDir?: (val: string) => void;
+  defaultSaveBackupsDirPath?: string;
   ambientLighting: boolean;
   setAmbientLighting: (val: boolean) => void;
   soundEffects: boolean;
@@ -53,6 +56,9 @@ export function StorePathsSettings({
   setTempDir,
   printOutputDir,
   setPrintOutputDir,
+  saveBackupsDir = "",
+  setSaveBackupsDir,
+  defaultSaveBackupsDirPath = "",
   ambientLighting,
   setAmbientLighting,
   soundEffects,
@@ -159,6 +165,37 @@ export function StorePathsSettings({
           {t("views.settings.printOutputDirHint")}
         </span>
       </label>
+
+      {setSaveBackupsDir && (
+        <div className="space-y-1 text-xs text-zinc-300">
+          <label className="block space-y-1">
+            <span>{t("saveBackups.settingsDirLabel")}</span>
+            <div className="flex gap-2">
+              <input
+                value={saveBackupsDir}
+                onChange={(e) => setSaveBackupsDir(e.target.value)}
+                placeholder={defaultSaveBackupsDirPath}
+                className="min-w-0 flex-1 rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 font-mono text-xs text-white placeholder:text-zinc-500"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  void pickArchiveOutputDir(saveBackupsDir.trim() || defaultSaveBackupsDirPath || null).then((picked) => {
+                    if (picked) setSaveBackupsDir(picked);
+                  });
+                }}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3 py-2 text-xs font-medium text-zinc-200 hover:border-amber-400"
+              >
+                <FolderOpen className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                {t("saveBackups.browseDir")}
+              </button>
+            </div>
+          </label>
+          <span className="block text-[11px] text-zinc-500">
+            {t("saveBackups.settingsDirHint", { path: defaultSaveBackupsDirPath || "coldshelf/save_backups" })}
+          </span>
+        </div>
+      )}
 
       <div className="space-y-3 rounded-sm border border-white/10 bg-[#090A0D] p-3">
         <p className="text-xs font-semibold text-white">

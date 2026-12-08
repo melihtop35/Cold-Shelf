@@ -43,6 +43,7 @@ import { personalGameCover, personalGameDescription, personalGameHero, personalG
 import { getStoreButtonTheme, StoreIcon } from "./StoreIcon";
 import { ExtrasViewer } from "./ExtrasViewer";
 import { GameActivity } from "./GameActivity";
+import { GameSaveBackups } from "./GameSaveBackups";
 import { LocalActivity } from "./LocalActivity";
 import { PersonalGameEditor } from "./PersonalGameEditor";
 
@@ -540,6 +541,8 @@ export function GameDetailModal({
             </div>
           </div>
           <PersonalGameEditor key={JSON.stringify(group.copies.map(makeCopyKey).sort())} keys={group.copies.map(makeCopyKey)} onSaved={onPersonalDataSaved} />
+
+          <GameSaveBackups game={game} />
 
           {group.copies.some((copy) => copy.gamePassCatalog) && (
             <p className="text-xs text-emerald-200">{t("views.library.gamePassNotice")}</p>

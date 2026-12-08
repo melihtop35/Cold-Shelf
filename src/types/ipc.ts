@@ -55,6 +55,7 @@ import type {
   ScheduledBackupStatus,
   SaveDiscoveryReport,
   SaveDatabaseStatus,
+  SaveBackupVersionSummary,
   SaveSetSummary,
   SaveRestorePreview,
   SaveRestoreResult,
@@ -76,6 +77,7 @@ import type {
   VaultArchiveJobRequest,
   VaultBundlePlan,
   VaultSummary,
+  VerifiedSaveLocation,
   VolumeDiscoveryReport,
   VerifyReport,
 } from "./generated/ipc-types";
@@ -1219,6 +1221,115 @@ export async function importDesignCsbox(
     "import_design_csbox_cmd",
     { packagePath: packagePath ?? null, targetGameKey: targetGameKey ?? null },
     () => null,
+  );
+}
+
+export async function defaultSaveBackupsDir(): Promise<string> {
+  return invokeOrDevMock("default_save_backups_dir_cmd", undefined, () => "");
+}
+
+export async function listVerifiedSaveLocations(gameKey: string): Promise<VerifiedSaveLocation[]> {
+  return invokeOrDevMock("list_verified_save_locations_cmd", { gameKey }, () => []);
+}
+
+export async function addVerifiedSaveLocation(
+  gameKey: string,
+  path: string,
+): Promise<VerifiedSaveLocation> {
+  return invokeOrDevMock("add_verified_save_location_cmd", { gameKey, path }, () => {
+    throw new Error("Verifying save locations requires the desktop application.");
+  });
+}
+
+export async function removeVerifiedSaveLocation(
+  gameKey: string,
+  path: string,
+): Promise<boolean> {
+  return invokeOrDevMock("remove_verified_save_location_cmd", { gameKey, path }, () => {
+    throw new Error("Forgetting save locations requires the desktop application.");
+  });
+}
+
+export async function createSaveBackup(
+  game: GameEntry,
+  savePaths: string[],
+  label?: string | null,
+  backupRoot?: string | null,
+): Promise<SaveBackupVersionSummary> {
+  return invokeOrDevMock(
+    "create_save_backup_cmd",
+    { game, savePaths, label: label ?? null, backupRoot: backupRoot ?? null },
+    () => {
+      throw new Error("Creating save backups requires the desktop application.");
+    },
+  );
+}
+
+export async function listSaveBackups(
+  gameKey?: string | null,
+  backupRoot?: string | null,
+): Promise<SaveBackupVersionSummary[]> {
+  return invokeOrDevMock(
+    "list_save_backups_cmd",
+    { gameKey: gameKey ?? null, backupRoot: backupRoot ?? null },
+    () => [],
+  );
+}
+
+export async function createOriginalSaveBackupDirectory(
+  backupPath: string,
+  index: number,
+  expectedBackupId: string,
+): Promise<string> {
+  return invokeOrDevMock(
+    "create_original_save_backup_directory_cmd",
+    { backupPath, index, expectedBackupId },
+    () => {
+      throw new Error("Preparing save restore requires the desktop application.");
+    },
+  );
+}
+
+export async function previewSaveBackupRestore(
+  backupPath: string,
+  index: number,
+  target: string,
+): Promise<SaveRestorePreview> {
+  return invokeOrDevMock(
+    "preview_save_backup_restore_cmd",
+    { backupPath, index, target },
+    () => {
+      throw new Error("Previewing save backup restore requires the desktop application.");
+    },
+  );
+}
+
+export async function restoreSaveBackup(
+  backupPath: string,
+  index: number,
+  target: string,
+  expectedToken: string,
+): Promise<SaveRestoreResult> {
+  return invokeOrDevMock(
+    "restore_save_backup_cmd",
+    { backupPath, index, target, expectedToken },
+    () => {
+      throw new Error("Restoring save backups requires the desktop application.");
+    },
+  );
+}
+
+export async function deleteSaveBackup(
+  backupPath: string,
+  expectedBackupId: string,
+  backupRoot?: string | null,
+): Promise<void> {
+  return invokeOrDevMock(
+    "delete_save_backup_cmd",
+    { backupPath, expectedBackupId, backupRoot: backupRoot ?? null },
+    () => {
+      throw new Error("Deleting save backups requires the desktop application.");
+    },
   );
 }
 

@@ -18,6 +18,7 @@ pub mod model;
 pub mod parity;
 pub mod print_studio;
 pub mod restore;
+pub mod save_backups;
 pub mod save_discovery;
 pub mod storage;
 pub mod stores;
@@ -88,8 +89,8 @@ pub use advisor::{
 pub use archive::{pack_archive, pack_archive_with_saves, ArchiveJobOptions, PackResult};
 pub use catalog::{
     delete_archive_from_storage_with_volumes, delete_shelf_archive_with_volumes,
-    reconcile_shelf_with_archive_folders, reconcile_shelf_with_mounted_volumes, ColdShelfCatalog, DeleteShelfArchiveResult,
-    ReconcileShelfResult,
+    reconcile_shelf_with_archive_folders, reconcile_shelf_with_mounted_volumes, ColdShelfCatalog,
+    DeleteShelfArchiveResult, ReconcileShelfResult, VerifiedSaveLocation,
 };
 pub use dedup::{
     default_store_priority_order, group_library_entries, normalize_store_priority_order, DedupConfig,

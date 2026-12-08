@@ -1,9 +1,21 @@
-import { Check, FilePlus2, FolderPlus, LoaderCircle, Plus, Search, X } from "lucide-react";
+import { Check, FilePlus2, FolderPlus, LoaderCircle, Plus, Search, ShieldCheck, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  discoverSaveCandidates, formatBytes, inspectArchiveExtraPaths, pickArchiveExtraFiles, pickArchiveExtraFolder,
-  updateSaveLocationDatabase, type GameEntry, type SaveCandidate, type SaveDiscoveryReport, type StagedExtraItemDto,
+  addVerifiedSaveLocation,
+  discoverSaveCandidates,
+  formatBytes,
+  inspectArchiveExtraPaths,
+  listVerifiedSaveLocations,
+  pickArchiveExtraFiles,
+  pickArchiveExtraFolder,
+  removeVerifiedSaveLocation,
+  updateSaveLocationDatabase,
+  type GameEntry,
+  type SaveCandidate,
+  type SaveDiscoveryReport,
+  type StagedExtraItemDto,
+  type VerifiedSaveLocation,
 } from "../../types/ipc";
 
 export interface SaveSelection {
@@ -18,6 +30,41 @@ function savePathKey(path: string): string {
   return path.replace(/\/+$/, "") || "/";
 }
 
+function candidateSourceKey(source: string): string {
+  switch (source) {
+    case "ludusavi_manifest":
+      return "saveDiscovery.databaseSource";
+    case "ubisoft_savegames":
+      return "saveDiscovery.sources.ubisoft_savegames";
+    case "gog_galaxy_storage":
+      return "saveDiscovery.sources.gog_galaxy_storage";
+    case "saved_games":
+      return "saveDiscovery.sources.saved_games";
+    case "documents_game":
+      return "saveDiscovery.sources.documents_game";
+    case "documents_my_games":
+      return "saveDiscovery.sources.documents_my_games";
+    case "roaming_appdata":
+      return "saveDiscovery.sources.roaming_appdata";
+    case "local_data_savegames":
+      return "saveDiscovery.sources.local_data_savegames";
+    case "local_low":
+      return "saveDiscovery.sources.local_low";
+    case "local_low_developer":
+      return "saveDiscovery.sources.local_low_developer";
+    case "xdg_data":
+      return "saveDiscovery.sources.xdg_data";
+    case "xdg_config":
+      return "saveDiscovery.sources.xdg_config";
+    case "game_directory":
+      return "saveDiscovery.sources.game_directory";
+    case "steam_userdata_remote":
+      return "saveDiscovery.sources.steam_userdata_remote";
+    default:
+      return "saveDiscovery.heuristicSource";
+  }
+}
+
 export function SaveSelector({ game, selection, onChange, disabled }: {
   game: GameEntry;
   selection: SaveSelection;
@@ -28,6 +75,7 @@ export function SaveSelector({ game, selection, onChange, disabled }: {
   const translateRef = useRef(t);
   translateRef.current = t;
   const [report, setReport] = useState<SaveDiscoveryReport | null>(null);
+  const [verifiedLocations, setVerifiedLocations] = useState<VerifiedSaveLocation[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const generation = useRef(0);
@@ -35,6 +83,7 @@ export function SaveSelector({ game, selection, onChange, disabled }: {
   gameRef.current = game;
   const disabledRef = useRef(disabled);
   disabledRef.current = disabled;
+  const gameKey = `${game.store}:${game.storeAppId}`;
   const identity = JSON.stringify([game.title, game.store, game.storeAppId, game.installPath, game.installDirName, game.platform]);
   const previousIdentity = useRef(identity);
   const currentIdentity = useRef(identity);
@@ -45,6 +94,7 @@ export function SaveSelector({ game, selection, onChange, disabled }: {
     if (previousIdentity.current !== identity) {
       previousIdentity.current = identity;
       setReport(null);
+      setVerifiedLocations([]);
       setError(null);
     }
     if (disabled) {
@@ -53,8 +103,14 @@ export function SaveSelector({ game, selection, onChange, disabled }: {
     }
     setBusy(true);
     setError(null);
-    void discoverSaveCandidates(gameRef.current).then((result) => {
-      if (request === generation.current && currentIdentity.current === identity && !disabledRef.current) setReport(result);
+    void Promise.all([
+      discoverSaveCandidates(gameRef.current),
+      listVerifiedSaveLocations(gameKey).catch(() => [] as VerifiedSaveLocation[]),
+    ]).then(([result, verified]) => {
+      if (request === generation.current && currentIdentity.current === identity && !disabledRef.current) {
+        setReport(result);
+        setVerifiedLocations(Array.isArray(verified) ? verified : []);
+      }
     }).catch((reason) => {
       if (request === generation.current && currentIdentity.current === identity && !disabledRef.current) {
         setError(translateRef.current("saveDiscovery.scanError", { error: String(reason) }));
@@ -63,23 +119,44 @@ export function SaveSelector({ game, selection, onChange, disabled }: {
       if (request === generation.current && currentIdentity.current === identity && !disabledRef.current) setBusy(false);
     });
     return () => { generation.current++; };
-  }, [identity, disabled]);
+  }, [identity, gameKey, disabled]);
 
   const locked = busy || disabled;
   const candidates = report?.candidates;
-  const rows = new Map<string, { path: string; candidate?: SaveCandidate; item?: StagedExtraItemDto }>();
+  const rows = new Map<string, {
+    path: string;
+    candidate?: SaveCandidate;
+    verified?: VerifiedSaveLocation;
+    item?: StagedExtraItemDto;
+  }>();
+  for (const verified of verifiedLocations) {
+    const key = savePathKey(verified.path);
+    rows.set(key, { path: verified.path, verified });
+  }
   for (const candidate of candidates ?? []) {
     const key = savePathKey(candidate.path);
     const existing = rows.get(key);
-    if (!existing) rows.set(key, { path: candidate.path, candidate });
-    else if (candidate.source === "ludusavi_manifest") rows.set(key, { ...existing, candidate });
+    if (!existing) {
+      rows.set(key, { path: candidate.path, candidate });
+    } else if (!existing.candidate || candidate.source === "ludusavi_manifest") {
+      rows.set(key, { ...existing, candidate });
+    }
   }
   for (const item of selection.items) {
     const key = savePathKey(item.path);
     rows.set(key, { ...rows.get(key), path: rows.get(key)?.path ?? item.path, item });
   }
+
+  const missingVerifiedCount = verifiedLocations.filter((v) => !v.exists).length;
+  const unverifiedCandidateCount = [...rows.values()].filter((r) => r.candidate && !r.verified && !r.item).length;
+
   const actionClass =
-    "inline-flex items-center justify-center gap-1.5 rounded-sm border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-xs text-zinc-300 transition-colors hover:border-white/25 hover:bg-white/[0.06] disabled:opacity-50";
+    "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-sm border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-xs text-zinc-300 transition-colors hover:border-white/25 hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-50";
+
+  async function refreshVerified(current: () => boolean) {
+    const verified = await listVerifiedSaveLocations(gameKey).catch(() => [] as VerifiedSaveLocation[]);
+    if (current()) setVerifiedLocations(Array.isArray(verified) ? verified : []);
+  }
 
   async function run(action: (current: () => boolean) => Promise<void>, errorKey?: string) {
     const request = ++generation.current;
@@ -90,8 +167,14 @@ export function SaveSelector({ game, selection, onChange, disabled }: {
     } finally { if (current()) setBusy(false); }
   }
   async function scan(current: () => boolean) {
-    const result = await discoverSaveCandidates(game);
-    if (current()) setReport(result);
+    const [result, verified] = await Promise.all([
+      discoverSaveCandidates(game),
+      listVerifiedSaveLocations(gameKey).catch(() => [] as VerifiedSaveLocation[]),
+    ]);
+    if (current()) {
+      setReport(result);
+      setVerifiedLocations(Array.isArray(verified) ? verified : []);
+    }
   }
   function add(items: StagedExtraItemDto[]) {
     if (items.length === 0) return;
@@ -110,6 +193,21 @@ export function SaveSelector({ game, selection, onChange, disabled }: {
             ? t("saveSelectionStatus.none")
             : t(selection.confirmed ? "saveSelectionStatus.confirmed" : "saveSelectionStatus.unconfirmed", { count: selection.items.length })}
         </span>
+        {missingVerifiedCount > 0 && (
+          <span className="ml-2 inline-block rounded-sm border border-rose-400/35 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-normal text-rose-200">
+            {t("saveProtection.summaryMissingVerified", { count: missingVerifiedCount })}
+          </span>
+        )}
+        {missingVerifiedCount === 0 && selection.items.length === 0 && report !== null && unverifiedCandidateCount > 0 && (
+          <span className="ml-2 inline-block rounded-sm border border-amber-400/35 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-normal text-amber-200">
+            {t("saveProtection.summaryUnverifiedCandidates", { count: unverifiedCandidateCount })}
+          </span>
+        )}
+        {missingVerifiedCount === 0 && selection.items.length === 0 && report !== null && unverifiedCandidateCount === 0 && verifiedLocations.length === 0 && (
+          <span className="ml-2 inline-block rounded-sm border border-zinc-500/35 bg-zinc-500/10 px-1.5 py-0.5 text-[10px] font-normal text-zinc-300">
+            {t("saveProtection.summaryNotFound")}
+          </span>
+        )}
       </summary>
       <div className="space-y-3 px-4 pb-4">
         <p className="text-xs leading-relaxed text-zinc-400">{t("saveProtection.selectHint")}</p>
@@ -148,38 +246,89 @@ export function SaveSelector({ game, selection, onChange, disabled }: {
           </div>)}
         {rows.size > 0 && (
           <ul className="divide-y divide-white/[0.06] overflow-hidden rounded-sm border border-white/[0.08]">
-            {[...rows].map(([key, { path, item, candidate }]) => (
-              <li key={key} className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3 py-2.5 ${item ? "bg-emerald-400/[0.04]" : "bg-black/10"}`}>
-                <div className="min-w-0">
-                  <p className="break-all font-mono text-[11px] leading-relaxed text-zinc-300">{path}</p>
-                  {candidate && <p className="mt-0.5 text-[10px] text-zinc-500">
-                    {t(candidate.source === "ludusavi_manifest" ? "saveDiscovery.databaseSource" : "saveDiscovery.heuristicSource")}
-                  </p>}
-                  {item && <p className="mt-0.5 text-[10px] text-zinc-500">
-                    {t("saveProtection.fileCount", { count: item.fileCount })} · {formatBytes(item.sizeBytes)}
-                  </p>}
-                </div>
-                <button
-                  type="button"
-                  disabled={locked}
-                  aria-label={`${t(item ? "saveProtection.remove" : "saveProtection.add")}: ${path}`}
-                  onClick={() => {
-                    if (item) {
-                      onChange({ items: selection.items.filter((value) => savePathKey(value.path) !== key), confirmed: false });
-                    } else {
-                      void run(async (current) => { const items = await inspectArchiveExtraPaths([path]); if (current()) add(items); });
-                    }
-                  }}
-                  className={`${actionClass} group min-w-20 ${item ? "border-emerald-400/20 text-emerald-300 hover:border-rose-400/30 hover:text-rose-300" : ""}`}
-                >
-                  {item ? <>
-                    <Check className="h-3.5 w-3.5 group-hover:hidden group-focus-visible:hidden" aria-hidden="true" />
-                    <X className="hidden h-3.5 w-3.5 group-hover:block group-focus-visible:block" aria-hidden="true" />
-                  </> : <Plus className="h-3.5 w-3.5" aria-hidden="true" />}
-                  {t(item ? "saveProtection.remove" : "saveProtection.add")}
-                </button>
-              </li>
-            ))}
+            {[...rows].map(([key, { path, item, candidate, verified }]) => {
+              const missingVerified = Boolean(verified && !verified.exists);
+              return (
+                <li key={key} className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3 py-2.5 ${item ? "bg-emerald-400/[0.04]" : missingVerified ? "bg-rose-500/[0.04]" : "bg-black/10"}`}>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="break-all font-mono text-[11px] leading-relaxed text-zinc-300">{path}</p>
+                      {verified && (
+                        <span className={`rounded-sm border px-1.5 py-0.5 text-[10px] ${verified.exists ? "border-emerald-400/35 bg-emerald-500/10 text-emerald-300" : "border-rose-400/35 bg-rose-500/10 text-rose-200"}`}>
+                          {t(verified.exists ? "saveProtection.verifiedBadge" : "saveProtection.missingOnDiskBadge")}
+                        </span>
+                      )}
+                      {!verified && candidate && (
+                        <span className="rounded-sm border border-amber-400/35 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200">
+                          {t("saveProtection.unverifiedCandidateBadge")}
+                        </span>
+                      )}
+                    </div>
+                    {candidate && <p className="mt-0.5 text-[10px] text-zinc-500">
+                      {t(candidateSourceKey(candidate.source))}
+                    </p>}
+                    {verified && verified.exists && !item && (
+                      <p className="mt-0.5 text-[10px] text-zinc-500">
+                        {t("saveProtection.fileCount", { count: verified.fileCount })} · {formatBytes(verified.sizeBytes)}
+                      </p>
+                    )}
+                    {item && <p className="mt-0.5 text-[10px] text-zinc-500">
+                      {t("saveProtection.fileCount", { count: item.fileCount })} · {formatBytes(item.sizeBytes)}
+                    </p>}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-1.5">
+                    {verified ? (
+                      <button
+                        type="button"
+                        disabled={locked}
+                        aria-label={`${t("saveProtection.forgetVerified")}: ${path}`}
+                        onClick={() => void run(async (current) => {
+                          await removeVerifiedSaveLocation(gameKey, path);
+                          await refreshVerified(current);
+                        })}
+                        className={actionClass}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        {t("saveProtection.forgetVerified")}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={locked}
+                        aria-label={`${t("saveProtection.rememberVerified")}: ${path}`}
+                        onClick={() => void run(async (current) => {
+                          await addVerifiedSaveLocation(gameKey, path);
+                          await refreshVerified(current);
+                        })}
+                        className={actionClass}
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                        {t("saveProtection.rememberVerified")}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={locked || (missingVerified && !item)}
+                      aria-label={`${t(item ? "saveProtection.remove" : "saveProtection.add")}: ${path}`}
+                      onClick={() => {
+                        if (item) {
+                          onChange({ items: selection.items.filter((value) => savePathKey(value.path) !== key), confirmed: false });
+                        } else {
+                          void run(async (current) => { const items = await inspectArchiveExtraPaths([path]); if (current()) add(items); });
+                        }
+                      }}
+                      className={`${actionClass} group min-w-20 ${item ? "border-emerald-400/20 text-emerald-300 hover:border-rose-400/30 hover:text-rose-300" : ""}`}
+                    >
+                      {item ? <>
+                        <Check className="h-3.5 w-3.5 group-hover:hidden group-focus-visible:hidden" aria-hidden="true" />
+                        <X className="hidden h-3.5 w-3.5 group-hover:block group-focus-visible:block" aria-hidden="true" />
+                      </> : <Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+                      {t(item ? "saveProtection.remove" : "saveProtection.add")}
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         )}
         {selection.items.length > 0 && (

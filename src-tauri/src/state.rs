@@ -92,6 +92,9 @@ pub struct AppSettings {
     pub ui_sound_effects: bool,
     #[serde(default)]
     pub print_output_dir: Option<PathBuf>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    pub save_backups_dir: Option<PathBuf>,
     #[serde(default = "default_true")]
     pub hide_duplicates: bool,
     #[serde(default = "default_true")]
@@ -142,6 +145,7 @@ impl Default for AppSettings {
             dynamic_ambient_lighting: true,
             ui_sound_effects: true,
             print_output_dir: Some(coldshelf_core::default_print_output_dir()),
+            save_backups_dir: None,
             hide_duplicates: true,
             fuzzy_duplicate_matching: true,
             store_priority_order: coldshelf_core::default_store_priority_order(),
@@ -246,6 +250,19 @@ impl AppState {
             .parent()
             .map(PathBuf::from)
             .unwrap_or_else(|| dirs::config_dir().unwrap_or_else(std::env::temp_dir).join("coldshelf"))
+    }
+
+    pub fn default_save_backups_dir(&self) -> PathBuf {
+        self.base_dir().join("save_backups")
+    }
+
+    pub fn effective_save_backups_dir(&self) -> PathBuf {
+        self.settings
+            .lock()
+            .ok()
+            .and_then(|s| s.save_backups_dir.clone())
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| self.default_save_backups_dir())
     }
 
     pub fn load() -> Self {

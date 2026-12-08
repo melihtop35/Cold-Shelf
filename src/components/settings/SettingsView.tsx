@@ -10,6 +10,7 @@ import {
 import {
   DEFAULT_STORE_PRIORITY_ORDER,
   defaultPrintOutputDir,
+  defaultSaveBackupsDir,
   getOAuthUrls,
   hasSteamGridDbKey,
   listDedupExclusions,
@@ -76,6 +77,8 @@ export function SettingsView({
   const [ubisoftText, setUbisoftText] = useState(settings.ubisoftPaths.join("\n"));
   const [tempDir, setTempDir] = useState(settings.tempDir);
   const [printOutputDir, setPrintOutputDir] = useState(settings.printOutputDir ?? "");
+  const [saveBackupsDir, setSaveBackupsDir] = useState(settings.saveBackupsDir ?? "");
+  const [defaultSaveBackupsDirPath, setDefaultSaveBackupsDirPath] = useState("");
   const [ambientLighting, setAmbientLighting] = useState(settings.dynamicAmbientLighting ?? true);
   const [soundEffects, setSoundEffects] = useState(settings.uiSoundEffects ?? true);
   const [soundVolume, setSoundVolume] = useState(settings.uiSoundVolume ?? 0.65);
@@ -114,6 +117,8 @@ export function SettingsView({
     } else {
       void defaultPrintOutputDir().then(setPrintOutputDir);
     }
+    setSaveBackupsDir(settings.saveBackupsDir ?? "");
+    void defaultSaveBackupsDir().then(setDefaultSaveBackupsDirPath).catch(() => {});
     setAmbientLighting(settings.dynamicAmbientLighting ?? true);
     setSoundEffects(settings.uiSoundEffects ?? true);
     setSoundVolume(settings.uiSoundVolume ?? 0.65);
@@ -185,6 +190,7 @@ export function SettingsView({
       ubisoftPaths: splitLines(ubisoftText),
       tempDir: tempDir.trim() || settings.tempDir,
       printOutputDir: printOutputDir.trim() || null,
+      saveBackupsDir: saveBackupsDir.trim() || undefined,
       dynamicAmbientLighting: ambientLighting,
       uiSoundEffects: soundEffects,
       uiSoundVolume: soundVolume,
@@ -318,6 +324,9 @@ export function SettingsView({
               setTempDir={setTempDir}
               printOutputDir={printOutputDir}
               setPrintOutputDir={setPrintOutputDir}
+              saveBackupsDir={saveBackupsDir}
+              setSaveBackupsDir={setSaveBackupsDir}
+              defaultSaveBackupsDirPath={defaultSaveBackupsDirPath}
               ambientLighting={ambientLighting}
               setAmbientLighting={setAmbientLighting}
               soundEffects={soundEffects}

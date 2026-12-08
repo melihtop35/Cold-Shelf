@@ -63,6 +63,7 @@ impl ColdShelfCatalog {
             "personal_group_membership",
             "local_game_activity",
             "local_activity_executables",
+            "verified_save_locations",
             "sqlite_sequence",
         ];
         let mut schema = conn.prepare(

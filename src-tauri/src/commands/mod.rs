@@ -4,6 +4,7 @@ pub mod library;
 pub mod launcher;
 pub mod media;
 pub mod restore;
+pub mod saves;
 pub mod storage;
 pub mod vault;
 

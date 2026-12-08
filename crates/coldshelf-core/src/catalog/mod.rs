@@ -7,6 +7,7 @@ mod games;
 mod metadata_repo;
 mod personal;
 mod print_designs;
+mod saves_repo;
 pub mod shelf_sync;
 mod snapshot;
 
@@ -15,6 +16,7 @@ mod personal_tests;
 #[cfg(test)]
 mod tests;
 
+pub use saves_repo::VerifiedSaveLocation;
 pub use shelf_sync::{
     delete_archive_from_storage_with_volumes, delete_shelf_archive_with_volumes,
     reconcile_shelf_with_archive_folders, reconcile_shelf_with_mounted_volumes,
@@ -192,6 +194,14 @@ impl ColdShelfCatalog {
                 game_key TEXT PRIMARY KEY,
                 relative_path TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS verified_save_locations (
+                game_key TEXT NOT NULL,
+                path_key TEXT NOT NULL,
+                path TEXT NOT NULL,
+                verified_at TEXT NOT NULL,
+                PRIMARY KEY (game_key, path_key)
+            );
+            CREATE INDEX IF NOT EXISTS idx_verified_save_locations_game ON verified_save_locations(game_key);
             CREATE INDEX IF NOT EXISTS idx_print_designs_updated ON print_designs(updated_at DESC);
             ",
         )?;

@@ -264,21 +264,21 @@
   - [x] Synchronize `README.md`, `ARCHITECTURE.md`, `SPEC.md`, `ROADMAP.md`, `PROGRESS.md`, and `CONTRIBUTING.md`.
 
 ### Phase 2.17 — Game Save Discovery & Protection
-- [ ] Extend the existing save protection workflow with game-specific discovery beyond the current Steam candidates; present suggestions as unverified until the user confirms them.
+- [x] Extend the existing save protection workflow with game-specific discovery beyond the current Steam candidates; present suggestions as unverified until the user confirms them.
   - [x] Suggest common save-named directories inside installed games, Steam userdata and exact install-folder-name matches under Documents/My Games and local data/Saved/SaveGames as unverified candidates.
-  - Broader discovery and phase verification remain pending.
-- [ ] Make missing or unconfirmed save locations visible before archiving and support user-verified locations and versioned save backups.
-  - [x] Show absent, unconfirmed or confirmed save selections in the archive wizard, including when the selector is collapsed.
-  - [x] Allow selection among a game's existing archives on the shelf; independent versioned save backups remain pending.
+  - [x] Extend non-Steam discovery with trademark normalization, Ubisoft `<root>`/`savegames`, GOG Galaxy `Storage/Shared/Files`, Windows `Saved Games`/`Documents`/`Roaming`/`LocalLow` (including 1-level developer folders), and Linux XDG Data/Config heuristics, keeping all suggestions unverified until user confirmation (Wine/Proton prefixes and Windows Registry entries remain out of scope with warnings).
+- [x] Make missing or unconfirmed save locations visible before archiving and support user-verified locations and versioned save backups.
+  - [x] Show absent, unconfirmed, confirmed, and missing-on-disk verified save selections in the archive wizard, including when the selector is collapsed.
+  - [x] Persist user-verified save locations in SQLite (`verified_save_locations`) and support independent, immutable, timestamped save backup versions (`coldshelf-save-backup.toml` v1.0) alongside existing shelf archive selection.
   - [x] Surface archived save sets in the game restore wizard and offer explicit creation/selection of an original directory before preview and confirmation.
 - [ ] Detect and explain potential cloud-sync conflicts during restore; require an explicit user decision rather than silently overwriting progress.
   - [x] Require acknowledgement of the cloud overwrite risk and flag destinations matching this Steam game's `userdata/<account>/<app>/remote` layout.
   - The Steam warning is only a path hint; actual cloud sync and remote save state are not detected.
-- [ ] Verify discovery, missing saves, version selection, conflicts and safe restoration with isolated tests; update format and user documentation if behavior or schemas change.
+- [x] Verify discovery, missing saves, version selection, conflicts and safe restoration with isolated tests; update format and user documentation if behavior or schemas change.
   - [x] Real-environment archive check (Windows, 0.56.2, 2026-12-08): 20XX archived successfully; its manifest lists one save set with five files, all present in the archive.
   - [x] Real-environment restore check (Windows, 0.57.2, 2026-12-08): 20XX's five restored save files matched their archived copies by SHA-256; a repeated restore reported five conflicts and retained matching safety copies and displaced files.
-  - [x] Targeted core tests passed for rejecting a changed preview, preserving existing save data, and retaining a file changed immediately before displacement.
-  - Discovery UI, missing saves, version selection, actual cloud-sync state and the remaining isolated phase verification are still pending.
+  - [x] Isolated automated verification passed across Windows, Linux Docker, and Vitest (`save_discovery`, `catalog::saves_repo`, `save_backups` multi-version restore comparison + conflict preservation + stale token/tamper rejection, `ipc_contract`, and `saveProtection.test.tsx`); `SPEC.md`, `ARCHITECTURE.md`, `README.md`, and `MANUAL_TESTING.md` updated.
+  - Actual cloud-sync state detection (Bullet 3 above) remains unimplemented, and a live desktop UI walkthrough of the new independent save-backup panel remains optional per `MANUAL_TESTING.md`.
 
 ### Phase 2.18 — Interrupted Restore Recovery
 - [ ] Extend game and save restore workflows with durable operation state and a safe recovery strategy for interruption or partial installation.

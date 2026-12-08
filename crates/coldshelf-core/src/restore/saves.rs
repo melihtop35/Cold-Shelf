@@ -4,7 +4,7 @@ use crate::manifest::{ArchiveManifest, SaveSet};
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::ambient_authority;
 use cap_std::fs::{Dir, OpenOptions};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ pub(crate) const MAX_MANIFEST: u64 = 4 * 1024 * 1024;
 pub(crate) const MAX_FILE: u64 = 10 * 1024 * 1024 * 1024;
 pub(crate) const MAX_FILES: usize = 10_000;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SaveSetSummary {
@@ -48,7 +48,7 @@ fn invalid(message: impl Into<String>) -> ColdShelfError {
     ColdShelfError::InvalidPath(message.into())
 }
 
-fn matches_steam_cloud_path(target: &Path, app_id: &str) -> bool {
+pub(crate) fn matches_steam_cloud_path(target: &Path, app_id: &str) -> bool {
     if app_id.is_empty() || !app_id.bytes().all(|byte| byte.is_ascii_digit()) {
         return false;
     }
@@ -108,22 +108,29 @@ pub fn list_save_sets_for_archive(volume: &Path, expected_archive_id: Option<&st
     }).collect())
 }
 
-pub fn create_original_save_directory(volume: &Path, index: usize, expected_archive_id: &str) -> Result<PathBuf> {
-    let source = VolumeSource::open_path(volume)?;
-    let (manifest, _) = read_manifest(&source)?;
-    if manifest.archive_id != expected_archive_id {
-        return Err(invalid("Archive changed; inspect it again"));
-    }
-    let set = manifest.extensions.save_sets.get(index).ok_or_else(|| invalid("Save set not found"))?;
-    if !set.is_directory {
+pub(crate) fn create_original_directory_from_set(
+    set_source: &str,
+    is_directory: bool,
+) -> Result<PathBuf> {
+    if !is_directory {
         return Err(invalid("The original save location is not a directory"));
     }
-    let path = PathBuf::from(&set.source);
-    if !path.is_absolute() || path.components().any(|part| matches!(part, std::path::Component::ParentDir)) {
-        return Err(invalid("The original save directory must be an absolute path without parent traversal"));
+    let path = PathBuf::from(set_source);
+    if !path.is_absolute()
+        || path
+            .components()
+            .any(|part| matches!(part, std::path::Component::ParentDir))
+    {
+        return Err(invalid(
+            "The original save directory must be an absolute path without parent traversal",
+        ));
     }
-    let parent = path.parent().ok_or_else(|| invalid("Save target must not be a filesystem root"))?;
-    let name = path.file_name().ok_or_else(|| invalid("Invalid save target"))?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| invalid("Save target must not be a filesystem root"))?;
+    let name = path
+        .file_name()
+        .ok_or_else(|| invalid("Invalid save target"))?;
     let parent = Dir::open_ambient_dir(parent, ambient_authority())?;
     match parent.create_dir(name) {
         Ok(()) => {}
@@ -132,6 +139,16 @@ pub fn create_original_save_directory(volume: &Path, index: usize, expected_arch
     }
     parent.open_dir_nofollow(name)?;
     Ok(path)
+}
+
+pub fn create_original_save_directory(volume: &Path, index: usize, expected_archive_id: &str) -> Result<PathBuf> {
+    let source = VolumeSource::open_path(volume)?;
+    let (manifest, _) = read_manifest(&source)?;
+    if manifest.archive_id != expected_archive_id {
+        return Err(invalid("Archive changed; inspect it again"));
+    }
+    let set = manifest.extensions.save_sets.get(index).ok_or_else(|| invalid("Save set not found"))?;
+    create_original_directory_from_set(&set.source, set.is_directory)
 }
 
 pub(crate) fn path_parts(path: &str) -> Result<Vec<&str>> {
@@ -154,7 +171,7 @@ pub(crate) fn path_parts(path: &str) -> Result<Vec<&str>> {
     Ok(parts)
 }
 
-fn open_parent(root: &Dir, parts: &[&str], create: bool) -> Result<Option<Dir>> {
+pub(crate) fn open_parent(root: &Dir, parts: &[&str], create: bool) -> Result<Option<Dir>> {
     let mut dir = root.try_clone()?;
     for part in &parts[..parts.len() - 1] {
         if create {
@@ -173,7 +190,7 @@ fn open_parent(root: &Dir, parts: &[&str], create: bool) -> Result<Option<Dir>> 
     Ok(Some(dir))
 }
 
-fn open_nofollow(dir: &Dir, name: &str) -> Result<Option<cap_std::fs::File>> {
+pub(crate) fn open_nofollow(dir: &Dir, name: &str) -> Result<Option<cap_std::fs::File>> {
     let mut options = OpenOptions::new();
     options.read(true).follow(FollowSymlinks::No);
     #[cfg(unix)]
@@ -193,7 +210,7 @@ fn open_nofollow(dir: &Dir, name: &str) -> Result<Option<cap_std::fs::File>> {
     }
 }
 
-fn target_dir(path: &Path) -> Result<Dir> {
+pub(crate) fn target_dir(path: &Path) -> Result<Dir> {
     let absolute = std::path::absolute(path)?;
     let parent = absolute.parent().ok_or_else(|| invalid("Save target must not be a filesystem root"))?;
     let name = absolute.file_name().ok_or_else(|| invalid("Invalid save target"))?;
@@ -223,7 +240,7 @@ struct Prepared {
 }
 
 #[cfg(unix)]
-fn hash_directory_identity(dir: &Dir, hash: &mut blake3::Hasher) -> Result<()> {
+pub(crate) fn hash_directory_identity(dir: &Dir, hash: &mut blake3::Hasher) -> Result<()> {
     use cap_std::fs::MetadataExt;
     let metadata = dir.dir_metadata()?;
     hash.update(&metadata.dev().to_le_bytes());
@@ -232,7 +249,7 @@ fn hash_directory_identity(dir: &Dir, hash: &mut blake3::Hasher) -> Result<()> {
 }
 
 #[cfg(windows)]
-fn hash_directory_identity(dir: &Dir, hash: &mut blake3::Hasher) -> Result<()> {
+pub(crate) fn hash_directory_identity(dir: &Dir, hash: &mut blake3::Hasher) -> Result<()> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION};
     let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
@@ -246,11 +263,11 @@ fn hash_directory_identity(dir: &Dir, hash: &mut blake3::Hasher) -> Result<()> {
 }
 
 #[cfg(not(any(unix, windows)))]
-fn hash_directory_identity(_dir: &Dir, _hash: &mut blake3::Hasher) -> Result<()> {
+pub(crate) fn hash_directory_identity(_dir: &Dir, _hash: &mut blake3::Hasher) -> Result<()> {
     Err(invalid("Save restoration is unsupported on this platform"))
 }
 
-fn target_hash(root: &Dir, parts: &[&str]) -> Result<Option<blake3::Hash>> {
+pub(crate) fn target_hash(root: &Dir, parts: &[&str]) -> Result<Option<blake3::Hash>> {
     let Some(parent) = open_parent(root, parts, false)? else { return Ok(None) };
     let Some(file) = open_nofollow(&parent, parts[parts.len() - 1])? else { return Ok(None) };
     if file.metadata()?.len() > MAX_FILE { return Err(invalid("Existing save exceeds size limit")); }
@@ -364,33 +381,48 @@ pub fn preview_save_restore(volume: &Path, index: usize, target: &Path) -> Resul
     Ok(prepare(volume, index, target)?.preview)
 }
 
-pub fn restore_save_set(volume: &Path, index: usize, target: &Path, expected_token: &str) -> Result<SaveRestoreResult> {
-    let prepared = prepare(volume, index, target)?;
-    if prepared.preview.token != expected_token {
-        return Err(invalid("Save archive or target changed after preview; inspect again"));
-    }
-
-    let root = &prepared.target;
+pub(crate) fn commit_staged_save_restore(
+    root: &Dir,
+    target: &Path,
+    stage: &Path,
+    files: &[String],
+    conflicts: &[String],
+    originals: &[Option<blake3::Hash>],
+) -> Result<SaveRestoreResult> {
     let safety_name = format!(".coldshelf-save-safety-{}", uuid::Uuid::new_v4());
-    let safety = if prepared.preview.conflicts.is_empty() { None } else {
+    let safety = if conflicts.is_empty() {
+        None
+    } else {
         root.create_dir(&safety_name)?;
         Some(root.open_dir_nofollow(&safety_name)?)
     };
     let install = (|| -> Result<()> {
-        for (number, path) in prepared.preview.files.iter().enumerate() {
-            if prepared.originals[number].is_none() { continue; }
+        for (number, path) in files.iter().enumerate() {
+            if originals[number].is_none() {
+                continue;
+            }
             let parts = path_parts(path)?;
-            let parent = open_parent(root, &parts, false)?.ok_or_else(|| invalid("Existing save disappeared"))?;
-            let old = open_nofollow(&parent, parts[parts.len() - 1])?.ok_or_else(|| invalid("Existing save disappeared"))?;
-            let backup_parent = open_parent(safety.as_ref().unwrap(), &parts, true)?.unwrap();
-            let mut backup = backup_parent.open_with(parts[parts.len() - 1], OpenOptions::new().write(true).create_new(true))?;
+            let parent = open_parent(root, &parts, false)?
+                .ok_or_else(|| invalid("Existing save disappeared"))?;
+            let old = open_nofollow(&parent, parts[parts.len() - 1])?
+                .ok_or_else(|| invalid("Existing save disappeared"))?;
+            let safety_dir = safety
+                .as_ref()
+                .ok_or_else(|| invalid("Safety directory is missing"))?;
+            let backup_parent = open_parent(safety_dir, &parts, true)?
+                .ok_or_else(|| invalid("Safety parent directory is missing"))?;
+            let mut backup = backup_parent.open_with(
+                parts[parts.len() - 1],
+                OpenOptions::new().write(true).create_new(true),
+            )?;
             if io::copy(&mut old.take(MAX_FILE + 1), &mut backup)? > MAX_FILE {
                 return Err(invalid("Existing save exceeds size limit"));
             }
             backup.sync_all()?;
             drop(backup);
-            if target_hash(safety.as_ref().unwrap(), &parts)? != prepared.originals[number]
-                || target_hash(root, &parts)? != prepared.originals[number] {
+            if target_hash(safety_dir, &parts)? != originals[number]
+                || target_hash(root, &parts)? != originals[number]
+            {
                 return Err(invalid("Existing save changed"));
             }
         }
@@ -398,23 +430,31 @@ pub fn restore_save_set(volume: &Path, index: usize, target: &Path, expected_tok
             let name = format!(".coldshelf-displaced-{}", uuid::Uuid::new_v4());
             safety.create_dir(&name)?;
             Some(safety.open_dir_nofollow(&name)?)
-        } else { None };
-        for (number, path) in prepared.preview.files.iter().enumerate() {
+        } else {
+            None
+        };
+        for (number, path) in files.iter().enumerate() {
             let parts = path_parts(path)?;
-            if target_hash(root, &parts)? != prepared.originals[number] {
+            if target_hash(root, &parts)? != originals[number] {
                 return Err(invalid("Target changed after preview"));
             }
-            let parent = open_parent(root, &parts, true)?.unwrap();
+            let parent = open_parent(root, &parts, true)?
+                .ok_or_else(|| invalid("Target parent directory is missing"))?;
             let name = parts[parts.len() - 1];
             let temp_name = format!(".coldshelf-save-{}", uuid::Uuid::new_v4());
             let write = (|| -> Result<()> {
-                let mut temp = parent.open_with(&temp_name, OpenOptions::new().write(true).create_new(true))?;
-                let mut input = std::fs::File::open(prepared.stage.path().join(number.to_string()))?;
+                let mut temp = parent.open_with(
+                    &temp_name,
+                    OpenOptions::new().write(true).create_new(true),
+                )?;
+                let mut input = std::fs::File::open(stage.join(number.to_string()))?;
                 io::copy(&mut input, &mut temp)?;
                 temp.sync_all()?;
                 drop(temp);
-                if let Some(expected) = prepared.originals[number] {
-                    let displaced = displaced.as_ref().unwrap();
+                if let Some(expected) = originals[number] {
+                    let displaced = displaced
+                        .as_ref()
+                        .ok_or_else(|| invalid("Displaced directory is missing"))?;
                     let displaced_name = number.to_string();
                     displace_existing(&parent, name, displaced, &displaced_name, expected)?;
                 }
@@ -425,7 +465,11 @@ pub fn restore_save_set(volume: &Path, index: usize, target: &Path, expected_tok
                 match parent.remove_file(&temp_name) {
                     Ok(()) => {}
                     Err(cleanup) if cleanup.kind() == io::ErrorKind::NotFound => {}
-                    Err(cleanup) => return Err(invalid(format!("{error}; temporary file cleanup failed: {cleanup}"))),
+                    Err(cleanup) => {
+                        return Err(invalid(format!(
+                            "{error}; temporary file cleanup failed: {cleanup}"
+                        )))
+                    }
                 }
                 return Err(error);
             }
@@ -435,13 +479,32 @@ pub fn restore_save_set(volume: &Path, index: usize, target: &Path, expected_tok
     if let Err(error) = install {
         return Err(invalid(format!(
             "Save restore may be partial; safety copy: {}. Error: {error}",
-            if safety.is_some() { target.join(&safety_name).display().to_string() } else { "none (no existing files)".into() }
+            if safety.is_some() {
+                target.join(&safety_name).display().to_string()
+            } else {
+                "none (no existing files)".into()
+            }
         )));
     }
     Ok(SaveRestoreResult {
         safety_directory: safety.map(|_| target.join(safety_name)),
-        restored_files: prepared.preview.files.len(),
+        restored_files: files.len(),
     })
+}
+
+pub fn restore_save_set(volume: &Path, index: usize, target: &Path, expected_token: &str) -> Result<SaveRestoreResult> {
+    let prepared = prepare(volume, index, target)?;
+    if prepared.preview.token != expected_token {
+        return Err(invalid("Save archive or target changed after preview; inspect again"));
+    }
+    commit_staged_save_restore(
+        &prepared.target,
+        target,
+        prepared.stage.path(),
+        &prepared.preview.files,
+        &prepared.preview.conflicts,
+        &prepared.originals,
+    )
 }
 
 #[cfg(test)]

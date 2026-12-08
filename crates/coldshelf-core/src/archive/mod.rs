@@ -1457,7 +1457,7 @@ mod tests {
             custom_volume_bytes: None, max_chunk_bytes: None, compression_level: 1, emit_iso: false,
             parity_redundancy_pct: None, extra_files: vec![], extra_notes: Default::default(),
         };
-        let archive = pack_archive_with_saves(&game, &options, &[saves.clone()], None, None).unwrap();
+        let archive = pack_archive_with_saves(&game, &options, std::slice::from_ref(&saves), None, None).unwrap();
         let volume = &archive.output_paths[0];
         assert_eq!(crate::restore::saves::list_save_sets_for_archive(volume, Some(&archive.manifest.archive_id)).unwrap().len(), 1);
         assert!(crate::restore::saves::list_save_sets_for_archive(volume, Some("different-archive")).is_err());

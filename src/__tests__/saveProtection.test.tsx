@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
 import i18n from "../i18n";
 import { SaveSelector, type SaveSelection } from "../components/archive-wizard/SaveSelector";
+import { GameSaveBackups } from "../components/GameSaveBackups";
 import { SaveRestore } from "../components/SaveRestore";
 import { mockIpc } from "../test/ipcMocks";
 import * as ipc from "../types/ipc";
@@ -21,6 +22,15 @@ vi.mock("../types/ipc", async (importOriginal) => ({
   pickArchiveOutputDir: vi.fn(),
   previewSaveRestore: vi.fn(),
   restoreSaveSet: vi.fn(),
+  listVerifiedSaveLocations: vi.fn(),
+  addVerifiedSaveLocation: vi.fn(),
+  removeVerifiedSaveLocation: vi.fn(),
+  createSaveBackup: vi.fn(),
+  listSaveBackups: vi.fn(),
+  createOriginalSaveBackupDirectory: vi.fn(),
+  previewSaveBackupRestore: vi.fn(),
+  restoreSaveBackup: vi.fn(),
+  deleteSaveBackup: vi.fn(),
 }));
 
 function SaveSelectorHarness() {
@@ -41,6 +51,8 @@ describe("save protection", () => {
   beforeEach(async () => {
     vi.resetAllMocks();
     vi.mocked(ipc.discoverSaveCandidates).mockResolvedValue(report());
+    vi.mocked(ipc.listVerifiedSaveLocations).mockResolvedValue([]);
+    vi.mocked(ipc.listSaveBackups).mockResolvedValue([]);
     await i18n.changeLanguage("en");
   });
 
@@ -356,5 +368,172 @@ describe("save protection", () => {
     await user.click(screen.getByText(`Save files: ${game.title}`));
     expect(await screen.findByText(/unverified candidates/)).toBeInTheDocument();
     expect(screen.queryByText(/Steam userdata remote cache/)).not.toBeInTheDocument();
+  });
+
+  it("shows missing verified locations, unverified candidates and absent saves while collapsed", async () => {
+    const game = mockIpc.getUnifiedLibrary()[0].installedGame!;
+    const { rerender } = render(<SaveSelector game={game} selection={{ items: [], confirmed: false }} onChange={vi.fn()} disabled={false} />);
+    expect(await screen.findByText("No save locations found")).toBeInTheDocument();
+
+    vi.mocked(ipc.discoverSaveCandidates).mockResolvedValue(report([
+      { path: "C:\\Ubisoft\\savegames\\user\\5059", source: "ubisoft_savegames", confidence: "candidate" },
+    ]));
+    rerender(<SaveSelector game={{ ...game, store: "ubisoft", storeAppId: "5059" }} selection={{ items: [], confirmed: false }} onChange={vi.fn()} disabled={false} />);
+    expect(await screen.findByText("1 unverified candidate(s) found")).toBeInTheDocument();
+
+    vi.mocked(ipc.listVerifiedSaveLocations).mockResolvedValue([{
+      gameKey: "gog:116",
+      path: "C:\\Missing\\Saves",
+      verifiedAt: "2026-12-08T10:00:00Z",
+      exists: false,
+      isDirectory: true,
+      fileCount: 0,
+      sizeBytes: 0,
+    }]);
+    rerender(<SaveSelector game={{ ...game, store: "gog", storeAppId: "116" }} selection={{ items: [], confirmed: false }} onChange={vi.fn()} disabled={false} />);
+    expect(await screen.findByText("1 verified location(s) missing on disk")).toBeInTheDocument();
+    await userEvent.click(screen.getByText(/^Save files:/));
+    expect(await screen.findByText("Missing on disk")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add: C:\\Missing\\Saves" })).toBeDisabled();
+  });
+
+  it("remembers and forgets verified non-Steam locations and renders non-Steam sources as unverified", async () => {
+    const game = { ...mockIpc.getUnifiedLibrary()[0].installedGame!, store: "gog" as const, storeAppId: "77" };
+    const candidatePath = "C:\\Users\\demo\\Saved Games\\Sample";
+    const verifiedEntry: ipc.VerifiedSaveLocation = {
+      gameKey: "gog:77",
+      path: candidatePath,
+      verifiedAt: "2026-12-08T10:00:00Z",
+      exists: true,
+      isDirectory: true,
+      fileCount: 3,
+      sizeBytes: 420,
+    };
+    vi.mocked(ipc.discoverSaveCandidates).mockResolvedValue(report([
+      { path: candidatePath, source: "saved_games", confidence: "candidate" },
+    ]));
+    vi.mocked(ipc.listVerifiedSaveLocations)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([verifiedEntry])
+      .mockResolvedValueOnce([]);
+    vi.mocked(ipc.addVerifiedSaveLocation).mockResolvedValue(verifiedEntry);
+    vi.mocked(ipc.removeVerifiedSaveLocation).mockResolvedValue(true);
+
+    const user = userEvent.setup();
+    render(<SaveSelector game={game} selection={{ items: [], confirmed: false }} onChange={vi.fn()} disabled={false} />);
+    await user.click(screen.getByText(/^Save files:/));
+    expect(await screen.findByText("Unverified candidate — Saved Games folder")).toBeInTheDocument();
+    expect(screen.getByText("Unverified candidate")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: `Verify & remember: ${candidatePath}` }));
+    expect(ipc.addVerifiedSaveLocation).toHaveBeenCalledWith("gog:77", candidatePath);
+    expect(await screen.findByText("Verified")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: `Forget: ${candidatePath}` }));
+    expect(ipc.removeVerifiedSaveLocation).toHaveBeenCalledWith("gog:77", candidatePath);
+    expect(await screen.findByText("Unverified candidate")).toBeInTheDocument();
+  });
+
+  it("supports independent versioned save backups, version switching, conflict preview, cloud-risk confirmation and deletion", async () => {
+    const unified = mockIpc.getUnifiedLibrary()[1];
+    const candidatePath = "C:\\GOG\\Sample\\Saves";
+    const verifiedEntry: ipc.VerifiedSaveLocation = {
+      gameKey: "amazon:sample-b",
+      path: candidatePath,
+      verifiedAt: "2026-12-08T10:00:00Z",
+      exists: true,
+      isDirectory: true,
+      fileCount: 2,
+      sizeBytes: 128,
+    };
+    const v1: ipc.SaveBackupVersionSummary = {
+      backupId: "b1",
+      backupPath: "C:\\backups\\v1",
+      gameKey: "amazon:sample-b",
+      gameTitle: unified.title,
+      store: "amazon",
+      storeAppId: "sample-b",
+      createdAt: "2026-12-08T10:00:00Z",
+      label: "Before boss",
+      saveSets: [{ source: candidatePath, isDirectory: true, fileCount: 2 }],
+      totalFiles: 2,
+      totalBytes: 128,
+    };
+    const v2: ipc.SaveBackupVersionSummary = {
+      ...v1,
+      backupId: "b2",
+      backupPath: "C:\\backups\\v2",
+      createdAt: "2026-12-08T11:00:00Z",
+      label: "After boss",
+      totalFiles: 3,
+    };
+
+    vi.mocked(ipc.discoverSaveCandidates).mockResolvedValue(report([
+      { path: candidatePath, source: "documents_game", confidence: "candidate" },
+    ]));
+    vi.mocked(ipc.listVerifiedSaveLocations)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([verifiedEntry])
+      .mockResolvedValueOnce([verifiedEntry])
+      .mockResolvedValueOnce([verifiedEntry]);
+    vi.mocked(ipc.listSaveBackups)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([v2, v1])
+      .mockResolvedValueOnce([v2]);
+    vi.mocked(ipc.addVerifiedSaveLocation).mockResolvedValue(verifiedEntry);
+    vi.mocked(ipc.createSaveBackup).mockResolvedValue(v2);
+    vi.mocked(ipc.pickArchiveOutputDir).mockResolvedValue("C:\\restore_v1");
+    vi.mocked(ipc.previewSaveBackupRestore).mockResolvedValue({
+      source: candidatePath,
+      target: "C:\\restore_v1",
+      files: ["slot1.sav"],
+      conflicts: ["slot1.sav"],
+      steamCloudPath: false,
+      token: "tok-v1",
+    });
+    vi.mocked(ipc.restoreSaveBackup).mockResolvedValue({
+      safetyDirectory: "C:\\restore_v1\\safety",
+      restoredFiles: 1,
+    });
+    vi.mocked(ipc.deleteSaveBackup).mockResolvedValue(undefined);
+
+    const user = userEvent.setup();
+    render(<GameSaveBackups game={unified} />);
+
+    // Lazy-loaded only after opening the collapsible panel.
+    expect(ipc.discoverSaveCandidates).not.toHaveBeenCalled();
+    await user.click(screen.getByText("Independent versioned save backups"));
+
+    expect(await screen.findByText("Unverified candidate")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: `Verify & remember: ${candidatePath}` }));
+    expect(await screen.findByText("Verified")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("checkbox", { name: `Include in backup: ${candidatePath}` }));
+    await user.type(screen.getByPlaceholderText("e.g. Before final boss"), "After boss");
+    const createBtn = screen.getByRole("button", { name: "Create versioned save backup" });
+    expect(createBtn).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: /I reviewed these verified paths/ }));
+    await user.click(createBtn);
+    expect(ipc.createSaveBackup).toHaveBeenCalledWith(unified.installedGame, [candidatePath], "After boss");
+
+    expect(await screen.findByText("Before boss")).toBeInTheDocument();
+    const versionRadios = screen.getAllByRole("radio");
+    await user.click(versionRadios[1]);
+    await user.click(screen.getByRole("button", { name: "Choose destination folder" }));
+
+    expect(await screen.findByText("Existing files to replace: 1")).toBeInTheDocument();
+    expect(screen.getByText(/Cloud synchronization status and cloud saves are not checked/)).toBeInTheDocument();
+    const restoreBtn = screen.getByRole("button", { name: "Confirm save restore" });
+    expect(restoreBtn).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: /I understand the cloud overwrite risk/ }));
+    await user.click(restoreBtn);
+    expect(ipc.restoreSaveBackup).toHaveBeenCalledWith("C:\\backups\\v1", 0, "C:\\restore_v1", "tok-v1");
+    expect(await screen.findByRole("status")).toHaveTextContent("C:\\restore_v1\\safety");
+
+    const deleteButtons = screen.getAllByRole("button", { name: "Delete version" });
+    await user.click(deleteButtons[1]);
+    await user.click(screen.getByRole("button", { name: "Confirm delete" }));
+    expect(ipc.deleteSaveBackup).toHaveBeenCalledWith("C:\\backups\\v1", "b1");
   });
 });

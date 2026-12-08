@@ -14,7 +14,8 @@ const MAX_RESULTS: usize = 256;
 const MAX_DEPTH: usize = 32;
 
 fn normalized_name(name: &str) -> String {
-    name.split_whitespace()
+    name.replace(['™', '®'], "")
+        .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
         .to_lowercase()
@@ -169,7 +170,7 @@ struct Context {
 }
 
 impl Context {
-    fn native(game: &GameEntry, steam_roots: &[PathBuf]) -> Self {
+    fn native(game: &GameEntry, steam_roots: &[PathBuf], ubisoft_roots: &[PathBuf]) -> Self {
         let mut anchors = BTreeMap::<_, Vec<_>>::new();
         let mut insert = |key, path: Option<PathBuf>| {
             if let Some(path) = path.filter(|path| path.is_absolute()) {
@@ -209,6 +210,8 @@ impl Context {
                 roots.push(library.to_path_buf());
             }
             roots
+        } else if game.store == StoreKind::Ubisoft {
+            super::ubisoft_launcher_roots(game, ubisoft_roots)
         } else {
             game.install_path
                 .parent()
@@ -216,13 +219,13 @@ impl Context {
                 .into_iter()
                 .collect()
         };
-        anchors.insert(
-            "<root>",
-            roots
-                .into_iter()
-                .filter(|path| path.is_absolute())
-                .collect(),
-        );
+        let mut dedup_roots = BTreeMap::new();
+        for path in roots.into_iter().filter(|path| path.is_absolute()) {
+            dedup_roots
+                .entry(normalize_path_key(&path))
+                .or_insert(path);
+        }
+        anchors.insert("<root>", dedup_roots.into_values().collect());
         let protected = anchors
             .values()
             .flatten()
@@ -464,6 +467,7 @@ pub(super) fn discover(
     database: &Database,
     game: &GameEntry,
     steam_roots: &[PathBuf],
+    ubisoft_roots: &[PathBuf],
 ) -> SaveDiscoveryReport {
     let mut scan = Scan::new();
     let matched = identify(database, game);
@@ -471,7 +475,7 @@ pub(super) fn discover(
     match matched {
         Ok((title, entry)) => {
             matched_game = Some(title.to_owned());
-            let context = Context::native(game, steam_roots);
+            let context = Context::native(game, steam_roots, ubisoft_roots);
             for (pattern, rule) in &entry.files {
                 if applies(rule, context.os, store_name(game.store), &mut scan.warnings) {
                     scan.resolve(pattern, &context, game);
@@ -641,10 +645,76 @@ mod tests {
             &mut warnings
         ));
         assert!(warnings.contains(&SaveDiscoveryWarning::UnsupportedEntries));
-        let report = discover(&database, &game(Path::new("unused")), &[]);
+        let report = discover(&database, &game(Path::new("unused")), &[], &[]);
         assert!(report
             .warnings
             .contains(&SaveDiscoveryWarning::UnsupportedEntries));
+    }
+
+    #[test]
+    fn strips_trademark_symbols_without_fuzzy_matching_editions() {
+        let database = fixture_database(
+            r#"
+            Control:
+              files:
+                "<winLocalAppData>/Remedy/Control": {tags: [save]}
+            "#,
+        );
+        let mut entry = game(Path::new("unused"));
+        entry.store = StoreKind::Epic;
+        entry.store_app_id = "control-app".into();
+        entry.title = "Control™".into();
+        assert_eq!(identify(&database, &entry).unwrap().0, "Control");
+        entry.title = "Control®".into();
+        assert_eq!(identify(&database, &entry).unwrap().0, "Control");
+        entry.title = "Control Deluxe".into();
+        assert_eq!(
+            identify(&database, &entry).unwrap_err(),
+            SaveDiscoveryWarning::UnmatchedGame
+        );
+    }
+
+    #[test]
+    fn resolves_ubisoft_root_savegames_with_configured_launcher_root() {
+        let temp = tempfile::tempdir().unwrap();
+        let launcher_root = temp.path().join("Ubisoft Game Launcher");
+        let save_dir = launcher_root
+            .join("savegames")
+            .join("1111-2222-3333-4444")
+            .join("5059");
+        fs::create_dir_all(&save_dir).unwrap();
+        let install_dir = launcher_root.join("games").join("Sample Ubisoft");
+        fs::create_dir_all(&install_dir).unwrap();
+
+        let database = fixture_database(
+            r#"
+            Sample Ubisoft:
+              files:
+                "<root>/savegames/<storeUserId>/5059":
+                  tags: [save]
+                  when:
+                    - store: uplay
+            "#,
+        );
+        let entry = GameEntry {
+            title: "Sample Ubisoft".into(),
+            store: StoreKind::Ubisoft,
+            store_app_id: "5059".into(),
+            build_version: "1".into(),
+            install_path: install_dir,
+            install_dir_name: "Sample Ubisoft".into(),
+            executable_rel_path: None,
+            size_bytes: 0,
+            platform: Platform::current(),
+        };
+        let report = discover(&database, &entry, &[], &[]);
+        assert_eq!(report.matched_game.as_deref(), Some("Sample Ubisoft"));
+        assert_eq!(report.candidates.len(), 1);
+        assert_eq!(
+            fs::canonicalize(&report.candidates[0].path).unwrap(),
+            fs::canonicalize(&save_dir).unwrap()
+        );
+        assert_eq!(report.candidates[0].confidence, "candidate");
     }
 
     #[test]
