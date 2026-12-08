@@ -247,6 +247,7 @@ pub fn acquire(base: &Path) -> Result<(InstanceLock, Option<ApplicationRestoreRe
         .read(true)
         .write(true)
         .create(true)
+        .truncate(false)
         .open(lock_path)
         .map_err(|e| e.to_string())?;
     let needs_exclusive =

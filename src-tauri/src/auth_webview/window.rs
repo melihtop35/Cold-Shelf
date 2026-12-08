@@ -510,7 +510,7 @@ fn complete_ubisoft_login(app: AppHandle, label: String, handled: Arc<AtomicBool
             let Some(win) = app_main.get_webview_window(&label_main) else {
                 return;
             };
-            if let Err(err) = win.eval(&format!(
+            if let Err(err) = win.eval(format!(
                 "if (typeof window.__coldShelfUbisoftComplete === 'function') {{ window.__coldShelfUbisoftComplete(); }} else {{ window.location.href = 'https://coldshelf.internal/auth-callback?store=ubisoft&nonce={nonce}&error=Ubisoft%20session%20reader%20unavailable'; }}"
             )) {
                 fail_ubisoft_login(&app_main, &label_main, &handled_main, &err.to_string());

@@ -330,7 +330,7 @@ impl ColdShelfCatalog {
                 }
             }
         }
-        revisions.sort_by(|a, b| b.id.cmp(&a.id));
+        revisions.sort_by_key(|revision| std::cmp::Reverse(revision.id));
         tx.commit()?;
         Ok(revisions)
     }

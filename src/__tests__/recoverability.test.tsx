@@ -98,6 +98,27 @@ describe("archive recoverability", () => {
     expect(screen.queryByText(/1 structured save set/)).not.toBeInTheDocument();
   });
 
+  it("reloads save information when another archive replaces the selected location", async () => {
+    let resolveOld!: (value: SaveSetSummary[]) => void;
+    vi.mocked(listSaveSets)
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }))
+      .mockResolvedValueOnce([]);
+    const { rerender } = render(<RecoverabilityOverview path="archive" archiveId="one" store="steam" verified={false} />);
+    rerender(<RecoverabilityOverview path="archive" archiveId="two" store="steam" verified={false} />);
+    expect(await screen.findByText(/No structured save sets listed/)).toBeInTheDocument();
+    resolveOld([{ source: "old", isDirectory: true, fileCount: 1 }]);
+    await waitFor(() => expect(screen.queryByText(/1 structured save set/)).not.toBeInTheDocument());
+    expect(listSaveSets).toHaveBeenCalledTimes(2);
+    expect(listSaveSets).toHaveBeenLastCalledWith("archive", "two");
+  });
+
+  it("reports an archive identity mismatch instead of showing save information", async () => {
+    vi.mocked(listSaveSets).mockRejectedValue(new Error("Archive changed; inspect it again"));
+    render(<RecoverabilityOverview path="archive" archiveId="one" store="steam" verified={false} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Archive changed; inspect it again");
+    expect(screen.queryByText(/No structured save sets listed/)).not.toBeInTheDocument();
+  });
+
   it("shows historical verification only for the selected archive and location", async () => {
     let resolveOld!: (value: string | null) => void;
     vi.mocked(listSaveSets).mockResolvedValue([]);

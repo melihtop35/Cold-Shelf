@@ -48,12 +48,12 @@ export function RecoverabilityOverview({ path, archiveId, store, verified, onIns
   useEffect(() => {
     let active = true;
     setSaves({ state: "loading" });
-    void listSaveSets(path).then(
+    void listSaveSets(path, archiveId).then(
       (sets) => { if (active) setSaves({ state: "loaded", count: sets.length }); },
       (reason: unknown) => { if (active) setSaves({ state: "error", message: String(reason) }); },
     );
     return () => { active = false; };
-  }, [path]);
+  }, [path, archiveId]);
 
   useEffect(() => {
     let active = true;

@@ -1459,6 +1459,9 @@ mod tests {
         };
         let archive = pack_archive_with_saves(&game, &options, &[saves], None, None).unwrap();
         let volume = &archive.output_paths[0];
+        assert_eq!(crate::restore::saves::list_save_sets_for_archive(volume, Some(&archive.manifest.archive_id)).unwrap().len(), 1);
+        assert!(crate::restore::saves::list_save_sets_for_archive(volume, Some("different-archive")).is_err());
+        assert_eq!(crate::restore::saves::list_save_sets(volume).unwrap().len(), 1);
         let steam_target = tmp.path().join("userdata").join("123").join("456").join("remote");
         fs::create_dir_all(&steam_target).unwrap();
         let manifest_path = volume.join("coldshelf.toml");
@@ -1475,7 +1478,7 @@ mod tests {
         assert_eq!(preview.conflicts, vec!["profile/slot.sav"]);
         let iso_output = tmp.path().join("iso");
         fs::create_dir(&iso_output).unwrap();
-        let images = crate::iso::build_split_isos(&[volume.to_path_buf()], &iso_output, "Game").unwrap();
+        let images = crate::iso::build_split_isos(std::slice::from_ref(volume), &iso_output, "Game").unwrap();
         assert_eq!(crate::restore::saves::preview_save_restore(&images[0], 0, &target).unwrap().files, preview.files);
         fs::write(target.join("profile").join("slot.sav"), b"changed").unwrap();
         assert!(crate::restore::saves::restore_save_set(volume, 0, &target, &preview.token).is_err());

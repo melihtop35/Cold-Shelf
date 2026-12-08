@@ -173,6 +173,7 @@ pub fn spawn(app: AppHandle) {
                 .read(true)
                 .write(true)
                 .create(true)
+                .truncate(false)
                 .open(base.join("scheduled-backup.lock"))
                 .map_err(|e| e.to_string())?;
             lock.lock().map_err(|e| e.to_string())?;

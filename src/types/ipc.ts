@@ -541,8 +541,8 @@ export async function discoverSaveCandidates(game: GameEntry): Promise<SaveCandi
   return invokeOrDevMock("discover_save_candidates_cmd", { game }, () => []);
 }
 
-export async function listSaveSets(path: string): Promise<SaveSetSummary[]> {
-  return invokeOrDevMock("list_save_sets_cmd", { path }, () => []);
+export async function listSaveSets(path: string, expectedArchiveId?: string): Promise<SaveSetSummary[]> {
+  return invokeOrDevMock("list_save_sets_cmd", { path, expectedArchiveId }, () => []);
 }
 
 export async function previewSaveRestore(path: string, index: number, target: string): Promise<SaveRestorePreview> {

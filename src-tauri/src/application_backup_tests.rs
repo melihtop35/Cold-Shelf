@@ -28,19 +28,21 @@ fn backup_includes_history_artwork_and_excludes_account_links() {
     catalog
         .record_local_game_activity(&keys, 1000, 100)
         .unwrap();
-    let mut settings = AppSettings::default();
-    settings.temp_dir = dir.path().to_path_buf();
-    settings.print_output_dir = None;
-    settings.linked_accounts.push(LinkedAccountInfo {
-        store: StoreKind::Steam,
-        linked: true,
-        account_label: Some("private-account".into()),
-        last_synced_at: None,
-        owned_count: 1,
-        auth_mode: None,
-        status_note: None,
-    });
-    settings.steam_paths.push(dir.path().join("missing"));
+    let settings = AppSettings {
+        temp_dir: dir.path().to_path_buf(),
+        print_output_dir: None,
+        linked_accounts: vec![LinkedAccountInfo {
+            store: StoreKind::Steam,
+            linked: true,
+            account_label: Some("private-account".into()),
+            last_synced_at: None,
+            owned_count: 1,
+            auth_mode: None,
+            status_note: None,
+        }],
+        steam_paths: vec![dir.path().join("missing")],
+        ..Default::default()
+    };
     let destination = dir.path().join("backup.coldshelf");
     create(dir.path(), &path, &settings, &destination).unwrap();
     let preview = inspect(&destination).unwrap();

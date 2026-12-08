@@ -89,8 +89,15 @@ fn read_manifest(source: &VolumeSource) -> Result<(ArchiveManifest, Vec<u8>)> {
 }
 
 pub fn list_save_sets(volume: &Path) -> Result<Vec<SaveSetSummary>> {
+    list_save_sets_for_archive(volume, None)
+}
+
+pub fn list_save_sets_for_archive(volume: &Path, expected_archive_id: Option<&str>) -> Result<Vec<SaveSetSummary>> {
     let source = VolumeSource::open_path(volume)?;
     let (manifest, _) = read_manifest(&source)?;
+    if expected_archive_id.is_some_and(|expected| manifest.archive_id != expected) {
+        return Err(invalid("Archive changed; inspect it again"));
+    }
     if manifest.extensions.save_sets.len() > MAX_FILES {
         return Err(invalid("Too many save sets"));
     }

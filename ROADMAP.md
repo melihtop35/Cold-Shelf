@@ -1,6 +1,7 @@
 # ColdShelf Master Roadmap (`ROADMAP.md`)
 
 > **Mandatory Verification Rule:** Never mark a task `[x]` until its code compiles cleanly and passes its verification gates (`cargo test`, `cargo clippy`, `npm run typecheck`, `npm run build`). Every milestone update must also be logged in [PROGRESS.md](./PROGRESS.md).
+> For real-account, removable-media, restore-safety, and network checks in Phases 2.17–2.23, follow the [manual testing guide](./MANUAL_TESTING.md); fixture-based CI does not replace those gates.
 
 ---
 
@@ -290,6 +291,7 @@
   - [x] Allow users to record or remove their own dated offline-play report for an archive location; ColdShelf does not run or independently verify that test.
 - [x] Distinguish verified facts from unknown or unavailable information; do not imply that file integrity guarantees activation, server availability or offline play.
 - [ ] Test incomplete metadata, multiple copies and archives, and the distinction between unverified and confirmed states.
+  - [x] Test that changing archive identity at the same path reloads save information and that mismatched archive identities are reported instead of displaying another archive's save sets.
 
 ### Phase 2.20 — Store Integration Reliability
 - [ ] Validate supported account integrations with real accounts on applicable Windows and Linux environments: sign-in, repeat and bulk sync, expiration, partial results and sign-out during in-flight work.

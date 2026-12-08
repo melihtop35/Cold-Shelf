@@ -59,10 +59,9 @@ fn precise_process_start(pid: Pid) -> Option<u64> {
 #[cfg(target_os = "linux")]
 fn precise_process_start(pid: Pid) -> Option<u64> {
     let stat = std::fs::read_to_string(format!("/proc/{}/stat", pid.as_u32())).ok()?;
-    let fields = stat.rsplit_once(')')?.1.split_whitespace();
+    let mut fields = stat.rsplit_once(')')?.1.split_whitespace();
     fields
-        .skip(19)
-        .next()?
+        .nth(19)?
         .parse()
         .ok()
         .filter(|value| *value != 0)

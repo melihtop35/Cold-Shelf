@@ -309,8 +309,8 @@ pub async fn find_archive_copies_cmd(
 }
 
 #[tauri::command]
-pub async fn list_save_sets_cmd(path: PathBuf) -> Result<Vec<coldshelf_core::restore::saves::SaveSetSummary>, String> {
-    tauri::async_runtime::spawn_blocking(move || coldshelf_core::restore::saves::list_save_sets(&path).map_err(|e| e.to_string()))
+pub async fn list_save_sets_cmd(path: PathBuf, expected_archive_id: Option<String>) -> Result<Vec<coldshelf_core::restore::saves::SaveSetSummary>, String> {
+    tauri::async_runtime::spawn_blocking(move || coldshelf_core::restore::saves::list_save_sets_for_archive(&path, expected_archive_id.as_deref()).map_err(|e| e.to_string()))
         .await.map_err(|e| e.to_string())?
 }
 

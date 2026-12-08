@@ -121,20 +121,20 @@ pub fn get_autostart_cmd() -> Result<bool, String> {
         let Some(key) = registry_key(false, false)? else {
             return Ok(false);
         };
-        return match key.get_value::<String, _>("ColdShelf") {
+        match key.get_value::<String, _>("ColdShelf") {
             Ok(value) => Ok(value == command_line(&executable_path()?)?),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
             Err(error) => Err(format!("Cannot read the startup entry: {error}")),
-        };
+        }
     }
     #[cfg(target_os = "linux")]
     {
         let path = desktop_path()?;
-        return match std::fs::read_to_string(&path) {
+        match std::fs::read_to_string(&path) {
             Ok(content) => Ok(content == desktop_content(&executable_path()?)?),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
             Err(error) => Err(format!("Cannot read the startup entry: {error}")),
-        };
+        }
     }
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     Err("Automatic startup is not supported on this platform.".into())
@@ -165,12 +165,12 @@ pub fn set_autostart_cmd(enabled: bool) -> Result<bool, String> {
             key.delete_value("ColdShelf")
                 .map_err(|error| format!("Cannot disable automatic startup: {error}"))?;
         }
-        return Ok(enabled);
+        Ok(enabled)
     }
     #[cfg(target_os = "linux")]
     {
         linux_set(&desktop_path()?, &executable_path()?, enabled)?;
-        return Ok(enabled);
+        Ok(enabled)
     }
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
