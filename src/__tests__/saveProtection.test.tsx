@@ -9,8 +9,10 @@ import { SaveRestore } from "../components/SaveRestore";
 import { mockIpc } from "../test/ipcMocks";
 import * as ipc from "../types/ipc";
 
-vi.mock("../types/ipc", () => ({
+vi.mock("../types/ipc", async (importOriginal) => ({
+  formatBytes: (await importOriginal<typeof ipc>()).formatBytes,
   discoverSaveCandidates: vi.fn(),
+  updateSaveLocationDatabase: vi.fn(),
   inspectArchiveExtraPaths: vi.fn(),
   pickArchiveExtraFiles: vi.fn(),
   pickArchiveExtraFolder: vi.fn(),
@@ -20,34 +22,206 @@ vi.mock("../types/ipc", () => ({
   restoreSaveSet: vi.fn(),
 }));
 
+function SaveSelectorHarness() {
+  const [selection, setSelection] = useState<SaveSelection>({ items: [], confirmed: false });
+  return <SaveSelector game={mockIpc.getUnifiedLibrary()[0].installedGame!} selection={selection} onChange={setSelection} disabled={false} />;
+}
+
+function report(candidates: ipc.SaveCandidate[] = []): ipc.SaveDiscoveryReport {
+  return {
+    candidates,
+    database: { origin: "bundled", revision: "test", gameCount: 1, updatedAt: null },
+    matchedGame: "Test game",
+    warnings: [],
+  };
+}
+
 describe("save protection", () => {
-  beforeEach(async () => { vi.resetAllMocks(); await i18n.changeLanguage("en"); });
+  beforeEach(async () => {
+    vi.resetAllMocks();
+    vi.mocked(ipc.discoverSaveCandidates).mockResolvedValue(report());
+    await i18n.changeLanguage("en");
+  });
+
+  it("uses an explicitly preview-only report and rejects updates in the browser", async () => {
+    const actual = await vi.importActual<typeof ipc>("../types/ipc");
+    const game = mockIpc.getUnifiedLibrary()[0].installedGame!;
+    expect(await actual.discoverSaveCandidates(game)).toEqual({
+      candidates: [],
+      database: { origin: "bundled", revision: "preview", gameCount: 0, updatedAt: null },
+      matchedGame: null,
+      warnings: ["unmatched_game"],
+    });
+    await expect(actual.updateSaveLocationDatabase()).rejects.toThrow("requires the desktop application");
+  });
 
   it("does not select discovered paths and requires an explicit selection confirmation", async () => {
     const game = mockIpc.getUnifiedLibrary()[0].installedGame!;
     const item = { path: "C:\\saves", fileName: "saves", sizeBytes: 12, isDir: true, fileCount: 1, category: "folder" };
-    vi.mocked(ipc.discoverSaveCandidates).mockResolvedValue([{ path: item.path, source: "steam_userdata_remote", confidence: "candidate" }]);
+    vi.mocked(ipc.discoverSaveCandidates).mockResolvedValue(report([{ path: item.path, source: "steam_userdata_remote", confidence: "candidate" }]));
     vi.mocked(ipc.inspectArchiveExtraPaths).mockResolvedValue([item]);
-    function Harness() {
-      const [selection, setSelection] = useState<SaveSelection>({ items: [], confirmed: false });
-      return <SaveSelector game={game} selection={selection} onChange={setSelection} disabled={false} />;
-    }
     const user = userEvent.setup();
-    render(<Harness />);
+    render(<SaveSelectorHarness />);
     expect(screen.getByText("No save locations selected")).toBeInTheDocument();
     await user.click(screen.getByText(`Save files: ${game.title}`));
-    await user.click(screen.getByRole("button", { name: "Find local candidates" }));
-    expect(await screen.findByText("C:\\saves")).toBeInTheDocument();
+    const candidatePath = await screen.findByText("C:\\saves");
+    expect(ipc.discoverSaveCandidates).toHaveBeenCalledTimes(1);
+    expect(ipc.updateSaveLocationDatabase).not.toHaveBeenCalled();
+    const row = candidatePath.closest("li");
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Add" }));
+    await user.click(screen.getByRole("button", { name: "Add: C:\\saves" }));
     expect(screen.getByText("1 selected location(s) not confirmed")).toBeInTheDocument();
+    expect(screen.getAllByText("C:\\saves")).toHaveLength(1);
+    expect(screen.getByText("C:\\saves").closest("li")).toBe(row);
     const confirmation = await screen.findByRole("checkbox");
     expect(confirmation).not.toBeChecked();
     await user.click(confirmation);
     expect(confirmation).toBeChecked();
     expect(screen.getByText("1 selected location(s) confirmed")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Remove" }));
+    await user.click(screen.getByRole("button", { name: "Remove: C:\\saves" }));
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add: C:\\saves" }).closest("li")).toBe(row);
+  });
+
+  it("merges Windows path variants and manual selections into the same row", async () => {
+    const path = "C:\\Games\\Test\\saves";
+    const item = { path, fileName: "saves", sizeBytes: 12, isDir: true, fileCount: 1, category: "folder" };
+    vi.mocked(ipc.discoverSaveCandidates).mockResolvedValue(report([
+      { path, source: "game_directory", confidence: "candidate" },
+      { path: "c:/games/test/saves/", source: "game_directory", confidence: "candidate" },
+    ]));
+    vi.mocked(ipc.pickArchiveExtraFolder).mockResolvedValue(item);
+    vi.mocked(ipc.pickArchiveExtraFiles).mockResolvedValue([{ ...item, path: "c:/GAMES/Test/saves/" }]);
+    const user = userEvent.setup();
+    render(<SaveSelectorHarness />);
+    await user.click(screen.getByText(/^Save files:/));
+    await screen.findByText(path);
+    await user.click(screen.getByRole("button", { name: "Choose save folder" }));
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: /^Add:/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Choose save files" }));
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByText("1 selected location(s) not confirmed")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+    await user.click(screen.getByRole("button", { name: `Remove: ${path}` }));
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: `Add: ${path}` })).toBeEnabled();
+    expect(screen.getByText("No save locations selected")).toBeInTheDocument();
+  });
+
+  it("keeps case-sensitive Linux locations separate", async () => {
+    const paths = ["/home/player/Game/saves", "/home/player/game/saves"];
+    vi.mocked(ipc.discoverSaveCandidates).mockResolvedValue(report(paths.map((path) => ({
+      path, source: "game_directory", confidence: "candidate",
+    }))));
+    vi.mocked(ipc.inspectArchiveExtraPaths).mockImplementation(async ([path]) => [{
+      path, fileName: "saves", sizeBytes: 1, isDir: true, fileCount: 1, category: "folder",
+    }]);
+    const user = userEvent.setup();
+    render(<SaveSelectorHarness />);
+    await user.click(screen.getByText(/^Save files:/));
+    await screen.findByText(paths[0]);
+    for (const path of paths) await user.click(screen.getByRole("button", { name: `Add: ${path}` }));
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.getByText("2 selected location(s) not confirmed")).toBeInTheDocument();
+  });
+
+  it("keeps a failed candidate unselected and reports the inspection error", async () => {
+    vi.mocked(ipc.discoverSaveCandidates).mockResolvedValue(report([
+      { path: "C:\\saves", source: "game_directory", confidence: "candidate" },
+    ]));
+    vi.mocked(ipc.inspectArchiveExtraPaths).mockRejectedValue(new Error("Access denied"));
+    const user = userEvent.setup();
+    render(<SaveSelectorHarness />);
+    await user.click(screen.getByText(/^Save files:/));
+    await screen.findByText("C:\\saves");
+    await user.click(screen.getByRole("button", { name: "Add: C:\\saves" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Access denied");
+    expect(screen.getByRole("button", { name: "Add: C:\\saves" })).toBeEnabled();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
+  it("ignores stale scans after the game changes", async () => {
+    let finishFirst!: (result: ipc.SaveDiscoveryReport) => void;
+    vi.mocked(ipc.discoverSaveCandidates)
+      .mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }))
+      .mockResolvedValueOnce(report([{ path: "C:\\new", source: "ludusavi_manifest", confidence: "candidate" }]));
+    const game = mockIpc.getUnifiedLibrary()[0].installedGame!;
+    const props = { selection: { items: [], confirmed: false }, onChange: vi.fn(), disabled: false };
+    const { rerender } = render(<SaveSelector game={game} {...props} />);
+    rerender(<SaveSelector game={{ ...game, installPath: "C:\\other", title: "Other game" }} {...props} />);
+    await userEvent.click(screen.getByText(/^Save files:/));
+    expect(await screen.findByText("C:\\new")).toBeInTheDocument();
+    finishFirst(report([{ path: "C:\\old", source: "game_directory", confidence: "candidate" }]));
+    await waitFor(() => expect(screen.queryByText("C:\\old")).not.toBeInTheDocument());
+    expect(screen.getByText("Database candidate (Ludusavi / PCGamingWiki)")).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
+  it("updates only on request, rescans, and preserves confirmed selections", async () => {
+    const path = "C:\\saves";
+    const item = { path, fileName: "saves", sizeBytes: 12, isDir: true, fileCount: 1, category: "folder" };
+    const initial = report([{ path, source: "ludusavi_manifest", confidence: "candidate" }]);
+    const updated = { ...initial, database: { ...initial.database, origin: "updated", revision: "new" }, warnings: ["unsupported_entries" as const] };
+    vi.mocked(ipc.discoverSaveCandidates).mockResolvedValueOnce(initial).mockResolvedValueOnce(updated);
+    vi.mocked(ipc.updateSaveLocationDatabase).mockResolvedValue(updated.database);
+    vi.mocked(ipc.inspectArchiveExtraPaths).mockResolvedValue([item]);
+    const user = userEvent.setup();
+    render(<SaveSelectorHarness />);
+    await user.click(screen.getByText(/^Save files:/));
+    await screen.findByText(path);
+    await user.click(screen.getByRole("button", { name: `Add: ${path}` }));
+    await user.click(screen.getByRole("checkbox"));
+    expect(ipc.updateSaveLocationDatabase).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Update database manually (Internet required)" }));
+    await waitFor(() => expect(ipc.discoverSaveCandidates).toHaveBeenCalledTimes(2));
+    expect(ipc.updateSaveLocationDatabase).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/registry entries or unsupported paths/)).toBeInTheDocument();
+    expect(screen.getByRole("checkbox")).toBeChecked();
+    expect(screen.getByText(/Manually updated, revision new/)).toBeInTheDocument();
+  });
+
+  it("surfaces update errors without replacing earlier results", async () => {
+    vi.mocked(ipc.discoverSaveCandidates).mockResolvedValue(report([{ path: "C:\\saves", source: "game_directory", confidence: "candidate" }]));
+    vi.mocked(ipc.updateSaveLocationDatabase).mockRejectedValue(new Error("Offline"));
+    const user = userEvent.setup();
+    render(<SaveSelectorHarness />);
+    await user.click(screen.getByText(/^Save files:/));
+    await screen.findByText("C:\\saves");
+    await user.click(screen.getByRole("button", { name: "Update database manually (Internet required)" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Offline");
+    expect(screen.getByText("C:\\saves")).toBeInTheDocument();
+    expect(ipc.discoverSaveCandidates).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves results when the rescan after an update fails", async () => {
+    const initial = report([{ path: "C:\\saves", source: "game_directory", confidence: "candidate" }]);
+    vi.mocked(ipc.discoverSaveCandidates).mockResolvedValueOnce(initial).mockRejectedValueOnce(new Error("Scan failed"));
+    vi.mocked(ipc.updateSaveLocationDatabase).mockResolvedValue(initial.database);
+    const user = userEvent.setup();
+    render(<SaveSelectorHarness />);
+    await user.click(screen.getByText(/^Save files:/));
+    await screen.findByText("C:\\saves");
+    await user.click(screen.getByRole("button", { name: "Update database manually (Internet required)" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Scan failed");
+    expect(screen.getByText("C:\\saves")).toBeInTheDocument();
+  });
+
+  it("ignores a scan completed while disabled and scans again when enabled", async () => {
+    let finishFirst!: (result: ipc.SaveDiscoveryReport) => void;
+    vi.mocked(ipc.discoverSaveCandidates)
+      .mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }))
+      .mockResolvedValueOnce(report([{ path: "C:\\new", source: "game_directory", confidence: "candidate" }]));
+    const game = mockIpc.getUnifiedLibrary()[0].installedGame!;
+    const props = { game, selection: { items: [], confirmed: false }, onChange: vi.fn() };
+    const { rerender } = render(<SaveSelector {...props} disabled={false} />);
+    rerender(<SaveSelector {...props} disabled />);
+    finishFirst(report([{ path: "C:\\old", source: "game_directory", confidence: "candidate" }]));
+    rerender(<SaveSelector {...props} disabled={false} />);
+    await userEvent.click(screen.getByText(/^Save files:/));
+    expect(await screen.findByText("C:\\new")).toBeInTheDocument();
+    expect(screen.queryByText("C:\\old")).not.toBeInTheDocument();
   });
 
   it("previews conflicts and restores only after explicit confirmation", async () => {
@@ -93,11 +267,10 @@ describe("save protection", () => {
 
   it("labels installation-folder candidates as unverified without calling them Steam cache", async () => {
     const game = mockIpc.getUnifiedLibrary()[0].installedGame!;
-    vi.mocked(ipc.discoverSaveCandidates).mockResolvedValue([{ path: "C:\\game\\Saves", source: "game_directory", confidence: "candidate" }]);
+    vi.mocked(ipc.discoverSaveCandidates).mockResolvedValue(report([{ path: "C:\\game\\Saves", source: "game_directory", confidence: "candidate" }]));
     const user = userEvent.setup();
     render(<SaveSelector game={game} selection={{ items: [], confirmed: false }} onChange={vi.fn()} disabled={false} />);
     await user.click(screen.getByText(`Save files: ${game.title}`));
-    await user.click(screen.getByRole("button", { name: "Find local candidates" }));
     expect(await screen.findByText(/unverified candidates/)).toBeInTheDocument();
     expect(screen.queryByText(/Steam userdata remote cache/)).not.toBeInTheDocument();
   });

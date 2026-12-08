@@ -7,7 +7,14 @@ const mockInvoke = vi.fn();
 const mockListen = vi.fn(async () => () => {});
 
 vi.mock("@tauri-apps/api/core", () => ({
-  invoke: (cmd: string, args?: unknown) => mockInvoke(cmd, args),
+  invoke: (cmd: string, args?: unknown) => cmd === "discover_save_candidates_cmd"
+    ? Promise.resolve({
+      candidates: [],
+      database: { origin: "bundled", revision: "test", gameCount: 0, updatedAt: null },
+      matchedGame: null,
+      warnings: ["unmatched_game"],
+    })
+    : mockInvoke(cmd, args),
 }));
 
 vi.mock("@tauri-apps/api/event", () => ({

@@ -354,6 +354,7 @@ pub fn run() {
             commands::restore::discover_sibling_volumes_cmd,
             commands::restore::restore_save_set_cmd,
             commands::archive::discover_save_candidates_cmd,
+            commands::archive::update_save_location_database_cmd,
             commands::library::reconcile_personal_game_group_cmd,
             commands::library::save_personal_game_group_cmd,
             commands::library::personal_game_history_cmd,

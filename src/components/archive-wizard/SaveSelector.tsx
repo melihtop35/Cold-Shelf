@@ -1,13 +1,21 @@
-import { useState } from "react";
+import { Check, FilePlus2, FolderPlus, LoaderCircle, Plus, Search, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  discoverSaveCandidates, inspectArchiveExtraPaths, pickArchiveExtraFiles, pickArchiveExtraFolder,
-  type GameEntry, type SaveCandidate, type StagedExtraItemDto,
+  discoverSaveCandidates, formatBytes, inspectArchiveExtraPaths, pickArchiveExtraFiles, pickArchiveExtraFolder,
+  updateSaveLocationDatabase, type GameEntry, type SaveCandidate, type SaveDiscoveryReport, type StagedExtraItemDto,
 } from "../../types/ipc";
 
 export interface SaveSelection {
   items: StagedExtraItemDto[];
   confirmed: boolean;
+}
+
+function savePathKey(path: string): string {
+  if (/^[a-z]:[\\/]/i.test(path) || path.startsWith("\\\\")) {
+    return path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  }
+  return path.replace(/\/+$/, "") || "/";
 }
 
 export function SaveSelector({ game, selection, onChange, disabled }: {
@@ -17,55 +25,171 @@ export function SaveSelector({ game, selection, onChange, disabled }: {
   disabled: boolean;
 }) {
   const { t } = useTranslation();
-  const [candidates, setCandidates] = useState<SaveCandidate[] | null>(null);
+  const translateRef = useRef(t);
+  translateRef.current = t;
+  const [report, setReport] = useState<SaveDiscoveryReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const generation = useRef(0);
+  const gameRef = useRef(game);
+  gameRef.current = game;
+  const disabledRef = useRef(disabled);
+  disabledRef.current = disabled;
+  const identity = JSON.stringify([game.title, game.store, game.storeAppId, game.installPath, game.installDirName, game.platform]);
+  const previousIdentity = useRef(identity);
+  const currentIdentity = useRef(identity);
+  currentIdentity.current = identity;
 
-  async function run(action: () => Promise<void>) {
+  useEffect(() => {
+    const request = ++generation.current;
+    if (previousIdentity.current !== identity) {
+      previousIdentity.current = identity;
+      setReport(null);
+      setError(null);
+    }
+    if (disabled) {
+      setBusy(false);
+      return () => { generation.current++; };
+    }
+    setBusy(true);
+    setError(null);
+    void discoverSaveCandidates(gameRef.current).then((result) => {
+      if (request === generation.current && currentIdentity.current === identity && !disabledRef.current) setReport(result);
+    }).catch((reason) => {
+      if (request === generation.current && currentIdentity.current === identity && !disabledRef.current) {
+        setError(translateRef.current("saveDiscovery.scanError", { error: String(reason) }));
+      }
+    }).finally(() => {
+      if (request === generation.current && currentIdentity.current === identity && !disabledRef.current) setBusy(false);
+    });
+    return () => { generation.current++; };
+  }, [identity, disabled]);
+
+  const locked = busy || disabled;
+  const candidates = report?.candidates;
+  const rows = new Map<string, { path: string; candidate?: SaveCandidate; item?: StagedExtraItemDto }>();
+  for (const candidate of candidates ?? []) {
+    const key = savePathKey(candidate.path);
+    const existing = rows.get(key);
+    if (!existing) rows.set(key, { path: candidate.path, candidate });
+    else if (candidate.source === "ludusavi_manifest") rows.set(key, { ...existing, candidate });
+  }
+  for (const item of selection.items) {
+    const key = savePathKey(item.path);
+    rows.set(key, { ...rows.get(key), path: rows.get(key)?.path ?? item.path, item });
+  }
+  const actionClass =
+    "inline-flex items-center justify-center gap-1.5 rounded-sm border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-xs text-zinc-300 transition-colors hover:border-white/25 hover:bg-white/[0.06] disabled:opacity-50";
+
+  async function run(action: (current: () => boolean) => Promise<void>, errorKey?: string) {
+    const request = ++generation.current;
+    const current = () => request === generation.current && currentIdentity.current === identity && !disabledRef.current;
     setBusy(true); setError(null);
-    try { await action(); } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
+    try { await action(current); } catch (reason) {
+      if (current()) setError(errorKey ? t(errorKey, { error: String(reason) }) : String(reason));
+    } finally { if (current()) setBusy(false); }
+  }
+  async function scan(current: () => boolean) {
+    const result = await discoverSaveCandidates(game);
+    if (current()) setReport(result);
   }
   function add(items: StagedExtraItemDto[]) {
     if (items.length === 0) return;
-    const unique = new Map(selection.items.map((item) => [item.path, item]));
-    for (const item of items) unique.set(item.path, item);
+    const unique = new Map(selection.items.map((item) => [savePathKey(item.path), item]));
+    for (const item of items) unique.set(savePathKey(item.path), item);
     onChange({ items: [...unique.values()], confirmed: false });
   }
 
-  return <details className="rounded-md border border-white/10 bg-[#111318] p-3">
-    <summary tabIndex={0} className="cursor-pointer text-sm font-semibold text-white">
-      {t("saveProtection.title")}: {game.title}
-      <span className="ml-2 text-xs font-normal text-amber-200">
-        {selection.items.length === 0
-          ? t("saveSelectionStatus.none")
-          : t(selection.confirmed ? "saveSelectionStatus.confirmed" : "saveSelectionStatus.unconfirmed", { count: selection.items.length })}
-      </span>
-    </summary>
-    <p className="mt-2 text-xs text-zinc-400">{t("saveProtection.selectHint")}</p>
-    <div className="mt-2 flex flex-wrap gap-2">
-      <button type="button" disabled={busy || disabled} onClick={() => void run(async () => setCandidates(await discoverSaveCandidates(game)))} className="rounded border border-white/15 px-3 py-2 text-xs">{t("saveProtection.discover")}</button>
-      <button type="button" disabled={busy || disabled} onClick={() => void run(async () => add(await pickArchiveExtraFiles()))} className="rounded border border-white/15 px-3 py-2 text-xs">{t("saveProtection.files")}</button>
-      <button type="button" disabled={busy || disabled} onClick={() => void run(async () => { const item = await pickArchiveExtraFolder(); if (item) add([item]); })} className="rounded border border-white/15 px-3 py-2 text-xs">{t("saveProtection.folder")}</button>
-    </div>
-    {candidates && (candidates.length === 0 ? <p className="mt-2 text-xs text-zinc-400">{t("saveProtection.none")}</p> : <div className="mt-2 space-y-2">
-      <p className="text-xs text-amber-200">{t("saveCandidateHint")}</p>
-      {candidates.some((candidate) => candidate.source === "steam_userdata_remote") &&
-        <p className="text-xs text-amber-200">{t("saveProtection.candidateHint")}</p>}
-      {candidates.map((candidate) => <div key={candidate.path} className="flex flex-wrap items-center gap-2 text-xs">
-        <span className="break-all">{candidate.path}</span>
-        <button type="button" disabled={busy || disabled} onClick={() => void run(async () => add(await inspectArchiveExtraPaths([candidate.path])))} className="rounded border border-white/15 px-2 py-1">{t("saveProtection.add")}</button>
-      </div>)}
-    </div>)}
-    {selection.items.length > 0 && <div className="mt-3 space-y-2">
-      {selection.items.map((item) => <div key={item.path} className="flex items-center justify-between gap-2 text-xs">
-        <span className="break-all">{item.path}</span>
-        <button type="button" disabled={disabled} onClick={() => onChange({ items: selection.items.filter((value) => value.path !== item.path), confirmed: false })} className="rounded border border-white/15 px-2 py-1">{t("saveProtection.remove")}</button>
-      </div>)}
-      <label className="flex items-start gap-2 text-xs text-amber-200">
-        <input type="checkbox" disabled={disabled} checked={selection.confirmed} onChange={(event) => onChange({ ...selection, confirmed: event.target.checked })} />
-        {t("saveProtection.confirmSelection")}
-      </label>
-    </div>}
-    {error && <p role="alert" className="mt-2 break-words text-xs text-rose-300">{error}</p>}
-  </details>;
+  return (
+    <details className="overflow-hidden rounded-md border border-white/10 bg-[#111318]">
+      <summary tabIndex={0} className="cursor-pointer px-4 py-3 text-sm font-semibold text-zinc-200">
+        {t("saveProtection.title")}: {game.title}
+        <span className={`ml-2 inline-block text-[11px] font-normal ${selection.items.length === 0
+          ? "text-zinc-500" : selection.confirmed ? "text-emerald-300" : "text-amber-200"}`}>
+          {selection.items.length === 0
+            ? t("saveSelectionStatus.none")
+            : t(selection.confirmed ? "saveSelectionStatus.confirmed" : "saveSelectionStatus.unconfirmed", { count: selection.items.length })}
+        </span>
+      </summary>
+      <div className="space-y-3 px-4 pb-4">
+        <p className="text-xs leading-relaxed text-zinc-400">{t("saveProtection.selectHint")}</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={locked} onClick={() => void run(scan, "saveDiscovery.scanError")} className={actionClass}>
+            {busy ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Search className="h-3.5 w-3.5" aria-hidden="true" />}
+            {t("saveProtection.discover")}
+          </button>
+          <button type="button" disabled={locked} onClick={() => void run(async (current) => { const items = await pickArchiveExtraFiles(); if (current()) add(items); })} className={actionClass}>
+            <FilePlus2 className="h-3.5 w-3.5" aria-hidden="true" />
+            {t("saveProtection.files")}
+          </button>
+          <button type="button" disabled={locked} onClick={() => void run(async (current) => { const item = await pickArchiveExtraFolder(); if (item && current()) add([item]); })} className={actionClass}>
+            <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+            {t("saveProtection.folder")}
+          </button>
+          <button type="button" disabled={locked} onClick={() => void run(async (current) => {
+            await updateSaveLocationDatabase();
+            if (current()) await scan(current);
+          }, "saveDiscovery.updateError")} className={actionClass}>
+            {t("saveDiscovery.update")}
+          </button>
+        </div>
+        {report && <div className="space-y-1 text-[11px] leading-relaxed text-zinc-400">
+          <p>{t("saveDiscovery.database", { origin: t(`saveDiscovery.${report.database.origin === "updated" ? "updated" : "bundled"}`), revision: report.database.revision, count: report.database.gameCount })}</p>
+          {report.database.updatedAt && <p>{t("saveDiscovery.updatedAt", { date: report.database.updatedAt })}</p>}
+          {report.matchedGame && <p>{t("saveDiscovery.matched", { game: report.matchedGame })}</p>}
+          {report.warnings.map((warning) => <p key={warning} className="text-amber-200/80">{t(`saveDiscovery.warnings.${warning}`)}</p>)}
+        </div>}
+        {candidates && (candidates.length === 0
+          ? <p className="text-xs text-zinc-400">{t("saveProtection.none")}</p>
+          : <div className="space-y-1 border-l-2 border-amber-400/30 pl-3 text-[11px] leading-relaxed text-amber-200/80">
+            <p>{t("saveCandidateHint")}</p>
+            {candidates.some((candidate) => candidate.source === "steam_userdata_remote") &&
+              <p>{t("saveProtection.candidateHint")}</p>}
+          </div>)}
+        {rows.size > 0 && (
+          <ul className="divide-y divide-white/[0.06] overflow-hidden rounded-sm border border-white/[0.08]">
+            {[...rows].map(([key, { path, item, candidate }]) => (
+              <li key={key} className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3 py-2.5 ${item ? "bg-emerald-400/[0.04]" : "bg-black/10"}`}>
+                <div className="min-w-0">
+                  <p className="break-all font-mono text-[11px] leading-relaxed text-zinc-300">{path}</p>
+                  {candidate && <p className="mt-0.5 text-[10px] text-zinc-500">
+                    {t(candidate.source === "ludusavi_manifest" ? "saveDiscovery.databaseSource" : "saveDiscovery.heuristicSource")}
+                  </p>}
+                  {item && <p className="mt-0.5 text-[10px] text-zinc-500">
+                    {t("saveProtection.fileCount", { count: item.fileCount })} · {formatBytes(item.sizeBytes)}
+                  </p>}
+                </div>
+                <button
+                  type="button"
+                  disabled={locked}
+                  aria-label={`${t(item ? "saveProtection.remove" : "saveProtection.add")}: ${path}`}
+                  onClick={() => {
+                    if (item) {
+                      onChange({ items: selection.items.filter((value) => savePathKey(value.path) !== key), confirmed: false });
+                    } else {
+                      void run(async (current) => { const items = await inspectArchiveExtraPaths([path]); if (current()) add(items); });
+                    }
+                  }}
+                  className={`${actionClass} group min-w-20 ${item ? "border-emerald-400/20 text-emerald-300 hover:border-rose-400/30 hover:text-rose-300" : ""}`}
+                >
+                  {item ? <>
+                    <Check className="h-3.5 w-3.5 group-hover:hidden group-focus-visible:hidden" aria-hidden="true" />
+                    <X className="hidden h-3.5 w-3.5 group-hover:block group-focus-visible:block" aria-hidden="true" />
+                  </> : <Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+                  {t(item ? "saveProtection.remove" : "saveProtection.add")}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {selection.items.length > 0 && (
+          <label className="flex cursor-pointer items-start gap-2 border-t border-white/[0.06] pt-3 text-xs leading-relaxed text-zinc-300">
+            <input type="checkbox" disabled={locked} checked={selection.confirmed} onChange={(event) => onChange({ ...selection, confirmed: event.target.checked })} className="mt-0.5 shrink-0 accent-emerald-400" />
+            {t("saveProtection.confirmSelection")}
+          </label>
+        )}
+        {error && <p role="alert" className="break-words text-xs text-rose-300">{error}</p>}
+      </div>
+    </details>
+  );
 }

@@ -53,7 +53,8 @@ import type {
   RestoreTargetSuggestion,
   SavedPrintDesign,
   ScheduledBackupStatus,
-  SaveCandidate,
+  SaveDiscoveryReport,
+  SaveDatabaseStatus,
   SaveSetSummary,
   SaveRestorePreview,
   SaveRestoreResult,
@@ -537,8 +538,19 @@ export async function inspectArchiveExtraPaths(paths: string[]): Promise<StagedE
   );
 }
 
-export async function discoverSaveCandidates(game: GameEntry): Promise<SaveCandidate[]> {
-  return invokeOrDevMock("discover_save_candidates_cmd", { game }, () => []);
+export async function discoverSaveCandidates(game: GameEntry): Promise<SaveDiscoveryReport> {
+  return invokeOrDevMock("discover_save_candidates_cmd", { game }, () => ({
+    candidates: [],
+    database: { origin: "bundled", revision: "preview", gameCount: 0, updatedAt: null },
+    matchedGame: null,
+    warnings: ["unmatched_game"],
+  }));
+}
+
+export async function updateSaveLocationDatabase(): Promise<SaveDatabaseStatus> {
+  return invokeOrDevMock("update_save_location_database_cmd", undefined, () => {
+    throw new Error("Updating the save location database requires the desktop application.");
+  });
 }
 
 export async function listSaveSets(path: string, expectedArchiveId?: string): Promise<SaveSetSummary[]> {

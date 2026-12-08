@@ -1,0 +1,13 @@
+Ludusavi Manifest
+https://github.com/mtkennerly/ludusavi-manifest
+
+Bundled snapshot: df2356f7b0e9f252d512059eb17feb3babdc5901
+Upstream snapshot date: 2026-12-07T18:03:01Z
+Source: https://raw.githubusercontent.com/mtkennerly/ludusavi-manifest/df2356f7b0e9f252d512059eb17feb3babdc5901/data/manifest.yaml
+The manifest is redistributed under the accompanying upstream MIT license.
+It is compiled upstream from PCGamingWiki and Steam installation-directory data.
+https://www.pcgamingwiki.com/
+
+ColdShelf implements its own bounded, read-only path resolver. Database entries
+are community-maintained suggestions, not verified or exhaustive save locations.
+ColdShelf does not include or execute Ludusavi's application code.

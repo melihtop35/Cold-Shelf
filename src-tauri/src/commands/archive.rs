@@ -176,9 +176,19 @@ pub async fn inspect_archive_extra_paths_cmd(
 pub async fn discover_save_candidates_cmd(
     state: State<'_, AppState>,
     game: GameEntry,
-) -> Result<Vec<coldshelf_core::save_discovery::SaveCandidate>, String> {
+) -> Result<coldshelf_core::save_discovery::SaveDiscoveryReport, String> {
     let roots = state.settings.lock().map_err(|e| e.to_string())?.steam_paths.clone();
-    tauri::async_runtime::spawn_blocking(move || coldshelf_core::save_discovery::discover_save_candidates(&game, &roots).map_err(|e| e.to_string()))
+    let cache_dir = state.cache_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || coldshelf_core::save_discovery::discover_save_locations(&game, &roots, &cache_dir).map_err(|e| e.to_string()))
+        .await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn update_save_location_database_cmd(
+    state: State<'_, AppState>,
+) -> Result<coldshelf_core::save_discovery::SaveDatabaseStatus, String> {
+    let cache_dir = state.cache_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || coldshelf_core::save_discovery::update_save_location_database(&cache_dir).map_err(|e| e.to_string()))
         .await.map_err(|e| e.to_string())?
 }
 

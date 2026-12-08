@@ -183,6 +183,12 @@ Each store adapter implements:
 
 ---
 
+### 3.6 Database-Backed Save Discovery
+- `coldshelf-core::save_discovery` combines a pinned, gzip-compressed Ludusavi primary manifest with the existing directory/Steam heuristics. The database is parsed once per cache location and shared in memory. Steam/GOG IDs, exact normalized titles/aliases and unambiguous install-directory names identify games; fuzzy matching is intentionally excluded.
+- The core resolves native Windows/Linux placeholders and OS/store conditions, returning only existing candidate files/folders. Database-controlled descendants use capability-relative, no-follow traversal; absolute manifest paths, traversal, broad root selections and unsupported constructs are rejected with warnings. Database scanning is bounded to 50,000 visited nodes, depth 32 and 256 candidates; the combined report also caps candidates at 256. Registry and unsupported environment/rule entries are not archived by discovery.
+- The UI automatically requests local discovery but never selects or confirms a location on the user's behalf. Request generations discard stale responses after identity changes, disabling or unmount. Database attribution, match details and partial-coverage warnings remain distinct from confirmation and archive validation.
+- Only `update_save_location_database_cmd` contacts the fixed HTTPS upstream manifest endpoint, with time/size limits and no local game/path payload. YAML is validated before an atomic cache replacement; errors preserve the old database and are returned explicitly. Compressed cache expansion/downloads are limited to 32 MiB. The bundled snapshot is used when no update cache exists; a corrupt cache is reported, not silently treated as a successful fallback. Upstream license/provenance notices ship as desktop resources.
+
 ## 4. Tauri v2 IPC Contract (`src-tauri` <-> `src/`)
 
 ### 4.1 Commands (`invoke`)
@@ -193,6 +199,8 @@ Each store adapter implements:
 | **1** | `scan_installed_games` | `ScanOptions` | `GameEntry[]` | Scans Steam, GOG, Epic, and configured manual folders. |
 | **1** | `advise_media` | `{ gamePath: string, compressionLevel: number }` | `MediaAdvisorReport` | Estimates compressed size and ranks media options. |
 | **1** | `start_archive_job` | `ArchiveJobRequest` | `{ jobId: string }` | Starts background archive/split/ISO job. |
+| **2.17** | `discover_save_candidates_cmd` | `{ game }` | `SaveDiscoveryReport` | Read-only local database/heuristic candidates, database status, matched title and coverage warnings; no network request or automatic selection. |
+| **2.17** | `update_save_location_database_cmd` | *(none)* | `SaveDatabaseStatus` | Explicit public manifest download, validation and atomic local cache replacement; the UI rescans after success. |
 | **1** | `start_restore_job` | `RestoreJobRequest` | `{ jobId: string }` | Starts background verify & restore job. |
 | **2.18** | `preview_game_restore_cmd` | `{ path, target }` | `GameRestorePreview` | Read-only checksum-list conflict snapshot; does not verify payloads or guarantee rollback. |
 | **2.18** | `list_restore_operations_cmd`, `acknowledge_restore_operation_cmd` | none / `{ id }` | `RestoreOperation[]` / `void` | Desktop restore notices persist until successful completion or explicit acknowledgement; running operations cannot be dismissed. Notices do not implement recovery. |

@@ -3,7 +3,7 @@ use coldshelf_core::accounts::{StoreAchievement, StoreGameActivity};
 use coldshelf_core::restore::saves::{SaveSetSummary, SaveRestorePreview, SaveRestoreResult};
 use coldshelf_core::restore::extract::GameRestorePreview;
 use coldshelf_core::restore::source::{VolumeDiscoveryIssue, VolumeDiscoveryReport};
-use coldshelf_core::save_discovery::SaveCandidate;
+use coldshelf_core::save_discovery::{SaveCandidate, SaveDatabaseStatus, SaveDiscoveryReport, SaveDiscoveryWarning};
 use coldshelf_app_lib::auth_webview::AccountAuthEventPayload;
 use coldshelf_app_lib::application_backup::BackupPreview;
 use coldshelf_app_lib::application_restore::ApplicationRestoreResult;
@@ -99,6 +99,9 @@ fn render_ipc_ts_file() -> String {
         VolumeDiscoveryReport::decl(),
         SaveRestoreResult::decl(),
         SaveCandidate::decl(),
+        SaveDatabaseStatus::decl(),
+        SaveDiscoveryWarning::decl(),
+        SaveDiscoveryReport::decl(),
         LinkedAccountInfo::decl(),
         StoreAchievement::decl(),
         StoreGameActivity::decl(),

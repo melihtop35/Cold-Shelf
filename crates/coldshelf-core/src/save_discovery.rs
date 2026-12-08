@@ -1,12 +1,84 @@
 use crate::error::{ColdShelfError, Result};
 use crate::model::{GameEntry, StoreKind};
+use crate::stores::discovery::normalize_path_key;
 use cap_fs_ext::DirExt;
 use cap_std::{ambient_authority, fs::Dir};
 use serde::Serialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
+
+mod database;
+mod manifest;
+pub use database::update_save_location_database;
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SaveDatabaseStatus {
+    pub origin: String,
+    pub revision: String,
+    pub game_count: usize,
+    pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum SaveDiscoveryWarning {
+    UnmatchedGame,
+    AmbiguousGame,
+    UnsupportedEntries,
+    ScanLimit,
+    LocalScanFailed,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SaveDiscoveryReport {
+    pub candidates: Vec<SaveCandidate>,
+    pub database: SaveDatabaseStatus,
+    pub matched_game: Option<String>,
+    pub warnings: Vec<SaveDiscoveryWarning>,
+}
+
+pub fn discover_save_locations(
+    game: &GameEntry,
+    configured_steam_paths: &[PathBuf],
+    cache_dir: &Path,
+) -> Result<SaveDiscoveryReport> {
+    let database = database::load(cache_dir)?;
+    let mut report = manifest::discover(&database, game, configured_steam_paths);
+    match discover_save_candidates(game, configured_steam_paths) {
+        Ok(candidates) => report.candidates.extend(candidates),
+        Err(error) => {
+            crate::diag::log_warn("save_discovery", error.to_string());
+            report.warnings.push(SaveDiscoveryWarning::LocalScanFailed);
+        }
+    }
+    let mut unique = BTreeMap::new();
+    for candidate in report.candidates {
+        match fs::canonicalize(&candidate.path) {
+            Ok(path) => {
+                unique.entry(normalize_path_key(&path)).or_insert(candidate);
+            }
+            Err(error) => {
+                crate::diag::log_warn("save_discovery", error.to_string());
+                report.warnings.push(SaveDiscoveryWarning::LocalScanFailed);
+            }
+        }
+    }
+    report.candidates = unique.into_values().collect();
+    if report.candidates.len() > 256 {
+        report.candidates.truncate(256);
+        report.warnings.push(SaveDiscoveryWarning::ScanLimit);
+    }
+    report.warnings.sort();
+    report.warnings.dedup();
+    Ok(report)
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -107,7 +179,7 @@ pub fn discover_save_candidates(game: &GameEntry, configured_steam_paths: &[Path
 
     let mut roots: BTreeSet<PathBuf> = crate::stores::steam::SteamAdapter::candidate_steam_roots().into_iter().collect();
     roots.extend(configured_steam_paths.iter().cloned());
-    let mut found = BTreeSet::new();
+    let mut found = BTreeMap::new();
     for root in roots {
         let userdata = root.join("userdata");
         let entries = match fs::read_dir(&userdata) {
@@ -124,14 +196,17 @@ pub fn discover_save_candidates(game: &GameEntry, configured_steam_paths: &[Path
             }
             let candidate = entry.path().join(&game.store_app_id).join("remote");
             match fs::symlink_metadata(&candidate) {
-                Ok(meta) if meta.file_type().is_dir() => { found.insert(candidate); }
+                Ok(meta) if meta.file_type().is_dir() => {
+                    let key = normalize_path_key(&fs::canonicalize(&candidate)?);
+                    found.entry(key).or_insert(candidate);
+                }
                 Ok(_) => {}
                 Err(error) if error.kind() == ErrorKind::NotFound => {}
                 Err(error) => return Err(error.into()),
             }
         }
     }
-    candidates.extend(found.into_iter().map(|path| SaveCandidate {
+    candidates.extend(found.into_values().map(|path| SaveCandidate {
         path, source: "steam_userdata_remote".into(), confidence: "candidate".into(),
     }));
     Ok(candidates)
@@ -141,6 +216,39 @@ pub fn discover_save_candidates(game: &GameEntry, configured_steam_paths: &[Path
 mod tests {
     use super::*;
     use crate::model::Platform;
+
+    #[test]
+    fn combines_offline_database_and_heuristics_without_duplicate_candidates() {
+        use flate2::{write::GzEncoder, Compression};
+        use std::io::Write;
+        let temp = tempfile::tempdir().unwrap();
+        let cache = temp.path().join("cache");
+        fs::create_dir_all(cache.join("save-locations")).unwrap();
+        let mut output = GzEncoder::new(Vec::new(), Compression::default());
+        output.write_all(br#"
+Game:
+  steam: {id: 42}
+  files:
+    "<base>/saves": {tags: [save]}
+"#).unwrap();
+        fs::write(cache.join("save-locations").join("manifest.yaml.gz"), output.finish().unwrap()).unwrap();
+        let install = temp.path().join("game");
+        fs::create_dir_all(install.join("saves")).unwrap();
+        let game = GameEntry {
+            title: "Game".into(), store: StoreKind::Steam, store_app_id: "42".into(),
+            build_version: "1".into(), install_path: install.clone(), install_dir_name: "Game".into(),
+            executable_rel_path: None, size_bytes: 0, platform: Platform::current(),
+        };
+        let report = discover_save_locations(&game, &[], &cache).unwrap();
+        let save_path = fs::canonicalize(install.join("saves")).unwrap();
+        let matches: Vec<_> = report.candidates.iter().filter(|candidate| {
+            fs::canonicalize(&candidate.path).unwrap() == save_path
+        }).collect();
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].source, "ludusavi_manifest");
+        assert_eq!(report.matched_game.as_deref(), Some("Game"));
+        assert!(report.warnings.is_empty());
+    }
 
     #[test]
     fn finds_only_numeric_steam_account_and_exact_game_candidates() {
@@ -158,6 +266,28 @@ mod tests {
         assert!(!results.iter().any(|item| item.path.to_string_lossy().contains("not-an-account")));
         let invalid = GameEntry { store_app_id: "../456".into(), ..game };
         assert!(discover_save_candidates(&invalid, &[temp.path().to_path_buf()]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn deduplicates_steam_candidates_from_equivalent_roots() {
+        let temp = tempfile::tempdir().unwrap();
+        let candidate = temp.path().join("userdata").join("123").join("456").join("remote");
+        fs::create_dir_all(&candidate).unwrap();
+        let game = GameEntry {
+            title: "Game".into(), store: StoreKind::Steam, store_app_id: "456".into(),
+            build_version: "1".into(), install_path: temp.path().join("game"), install_dir_name: "game".into(),
+            executable_rel_path: None, size_bytes: 0, platform: Platform::current(),
+        };
+        let mut roots = vec![temp.path().to_path_buf(), temp.path().join(".")];
+        if cfg!(windows) {
+            roots.push(PathBuf::from(temp.path().to_string_lossy().replace('\\', "/").to_ascii_uppercase()));
+        }
+        let results = discover_save_candidates(&game, &roots).unwrap();
+        let canonical = fs::canonicalize(&candidate).unwrap();
+        assert_eq!(results.iter().filter(|item| {
+            item.source == "steam_userdata_remote"
+                && fs::canonicalize(&item.path).unwrap() == canonical
+        }).count(), 1);
     }
 
     #[test]
