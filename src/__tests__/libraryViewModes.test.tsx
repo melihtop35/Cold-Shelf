@@ -240,4 +240,21 @@ describe("Unified Library 3 Listing Modes (grid / card / list)", () => {
     });
     expect(savedSettings.libraryViewMode).toBe("grid");
   });
+
+  it("raises the library overlay above the fixed hint bar while game details are open", async () => {
+    render(<App />);
+    await screen.findAllByText("Obsidian Quest");
+    const main = document.querySelector("main");
+    expect(main).toHaveClass("z-10");
+
+    await waitFor(() => expect(document.querySelector("[data-card-key] button")).not.toBeNull());
+    const gameCard = document.querySelector("[data-card-key] button");
+    if (!gameCard) throw new Error("Obsidian Quest card button was not rendered");
+    fireEvent.click(gameCard);
+    expect(await screen.findByRole("dialog", { name: "Obsidian Quest" })).toBeInTheDocument();
+    expect(main).toHaveClass("z-40");
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(main).toHaveClass("z-10"));
+  });
 });

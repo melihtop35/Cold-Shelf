@@ -698,3 +698,8 @@ Chronological log of architectural decisions, implementation milestones, verific
 - Validation passed: `npm run ci:local` completed all 7 steps, including `npm run typecheck`, `npm test` (11 tooling checks and 271 Vitest tests across 46 files), `npm run build` (existing large-chunk warning), Windows `cargo test --workspace -j 1` / strict Clippy, and Linux Docker Rust tests/strict Clippy. Windows app/core/roundtrip counts were 86/295/9 passed (6 ignored core/app tests); Linux counts were 84/298/10 passed (2 ignored core tests).
 - Strict Clippy fixes covered reverse revision sorting, borrowed test slices, explicit non-truncating lock-file opens, default settings test initialization, autostart return expressions, and Linux process-stat iterator use.
 - Phases 2.17–2.23 remain incomplete: independent versioned save backups and real cloud-conflict detection, safe interrupted-restore resume/rollback, complete provider status semantics and real account/platform coverage, backup retention/rehearsal, periodic/current archive-health checks, and verified NAS/cross-device workflows still need implementation or user-run environment checks. No live-account, physical-media, or NAS acceptance testing was performed.
+
+## 2026-12-08 — Library Game Modal Layering
+
+- Raised the library content stacking layer while its modal overlay is open, keeping game details above the fixed bottom hint bar. Added a regression test for opening and closing the game details modal.
+- Validation: `npm exec vitest run src/__tests__/libraryViewModes.test.tsx` passed (2 tests); `npm run typecheck` passed.

@@ -1210,7 +1210,7 @@ export function App() {
             appInfo={appInfo}
           />
 
-          <main className="relative z-10 mx-auto w-full max-w-7xl flex-1 space-y-5 px-5 pb-16 pt-5">
+          <main className={`relative mx-auto w-full max-w-7xl flex-1 space-y-5 px-5 pb-16 pt-5 ${libraryOverlayOpen ? "z-40" : "z-10"}`}>
             <UpdateNotice />
             {ipcError && (
               <div
