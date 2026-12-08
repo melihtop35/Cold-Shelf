@@ -94,6 +94,7 @@ export function RestoreWizard({
   const [manifest, setManifest] = useState<ArchiveManifest | null>(null);
   const [manifestSourcePath, setManifestSourcePath] = useState<string | null>(null);
   const [saveBusy, setSaveBusy] = useState(false);
+  const [savePending, setSavePending] = useState(false);
   const [startingRestore, setStartingRestore] = useState(false);
   const [targetSuggestion, setTargetSuggestion] = useState<RestoreTargetSuggestion | null>(null);
   const [resolvingTarget, setResolvingTarget] = useState(false);
@@ -283,7 +284,7 @@ export function RestoreWizard({
 
   async function handleStart(e: React.FormEvent) {
     e.preventDefault();
-    if (saveBusy || startingRestore) return;
+    if (saveBusy || savePending || startingRestore) return;
     if (!restoreRiskAccepted) {
       setLocalError(t("restoreSafety.required"));
       return;
@@ -589,7 +590,7 @@ export function RestoreWizard({
         </div>
       )}
 
-      {manifest && manifestSourcePath === sourcePath.trim() && <SaveRestore key={`${manifestSourcePath}:${manifest.archive_id}`} path={manifestSourcePath} expectedArchiveId={manifest.archive_id} disabled={Boolean(activeJobId) || startingRestore} onBusyChange={setSaveBusy} />}
+      {manifest && manifestSourcePath === sourcePath.trim() && <SaveRestore key={`${manifestSourcePath}:${manifest.archive_id}`} path={manifestSourcePath} expectedArchiveId={manifest.archive_id} disabled={Boolean(activeJobId) || startingRestore} onBusyChange={setSaveBusy} onPendingChange={setSavePending} />}
 
       <form
         onSubmit={handleStart}
@@ -874,9 +875,10 @@ export function RestoreWizard({
         )}
 
         <div className="flex flex-wrap items-center gap-3">
+          {savePending && <p role="status" className="w-full text-xs text-amber-200">{t("integratedSaveRestore.pending")}</p>}
           <button
             type="submit"
-            disabled={Boolean(activeJobId) || startingRestore || saveBusy || !restoreRiskAccepted}
+            disabled={Boolean(activeJobId) || startingRestore || saveBusy || savePending || !restoreRiskAccepted}
             className="inline-flex cursor-pointer items-center gap-2 rounded-sm border border-amber-300/40 bg-amber-500 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-zinc-950 shadow-sm transition-all duration-150 enabled:hover:bg-amber-400 enabled:hover:shadow-[0_0_18px_rgba(245,158,11,0.38)] enabled:active:translate-y-px disabled:cursor-not-allowed disabled:border-white/10 disabled:opacity-45"
           >
             <HardDriveDownload className="h-4 w-4" aria-hidden="true" />

@@ -92,6 +92,12 @@ describe("RestoreWizard Windows permission recovery & elevated relaunch", () => 
           return [];
         case "list_save_sets_cmd":
           return saveInspection;
+        case "create_original_save_directory_cmd":
+          return "C:\\Documents\\Child of Light";
+        case "preview_save_restore_cmd":
+          return { source: "C:\\Documents\\Child of Light", target: "C:\\Documents\\Child of Light", files: ["slot.sav"], conflicts: [], steamCloudPath: false, token: "verified" };
+        case "restore_save_set_cmd":
+          return { safetyDirectory: null, restoredFiles: 1 };
         case "resolve_restore_target_cmd":
           return {
             store: "ubisoft",
@@ -140,6 +146,15 @@ describe("RestoreWizard Windows permission recovery & elevated relaunch", () => 
     expect(screen.getByRole("button", { name: "Verify & Restore to SSD" })).toBeDisabled();
     await act(async () => finishSaveInspection([{ source: "C:\\Documents\\Child of Light", isDirectory: true, fileCount: 1 }]));
     expect(await screen.findByText(/C:\\Documents\\Child of Light/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Verify & Restore to SSD" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("radio"));
+    fireEvent.click(screen.getByRole("button", { name: "Use original folder (create if missing)" }));
+    await screen.findByText("Existing files to replace: 0");
+    expect(screen.getByRole("button", { name: "Verify & Restore to SSD" })).toBeDisabled();
+    expect(mockInvoke).not.toHaveBeenCalledWith("restore_save_set_cmd", expect.anything());
+    fireEvent.click(screen.getByRole("checkbox", { name: /I understand the cloud overwrite risk/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm save restore" }));
+    await screen.findByText(/Restored 1 file/);
     expect(screen.getByRole("button", { name: "Verify & Restore to SSD" })).toBeEnabled();
     expect(mockInvoke).toHaveBeenCalledWith("list_save_sets_cmd", {
       path: "E:\\ColdShelf\\child-of-light",

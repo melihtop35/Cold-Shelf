@@ -742,3 +742,13 @@ Chronological log of architectural decisions, implementation milestones, verific
 
 - The restore wizard now loads archive-identity-checked save sets above the game controls and explains that saves require a separate confirmation. An explicit action can create a missing original save directory when its parent exists; the existing verified preview, conflict safety copies and cloud-risk acknowledgement remain mandatory. No real save files were restored during this change.
 - Validation: `npx vitest run src\__tests__\saveProtection.test.tsx src\__tests__\restorePermissions.test.tsx src\__tests__\i18n.parity.test.ts src\__tests__\studio.and.restore.test.tsx src\__tests__\backgroundJobs.test.tsx` passed (41 tests; jsdom reported unimplemented scroll/canvas methods); `npm run typecheck`, `cargo test -p coldshelf-core save_restore_requires_unchanged_preview_and_preserves_existing_data -j 1` and `cargo check -p coldshelf-app -j 1` passed.
+
+## 2026-12-08 — Save Restore Diagnostics
+
+- Added local diagnostic events for save-set listing, original-directory preparation, preview and confirmed restoration, including outcomes, durations, counts and errors. The events do not log save contents or preview tokens. The existing game restore log alone did not establish whether the save restore was attempted or failed.
+- Validation: `cargo test -p coldshelf-app --lib save_restore_diagnostics_record_success_and_failure_without_changing_results -j 1` and `cargo check -p coldshelf-app -j 1` passed. No real save restore was performed.
+
+## 2026-12-08 — Save Restore Decision Before Game Restore
+
+- The game restore wizard now previews save files immediately after a destination is chosen and requires each listed save set to be restored or explicitly skipped before starting the game restore. Conflict preview and cloud-risk acknowledgement remain mandatory; saves inside the game target should instead be restored after game extraction.
+- Validation: `npx vitest run src\__tests__\saveProtection.test.tsx src\__tests__\restorePermissions.test.tsx src\__tests__\i18n.parity.test.ts src\__tests__\studio.and.restore.test.tsx src\__tests__\backgroundJobs.test.tsx` passed (43 tests; jsdom reported unimplemented scroll/canvas methods); `npm run typecheck` passed. A temporary, subsequently removed Rust test restored the real 20XX archive to a disposable directory and byte-compared all five files against their archived extras; the real save destination was not modified.

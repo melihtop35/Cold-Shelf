@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{mpsc, Arc, LazyLock, Mutex};
 use std::thread;
+use std::time::Instant;
 use tauri::{AppHandle, Emitter, Manager, State};
 use uuid::Uuid;
 
@@ -310,20 +311,65 @@ pub async fn find_archive_copies_cmd(
 
 #[tauri::command]
 pub async fn list_save_sets_cmd(path: PathBuf, expected_archive_id: Option<String>) -> Result<Vec<coldshelf_core::restore::saves::SaveSetSummary>, String> {
-    tauri::async_runtime::spawn_blocking(move || coldshelf_core::restore::saves::list_save_sets_for_archive(&path, expected_archive_id.as_deref()).map_err(|e| e.to_string()))
-        .await.map_err(|e| e.to_string())?
+    let details = format!("archive={path:?}");
+    run_logged_save_step("list", details, move || {
+        coldshelf_core::restore::saves::list_save_sets_for_archive(&path, expected_archive_id.as_deref()).map_err(|e| e.to_string())
+    }, |sets| format!("sets={}", sets.len())).await
 }
 
 #[tauri::command]
 pub async fn create_original_save_directory_cmd(path: PathBuf, index: usize, expected_archive_id: String) -> Result<PathBuf, String> {
-    tauri::async_runtime::spawn_blocking(move || coldshelf_core::restore::saves::create_original_save_directory(&path, index, &expected_archive_id).map_err(|e| e.to_string()))
-        .await.map_err(|e| e.to_string())?
+    let details = format!("archive={path:?} set_index={index}");
+    run_logged_save_step("prepare_directory", details, move || {
+        coldshelf_core::restore::saves::create_original_save_directory(&path, index, &expected_archive_id).map_err(|e| e.to_string())
+    }, |target| format!("target={target:?}")).await
 }
 
 #[tauri::command]
 pub async fn preview_save_restore_cmd(path: PathBuf, index: usize, target: PathBuf) -> Result<coldshelf_core::restore::saves::SaveRestorePreview, String> {
-    tauri::async_runtime::spawn_blocking(move || coldshelf_core::restore::saves::preview_save_restore(&path, index, &target).map_err(|e| e.to_string()))
-        .await.map_err(|e| e.to_string())?
+    let details = format!("archive={path:?} set_index={index} target={target:?}");
+    run_logged_save_step("preview", details, move || {
+        coldshelf_core::restore::saves::preview_save_restore(&path, index, &target).map_err(|e| e.to_string())
+    }, |preview| format!("files={} conflicts={} steam_cloud_path={}", preview.files.len(), preview.conflicts.len(), preview.steam_cloud_path)).await
+}
+
+fn trace_save_step<T>(
+    step: &str,
+    details: &str,
+    operation: impl FnOnce() -> Result<T, String>,
+    summarize: impl FnOnce(&T) -> String,
+    log: impl Fn(&str, &str, &str),
+) -> Result<T, String> {
+    let id = Uuid::new_v4();
+    let start = Instant::now();
+    log("INFO", "save_restore", &format!("step={step} operation_id={id} status=started {details}"));
+    let result = operation();
+    match &result {
+        Ok(value) => log("INFO", "save_restore", &format!(
+            "step={step} operation_id={id} status=completed elapsed_ms={} {}",
+            start.elapsed().as_millis(), summarize(value)
+        )),
+        Err(error) => log("ERROR", "save_restore", &format!(
+            "step={step} operation_id={id} status=failed elapsed_ms={} error={error:?}",
+            start.elapsed().as_millis()
+        )),
+    }
+    result
+}
+
+async fn run_logged_save_step<T: Send + 'static>(
+    step: &'static str,
+    details: String,
+    operation: impl FnOnce() -> Result<T, String> + Send + 'static,
+    summarize: impl FnOnce(&T) -> String + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        trace_save_step(step, &details, operation, summarize, append_log)
+    }).await.map_err(|error| {
+        let message = format!("Save restore {step} worker failed: {error}");
+        append_log("ERROR", "save_restore", &message);
+        message
+    })?
 }
 
 #[tauri::command]
@@ -341,8 +387,10 @@ pub async fn discover_sibling_volumes_cmd(path: PathBuf) -> Result<coldshelf_cor
 #[tauri::command]
 pub async fn restore_save_set_cmd(app: AppHandle, state: State<'_, AppState>, path: PathBuf, index: usize, target: PathBuf, expected_token: String) -> Result<coldshelf_core::restore::saves::SaveRestoreResult, String> {
     let base = state.base_dir();
-    tauri::async_runtime::spawn_blocking(move || {
-        let pending = crate::restore_journal::PendingRestore::begin(&base, "save", &path, &target)?;
+    let details = format!("archive={path:?} set_index={index} target={target:?}");
+    run_logged_save_step("restore", details, move || {
+        let pending = crate::restore_journal::PendingRestore::begin(&base, "save", &path, &target)
+            .map_err(|error| format!("Could not create save restore operation record: {error}"))?;
         let _ = app.emit("coldshelf://restore-operations-changed", ());
         let result = coldshelf_core::restore::saves::restore_save_set(&path, index, &target, &expected_token)
            .map_err(|e| e.to_string());
@@ -354,8 +402,7 @@ pub async fn restore_save_set_cmd(app: AppHandle, state: State<'_, AppState>, pa
         };
         let _ = app.emit("coldshelf://restore-operations-changed", ());
         result
-    })
-        .await.map_err(|e| e.to_string())?
+    }, |result| format!("restored_files={} safety_copy={}", result.restored_files, result.safety_directory.is_some())).await
 }
 
 fn manual_app_id_for_title(title: &str) -> String {
@@ -744,6 +791,25 @@ mod tests {
     use std::collections::{BTreeMap, HashMap};
     use std::sync::atomic::AtomicU64;
     use std::time::Instant;
+
+    #[test]
+    fn save_restore_diagnostics_record_success_and_failure_without_changing_results() {
+        let entries = std::cell::RefCell::new(Vec::new());
+        let log = |level: &str, source: &str, message: &str| {
+            entries.borrow_mut().push((level.to_owned(), source.to_owned(), message.to_owned()));
+        };
+        let value = trace_save_step("preview", "set_index=0", || Ok(5), |count| format!("files={count}"), &log).unwrap();
+        assert_eq!(value, 5);
+        let error = trace_save_step::<()>("restore", "set_index=0", || Err("Access denied (os error 5)".into()), |_| String::new(), &log).unwrap_err();
+        assert_eq!(error, "Access denied (os error 5)");
+        let entries = entries.borrow();
+        assert_eq!(entries.len(), 4);
+        assert!(entries[0].2.contains("step=preview") && entries[0].2.contains("status=started"));
+        assert!(entries[1].2.contains("status=completed") && entries[1].2.contains("files=5"));
+        assert!(entries[2].2.contains("step=restore") && entries[2].2.contains("status=started"));
+        assert_eq!(entries[3].0, "ERROR");
+        assert!(entries[3].2.contains("status=failed") && entries[3].2.contains("os error 5"));
+    }
 
     #[test]
     fn game_restore_preview_is_read_only_and_lists_existing_paths() {

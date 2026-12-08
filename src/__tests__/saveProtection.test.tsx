@@ -261,8 +261,8 @@ describe("save protection", () => {
     expect(ipc.createOriginalSaveDirectory).toHaveBeenCalledWith("C:\\archive", 0, "archive-id");
     expect(await screen.findByText("Destination: C:\\Documents\\20XX")).toBeInTheDocument();
     expect(ipc.restoreSaveSet).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "Verify and preview" }));
     expect(await screen.findByText("Existing files to replace: 1")).toBeInTheDocument();
+    expect(ipc.previewSaveRestore).toHaveBeenCalledWith("C:\\archive", 0, "C:\\Documents\\20XX");
     expect(ipc.restoreSaveSet).not.toHaveBeenCalled();
     await user.click(screen.getByRole("checkbox", { name: /I understand the cloud overwrite risk/ }));
     await user.click(screen.getByRole("button", { name: "Confirm save restore" }));
@@ -275,6 +275,46 @@ describe("save protection", () => {
     await userEvent.click(await screen.findByRole("radio"));
     expect(screen.queryByRole("button", { name: "Use original folder (create if missing)" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Choose destination folder" })).toBeEnabled();
+  });
+
+  it("requires a decision for each save set and allows an explicit skip", async () => {
+    vi.mocked(ipc.listSaveSets).mockResolvedValue([
+      { source: "C:\\first", isDirectory: true, fileCount: 1 },
+      { source: "C:\\second", isDirectory: true, fileCount: 1 },
+    ]);
+    vi.mocked(ipc.pickArchiveOutputDir).mockResolvedValue("C:\\target");
+    vi.mocked(ipc.previewSaveRestore).mockResolvedValue({ source: "C:\\first", target: "C:\\target", files: ["slot.sav"], conflicts: [], steamCloudPath: false, token: "verified" });
+    vi.mocked(ipc.restoreSaveSet).mockResolvedValue({ safetyDirectory: null, restoredFiles: 1 });
+    const onPendingChange = vi.fn();
+    const user = userEvent.setup();
+    render(<SaveRestore path="C:\\archive" disabled={false} onPendingChange={onPendingChange} />);
+    const radios = await screen.findAllByRole("radio");
+    await waitFor(() => expect(onPendingChange).toHaveBeenLastCalledWith(true));
+    await user.click(radios[0]);
+    await user.click(screen.getByRole("button", { name: "Choose destination folder" }));
+    await user.click(await screen.findByRole("checkbox", { name: /I understand the cloud overwrite risk/ }));
+    await user.click(screen.getByRole("button", { name: "Confirm save restore" }));
+    await screen.findByText(/Restored 1 file/);
+    expect(onPendingChange).toHaveBeenLastCalledWith(true);
+    await user.click(screen.getByRole("button", { name: "Skip remaining save sets" }));
+    await waitFor(() => expect(onPendingChange).toHaveBeenLastCalledWith(false));
+    expect(ipc.restoreSaveSet).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a failed preview pending until explicitly skipped", async () => {
+    vi.mocked(ipc.listSaveSets).mockResolvedValue([{ source: "C:\\saves", isDirectory: true, fileCount: 1 }]);
+    vi.mocked(ipc.pickArchiveOutputDir).mockResolvedValue("C:\\target");
+    vi.mocked(ipc.previewSaveRestore).mockRejectedValue(new Error("Access denied"));
+    const onPendingChange = vi.fn();
+    const user = userEvent.setup();
+    render(<SaveRestore path="C:\\archive" disabled={false} onPendingChange={onPendingChange} />);
+    await user.click(await screen.findByRole("radio"));
+    await user.click(screen.getByRole("button", { name: "Choose destination folder" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Access denied");
+    expect(onPendingChange).toHaveBeenLastCalledWith(true);
+    expect(ipc.restoreSaveSet).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Skip remaining save sets" }));
+    await waitFor(() => expect(onPendingChange).toHaveBeenLastCalledWith(false));
   });
 
   it("reports archive inspection errors instead of showing stale save sets", async () => {

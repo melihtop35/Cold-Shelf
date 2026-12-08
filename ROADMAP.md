@@ -276,7 +276,9 @@
   - The Steam warning is only a path hint; actual cloud sync and remote save state are not detected.
 - [ ] Verify discovery, missing saves, version selection, conflicts and safe restoration with isolated tests; update format and user documentation if behavior or schemas change.
   - [x] Real-environment archive check (Windows, 0.56.2, 2026-12-08): 20XX archived successfully; its manifest lists one save set with five files, all present in the archive.
-  - This does not verify save contents, discovery UI, version selection, conflicts or restoration; isolated phase verification remains pending.
+  - [x] Real-environment restore check (Windows, 0.57.2, 2026-12-08): 20XX's five restored save files matched their archived copies by SHA-256; a repeated restore reported five conflicts and retained matching safety copies and displaced files.
+  - [x] Targeted core tests passed for rejecting a changed preview, preserving existing save data, and retaining a file changed immediately before displacement.
+  - Discovery UI, missing saves, version selection, actual cloud-sync state and the remaining isolated phase verification are still pending.
 
 ### Phase 2.18 — Interrupted Restore Recovery
 - [ ] Extend game and save restore workflows with durable operation state and a safe recovery strategy for interruption or partial installation.
