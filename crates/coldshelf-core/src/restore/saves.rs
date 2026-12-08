@@ -1,4 +1,5 @@
 use super::VolumeSource;
+use crate::cloud_conflict::{detect_cloud_conflicts, CloudConflictContext, CloudConflictReport};
 use crate::error::{ColdShelfError, Result};
 use crate::manifest::{ArchiveManifest, SaveSet};
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
@@ -33,6 +34,8 @@ pub struct SaveRestorePreview {
     pub conflicts: Vec<String>,
     pub steam_cloud_path: bool,
     pub token: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    pub cloud_report: Option<CloudConflictReport>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -299,7 +302,12 @@ fn displace_existing(parent: &Dir, name: &str, safety: &Dir, displaced_name: &st
     Ok(())
 }
 
-fn prepare(volume: &Path, index: usize, target: &Path) -> Result<Prepared> {
+fn prepare(
+    volume: &Path,
+    index: usize,
+    target: &Path,
+    cloud_ctx: Option<&CloudConflictContext>,
+) -> Result<Prepared> {
     let source = VolumeSource::open_path(volume)?;
     let (manifest, manifest_bytes) = read_manifest(&source)?;
     let set: &SaveSet = manifest.extensions.save_sets.get(index).ok_or_else(|| invalid("Save set not found"))?;
@@ -369,16 +377,45 @@ fn prepare(volume: &Path, index: usize, target: &Path) -> Result<Prepared> {
     if sorted.windows(2).any(|pair| pair[1].starts_with(&(pair[0].clone() + "/"))) {
         return Err(invalid("A saved file overlaps another file's directory"));
     }
+    let steam_cloud_path = manifest.game.store == crate::model::StoreKind::Steam
+        && matches_steam_cloud_path(target, &manifest.game.store_app_id);
+    let cloud_report = cloud_ctx.map(|base_ctx| {
+        let mut ctx = base_ctx.clone();
+        ctx.title = manifest.game.title.clone();
+        ctx.store = manifest.game.store;
+        ctx.store_app_id = manifest.game.store_app_id.clone();
+        ctx.install_dir_name = Path::new(&manifest.game.original_install_dir)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_owned();
+        if ctx.original_install_dir.is_none() {
+            ctx.original_install_dir = Some(PathBuf::from(&manifest.game.original_install_dir));
+        }
+        ctx.target = target.to_path_buf();
+        ctx.restore_files = files.clone();
+        ctx.steam_cloud_path = steam_cloud_path;
+        detect_cloud_conflicts(&ctx)
+    });
     Ok(Prepared { stage, target: target_handle, preview: SaveRestorePreview {
         source: set.source.clone(), target: target.to_path_buf(), files, conflicts,
-        steam_cloud_path: manifest.game.store == crate::model::StoreKind::Steam
-            && matches_steam_cloud_path(target, &manifest.game.store_app_id),
+        steam_cloud_path,
         token: hasher.finalize().to_hex().to_string(),
+        cloud_report,
     }, originals })
 }
 
 pub fn preview_save_restore(volume: &Path, index: usize, target: &Path) -> Result<SaveRestorePreview> {
-    Ok(prepare(volume, index, target)?.preview)
+    preview_save_restore_with_context(volume, index, target, &CloudConflictContext::default())
+}
+
+pub fn preview_save_restore_with_context(
+    volume: &Path,
+    index: usize,
+    target: &Path,
+    context: &CloudConflictContext,
+) -> Result<SaveRestorePreview> {
+    Ok(prepare(volume, index, target, Some(context))?.preview)
 }
 
 pub(crate) fn commit_staged_save_restore(
@@ -493,7 +530,7 @@ pub(crate) fn commit_staged_save_restore(
 }
 
 pub fn restore_save_set(volume: &Path, index: usize, target: &Path, expected_token: &str) -> Result<SaveRestoreResult> {
-    let prepared = prepare(volume, index, target)?;
+    let prepared = prepare(volume, index, target, None)?;
     if prepared.preview.token != expected_token {
         return Err(invalid("Save archive or target changed after preview; inspect again"));
     }

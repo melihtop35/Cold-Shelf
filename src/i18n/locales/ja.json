@@ -224,7 +224,12 @@
       "xdg_data": "未確認の候補 — XDG ローカルデータ",
       "xdg_config": "未確認の候補 — XDG 設定",
       "game_directory": "未確認の候補 — ゲームインストールフォルダー内",
-      "steam_userdata_remote": "未確認の候補 — Steam userdata remote"
+      "steam_userdata_remote": "未確認の候補 — Steam userdata remote",
+      "xbox_wgs": "未検証の候補 — Xbox / Gaming Services (wgs)",
+      "xbox_roaming_state": "未検証の候補 — Xbox / UWP RoamingState",
+      "documents_ea": "未検証の候補 — ドキュメント/Electronic Arts",
+      "documents_bioware": "未検証の候補 — ドキュメント/BioWare",
+      "epic_launcher_saves": "未検証の候補 — Epic Games Launcher セーブ"
     }
   },
   "saveCandidateHint": "これらは未確認の候補であり、不完全または無関係な可能性があります。追加前に確認してください。",
@@ -1763,5 +1768,31 @@
     "settingsDirLabel": "独立セーブバックアップフォルダー",
     "settingsDirHint": "空欄の場合は既定のアプリデータフォルダー（{{path}}）を使用します。",
     "browseDir": "参照"
+  },
+  "saveCloudConflict": {
+    "title": "ローカルクラウド同期競合の分析",
+    "riskHigh": "高いローカル競合リスク",
+    "riskMedium": "中程度のローカル同期シグナル",
+    "riskUnknown": "ローカル同期シグナル未検出",
+    "remoteNotChecked": "リモートのクラウドサーバーは確認しません。ローカルのクライアント設定・同期フォルダー・NTFS属性・実行中プロセスのみを検査します。",
+    "runningClient": "実行中の同期クライアントを検出: {{client}}。終了するか別フォルダーへ復元してください。",
+    "affectedFiles": "追跡対象の復元ファイル",
+    "chooseSeparateTarget": "別のフォルダーに復元する",
+    "signal": {
+      "steam_remote_cache": "Steam のローカル remotecache.vdf でファイルが追跡されています。",
+      "steam_auto_cloud": "復元先が Steam AutoCloud の追跡フォルダーと一致します。",
+      "steam_pending_sync": "Steam remotecache.vdf に未同期または保留中の syncstate があります。",
+      "steam_cloud_enabled": "localconfig.vdf でこのゲームの Steam Cloud が有効です。",
+      "ubisoft_cloud_sync_enabled": "settings.yaml で Ubisoft Connect クラウド同期が有効です。",
+      "ubisoft_pending_sync": "Ubisoft Connect の未完了同期マーカー (.upload/.metadata) があります。",
+      "xbox_wgs_container": "復元先は Xbox Gaming Services の WGS コンテナー領域です。",
+      "onedrive_folder": "復元先は OneDrive 同期フォルダー内にあります。",
+      "cloud_filter_attribute": "NTFS Windows クラウドフィルター / OneDrive 属性が検出されました。",
+      "nextcloud_folder": "復元先は Nextcloud または ownCloud フォルダー内にあります。",
+      "dropbox_folder": "復元先は Dropbox フォルダー内にあります。",
+      "ludusavi_cloud_known": "データベースにこのタイトルのクラウドセーブ対応記録があります。",
+      "steam_userdata_path_hint": "復元先はこのゲームの Steam userdata remote 構成と一致します。",
+      "store_client_running": "ストアまたは同期クライアントがローカルで起動中です。"
+    }
   }
 }

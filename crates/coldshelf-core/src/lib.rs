@@ -8,6 +8,7 @@ pub mod advisor;
 pub mod archive;
 pub mod artwork;
 pub mod catalog;
+pub mod cloud_conflict;
 pub mod dedup;
 pub mod diag;
 pub mod error;
@@ -91,6 +92,10 @@ pub use catalog::{
     delete_archive_from_storage_with_volumes, delete_shelf_archive_with_volumes,
     reconcile_shelf_with_archive_folders, reconcile_shelf_with_mounted_volumes, ColdShelfCatalog,
     DeleteShelfArchiveResult, ReconcileShelfResult, VerifiedSaveLocation,
+};
+pub use cloud_conflict::{
+    CloudConflictContext, CloudConflictReport, CloudConflictSignal, CloudConflictSignalKind,
+    CloudSignalEvidence,
 };
 pub use dedup::{
     default_store_priority_order, group_library_entries, normalize_store_priority_order, DedupConfig,

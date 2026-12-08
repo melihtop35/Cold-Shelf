@@ -461,8 +461,174 @@ fn discover_gog_save_candidates(
     .collect())
 }
 
+fn discover_xbox_save_candidates(
+    game: &GameEntry,
+    local_data: Option<&Path>,
+) -> Result<Vec<SaveCandidate>> {
+    if game.store != StoreKind::Xbox {
+        return Ok(Vec::new());
+    }
+    let Some(local_data) = local_data else {
+        return Ok(Vec::new());
+    };
+    let mut identity_prefixes = Vec::new();
+    let mut seen_prefixes = BTreeSet::new();
+    let manifest_identity = game
+        .install_path
+        .is_absolute()
+        .then(|| crate::stores::xbox::xbox_package_identity_name(&game.install_path))
+        .flatten();
+    for raw in manifest_identity
+        .as_deref()
+        .into_iter()
+        .chain(std::iter::once(game.store_app_id.as_str()))
+    {
+        if let Some(clean) = safe_single_component(raw) {
+            if seen_prefixes.insert(clean.to_ascii_lowercase()) {
+                identity_prefixes.push(clean.to_owned());
+            }
+        }
+    }
+    if identity_prefixes.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let local_dir = match Dir::open_ambient_dir(local_data, ambient_authority()) {
+        Ok(dir) => dir,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.into()),
+    };
+    let packages_dir = match local_dir.symlink_metadata("Packages") {
+        Ok(meta)
+            if !meta.file_type().is_symlink()
+                && !is_reparse_point_cap(&meta)
+                && meta.file_type().is_dir() =>
+        {
+            local_dir.open_dir_nofollow("Packages")?
+        }
+        Ok(_) => return Ok(Vec::new()),
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.into()),
+    };
+    let packages_path = local_data.join("Packages");
+
+    let mut found = BTreeMap::new();
+    let entries = packages_dir.entries()?;
+    for (index, entry) in entries.enumerate() {
+        if index >= 512 {
+            break;
+        }
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(_) => continue,
+        };
+        let pkg_os = entry.file_name();
+        let Some(pkg_name) = pkg_os.to_str() else {
+            continue;
+        };
+        let matches_identity = identity_prefixes.iter().any(|prefix| {
+            let pkg_lower = pkg_name.to_ascii_lowercase();
+            let expected = format!("{}_", prefix.to_ascii_lowercase());
+            pkg_lower.starts_with(&expected) && pkg_lower.len() > expected.len()
+        });
+        if !matches_identity {
+            continue;
+        }
+        let Ok(pkg_meta) = packages_dir.symlink_metadata(&pkg_os) else {
+            continue;
+        };
+        if pkg_meta.file_type().is_symlink()
+            || is_reparse_point_cap(&pkg_meta)
+            || !pkg_meta.file_type().is_dir()
+        {
+            continue;
+        }
+        let pkg_root = packages_path.join(&pkg_os);
+        for (rel, source) in [
+            (["SystemAppData", "wgs"].as_slice(), "xbox_wgs"),
+            (["RoamingState"].as_slice(), "xbox_roaming_state"),
+        ] {
+            if let Some(candidate) = check_rel_dir(&pkg_root, rel, source)? {
+                let canonical = fs::canonicalize(&candidate.path)?;
+                found.entry(normalize_path_key(&canonical)).or_insert(candidate);
+            }
+        }
+    }
+    Ok(found.into_values().collect())
+}
+
+fn discover_ea_save_candidates(
+    names: &[String],
+    documents: Option<&Path>,
+) -> Result<Vec<SaveCandidate>> {
+    let Some(documents) = documents else {
+        return Ok(Vec::new());
+    };
+    let mut found = BTreeMap::new();
+    for name in names {
+        for (sub_root, source) in [
+            ("Electronic Arts", "documents_ea"),
+            ("BioWare", "documents_bioware"),
+        ] {
+            if let Some(candidate) = check_rel_dir(documents, &[sub_root, name], source)? {
+                let canonical = fs::canonicalize(&candidate.path)?;
+                found.entry(normalize_path_key(&canonical)).or_insert(candidate);
+            }
+        }
+    }
+    Ok(found.into_values().collect())
+}
+
+fn discover_epic_save_candidates(
+    game: &GameEntry,
+    names: &[String],
+    local_data: Option<&Path>,
+) -> Result<Vec<SaveCandidate>> {
+    let Some(local_data) = local_data else {
+        return Ok(Vec::new());
+    };
+    let mut found = BTreeMap::new();
+    for name in names
+        .iter()
+        .map(String::as_str)
+        .chain(safe_single_component(&game.store_app_id))
+    {
+        if let Some(candidate) = check_rel_dir(
+            local_data,
+            &["EpicGamesLauncher", "Saved", "Saves", name],
+            "epic_launcher_saves",
+        )? {
+            let canonical = fs::canonicalize(&candidate.path)?;
+            found.entry(normalize_path_key(&canonical)).or_insert(candidate);
+        }
+    }
+    Ok(found.into_values().collect())
+}
+
 pub fn discover_save_candidates(game: &GameEntry, configured_steam_paths: &[PathBuf]) -> Result<Vec<SaveCandidate>> {
     discover_save_candidates_with_roots(game, configured_steam_paths, &[])
+}
+
+pub(crate) fn cloud_supported_for_game(
+    cache_dir: &Path,
+    store: StoreKind,
+    store_app_id: &str,
+    title: &str,
+    install_dir_name: &str,
+) -> Result<Option<(String, String)>> {
+    let database = database::load(cache_dir)?;
+    let probe = GameEntry {
+        title: title.to_owned(),
+        store,
+        store_app_id: store_app_id.to_owned(),
+        build_version: String::new(),
+        install_path: PathBuf::new(),
+        install_dir_name: install_dir_name.to_owned(),
+        executable_rel_path: None,
+        size_bytes: 0,
+        platform: crate::model::Platform::current(),
+    };
+    Ok(manifest::cloud_support(&database, &probe))
 }
 
 pub fn discover_save_candidates_with_roots(
@@ -543,6 +709,25 @@ pub fn discover_save_candidates_with_roots(
     for candidate in discover_gog_save_candidates(game, local_data.as_deref())? {
         if install_paths.insert(fs::canonicalize(&candidate.path)?) {
             candidates.push(candidate);
+        }
+    }
+    for candidate in discover_xbox_save_candidates(game, local_data.as_deref())? {
+        if install_paths.insert(fs::canonicalize(&candidate.path)?) {
+            candidates.push(candidate);
+        }
+    }
+    if game.store == StoreKind::Ea {
+        for candidate in discover_ea_save_candidates(&names, documents.as_deref())? {
+            if install_paths.insert(fs::canonicalize(&candidate.path)?) {
+                candidates.push(candidate);
+            }
+        }
+    }
+    if game.store == StoreKind::Epic {
+        for candidate in discover_epic_save_candidates(game, &names, local_data.as_deref())? {
+            if install_paths.insert(fs::canonicalize(&candidate.path)?) {
+                candidates.push(candidate);
+            }
         }
     }
 
@@ -869,5 +1054,81 @@ Game:
         .unwrap();
         let _ = fs::remove_dir(&junction);
         assert!(hits.is_empty());
+    }
+
+    #[test]
+    fn discovers_xbox_ea_and_epic_save_candidates() {
+        let temp = tempfile::tempdir().unwrap();
+        let local_data = temp.path().join("local");
+        let documents = temp.path().join("documents");
+
+        let xbox_install = temp.path().join("XboxGames").join("Starfield");
+        fs::create_dir_all(xbox_install.join("Content")).unwrap();
+        fs::write(
+            xbox_install.join("Content").join("MicrosoftGame.config"),
+            "<Game><Identity Name=\"BethesdaSoftworks.Starfield\" Publisher=\"CN=Test\" /></Game>",
+        )
+        .unwrap();
+        let wgs_dir = local_data
+            .join("Packages")
+            .join("BethesdaSoftworks.Starfield_3275kfvn8vcwc")
+            .join("SystemAppData")
+            .join("wgs");
+        let roaming_dir = local_data
+            .join("Packages")
+            .join("BethesdaSoftworks.Starfield_3275kfvn8vcwc")
+            .join("RoamingState");
+        fs::create_dir_all(&wgs_dir).unwrap();
+        fs::create_dir_all(&roaming_dir).unwrap();
+        let xbox_game = GameEntry {
+            title: "Starfield".into(),
+            store: StoreKind::Xbox,
+            store_app_id: "9NCX80P567F4".into(),
+            build_version: "1".into(),
+            install_path: xbox_install,
+            install_dir_name: "Starfield".into(),
+            executable_rel_path: None,
+            size_bytes: 0,
+            platform: Platform::current(),
+        };
+        let xbox_hits = discover_xbox_save_candidates(&xbox_game, Some(&local_data)).unwrap();
+        assert!(xbox_hits.iter().any(|c| c.source == "xbox_wgs" && c.confidence == "candidate"));
+        assert!(xbox_hits
+            .iter()
+            .any(|c| c.source == "xbox_roaming_state" && c.confidence == "candidate"));
+
+        let ea_dir = documents.join("Electronic Arts").join("The Sims 4");
+        let bioware_dir = documents.join("BioWare").join("The Sims 4");
+        fs::create_dir_all(&ea_dir).unwrap();
+        fs::create_dir_all(&bioware_dir).unwrap();
+        let ea_hits = discover_ea_save_candidates(&["The Sims 4".into()], Some(&documents)).unwrap();
+        assert!(ea_hits.iter().any(|c| c.source == "documents_ea" && c.confidence == "candidate"));
+        assert!(ea_hits
+            .iter()
+            .any(|c| c.source == "documents_bioware" && c.confidence == "candidate"));
+
+        let epic_dir = local_data
+            .join("EpicGamesLauncher")
+            .join("Saved")
+            .join("Saves")
+            .join("Alan Wake 2");
+        fs::create_dir_all(&epic_dir).unwrap();
+        let epic_game = GameEntry {
+            title: "Alan Wake 2".into(),
+            store: StoreKind::Epic,
+            store_app_id: "epic-aw2".into(),
+            build_version: "1".into(),
+            install_path: temp.path().join("Epic Games").join("AlanWake2"),
+            install_dir_name: "AlanWake2".into(),
+            executable_rel_path: None,
+            size_bytes: 0,
+            platform: Platform::current(),
+        };
+        let epic_hits =
+            discover_epic_save_candidates(&epic_game, &["Alan Wake 2".into()], Some(&local_data))
+                .unwrap();
+        assert_eq!(epic_hits.len(), 1);
+        assert_eq!(epic_hits[0].source, "epic_launcher_saves");
+        assert_eq!(epic_hits[0].confidence, "candidate");
     }
 }

@@ -1,13 +1,41 @@
 use super::restore::run_logged_save_step;
 use crate::state::AppState;
+use coldshelf_core::cloud_conflict::CloudConflictContext;
 use coldshelf_core::restore::saves::{SaveRestorePreview, SaveRestoreResult};
 use coldshelf_core::save_backups::{
     create_original_save_backup_directory, create_save_backup, delete_save_backup,
-    list_save_backups, preview_save_backup_restore, restore_save_backup, SaveBackupVersionSummary,
+    list_save_backups, preview_save_backup_restore_with_context, restore_save_backup,
+    SaveBackupVersionSummary,
 };
 use coldshelf_core::{ColdShelfCatalog, GameEntry, VerifiedSaveLocation};
 use std::path::PathBuf;
+use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
 use tauri::{AppHandle, Emitter, State};
+
+pub(crate) fn build_cloud_conflict_context(state: &AppState) -> CloudConflictContext {
+    let (steam_roots, ubisoft_roots) = {
+        let settings = state
+            .settings
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        (settings.steam_paths.clone(), settings.ubisoft_paths.clone())
+    };
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    let running_processes = sys
+        .processes()
+        .values()
+        .map(|proc| proc.name().to_string_lossy().into_owned())
+        .collect();
+    CloudConflictContext {
+        steam_roots,
+        ubisoft_roots,
+        cache_dir: Some(state.cache_dir.clone()),
+        running_processes,
+        use_default_roots: true,
+        ..Default::default()
+    }
+}
 
 fn resolve_backup_root(state: &AppState, override_root: Option<PathBuf>) -> PathBuf {
     override_root
@@ -136,15 +164,20 @@ pub async fn create_original_save_backup_directory_cmd(
 
 #[tauri::command]
 pub async fn preview_save_backup_restore_cmd(
+    state: State<'_, AppState>,
     backup_path: PathBuf,
     index: usize,
     target: PathBuf,
 ) -> Result<SaveRestorePreview, String> {
+    let cloud_ctx = build_cloud_conflict_context(&state);
     let details = format!("backup={backup_path:?} set_index={index} target={target:?}");
     run_logged_save_step(
         "backup_preview",
         details,
-        move || preview_save_backup_restore(&backup_path, index, &target).map_err(|e| e.to_string()),
+        move || {
+            preview_save_backup_restore_with_context(&backup_path, index, &target, &cloud_ctx)
+                .map_err(|e| e.to_string())
+        },
         |preview| {
             format!(
                 "files={} conflicts={} steam_cloud_path={}",

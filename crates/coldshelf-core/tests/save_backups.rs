@@ -1,7 +1,8 @@
+use coldshelf_core::cloud_conflict::{CloudConflictContext, CloudConflictSignalKind};
 use coldshelf_core::save_backups::{
     create_original_save_backup_directory, create_save_backup, delete_save_backup,
-    inspect_save_backup, list_save_backups, preview_save_backup_restore, restore_save_backup,
-    SAVE_BACKUP_MANIFEST_FILE,
+    inspect_save_backup, list_save_backups, preview_save_backup_restore,
+    preview_save_backup_restore_with_context, restore_save_backup, SAVE_BACKUP_MANIFEST_FILE,
 };
 use coldshelf_core::save_discovery::discover_save_locations_with_roots;
 use coldshelf_core::{ColdShelfCatalog, GameEntry, Platform, StoreKind};
@@ -307,4 +308,65 @@ fn non_steam_discovery_and_missing_verified_locations_end_to_end() {
         .unwrap();
     assert_eq!(listed.len(), 1);
     assert!(!listed[0].exists);
+}
+
+#[test]
+fn detects_steam_remotecache_and_localconfig_during_backup_preview() {
+    let tmp = tempdir().unwrap();
+    let backup_root = tmp.path().join("save_backups");
+    let steam_root = tmp.path().join("Steam");
+    let install = steam_root.join("steamapps").join("common").join("SampleSteam");
+    let save_dir = tmp.path().join("source_saves");
+    fs::create_dir_all(&install).unwrap();
+    fs::create_dir_all(&save_dir).unwrap();
+    fs::write(save_dir.join("slot1.sav"), b"steam-save-v1").unwrap();
+
+    let game = sample_game(StoreKind::Steam, "4242", "Sample Steam", install);
+    let backup = create_save_backup(&backup_root, &game, &[save_dir], Some("v1")).unwrap();
+
+    let account_app = steam_root.join("userdata").join("987654").join("4242");
+    let target_remote = account_app.join("remote");
+    let config_dir = steam_root.join("userdata").join("987654").join("config");
+    fs::create_dir_all(&target_remote).unwrap();
+    fs::create_dir_all(&config_dir).unwrap();
+    fs::write(
+        account_app.join("remotecache.vdf"),
+        "\"remotecache\"\n{\n  \"slot1.sav\"\n  {\n    \"root\" \"0\"\n    \"syncstate\" \"2\"\n  }\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        config_dir.join("localconfig.vdf"),
+        "\"UserLocalConfigStore\"\n{\n  \"Software\"\n  {\n    \"Valve\"\n    {\n      \"Steam\"\n      {\n        \"Apps\"\n        {\n          \"4242\"\n          {\n            \"CloudEnabled\" \"1\"\n          }\n        }\n      }\n    }\n  }\n}\n",
+    )
+    .unwrap();
+
+    let ctx = CloudConflictContext {
+        steam_roots: vec![steam_root],
+        running_processes: vec!["steam.exe".into()],
+        use_default_roots: false,
+        ..Default::default()
+    };
+    let preview =
+        preview_save_backup_restore_with_context(&backup.backup_path, 0, &target_remote, &ctx)
+            .unwrap();
+    let report = preview.cloud_report.expect("cloud report present");
+    assert!(!report.remote_server_checked);
+    assert_eq!(report.risk_level, "high");
+    assert_eq!(report.cloud_client_running.as_deref(), Some("Steam Client"));
+    assert!(report
+        .signals
+        .iter()
+        .any(|s| s.kind == CloudConflictSignalKind::SteamRemoteCache));
+    assert!(report
+        .signals
+        .iter()
+        .any(|s| s.kind == CloudConflictSignalKind::SteamPendingSync));
+    assert!(report
+        .signals
+        .iter()
+        .any(|s| s.kind == CloudConflictSignalKind::SteamCloudEnabled));
+    assert!(report
+        .signals
+        .iter()
+        .any(|s| s.kind == CloudConflictSignalKind::StoreClientRunning));
 }

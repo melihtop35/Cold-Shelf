@@ -224,7 +224,12 @@
       "xdg_data": "Candidato sin verificar — Datos locales XDG",
       "xdg_config": "Candidato sin verificar — Configuración XDG",
       "game_directory": "Candidato sin verificar — Dentro de la carpeta del juego",
-      "steam_userdata_remote": "Candidato sin verificar — Steam userdata remote"
+      "steam_userdata_remote": "Candidato sin verificar — Steam userdata remote",
+      "xbox_wgs": "Candidato sin verificar — Xbox / Gaming Services (wgs)",
+      "xbox_roaming_state": "Candidato sin verificar — Xbox / UWP RoamingState",
+      "documents_ea": "Candidato sin verificar — Documentos/Electronic Arts",
+      "documents_bioware": "Candidato sin verificar — Documentos/BioWare",
+      "epic_launcher_saves": "Candidato sin verificar — Guardados de Epic Games Launcher"
     }
   },
   "saveCandidateHint": "Estas ubicaciones son candidatas sin verificar y pueden estar incompletas o no corresponder al juego. Revísalas antes de añadirlas.",
@@ -1763,5 +1768,31 @@
     "settingsDirLabel": "Carpeta de copias de guardado independientes",
     "settingsDirHint": "Déjelo vacío para usar la carpeta predeterminada de datos de la aplicación ({{path}}).",
     "browseDir": "Examinar"
+  },
+  "saveCloudConflict": {
+    "title": "Análisis local de conflictos en la nube",
+    "riskHigh": "Alto riesgo local de conflicto",
+    "riskMedium": "Señal local moderada de sincronización",
+    "riskUnknown": "Sin señales locales de sincronización",
+    "remoteNotChecked": "No se consultan servidores remotos; solo se inspeccionan metadatos locales, carpetas sincronizadas, atributos NTFS y procesos activos.",
+    "runningClient": "Cliente de sincronización activo detectado: {{client}}. Ciérralo o restaura en una carpeta separada.",
+    "affectedFiles": "Archivos rastreados en el conjunto",
+    "chooseSeparateTarget": "Restaurar en una carpeta separada",
+    "signal": {
+      "steam_remote_cache": "Los archivos están registrados en remotecache.vdf de Steam.",
+      "steam_auto_cloud": "El destino coincide con un directorio rastreado por Steam AutoCloud.",
+      "steam_pending_sync": "Steam remotecache.vdf indica un estado de sincronización pendiente.",
+      "steam_cloud_enabled": "Steam Cloud está habilitado para este juego en localconfig.vdf.",
+      "ubisoft_cloud_sync_enabled": "La sincronización de Ubisoft Connect está activa en settings.yaml.",
+      "ubisoft_pending_sync": "Marcadores pendientes (.upload/.metadata) de Ubisoft Connect en el destino.",
+      "xbox_wgs_container": "El destino es un almacén de contenedores WGS de Xbox.",
+      "onedrive_folder": "El destino está dentro de una carpeta sincronizada con OneDrive.",
+      "cloud_filter_attribute": "Atributos NTFS de filtro en la nube / marcadores de OneDrive detectados.",
+      "nextcloud_folder": "El destino está dentro de una carpeta de Nextcloud u ownCloud.",
+      "dropbox_folder": "El destino está dentro de una carpeta de Dropbox.",
+      "ludusavi_cloud_known": "La base de datos indica soporte de guardado en la nube para este título.",
+      "steam_userdata_path_hint": "El destino coincide con la estructura userdata remote de Steam.",
+      "store_client_running": "Un cliente de tienda o sincronización está ejecutándose localmente."
+    }
   }
 }

@@ -224,7 +224,12 @@
       "xdg_data": "Неподтверждённый кандидат — локальные данные XDG",
       "xdg_config": "Неподтверждённый кандидат — конфигурация XDG",
       "game_directory": "Неподтверждённый кандидат — внутри папки игры",
-      "steam_userdata_remote": "Неподтверждённый кандидат — Steam userdata remote"
+      "steam_userdata_remote": "Неподтверждённый кандидат — Steam userdata remote",
+      "xbox_wgs": "Непроверенный кандидат — Xbox / Gaming Services (wgs)",
+      "xbox_roaming_state": "Непроверенный кандидат — Xbox / UWP RoamingState",
+      "documents_ea": "Непроверенный кандидат — Документы/Electronic Arts",
+      "documents_bioware": "Непроверенный кандидат — Документы/BioWare",
+      "epic_launcher_saves": "Непроверенный кандидат — сохранения Epic Games Launcher"
     }
   },
   "saveCandidateHint": "Эти расположения не проверены и могут быть неполными или не относиться к игре. Проверьте их перед добавлением.",
@@ -1763,5 +1768,31 @@
     "settingsDirLabel": "Папка независимых резервных копий сохранений",
     "settingsDirHint": "Оставьте пустым для использования папки данных по умолчанию ({{path}}).",
     "browseDir": "Обзор"
+  },
+  "saveCloudConflict": {
+    "title": "Локальный анализ конфликтов облачной синхронизации",
+    "riskHigh": "Высокий локальный риск конфликта",
+    "riskMedium": "Средний локальный сигнал синхронизации",
+    "riskUnknown": "Локальные сигналы синхронизации не найдены",
+    "remoteNotChecked": "Удалённые облачные серверы не проверяются; анализируются только локальные файлы клиентов, папки синхронизации, атрибуты NTFS и запущенные процессы.",
+    "runningClient": "Обнаружен активный клиент синхронизации: {{client}}. Закройте его или восстановите в отдельную папку.",
+    "affectedFiles": "Отслеживаемые файлы в наборе",
+    "chooseSeparateTarget": "Восстановить в отдельную папку",
+    "signal": {
+      "steam_remote_cache": "Файлы отслеживаются в локальном remotecache.vdf Steam.",
+      "steam_auto_cloud": "Папка назначения совпадает с каталогом Steam AutoCloud.",
+      "steam_pending_sync": "Steam remotecache.vdf сообщает о несинхронизированном состоянии.",
+      "steam_cloud_enabled": "Steam Cloud включён для этой игры в localconfig.vdf.",
+      "ubisoft_cloud_sync_enabled": "Облачная синхронизация Ubisoft Connect включена в settings.yaml.",
+      "ubisoft_pending_sync": "Найдены незавершённые маркеры Ubisoft Connect (.upload/.metadata).",
+      "xbox_wgs_container": "Назначение — хранилище контейнеров WGS Xbox Gaming Services.",
+      "onedrive_folder": "Назначение находится внутри папки OneDrive.",
+      "cloud_filter_attribute": "Обнаружены атрибуты NTFS Cloud Filter / OneDrive.",
+      "nextcloud_folder": "Назначение находится в папке Nextcloud или ownCloud.",
+      "dropbox_folder": "Назначение находится в папке Dropbox.",
+      "ludusavi_cloud_known": "База данных указывает на поддержку облачных сохранений.",
+      "steam_userdata_path_hint": "Назначение соответствует структуре Steam userdata remote.",
+      "store_client_running": "Локально запущен клиент магазина или синхронизации."
+    }
   }
 }

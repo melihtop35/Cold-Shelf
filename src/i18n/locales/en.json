@@ -224,7 +224,12 @@
       "xdg_data": "Unverified candidate — XDG local data",
       "xdg_config": "Unverified candidate — XDG config",
       "game_directory": "Unverified candidate — Inside game install folder",
-      "steam_userdata_remote": "Unverified candidate — Steam userdata remote"
+      "steam_userdata_remote": "Unverified candidate — Steam userdata remote",
+      "xbox_wgs": "Unverified candidate — Xbox / Gaming Services (wgs)",
+      "xbox_roaming_state": "Unverified candidate — Xbox / UWP RoamingState",
+      "documents_ea": "Unverified candidate — Documents/Electronic Arts",
+      "documents_bioware": "Unverified candidate — Documents/BioWare",
+      "epic_launcher_saves": "Unverified candidate — Epic Games Launcher saves"
     }
   },
   "saveCandidateHint": "These locations are unverified candidates and may be incomplete or unrelated. Inspect them before adding.",
@@ -1763,5 +1768,31 @@
     "settingsDirLabel": "Independent save backups folder",
     "settingsDirHint": "Leave blank to use the default app data folder ({{path}}).",
     "browseDir": "Browse"
+  },
+  "saveCloudConflict": {
+    "title": "Local cloud-sync conflict analysis",
+    "riskHigh": "High local conflict risk",
+    "riskMedium": "Moderate local sync signal",
+    "riskUnknown": "No local sync signal detected",
+    "remoteNotChecked": "Remote cloud servers are not checked; only local client metadata, sync folders, NTFS attributes, and running processes are inspected.",
+    "runningClient": "Active sync client detected: {{client}}. Close it or restore to a separate folder before proceeding.",
+    "affectedFiles": "Tracked files in restore set",
+    "chooseSeparateTarget": "Restore to a separate folder instead",
+    "signal": {
+      "steam_remote_cache": "Files are tracked in Steam's local remotecache.vdf.",
+      "steam_auto_cloud": "Destination matches a Steam AutoCloud tracked directory.",
+      "steam_pending_sync": "Steam remotecache.vdf reports unsynced or pending syncstate.",
+      "steam_cloud_enabled": "Steam Cloud is enabled for this game in localconfig.vdf.",
+      "ubisoft_cloud_sync_enabled": "Ubisoft Connect cloud save sync is enabled in settings.yaml.",
+      "ubisoft_pending_sync": "Pending Ubisoft Connect sync markers (.upload/.metadata) found in target.",
+      "xbox_wgs_container": "Destination is an Xbox Gaming Services WGS container store.",
+      "onedrive_folder": "Destination is inside a OneDrive-synced folder.",
+      "cloud_filter_attribute": "NTFS Windows Cloud Filter / OneDrive placeholder attributes detected.",
+      "nextcloud_folder": "Destination is inside a Nextcloud or ownCloud sync folder.",
+      "dropbox_folder": "Destination is inside a Dropbox sync folder.",
+      "ludusavi_cloud_known": "Database records cloud save support for this title.",
+      "steam_userdata_path_hint": "Destination matches this game's Steam userdata remote layout.",
+      "store_client_running": "Store or sync client process is currently running locally."
+    }
   }
 }

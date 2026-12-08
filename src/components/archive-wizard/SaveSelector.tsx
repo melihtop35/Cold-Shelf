@@ -38,6 +38,16 @@ function candidateSourceKey(source: string): string {
       return "saveDiscovery.sources.ubisoft_savegames";
     case "gog_galaxy_storage":
       return "saveDiscovery.sources.gog_galaxy_storage";
+    case "xbox_wgs":
+      return "saveDiscovery.sources.xbox_wgs";
+    case "xbox_roaming_state":
+      return "saveDiscovery.sources.xbox_roaming_state";
+    case "documents_ea":
+      return "saveDiscovery.sources.documents_ea";
+    case "documents_bioware":
+      return "saveDiscovery.sources.documents_bioware";
+    case "epic_launcher_saves":
+      return "saveDiscovery.sources.epic_launcher_saves";
     case "saved_games":
       return "saveDiscovery.sources.saved_games";
     case "documents_game":

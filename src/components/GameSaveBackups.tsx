@@ -25,6 +25,7 @@ import {
   type UnifiedGameEntry,
   type VerifiedSaveLocation,
 } from "../types/ipc";
+import { CloudConflictPanel } from "./CloudConflictPanel";
 
 function savePathKey(path: string): string {
   if (/^[a-z]:[\\/]/i.test(path) || path.startsWith("\\\\")) {
@@ -41,6 +42,16 @@ function candidateSourceKey(source: string): string {
       return "saveDiscovery.sources.ubisoft_savegames";
     case "gog_galaxy_storage":
       return "saveDiscovery.sources.gog_galaxy_storage";
+    case "xbox_wgs":
+      return "saveDiscovery.sources.xbox_wgs";
+    case "xbox_roaming_state":
+      return "saveDiscovery.sources.xbox_roaming_state";
+    case "documents_ea":
+      return "saveDiscovery.sources.documents_ea";
+    case "documents_bioware":
+      return "saveDiscovery.sources.documents_bioware";
+    case "epic_launcher_saves":
+      return "saveDiscovery.sources.epic_launcher_saves";
     case "saved_games":
       return "saveDiscovery.sources.saved_games";
     case "documents_game":
@@ -579,63 +590,45 @@ export function GameSaveBackups({ game }: { game: UnifiedGameEntry }) {
             )}
 
             {preview && (
-              <div className="space-y-2 rounded border border-amber-500/40 p-3">
-                <p className="text-amber-200">{t("saveProtection.restoreWarning")}</p>
-                <p>{t("saveProtection.filesToRestore")}</p>
-                <ul className="max-h-32 list-inside list-disc overflow-auto break-all font-mono text-[11px]">
-                  {preview.files.map((file) => <li key={file}>{file}</li>)}
-                </ul>
-                <p>{t("saveProtection.conflicts")}: {preview.conflicts.length}</p>
-                {preview.conflicts.length > 0 && (
-                  <ul className="max-h-32 list-inside list-disc overflow-auto break-all font-mono text-[11px]">
-                    {preview.conflicts.map((file) => <li key={file}>{file}</li>)}
-                  </ul>
-                )}
-                <p className="text-amber-200">{t("saveCloudRisk.unknown")}</p>
-                {preview.steamCloudPath && <p className="text-amber-200">{t("steamCloudPathHint")}</p>}
-                <label className="flex cursor-pointer items-start gap-2">
-                  <input
-                    type="checkbox"
-                    checked={cloudReviewed}
-                    disabled={busy}
-                    onChange={(e) => setCloudReviewed(e.target.checked)}
-                    className="mt-0.5 accent-amber-500"
-                  />
-                  <span>{t("saveCloudRisk.confirm")}</span>
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={busy || !target || !cloudReviewed}
-                    onClick={() => void runAction(async () => {
-                      if (!target) return;
-                      const res = await restoreSaveBackup(
-                        selectedBackup.backupPath,
-                        selectedSetIndex,
-                        target,
-                        preview.token,
-                      );
-                      setRestoreResult(res);
-                      setPreview(null);
-                      setCloudReviewed(false);
-                    })}
-                    className="cursor-pointer rounded-sm bg-amber-500 px-3 py-1.5 text-xs font-bold text-zinc-950 hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45"
-                  >
-                    {t("saveProtection.restoreConfirm")}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      setPreview(null);
-                      setCloudReviewed(false);
-                    }}
-                    className={buttonClass}
-                  >
-                    {t("common.cancel")}
-                  </button>
-                </div>
-              </div>
+              <CloudConflictPanel
+                preview={preview}
+                cloudReviewed={cloudReviewed}
+                busy={busy}
+                confirmDisabled={!target}
+                onCloudReviewedChange={setCloudReviewed}
+                onChooseSeparateTarget={() => void runAction(async () => {
+                  const chosen = await pickArchiveOutputDir(target);
+                  if (!chosen) return;
+                  setTarget(chosen);
+                  setPreview(null);
+                  setCloudReviewed(false);
+                  setRestoreResult(null);
+                  setPreview(
+                    await previewSaveBackupRestore(
+                      selectedBackup.backupPath,
+                      selectedSetIndex,
+                      chosen,
+                    ),
+                  );
+                })}
+                onConfirm={() => void runAction(async () => {
+                  if (!target) return;
+                  const res = await restoreSaveBackup(
+                    selectedBackup.backupPath,
+                    selectedSetIndex,
+                    target,
+                    preview.token,
+                  );
+                  setRestoreResult(res);
+                  setPreview(null);
+                  setCloudReviewed(false);
+                })}
+                onCancel={() => {
+                  setPreview(null);
+                  setCloudReviewed(false);
+                }}
+                secondaryButtonClass={buttonClass}
+              />
             )}
 
             {restoreResult && (

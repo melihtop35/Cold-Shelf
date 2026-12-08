@@ -224,7 +224,12 @@
       "xdg_data": "مرشح غير مؤكد — بيانات XDG المحلية",
       "xdg_config": "مرشح غير مؤكد — إعدادات XDG",
       "game_directory": "مرشح غير مؤكد — داخل مجلد تثبيت اللعبة",
-      "steam_userdata_remote": "مرشح غير مؤكد — Steam userdata remote"
+      "steam_userdata_remote": "مرشح غير مؤكد — Steam userdata remote",
+      "xbox_wgs": "مرشح غير مؤكد — Xbox / Gaming Services (wgs)",
+      "xbox_roaming_state": "مرشح غير مؤكد — Xbox / UWP RoamingState",
+      "documents_ea": "مرشح غير مؤكد — المستندات/Electronic Arts",
+      "documents_bioware": "مرشح غير مؤكد — المستندات/BioWare",
+      "epic_launcher_saves": "مرشح غير مؤكد — حفظ Epic Games Launcher"
     }
   },
   "saveCandidateHint": "هذه المواقع مرشحة غير مؤكدة وقد تكون غير مكتملة أو غير مرتبطة باللعبة. افحصها قبل الإضافة.",
@@ -1763,5 +1768,31 @@
     "settingsDirLabel": "مجلد النسخ الاحتياطية المستقلة للحفظ",
     "settingsDirHint": "اتركه فارغًا لاستخدام مجلد بيانات التطبيق الافتراضي ({{path}}).",
     "browseDir": "استعراض"
+  },
+  "saveCloudConflict": {
+    "title": "تحليل تعارضات المزامنة السحابية المحلية",
+    "riskHigh": "خطر تعارض محلي مرتفع",
+    "riskMedium": "إشارة مزامنة محلية متوسطة",
+    "riskUnknown": "لم يتم رصد إشارة مزامنة محلية",
+    "remoteNotChecked": "لا يتم فحص الخوادم السحابية البعيدة؛ يتم فحص البيانات المحلية للعملاء ومجلدات المزامنة وسمات NTFS والعمليات النشطة فقط.",
+    "runningClient": "تم رصد عميل مزامنة نشط: {{client}}. أغلقه أو استعد إلى مجلد منفصل قبل المتابعة.",
+    "affectedFiles": "الملفات المتتبعة في مجموعة الاستعادة",
+    "chooseSeparateTarget": "الاستعادة إلى مجلد منفصل بدلاً من ذلك",
+    "signal": {
+      "steam_remote_cache": "يتم تتبع الملفات في remotecache.vdf المحلي لـ Steam.",
+      "steam_auto_cloud": "الوجهة تطابق مجلداً يتتبعه Steam AutoCloud.",
+      "steam_pending_sync": "يشير remotecache.vdf إلى حالة مزامنة معلقة.",
+      "steam_cloud_enabled": "سحابة Steam مفعّلة لهذه اللعبة في localconfig.vdf.",
+      "ubisoft_cloud_sync_enabled": "مزامنة سحابة Ubisoft Connect مفعّلة في settings.yaml.",
+      "ubisoft_pending_sync": "تم العثور على علامات مزامنة معلقة (.upload/.metadata) لـ Ubisoft Connect.",
+      "xbox_wgs_container": "الوجهة هي مخزن حاويات WGS لخدمات ألعاب Xbox.",
+      "onedrive_folder": "الوجهة داخل مجلد متزامن مع OneDrive.",
+      "cloud_filter_attribute": "تم رصد سمات عامل تصفية السحابة NTFS / OneDrive.",
+      "nextcloud_folder": "الوجهة داخل مجلد Nextcloud أو ownCloud.",
+      "dropbox_folder": "الوجهة داخل مجلد Dropbox.",
+      "ludusavi_cloud_known": "تسجل قاعدة البيانات دعم الحفظ السحابي لهذه اللعبة.",
+      "steam_userdata_path_hint": "الوجهة تطابق بنية Steam userdata remote لهذه اللعبة.",
+      "store_client_running": "عميل المتجر أو المزامنة يعمل حالياً محلياً."
+    }
   }
 }

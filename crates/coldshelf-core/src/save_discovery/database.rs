@@ -22,6 +22,7 @@ pub(super) struct Game {
     pub files: BTreeMap<String, FileRule>,
     pub registry: BTreeMap<String, FileRule>,
     pub install_dir: BTreeMap<String, serde::de::IgnoredAny>,
+    pub cloud: BTreeMap<String, bool>,
     pub steam: StoreId,
     pub gog: StoreId,
     pub id: ExtraIds,
@@ -226,6 +227,7 @@ mod tests {
         assert!(database.games.len() > 1000);
         assert_eq!(database.status.origin, "bundled");
         assert_eq!(database.games["20XX"].steam.id, Some(322110));
+        assert_eq!(database.games["20XX"].cloud.get("steam"), Some(&true));
         assert!(database.games["20XX"]
             .files
             .contains_key("<winDocuments>/20XX"));

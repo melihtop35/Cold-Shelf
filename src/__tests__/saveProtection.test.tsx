@@ -536,4 +536,99 @@ describe("save protection", () => {
     await user.click(screen.getByRole("button", { name: "Confirm delete" }));
     expect(ipc.deleteSaveBackup).toHaveBeenCalledWith("C:\\backups\\v1", "b1");
   });
+
+  it("renders Xbox, EA and Epic save discovery sources as unverified candidates", async () => {
+    const baseGame = mockIpc.getUnifiedLibrary()[0].installedGame!;
+    vi.mocked(ipc.discoverSaveCandidates).mockResolvedValue(report([
+      { path: "C:\\Users\\demo\\AppData\\Local\\Packages\\Studio.Game_123\\SystemAppData\\wgs", source: "xbox_wgs", confidence: "candidate" },
+      { path: "C:\\Users\\demo\\Documents\\Electronic Arts\\The Sims 4", source: "documents_ea", confidence: "candidate" },
+      { path: "C:\\Users\\demo\\AppData\\Local\\EpicGamesLauncher\\Saved\\Saves\\AlanWake2", source: "epic_launcher_saves", confidence: "candidate" },
+    ]));
+    const user = userEvent.setup();
+    render(
+      <SaveSelector
+        game={{ ...baseGame, store: "xbox", storeAppId: "9TESTXBOX" }}
+        selection={{ items: [], confirmed: false }}
+        onChange={vi.fn()}
+        disabled={false}
+      />,
+    );
+    await user.click(screen.getByText(/^Save files:/));
+    expect(await screen.findByText("Unverified candidate — Xbox / Gaming Services (wgs)")).toBeInTheDocument();
+    expect(screen.getByText("Unverified candidate — Documents/Electronic Arts")).toBeInTheDocument();
+    expect(screen.getByText("Unverified candidate — Epic Games Launcher saves")).toBeInTheDocument();
+    expect(screen.getAllByText("Unverified candidate").length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("renders local cloud conflict signals, evidence, honest remote disclosure, and supports choosing a separate folder", async () => {
+    vi.mocked(ipc.listSaveSets).mockResolvedValue([{ source: "C:\\Steam\\userdata\\1\\620\\remote", isDirectory: true, fileCount: 1 }]);
+    vi.mocked(ipc.pickArchiveOutputDir)
+      .mockResolvedValueOnce("C:\\Steam\\userdata\\1\\620\\remote")
+      .mockResolvedValueOnce("D:\\SafeSeparateSaves");
+    vi.mocked(ipc.previewSaveRestore)
+      .mockResolvedValueOnce({
+        source: "C:\\Steam\\userdata\\1\\620\\remote",
+        target: "C:\\Steam\\userdata\\1\\620\\remote",
+        files: ["slot1.sav"],
+        conflicts: ["slot1.sav"],
+        steamCloudPath: true,
+        token: "tok-cloud",
+        cloudReport: {
+          riskLevel: "high",
+          remoteServerChecked: false,
+          cloudClientRunning: "Steam Client",
+          signals: [
+            {
+              kind: "steam_remote_cache",
+              severity: "high",
+              storeOrProvider: "Steam Cloud",
+              summaryKey: "saveCloudConflict.signal.steam_remote_cache",
+              evidence: [{ label: "remotecache.vdf (1 tracked)", path: "C:\\Steam\\userdata\\1\\620\\remotecache.vdf", detail: "Account 1, app 620" }],
+              affectedFiles: ["slot1.sav"],
+            },
+            {
+              kind: "steam_pending_sync",
+              severity: "high",
+              storeOrProvider: "Steam Cloud",
+              summaryKey: "saveCloudConflict.signal.steam_pending_sync",
+              evidence: [{ label: "remotecache.vdf syncstate=2", path: "C:\\Steam\\userdata\\1\\620\\remotecache.vdf", detail: "slot1.sav" }],
+              affectedFiles: ["slot1.sav"],
+            },
+          ],
+        },
+      })
+      .mockResolvedValueOnce({
+        source: "C:\\Steam\\userdata\\1\\620\\remote",
+        target: "D:\\SafeSeparateSaves",
+        files: ["slot1.sav"],
+        conflicts: [],
+        steamCloudPath: false,
+        token: "tok-separate",
+        cloudReport: {
+          riskLevel: "unknown",
+          remoteServerChecked: false,
+          cloudClientRunning: null,
+          signals: [],
+        },
+      });
+
+    const user = userEvent.setup();
+    render(<SaveRestore path={"A:\\arch"} disabled={false} />);
+    await user.click(await screen.findByRole("radio"));
+    await user.click(screen.getByRole("button", { name: "Choose destination folder" }));
+
+    expect(await screen.findByTestId("cloud-conflict-report")).toBeInTheDocument();
+    expect(screen.getByText("High local conflict risk")).toBeInTheDocument();
+    expect(screen.getByText(/Remote cloud servers are not checked/)).toBeInTheDocument();
+    expect(screen.getByText(/Active sync client detected: Steam Client/)).toBeInTheDocument();
+    expect(screen.getByText("Files are tracked in Steam's local remotecache.vdf.")).toBeInTheDocument();
+    expect(screen.getByText("Steam remotecache.vdf reports unsynced or pending syncstate.")).toBeInTheDocument();
+    expect(screen.getByText(/remotecache\.vdf \(1 tracked\)/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Confirm save restore" })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Restore to a separate folder instead" }));
+    expect(ipc.previewSaveRestore).toHaveBeenLastCalledWith("A:\\arch", 0, "D:\\SafeSeparateSaves");
+    expect(await screen.findByText("No local sync signal detected")).toBeInTheDocument();
+    expect(ipc.restoreSaveSet).not.toHaveBeenCalled();
+  });
 });

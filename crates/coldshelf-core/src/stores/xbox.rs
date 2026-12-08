@@ -139,6 +139,34 @@ fn extract_element_attr(xml: &str, tag: &str, attr: &str) -> Option<String> {
     None
 }
 
+pub(crate) fn xbox_package_identity_name(install_path: &Path) -> Option<String> {
+    for rel in [
+        ["Content", "MicrosoftGame.config"].as_slice(),
+        ["MicrosoftGame.config"].as_slice(),
+        ["Content", "AppxManifest.xml"].as_slice(),
+        ["AppxManifest.xml"].as_slice(),
+    ] {
+        let mut candidate = install_path.to_path_buf();
+        for part in rel {
+            candidate.push(part);
+        }
+        let Ok(meta) = fs::symlink_metadata(&candidate) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() || meta.len() > 1_048_576 {
+            continue;
+        }
+        if let Ok(xml) = fs::read_to_string(&candidate) {
+            if let Some(name) = extract_element_attr(&xml, "Identity", "Name") {
+                if !name.is_empty() && !name.contains(['/', '\\', '\0']) {
+                    return Some(name);
+                }
+            }
+        }
+    }
+    None
+}
+
 fn extract_tag_text(xml: &str, tag: &str) -> Option<String> {
     let open = format!("<{tag}");
     let close = format!("</{tag}>");

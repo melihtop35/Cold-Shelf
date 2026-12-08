@@ -224,7 +224,12 @@
       "xdg_data": "Unbestätigter Kandidat — XDG lokale Daten",
       "xdg_config": "Unbestätigter Kandidat — XDG Konfiguration",
       "game_directory": "Unbestätigter Kandidat — Im Spielinstallationsordner",
-      "steam_userdata_remote": "Unbestätigter Kandidat — Steam userdata remote"
+      "steam_userdata_remote": "Unbestätigter Kandidat — Steam userdata remote",
+      "xbox_wgs": "Ungeprüfter Kandidat — Xbox / Gaming Services (wgs)",
+      "xbox_roaming_state": "Ungeprüfter Kandidat — Xbox / UWP RoamingState",
+      "documents_ea": "Ungeprüfter Kandidat — Dokumente/Electronic Arts",
+      "documents_bioware": "Ungeprüfter Kandidat — Dokumente/BioWare",
+      "epic_launcher_saves": "Ungeprüfter Kandidat — Epic Games Launcher-Speicherstände"
     }
   },
   "saveCandidateHint": "Diese Speicherorte sind ungeprüfte Kandidaten und können unvollständig oder unzutreffend sein. Bitte vor dem Hinzufügen prüfen.",
@@ -1763,5 +1768,31 @@
     "settingsDirLabel": "Ordner für unabhängige Spielstand-Sicherungen",
     "settingsDirHint": "Leer lassen, um den Standard-App-Datenordner ({{path}}) zu verwenden.",
     "browseDir": "Durchsuchen"
+  },
+  "saveCloudConflict": {
+    "title": "Lokale Cloud-Sync-Konfliktanalyse",
+    "riskHigh": "Hohes lokales Konfliktrisiko",
+    "riskMedium": "Mittleres lokales Sync-Signal",
+    "riskUnknown": "Kein lokales Sync-Signal erkannt",
+    "remoteNotChecked": "Entfernte Cloud-Server werden nicht geprüft; es werden nur lokale Client-Daten, Sync-Ordner, NTFS-Attribute und laufende Prozesse untersucht.",
+    "runningClient": "Aktiver Sync-Client erkannt: {{client}}. Schließen Sie ihn oder stellen Sie in einen separaten Ordner wieder her.",
+    "affectedFiles": "Verfolgte Dateien im Wiederherstellungssatz",
+    "chooseSeparateTarget": "Stattdessen in separaten Ordner wiederherstellen",
+    "signal": {
+      "steam_remote_cache": "Dateien werden in Steams lokaler remotecache.vdf verfolgt.",
+      "steam_auto_cloud": "Ziel entspricht einem von Steam AutoCloud überwachten Ordner.",
+      "steam_pending_sync": "Steam remotecache.vdf meldet einen nicht synchronisierten Status.",
+      "steam_cloud_enabled": "Steam Cloud ist für dieses Spiel in localconfig.vdf aktiviert.",
+      "ubisoft_cloud_sync_enabled": "Ubisoft Connect Cloud-Sync ist in settings.yaml aktiviert.",
+      "ubisoft_pending_sync": "Ausstehende Ubisoft Connect-Sync-Marker (.upload/.metadata) im Ziel gefunden.",
+      "xbox_wgs_container": "Ziel ist ein Xbox Gaming Services WGS-Containerspeicher.",
+      "onedrive_folder": "Ziel liegt in einem von OneDrive synchronisierten Ordner.",
+      "cloud_filter_attribute": "NTFS Windows Cloud Filter / OneDrive-Platzhalterattribute erkannt.",
+      "nextcloud_folder": "Ziel liegt in einem Nextcloud- oder ownCloud-Ordner.",
+      "dropbox_folder": "Ziel liegt in einem Dropbox-Ordner.",
+      "ludusavi_cloud_known": "Datenbank verzeichnet Cloud-Speicherunterstützung für diesen Titel.",
+      "steam_userdata_path_hint": "Ziel entspricht dem Steam-userdata-remote-Layout dieses Spiels.",
+      "store_client_running": "Ein Store- oder Sync-Client läuft derzeit lokal."
+    }
   }
 }

@@ -224,7 +224,12 @@
       "xdg_data": "Doğrulanmamış aday — XDG yerel veri",
       "xdg_config": "Doğrulanmamış aday — XDG yapılandırma",
       "game_directory": "Doğrulanmamış aday — Oyun kurulum klasörü içi",
-      "steam_userdata_remote": "Doğrulanmamış aday — Steam userdata remote"
+      "steam_userdata_remote": "Doğrulanmamış aday — Steam userdata remote",
+      "xbox_wgs": "Doğrulanmamış aday — Xbox / Gaming Services (wgs)",
+      "xbox_roaming_state": "Doğrulanmamış aday — Xbox / UWP RoamingState",
+      "documents_ea": "Doğrulanmamış aday — Belgeler/Electronic Arts",
+      "documents_bioware": "Doğrulanmamış aday — Belgeler/BioWare",
+      "epic_launcher_saves": "Doğrulanmamış aday — Epic Games Launcher kayıtları"
     }
   },
   "saveCandidateHint": "Bu konumlar doğrulanmamış adaylardır; eksik veya ilgisiz olabilir. Eklemeden önce inceleyin.",
@@ -1763,5 +1768,31 @@
     "settingsDirLabel": "Bağımsız kayıt yedekleri klasörü",
     "settingsDirHint": "Varsayılan uygulama veri klasörünü ({{path}}) kullanmak için boş bırakın.",
     "browseDir": "Gözat"
+  },
+  "saveCloudConflict": {
+    "title": "Yerel bulut-senkron çakışma analizi",
+    "riskHigh": "Yüksek yerel çakışma riski",
+    "riskMedium": "Orta düzey yerel senkron sinyali",
+    "riskUnknown": "Yerel senkron sinyali algılanmadı",
+    "remoteNotChecked": "Uzak bulut sunucuları kontrol edilmez; yalnızca yerel istemci verileri, senkron klasörleri, NTFS öznitelikleri ve çalışan işlemler incelenir.",
+    "runningClient": "Etkin senkron istemcisi algılandı: {{client}}. Devam etmeden önce kapatın veya ayrı bir klasöre geri yükleyin.",
+    "affectedFiles": "Geri yükleme setindeki izlenen dosyalar",
+    "chooseSeparateTarget": "Bunun yerine ayrı bir klasöre geri yükle",
+    "signal": {
+      "steam_remote_cache": "Dosyalar Steam'in yerel remotecache.vdf dosyasında izleniyor.",
+      "steam_auto_cloud": "Hedef, Steam AutoCloud tarafından izlenen bir klasörle eşleşiyor.",
+      "steam_pending_sync": "Steam remotecache.vdf senkronize edilmemiş veya bekleyen syncstate bildiriyor.",
+      "steam_cloud_enabled": "Bu oyun için localconfig.vdf içinde Steam Cloud etkin.",
+      "ubisoft_cloud_sync_enabled": "Ubisoft Connect bulut kayıt senkronizasyonu settings.yaml içinde etkin.",
+      "ubisoft_pending_sync": "Hedefte bekleyen Ubisoft Connect senkron işaretleri (.upload/.metadata) bulundu.",
+      "xbox_wgs_container": "Hedef, Xbox Gaming Services WGS kapsayıcı deposu.",
+      "onedrive_folder": "Hedef, OneDrive ile eşitlenen bir klasörün içinde.",
+      "cloud_filter_attribute": "NTFS Windows Bulut Filtresi / OneDrive yer tutucu öznitelikleri algılandı.",
+      "nextcloud_folder": "Hedef, Nextcloud veya ownCloud eşitleme klasörü içinde.",
+      "dropbox_folder": "Hedef, Dropbox eşitleme klasörü içinde.",
+      "ludusavi_cloud_known": "Veritabanı bu oyun için bulut kayıt desteğini belirtiyor.",
+      "steam_userdata_path_hint": "Hedef, bu oyunun Steam userdata remote düzeniyle eşleşiyor.",
+      "store_client_running": "Mağaza veya eşitleme istemcisi yerel olarak çalışıyor."
+    }
   }
 }

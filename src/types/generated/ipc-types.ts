@@ -73,7 +73,15 @@ export type RememberedArchiveLocation = { path: string, status: RememberedLocati
 
 export type SaveSetSummary = { source: string, isDirectory: boolean, fileCount: number, };
 
-export type SaveRestorePreview = { source: string, target: string, files: Array<string>, conflicts: Array<string>, steamCloudPath: boolean, token: string, };
+export type CloudConflictSignalKind = "steam_remote_cache" | "steam_auto_cloud" | "steam_pending_sync" | "steam_cloud_enabled" | "ubisoft_cloud_sync_enabled" | "ubisoft_pending_sync" | "xbox_wgs_container" | "one_drive_folder" | "cloud_filter_attribute" | "nextcloud_folder" | "dropbox_folder" | "ludusavi_cloud_known" | "steam_userdata_path_hint" | "store_client_running";
+
+export type CloudSignalEvidence = { label: string, path: string | null, detail: string | null, };
+
+export type CloudConflictSignal = { kind: CloudConflictSignalKind, severity: string, storeOrProvider: string, summaryKey: string, evidence: Array<CloudSignalEvidence>, affectedFiles: Array<string>, };
+
+export type CloudConflictReport = { riskLevel: string, remoteServerChecked: boolean, cloudClientRunning: string | null, signals: Array<CloudConflictSignal>, };
+
+export type SaveRestorePreview = { source: string, target: string, files: Array<string>, conflicts: Array<string>, steamCloudPath: boolean, token: string, cloudReport?: CloudConflictReport, };
 
 export type SaveBackupVersionSummary = { backupId: string, backupPath: string, gameKey: string, gameTitle: string, store: StoreKind, storeAppId: string, createdAt: string, label: string | null, saveSets: Array<SaveSetSummary>, totalFiles: number, totalBytes: number, };
 

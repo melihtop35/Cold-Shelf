@@ -326,11 +326,36 @@ pub async fn create_original_save_directory_cmd(path: PathBuf, index: usize, exp
 }
 
 #[tauri::command]
-pub async fn preview_save_restore_cmd(path: PathBuf, index: usize, target: PathBuf) -> Result<coldshelf_core::restore::saves::SaveRestorePreview, String> {
+pub async fn preview_save_restore_cmd(
+    state: State<'_, AppState>,
+    path: PathBuf,
+    index: usize,
+    target: PathBuf,
+) -> Result<coldshelf_core::restore::saves::SaveRestorePreview, String> {
+    let cloud_ctx = crate::commands::saves::build_cloud_conflict_context(&state);
     let details = format!("archive={path:?} set_index={index} target={target:?}");
-    run_logged_save_step("preview", details, move || {
-        coldshelf_core::restore::saves::preview_save_restore(&path, index, &target).map_err(|e| e.to_string())
-    }, |preview| format!("files={} conflicts={} steam_cloud_path={}", preview.files.len(), preview.conflicts.len(), preview.steam_cloud_path)).await
+    run_logged_save_step(
+        "preview",
+        details,
+        move || {
+            coldshelf_core::restore::saves::preview_save_restore_with_context(
+                &path,
+                index,
+                &target,
+                &cloud_ctx,
+            )
+            .map_err(|e| e.to_string())
+        },
+        |preview| {
+            format!(
+                "files={} conflicts={} steam_cloud_path={}",
+                preview.files.len(),
+                preview.conflicts.len(),
+                preview.steam_cloud_path
+            )
+        },
+    )
+    .await
 }
 
 pub(crate) fn trace_save_step<T>(

@@ -4,6 +4,7 @@ import {
   createOriginalSaveDirectory, listSaveSets, pickArchiveOutputDir, previewSaveRestore, restoreSaveSet,
   type SaveSetSummary, type SaveRestorePreview, type SaveRestoreResult,
 } from "../types/ipc";
+import { CloudConflictPanel } from "./CloudConflictPanel";
 
 export function SaveRestore({ path, disabled, expectedArchiveId, onBusyChange, onPendingChange }: { path: string; disabled: boolean; expectedArchiveId?: string; onBusyChange?: (busy: boolean) => void; onPendingChange?: (pending: boolean) => void }) {
   const { t } = useTranslation();
@@ -81,30 +82,39 @@ export function SaveRestore({ path, disabled, expectedArchiveId, onBusyChange, o
         if (index !== null && target) { markIncomplete(index); setPreview(null); setCloudReviewed(false); setResult(null); setPreview(await previewSaveRestore(path, index, target)); }
       })} className={secondaryButtonClass}>{t("saveProtection.preview")}</button>
     </div>)}
-    {preview && <div className="space-y-2 rounded border border-amber-500/40 p-3 text-xs">
-      <p className="text-amber-200">{t("saveProtection.restoreWarning")}</p>
-      <p>{t("saveProtection.filesToRestore")}</p>
-      <ul className="max-h-40 list-inside list-disc overflow-auto break-all">{preview.files.map((file) => <li key={file}>{file}</li>)}</ul>
-      <p>{t("saveProtection.conflicts")}: {preview.conflicts.length}</p>
-      <ul className="max-h-40 list-inside list-disc overflow-auto break-all">{preview.conflicts.map((file) => <li key={file}>{file}</li>)}</ul>
-      <p className="text-amber-200">{t("saveCloudRisk.unknown")}</p>
-      {preview.steamCloudPath && <p className="text-amber-200">{t("steamCloudPathHint")}</p>}
-      <label className={`flex select-none items-start gap-2 rounded-sm border border-transparent px-2 py-1.5 -mx-2 transition-colors ${busy || disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:border-amber-400/30 hover:bg-amber-500/10 hover:text-amber-100"}`}>
-        <input type="checkbox" checked={cloudReviewed} disabled={busy || disabled} onChange={(event) => setCloudReviewed(event.target.checked)} className="mt-0.5 cursor-pointer accent-amber-500 disabled:cursor-not-allowed" />
-        <span>{t("saveCloudRisk.confirm")}</span>
-      </label>
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" disabled={busy || disabled || index === null || !target || !cloudReviewed} onClick={() => void run(async () => {
+    {preview && (
+      <CloudConflictPanel
+        preview={preview}
+        cloudReviewed={cloudReviewed}
+        busy={busy || disabled}
+        confirmDisabled={index === null || !target}
+        onCloudReviewedChange={setCloudReviewed}
+        onChooseSeparateTarget={() => void run(async () => {
+          const selected = await pickArchiveOutputDir(target);
+          if (selected && index !== null) {
+            markIncomplete(index);
+            setTarget(selected);
+            setPreview(null);
+            setCloudReviewed(false);
+            setResult(null);
+            setPreview(await previewSaveRestore(path, index, selected));
+          }
+        })}
+        onConfirm={() => void run(async () => {
           if (index !== null && target) {
             setResult(await restoreSaveSet(path, index, target, preview.token));
             setRestoredSets((previous) => new Set(previous).add(index));
             setPreview(null);
             setCloudReviewed(false);
           }
-        })} className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-sm border border-amber-300/40 bg-amber-500 px-3.5 py-2 text-xs font-bold text-zinc-950 shadow-sm transition-all duration-150 enabled:hover:bg-amber-400 enabled:hover:shadow-[0_0_14px_rgba(245,158,11,0.35)] enabled:active:translate-y-px disabled:cursor-not-allowed disabled:border-white/10 disabled:opacity-45">{t("saveProtection.restoreConfirm")}</button>
-        <button type="button" disabled={busy} onClick={() => { setPreview(null); setCloudReviewed(false); }} className={secondaryButtonClass}>{t("common.cancel")}</button>
-      </div>
-    </div>}
+        })}
+        onCancel={() => {
+          setPreview(null);
+          setCloudReviewed(false);
+        }}
+        secondaryButtonClass={secondaryButtonClass}
+      />
+    )}
     {result && <p role="status" className="break-all text-xs text-emerald-300">{t("saveProtection.restored", { count: result.restoredFiles })}{result.safetyDirectory && ` · ${t("saveProtection.safety")}: ${result.safetyDirectory}`}</p>}
     {sets && sets.length > restoredSets.size && !skipped && <button type="button" disabled={busy || disabled} onClick={() => {
       setSkipped(true); setIndex(null); setTarget(null); setPreview(null); setCloudReviewed(false); setResult(null);

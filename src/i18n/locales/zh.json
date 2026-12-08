@@ -224,7 +224,12 @@
       "xdg_data": "未验证候选 — XDG 本地数据",
       "xdg_config": "未验证候选 — XDG 配置",
       "game_directory": "未验证候选 — 游戏安装目录内",
-      "steam_userdata_remote": "未验证候选 — Steam userdata remote"
+      "steam_userdata_remote": "未验证候选 — Steam userdata remote",
+      "xbox_wgs": "未验证候选 — Xbox / Gaming Services (wgs)",
+      "xbox_roaming_state": "未验证候选 — Xbox / UWP RoamingState",
+      "documents_ea": "未验证候选 — 文档/Electronic Arts",
+      "documents_bioware": "未验证候选 — 文档/BioWare",
+      "epic_launcher_saves": "未验证候选 — Epic Games Launcher 存档"
     }
   },
   "saveCandidateHint": "这些位置是未经验证的候选项，可能不完整或与游戏无关。添加前请检查。",
@@ -1763,5 +1768,31 @@
     "settingsDirLabel": "独立存档备份文件夹",
     "settingsDirHint": "留空以使用默认应用数据文件夹（{{path}}）。",
     "browseDir": "浏览"
+  },
+  "saveCloudConflict": {
+    "title": "本地云同步冲突分析",
+    "riskHigh": "高本地冲突风险",
+    "riskMedium": "中等本地同步信号",
+    "riskUnknown": "未检测到本地同步信号",
+    "remoteNotChecked": "不会查询远程云服务器；仅检查本地客户端元数据、同步文件夹、NTFS 属性和运行中进程。",
+    "runningClient": "检测到正在运行的同步客户端：{{client}}。请先关闭它，或改用单独文件夹恢复。",
+    "affectedFiles": "恢复集中受追踪的文件",
+    "chooseSeparateTarget": "改为恢复到单独文件夹",
+    "signal": {
+      "steam_remote_cache": "文件正由本地 Steam remotecache.vdf 追踪。",
+      "steam_auto_cloud": "目标路径匹配 Steam AutoCloud 追踪目录。",
+      "steam_pending_sync": "Steam remotecache.vdf 显示存在未同步或等待状态。",
+      "steam_cloud_enabled": "localconfig.vdf 中为此游戏启用了 Steam 云同步。",
+      "ubisoft_cloud_sync_enabled": "settings.yaml 中启用了 Ubisoft Connect 云存档同步。",
+      "ubisoft_pending_sync": "目标目录中存在待处理的 Ubisoft Connect 同步标记 (.upload/.metadata)。",
+      "xbox_wgs_container": "目标目录属于 Xbox Gaming Services WGS 容器存储。",
+      "onedrive_folder": "目标位于 OneDrive 同步文件夹中。",
+      "cloud_filter_attribute": "检测到 NTFS Windows 云过滤 / OneDrive 占位属性。",
+      "nextcloud_folder": "目标位于 Nextcloud 或 ownCloud 同步文件夹中。",
+      "dropbox_folder": "目标位于 Dropbox 同步文件夹中。",
+      "ludusavi_cloud_known": "数据库记录此游戏支持云存档。",
+      "steam_userdata_path_hint": "目标符合此游戏的 Steam userdata remote 目录结构。",
+      "store_client_running": "商店或同步客户端当前正在本地运行。"
+    }
   }
 }

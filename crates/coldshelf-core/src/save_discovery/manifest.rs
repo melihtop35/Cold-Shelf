@@ -112,6 +112,16 @@ fn store_name(store: StoreKind) -> &'static str {
     }
 }
 
+pub(super) fn cloud_support(database: &Database, game: &GameEntry) -> Option<(String, String)> {
+    let (matched_title, entry) = identify(database, game).ok()?;
+    let store_key = store_name(game.store);
+    if entry.cloud.get(store_key).copied() == Some(true) {
+        Some((matched_title.to_owned(), store_key.to_owned()))
+    } else {
+        None
+    }
+}
+
 fn applies(
     rule: &FileRule,
     os: &str,

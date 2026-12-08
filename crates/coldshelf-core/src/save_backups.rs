@@ -1,5 +1,6 @@
 //! Independent, immutable, versioned save-backup snapshots stored outside game archives.
 
+use crate::cloud_conflict::{detect_cloud_conflicts, CloudConflictContext};
 use crate::error::{ColdShelfError, Result};
 use crate::model::{GameEntry, StoreKind};
 use crate::restore::saves::{
@@ -592,6 +593,7 @@ fn prepare_backup_restore(
     backup_dir: &Path,
     index: usize,
     target: &Path,
+    cloud_ctx: Option<&CloudConflictContext>,
 ) -> Result<PreparedBackupRestore> {
     let (backup_root, manifest, manifest_bytes) = read_backup_manifest(backup_dir)?;
     let set = manifest
@@ -688,6 +690,19 @@ fn prepare_backup_restore(
         return Err(invalid("A saved file overlaps another file's directory"));
     }
 
+    let steam_cloud_path = manifest.store == StoreKind::Steam
+        && matches_steam_cloud_path(target, &manifest.store_app_id);
+    let cloud_report = cloud_ctx.map(|base_ctx| {
+        let mut ctx = base_ctx.clone();
+        ctx.title = manifest.game_title.clone();
+        ctx.store = manifest.store;
+        ctx.store_app_id = manifest.store_app_id.clone();
+        ctx.target = target.to_path_buf();
+        ctx.restore_files = files.clone();
+        ctx.steam_cloud_path = steam_cloud_path;
+        detect_cloud_conflicts(&ctx)
+    });
+
     Ok(PreparedBackupRestore {
         stage,
         target: target_handle,
@@ -696,9 +711,9 @@ fn prepare_backup_restore(
             target: target.to_path_buf(),
             files,
             conflicts,
-            steam_cloud_path: manifest.store == StoreKind::Steam
-                && matches_steam_cloud_path(target, &manifest.store_app_id),
+            steam_cloud_path,
             token: hasher.finalize().to_hex().to_string(),
+            cloud_report,
         },
         originals,
     })
@@ -710,7 +725,22 @@ pub fn preview_save_backup_restore(
     index: usize,
     target: &Path,
 ) -> Result<SaveRestorePreview> {
-    Ok(prepare_backup_restore(backup_dir, index, target)?.preview)
+    preview_save_backup_restore_with_context(
+        backup_dir,
+        index,
+        target,
+        &CloudConflictContext::default(),
+    )
+}
+
+/// Verifies a save-backup set's payloads and previews destination files and local cloud-conflict signals.
+pub fn preview_save_backup_restore_with_context(
+    backup_dir: &Path,
+    index: usize,
+    target: &Path,
+    context: &CloudConflictContext,
+) -> Result<SaveRestorePreview> {
+    Ok(prepare_backup_restore(backup_dir, index, target, Some(context))?.preview)
 }
 
 /// Restores a verified save-backup set into `target`, preserving conflicting originals in a safety directory.
@@ -720,7 +750,7 @@ pub fn restore_save_backup(
     target: &Path,
     expected_token: &str,
 ) -> Result<SaveRestoreResult> {
-    let prepared = prepare_backup_restore(backup_dir, index, target)?;
+    let prepared = prepare_backup_restore(backup_dir, index, target, None)?;
     if prepared.preview.token != expected_token {
         return Err(invalid(
             "Save backup or target changed after preview; inspect again",
