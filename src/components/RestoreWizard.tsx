@@ -92,6 +92,9 @@ export function RestoreWizard({
   const [previewing, setPreviewing] = useState(false);
   const previewGeneration = useRef(0);
   const [manifest, setManifest] = useState<ArchiveManifest | null>(null);
+  const [manifestSourcePath, setManifestSourcePath] = useState<string | null>(null);
+  const [saveBusy, setSaveBusy] = useState(false);
+  const [startingRestore, setStartingRestore] = useState(false);
   const [targetSuggestion, setTargetSuggestion] = useState<RestoreTargetSuggestion | null>(null);
   const [resolvingTarget, setResolvingTarget] = useState(false);
   const [loadingManifest, setLoadingManifest] = useState(false);
@@ -170,6 +173,7 @@ export function RestoreWizard({
           listArchiveExtras(trimmed).catch(() => []),
         ]);
         setManifest(m);
+        setManifestSourcePath(trimmed);
         setExtras(extraList);
         if (extraList.length > 0) {
           setShowExtras(true);
@@ -279,6 +283,7 @@ export function RestoreWizard({
 
   async function handleStart(e: React.FormEvent) {
     e.preventDefault();
+    if (saveBusy || startingRestore) return;
     if (!restoreRiskAccepted) {
       setLocalError(t("restoreSafety.required"));
       return;
@@ -295,6 +300,7 @@ export function RestoreWizard({
     const fallbackLabel =
       trimmedSource.split(/[\\/]/).filter(Boolean).pop() || trimmedSource;
     const jobLabel = manifest?.game.title || fallbackLabel;
+    setStartingRestore(true);
     try {
       const started = await startRestoreJob({
         volumeOnePath: trimmedSource,
@@ -313,6 +319,8 @@ export function RestoreWizard({
       }
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setStartingRestore(false);
     }
   }
 
@@ -427,7 +435,7 @@ export function RestoreWizard({
               type="button"
               disabled={cancelling}
               onClick={() => handleCancelRestore(activeJobId)}
-              className="inline-flex items-center gap-1.5 rounded-sm border border-rose-500/40 bg-rose-500/10 px-3 py-1 text-[11px] text-rose-200 hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-rose-500/45 bg-rose-500/15 px-3 py-1.5 text-[11px] font-semibold text-rose-200 shadow-xs transition-all duration-150 enabled:hover:border-rose-400 enabled:hover:bg-rose-500/30 enabled:hover:text-white enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50"
             >
               <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
               {cancelling ? t("common.cancelling") : t("common.cancel")}
@@ -455,7 +463,7 @@ export function RestoreWizard({
               type="button"
               disabled={cancelling}
               onClick={() => handleCancelRestore(activeJobId)}
-              className="inline-flex items-center gap-1.5 rounded-sm border border-rose-500/40 bg-rose-500/10 px-3 py-1 text-[11px] text-rose-200 hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-rose-500/45 bg-rose-500/15 px-3 py-1.5 text-[11px] font-semibold text-rose-200 shadow-xs transition-all duration-150 enabled:hover:border-rose-400 enabled:hover:bg-rose-500/30 enabled:hover:text-white enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50"
             >
               <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
               {cancelling ? t("common.cancelling") : t("common.cancel")}
@@ -488,7 +496,7 @@ export function RestoreWizard({
       )}
 
       {swapPrompt && (
-        <form
+          <form
           onSubmit={handleConfirmSwap}
           className="space-y-3 rounded-md border border-amber-500/50 bg-amber-500/10 p-5"
         >
@@ -513,7 +521,7 @@ export function RestoreWizard({
             />
             <button
               type="submit"
-              className="rounded-sm bg-amber-500 px-4 py-2 text-xs font-bold text-zinc-950"
+              className="cursor-pointer rounded-sm border border-amber-300/40 bg-amber-500 px-4 py-2 text-xs font-bold text-zinc-950 shadow-sm transition-all duration-150 hover:bg-amber-400 hover:shadow-[0_0_14px_rgba(245,158,11,0.35)] active:translate-y-px"
             >
               {t("views.restore.swapConfirmButton")}
             </button>
@@ -549,7 +557,7 @@ export function RestoreWizard({
               type="button"
               disabled={openingAction !== null}
               onClick={() => void handleOpenInstallFolder(result.destinationDir)}
-              className="inline-flex items-center gap-1.5 rounded-sm border border-emerald-400/40 bg-[#090A0D]/70 px-3 py-1.5 font-semibold text-emerald-200 hover:border-emerald-300 hover:text-white disabled:opacity-50"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-emerald-400/45 bg-[#121918] px-3 py-1.5 font-semibold text-emerald-200 shadow-xs transition-all duration-150 enabled:hover:border-emerald-300 enabled:hover:bg-emerald-500/20 enabled:hover:text-white enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50"
             >
               <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{t("views.restore.openInstallFolder")}</span>
@@ -559,7 +567,7 @@ export function RestoreWizard({
                 type="button"
                 disabled={openingAction !== null}
                 onClick={() => void handleOpenLaunchUri(result.postAction!.launchUri!)}
-                className="inline-flex items-center gap-1.5 rounded-sm bg-emerald-500 px-3 py-1.5 font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-emerald-300/40 bg-emerald-500 px-3 py-1.5 font-semibold text-zinc-950 shadow-sm transition-all duration-150 enabled:hover:bg-emerald-400 enabled:hover:shadow-[0_0_14px_rgba(16,185,129,0.35)] enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>
@@ -580,6 +588,8 @@ export function RestoreWizard({
           )}
         </div>
       )}
+
+      {manifest && manifestSourcePath === sourcePath.trim() && <SaveRestore key={`${manifestSourcePath}:${manifest.archive_id}`} path={manifestSourcePath} expectedArchiveId={manifest.archive_id} disabled={Boolean(activeJobId) || startingRestore} onBusyChange={setSaveBusy} />}
 
       <form
         onSubmit={handleStart}
@@ -602,7 +612,7 @@ export function RestoreWizard({
           <button
             type="button"
             onClick={handleLoadManifest}
-            className="rounded-sm border border-white/15 bg-[#181B22] px-4 py-2 text-xs font-medium text-zinc-200 hover:border-amber-400"
+            className="cursor-pointer rounded-sm border border-white/20 bg-[#181B22] px-4 py-2 text-xs font-semibold text-zinc-100 shadow-xs transition-all duration-150 hover:border-amber-400/80 hover:bg-amber-500/15 hover:text-white hover:shadow-[0_0_12px_rgba(245,158,11,0.16)] active:translate-y-px"
           >
             {t("views.restore.loadManifestButton")}
           </button>
@@ -623,7 +633,7 @@ export function RestoreWizard({
               <button
                 type="button"
                 onClick={() => setShowExtras((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-sm border border-amber-500/40 bg-[#090A0D] px-3 py-1 text-xs font-semibold text-amber-300 hover:bg-amber-500/20"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-amber-500/45 bg-[#12141A] px-3 py-1.5 text-xs font-semibold text-amber-300 shadow-xs transition-all duration-150 hover:border-amber-400 hover:bg-amber-500/20 hover:text-amber-100 active:translate-y-px"
               >
                 <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
                 {t("views.restore.browseExtrasToggle", { count: extras.length })}
@@ -650,7 +660,7 @@ export function RestoreWizard({
             <button
               type="button"
               onClick={() => void handleBrowseTargetDir()}
-              className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3 py-2 text-xs font-medium text-zinc-200 hover:border-amber-400"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-white/20 bg-[#181B22] px-3 py-2 text-xs font-semibold text-zinc-100 shadow-xs transition-all duration-150 hover:border-amber-400/80 hover:bg-amber-500/15 hover:text-white hover:shadow-[0_0_12px_rgba(245,158,11,0.16)] active:translate-y-px"
             >
               <FolderOpen className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
               {t("views.restore.browseTargetButton")}
@@ -663,7 +673,7 @@ export function RestoreWizard({
                   userEditedTargetRef.current = false;
                   void detectStoreTargetForManifest(manifest, true);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3 py-2 text-xs font-medium text-zinc-200 hover:border-emerald-400 disabled:opacity-50"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-white/20 bg-[#181B22] px-3 py-2 text-xs font-semibold text-zinc-100 shadow-xs transition-all duration-150 enabled:hover:border-emerald-400/80 enabled:hover:bg-emerald-500/15 enabled:hover:text-white enabled:hover:shadow-[0_0_12px_rgba(16,185,129,0.16)] enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <RefreshCw
                   className={`h-3.5 w-3.5 text-emerald-400 ${resolvingTarget ? "animate-spin" : ""}`}
@@ -701,7 +711,7 @@ export function RestoreWizard({
                     type="button"
                     disabled={elevating || Boolean(activeJobId)}
                     onClick={() => void handleRestartAsAdmin()}
-                    className="inline-flex items-center gap-1.5 rounded-sm bg-amber-500 px-3 py-1.5 font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-amber-300/40 bg-amber-500 px-3 py-1.5 font-semibold text-zinc-950 shadow-sm transition-all duration-150 enabled:hover:bg-amber-400 enabled:hover:shadow-[0_0_14px_rgba(245,158,11,0.35)] enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
                     {elevating
@@ -712,7 +722,7 @@ export function RestoreWizard({
                 <button
                   type="button"
                   onClick={() => void handleBrowseTargetDir()}
-                  className="inline-flex items-center gap-1.5 rounded-sm border border-white/20 bg-[#090A0D]/80 px-3 py-1.5 font-medium text-zinc-200 hover:border-amber-400 hover:text-white"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-white/20 bg-[#181B22] px-3 py-1.5 font-semibold text-zinc-100 shadow-xs transition-all duration-150 hover:border-amber-400/80 hover:bg-amber-500/15 hover:text-white active:translate-y-px"
                 >
                   <FolderOpen className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
                   {t("views.restore.chooseAnotherFolderButton")}
@@ -758,10 +768,10 @@ export function RestoreWizard({
                           userEditedTargetRef.current = false;
                           setTargetDir(cand.suggestedGameDir);
                         }}
-                        className={`inline-flex items-center gap-1.5 rounded-sm border px-2.5 py-1 font-mono text-[11px] transition-colors ${
+                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-sm border px-2.5 py-1.5 font-mono text-[11px] shadow-xs transition-all duration-150 active:translate-y-px ${
                           selected
-                            ? "border-emerald-400 bg-emerald-500/20 font-semibold text-white"
-                            : "border-white/10 bg-[#090A0D] text-zinc-300 hover:border-amber-400/60"
+                            ? "border-emerald-400 bg-emerald-500/20 font-semibold text-white shadow-[0_0_12px_rgba(16,185,129,0.18)] hover:bg-emerald-500/25"
+                            : "border-white/15 bg-[#181B22] text-zinc-200 hover:border-amber-400/80 hover:bg-amber-500/15 hover:text-white"
                         }`}
                       >
                         <HardDrive className="h-3 w-3 text-amber-400" aria-hidden="true" />
@@ -796,22 +806,22 @@ export function RestoreWizard({
           )}
         </div>
 
-        <div className="space-y-2 text-xs text-zinc-300">
-          <label className="flex items-center gap-2">
+        <div className="space-y-1 text-xs text-zinc-300">
+          <label className="flex cursor-pointer select-none items-center gap-2 rounded-sm border border-transparent px-2 py-1.5 -mx-2 transition-colors hover:border-white/10 hover:bg-white/[0.04] hover:text-white">
             <input
               type="checkbox"
               checked={verifyFiles}
               onChange={(e) => setVerifyFiles(e.target.checked)}
-              className="accent-amber-500"
+              className="cursor-pointer accent-amber-500"
             />
             <span>{t("views.restore.verifyFilesOption")}</span>
           </label>
-          <label className="flex items-center gap-2">
+          <label className="flex cursor-pointer select-none items-center gap-2 rounded-sm border border-transparent px-2 py-1.5 -mx-2 transition-colors hover:border-white/10 hover:bg-white/[0.04] hover:text-white">
             <input
               type="checkbox"
               checked={registerStore}
               onChange={(e) => setRegisterStore(e.target.checked)}
-              className="accent-amber-500"
+              className="cursor-pointer accent-amber-500"
             />
             <span>{t("views.restore.registerStoreOption")}</span>
           </label>
@@ -819,8 +829,12 @@ export function RestoreWizard({
 
         <div className="space-y-2 rounded-sm border border-amber-500/40 p-3 text-xs text-amber-200">
           <p>{t("restoreSafety.warning")}</p>
-          <button type="button" disabled={Boolean(activeJobId) || previewing || !sourcePath.trim() || !targetDir.trim()}
-            onClick={() => void handlePreviewGameRestore()} className="rounded border border-white/15 px-3 py-2 disabled:opacity-50">
+          <button
+            type="button"
+            disabled={Boolean(activeJobId) || previewing || !sourcePath.trim() || !targetDir.trim()}
+            onClick={() => void handlePreviewGameRestore()}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-amber-400/35 bg-[#181B22] px-3 py-2 text-xs font-semibold text-amber-100 shadow-xs transition-all duration-150 enabled:hover:border-amber-400 enabled:hover:bg-amber-500/20 enabled:hover:text-white enabled:hover:shadow-[0_0_12px_rgba(245,158,11,0.18)] enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-45"
+          >
             {t(previewing ? "gameRestorePreview.loading" : "gameRestorePreview.action")}
           </button>
           {previewError && <p role="alert">{t("gameRestorePreview.error")}: {previewError}</p>}
@@ -830,9 +844,20 @@ export function RestoreWizard({
             {gamePreview.conflictCount > gamePreview.conflicts.length && <p>{t("gameRestorePreview.truncated", { count: gamePreview.conflicts.length })}</p>}
             <p>{t("gameRestorePreview.hint")}</p>
           </div>}
-          <label className="flex items-start gap-2">
-            <input type="checkbox" checked={restoreRiskAccepted} disabled={Boolean(activeJobId)}
-              onChange={(event) => setRestoreRiskAccepted(event.target.checked)} />
+          <label
+            className={`flex select-none items-start gap-2 rounded-sm border border-transparent px-2 py-1.5 -mx-2 transition-colors ${
+              activeJobId
+                ? "cursor-not-allowed opacity-60"
+                : "cursor-pointer hover:border-amber-400/30 hover:bg-amber-500/10 hover:text-amber-100"
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={restoreRiskAccepted}
+              disabled={Boolean(activeJobId)}
+              onChange={(event) => setRestoreRiskAccepted(event.target.checked)}
+              className="mt-0.5 cursor-pointer accent-amber-500 disabled:cursor-not-allowed"
+            />
             <span>{t("restoreSafety.confirm")}</span>
           </label>
         </div>
@@ -851,8 +876,8 @@ export function RestoreWizard({
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="submit"
-            disabled={Boolean(activeJobId) || !restoreRiskAccepted}
-            className="inline-flex items-center gap-2 rounded-sm bg-amber-500 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
+            disabled={Boolean(activeJobId) || startingRestore || saveBusy || !restoreRiskAccepted}
+            className="inline-flex cursor-pointer items-center gap-2 rounded-sm border border-amber-300/40 bg-amber-500 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-zinc-950 shadow-sm transition-all duration-150 enabled:hover:bg-amber-400 enabled:hover:shadow-[0_0_18px_rgba(245,158,11,0.38)] enabled:active:translate-y-px disabled:cursor-not-allowed disabled:border-white/10 disabled:opacity-45"
           >
             <HardDriveDownload className="h-4 w-4" aria-hidden="true" />
             {t("views.restore.startButton")}
@@ -860,7 +885,6 @@ export function RestoreWizard({
         </div>
       </form>
 
-      {manifest && sourcePath.trim() && <SaveRestore key={sourcePath.trim()} path={sourcePath.trim()} disabled={Boolean(activeJobId)} />}
       {showExtras && sourcePath.trim() && (
         <ExtrasViewer volumeOnePath={sourcePath.trim()} extras={extras} />
       )}

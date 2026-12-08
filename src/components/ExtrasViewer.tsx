@@ -76,7 +76,7 @@ export function ExtrasViewer({ volumeOnePath, extras }: ExtrasViewerProps) {
             disabled={index <= 0}
             onClick={() => setIndex((i) => Math.max(0, i - 1))}
             aria-label={t("views.restore.prevExtra")}
-            className="rounded-sm border border-white/15 bg-[#090A0D] px-2 py-1 text-xs text-zinc-200 disabled:opacity-40"
+            className="inline-flex cursor-pointer items-center justify-center rounded-sm border border-white/20 bg-[#181B22] px-2.5 py-1.5 text-xs text-zinc-100 shadow-xs transition-all duration-150 enabled:hover:border-amber-400/80 enabled:hover:bg-amber-500/15 enabled:hover:text-white enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40"
           >
             <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -85,7 +85,7 @@ export function ExtrasViewer({ volumeOnePath, extras }: ExtrasViewerProps) {
             disabled={index >= extras.length - 1}
             onClick={() => setIndex((i) => Math.min(extras.length - 1, i + 1))}
             aria-label={t("views.restore.nextExtra")}
-            className="rounded-sm border border-white/15 bg-[#090A0D] px-2 py-1 text-xs text-zinc-200 disabled:opacity-40"
+            className="inline-flex cursor-pointer items-center justify-center rounded-sm border border-white/20 bg-[#181B22] px-2.5 py-1.5 text-xs text-zinc-100 shadow-xs transition-all duration-150 enabled:hover:border-amber-400/80 enabled:hover:bg-amber-500/15 enabled:hover:text-white enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40"
           >
             <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
           </button>

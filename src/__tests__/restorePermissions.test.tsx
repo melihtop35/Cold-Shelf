@@ -45,6 +45,10 @@ describe("RestoreWizard Windows permission recovery & elevated relaunch", () => 
   });
 
   it("shows UAC elevation banner for non-writable Program Files target and triggers relaunch_as_admin_cmd", async () => {
+    let finishSaveInspection!: (sets: { source: string; isDirectory: boolean; fileCount: number }[]) => void;
+    const saveInspection = new Promise<{ source: string; isDirectory: boolean; fileCount: number }[]>((resolve) => {
+      finishSaveInspection = resolve;
+    });
     mockInvoke.mockImplementation(async (cmd: string, args: Record<string, unknown> = {}) => {
       switch (cmd) {
         case "inspect_coldshelf_media":
@@ -86,6 +90,8 @@ describe("RestoreWizard Windows permission recovery & elevated relaunch", () => 
           };
         case "list_archive_extras_cmd":
           return [];
+        case "list_save_sets_cmd":
+          return saveInspection;
         case "resolve_restore_target_cmd":
           return {
             store: "ubisoft",
@@ -128,6 +134,16 @@ describe("RestoreWizard Windows permission recovery & elevated relaunch", () => 
       expect(
         screen.getByText("Administrator permission required for this folder"),
       ).toBeInTheDocument();
+    });
+    expect(await screen.findByText(/Game restoration does not restore saves/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: /I understand existing files may be replaced/ }));
+    expect(screen.getByRole("button", { name: "Verify & Restore to SSD" })).toBeDisabled();
+    await act(async () => finishSaveInspection([{ source: "C:\\Documents\\Child of Light", isDirectory: true, fileCount: 1 }]));
+    expect(await screen.findByText(/C:\\Documents\\Child of Light/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Verify & Restore to SSD" })).toBeEnabled();
+    expect(mockInvoke).toHaveBeenCalledWith("list_save_sets_cmd", {
+      path: "E:\\ColdShelf\\child-of-light",
+      expectedArchiveId: "arch-child",
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Restart as Administrator" }));
@@ -270,5 +286,116 @@ describe("RestoreWizard Windows permission recovery & elevated relaunch", () => 
       );
       expect(screen.getByText("Admin")).toBeInTheDocument();
     });
+  });
+
+  it("ensures every button and clickable option inside RestoreWizard has pointer cursor and hover emphasis", async () => {
+    mockInvoke.mockImplementation(async (cmd: string) => {
+      switch (cmd) {
+        case "inspect_coldshelf_media":
+          return {
+            spec_version: "1.0",
+            archive_id: "arch-hover",
+            created_at: "2026-12-08T00:00:00Z",
+            created_by: "coldshelf-core/0.56.3",
+            game: {
+              title: "Portal 2",
+              store: "steam",
+              store_app_id: "620",
+              build_version: "1.0",
+              executable_rel_path: "portal2.exe",
+              original_install_dir: "Portal 2",
+              platform: "windows",
+            },
+            archive: {
+              original_size_bytes: 1_000_000_000,
+              compressed_size_bytes: 500_000_000,
+              file_count: 50,
+              compression_algo: "zstd",
+              compression_level: 6,
+              checksum_algo: "blake3",
+              stream_blake3: "0".repeat(64),
+              read_only: false,
+            },
+            volume: { index: 1, total: 1, media_preset: "single_drive", chunks: [] },
+            store_manifest: { format: "steam_acf", snapshot_files: [], metadata: {} },
+          };
+        case "list_archive_extras_cmd":
+          return [
+            {
+              relativePath: "manual.txt",
+              fileName: "manual.txt",
+              sizeBytes: 120,
+              category: "manual",
+              note: null,
+            },
+            {
+              relativePath: "guide.txt",
+              fileName: "guide.txt",
+              sizeBytes: 240,
+              category: "manual",
+              note: null,
+            },
+          ];
+        case "read_archive_extra_preview_cmd":
+          return { mimeType: "text/plain", textContent: "Manual content", dataUrl: null };
+        case "resolve_restore_target_cmd":
+          return {
+            store: "steam",
+            gameFolderName: "Portal 2",
+            recommendedDir: "D:\\SteamLibrary\\steamapps\\common\\Portal 2",
+            candidates: [
+              {
+                libraryRoot: "D:\\SteamLibrary\\steamapps\\common",
+                suggestedGameDir: "D:\\SteamLibrary\\steamapps\\common\\Portal 2",
+                source: "steam_library",
+                exists: true,
+                freeBytes: 50_000_000_000,
+                isRecommended: true,
+                requiresElevation: false,
+              },
+            ],
+            reason: "store_library_found",
+          };
+        case "check_restore_target_writable_cmd":
+          return true;
+        default:
+          return null;
+      }
+    });
+
+    const { container } = render(
+      <RestoreWizard
+        initialSourcePath="E:\\ColdShelf\\portal2"
+        isElevated={true}
+        platform="windows"
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Browse Box Manual & Extras/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /D:\\SteamLibrary/i })).toBeInTheDocument();
+    });
+
+    const buttons = Array.from(container.querySelectorAll("button"));
+    expect(buttons.length).toBeGreaterThanOrEqual(8);
+    for (const button of buttons) {
+      expect(button.className).toMatch(/\bcursor-pointer\b/);
+      expect(button.className).toMatch(/(?:^|\s)(?:enabled:)?hover:/);
+      if (button.disabled) {
+        expect(button.className).toMatch(/\bdisabled:cursor-not-allowed\b/);
+      }
+    }
+
+    const toggleInputs = Array.from(
+      container.querySelectorAll('input[type="checkbox"], input[type="radio"]'),
+    );
+    expect(toggleInputs.length).toBeGreaterThanOrEqual(3);
+    for (const input of toggleInputs) {
+      expect(input.className).toMatch(/\bcursor-pointer\b/);
+      const label = input.closest("label");
+      expect(label).not.toBeNull();
+      expect(label!.className).toMatch(/\bcursor-pointer\b/);
+      expect(label!.className).toMatch(/\bhover:/);
+    }
   });
 });

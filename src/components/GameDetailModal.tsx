@@ -528,11 +528,11 @@ export function GameDetailModal({
             </div>
           )}
 
-          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-            <p className="order-2 min-w-0 text-sm leading-relaxed text-zinc-300 [overflow-wrap:anywhere] lg:order-1">
+          <div className="space-y-4">
+            <p className="min-w-0 text-sm leading-relaxed text-zinc-300 [overflow-wrap:anywhere]">
               {displayDescription || t("views.library.noHeroDescription")}
             </p>
-            <div className="order-1 min-w-0 space-y-3 lg:order-2">
+            <div className={`grid min-w-0 items-start gap-3 ${game.store !== "manual" ? "lg:grid-cols-2" : ""}`}>
               {game.store !== "manual" && (
                 <GameActivity key={makeCopyKey(game)} appId={game.storeAppId} store={game.store} />
               )}

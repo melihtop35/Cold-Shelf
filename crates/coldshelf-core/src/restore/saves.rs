@@ -108,6 +108,32 @@ pub fn list_save_sets_for_archive(volume: &Path, expected_archive_id: Option<&st
     }).collect())
 }
 
+pub fn create_original_save_directory(volume: &Path, index: usize, expected_archive_id: &str) -> Result<PathBuf> {
+    let source = VolumeSource::open_path(volume)?;
+    let (manifest, _) = read_manifest(&source)?;
+    if manifest.archive_id != expected_archive_id {
+        return Err(invalid("Archive changed; inspect it again"));
+    }
+    let set = manifest.extensions.save_sets.get(index).ok_or_else(|| invalid("Save set not found"))?;
+    if !set.is_directory {
+        return Err(invalid("The original save location is not a directory"));
+    }
+    let path = PathBuf::from(&set.source);
+    if !path.is_absolute() || path.components().any(|part| matches!(part, std::path::Component::ParentDir)) {
+        return Err(invalid("The original save directory must be an absolute path without parent traversal"));
+    }
+    let parent = path.parent().ok_or_else(|| invalid("Save target must not be a filesystem root"))?;
+    let name = path.file_name().ok_or_else(|| invalid("Invalid save target"))?;
+    let parent = Dir::open_ambient_dir(parent, ambient_authority())?;
+    match parent.create_dir(name) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error.into()),
+    }
+    parent.open_dir_nofollow(name)?;
+    Ok(path)
+}
+
 pub(crate) fn path_parts(path: &str) -> Result<Vec<&str>> {
     if path.is_empty() || path.len() > 4096 || path.contains('\\') {
         return Err(invalid("Invalid saved file path"));

@@ -270,10 +270,13 @@
 - [ ] Make missing or unconfirmed save locations visible before archiving and support user-verified locations and versioned save backups.
   - [x] Show absent, unconfirmed or confirmed save selections in the archive wizard, including when the selector is collapsed.
   - [x] Allow selection among a game's existing archives on the shelf; independent versioned save backups remain pending.
+  - [x] Surface archived save sets in the game restore wizard and offer explicit creation/selection of an original directory before preview and confirmation.
 - [ ] Detect and explain potential cloud-sync conflicts during restore; require an explicit user decision rather than silently overwriting progress.
   - [x] Require acknowledgement of the cloud overwrite risk and flag destinations matching this Steam game's `userdata/<account>/<app>/remote` layout.
   - The Steam warning is only a path hint; actual cloud sync and remote save state are not detected.
 - [ ] Verify discovery, missing saves, version selection, conflicts and safe restoration with isolated tests; update format and user documentation if behavior or schemas change.
+  - [x] Real-environment archive check (Windows, 0.56.2, 2026-12-08): 20XX archived successfully; its manifest lists one save set with five files, all present in the archive.
+  - This does not verify save contents, discovery UI, version selection, conflicts or restoration; isolated phase verification remains pending.
 
 ### Phase 2.18 — Interrupted Restore Recovery
 - [ ] Extend game and save restore workflows with durable operation state and a safe recovery strategy for interruption or partial installation.

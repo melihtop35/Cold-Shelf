@@ -60,7 +60,7 @@ export function RestoreOperations() {
       <p className="break-all">{t("restoreOperations.source")}: {operation.source}</p>
       <p className="break-all">{t("restoreOperations.target")}: {operation.target}</p>
       {!operation.active && <button type="button" disabled={busy !== null} onClick={() => void acknowledge(operation.id)}
-        className="rounded border border-amber-300/40 px-2 py-1 disabled:opacity-50">{t("restoreOperations.acknowledge")}</button>}
+        className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-amber-400/45 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-100 shadow-xs transition-all duration-150 enabled:hover:border-amber-300 enabled:hover:bg-amber-500/30 enabled:hover:text-white enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-45">{t("restoreOperations.acknowledge")}</button>}
     </div>)}
   </section>;
 }

@@ -332,7 +332,7 @@ export function ConsoleShell({
               <button
                 type="button"
                 onClick={onCloseRestore}
-                className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#151822] px-3 py-1.5 font-mono text-xs font-semibold text-zinc-200 hover:border-amber-400 hover:text-white"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-white/20 bg-[#151822] px-3 py-1.5 font-mono text-xs font-semibold text-zinc-100 shadow-xs transition-all duration-150 hover:border-amber-400 hover:bg-amber-500/15 hover:text-white active:translate-y-px"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
                 {restoreJob?.status === "running"

@@ -557,6 +557,12 @@ export async function listSaveSets(path: string, expectedArchiveId?: string): Pr
   return invokeOrDevMock("list_save_sets_cmd", { path, expectedArchiveId }, () => []);
 }
 
+export async function createOriginalSaveDirectory(path: string, index: number, expectedArchiveId: string): Promise<string> {
+  return invokeOrDevMock("create_original_save_directory_cmd", { path, index, expectedArchiveId }, () => {
+    throw new Error("Creating a save destination requires the desktop application.");
+  });
+}
+
 export async function previewSaveRestore(path: string, index: number, target: string): Promise<SaveRestorePreview> {
   return invokeOrDevMock("preview_save_restore_cmd", { path, index, target }, () => {
     throw new Error("Save restore requires the desktop application.");

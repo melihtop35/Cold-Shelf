@@ -1,4 +1,5 @@
 {
+  "integratedSaveRestore": {"notice":"恢复游戏不会恢复存档。请选择归档中的存档集，并单独检查目标位置和冲突。","useOriginal":"使用原文件夹（不存在时创建）"},
   "rememberedLocations":{"title":"已记住的归档位置","hint":"保存位置后，设备断开时仍可查看。清单匹配不证明当前完整性、设备独立或远程副本存在。检查仅反映当时状态；忘记位置只删除目录记录。","rememberCurrent":"记住此位置","rememberFound":"记住找到的位置：{{path}}","check":"检查已记住的位置","checking":"正在检查位置…","none":"没有记住的位置。","matching":"上次检查时归档 ID 匹配","unavailable":"无法检查位置","changed":"位置或归档身份已更改","forget":"忘记位置（保留文件）","error":"无法更新已记住的位置"},
   "offlineReport":{"hint":"可为此归档位置记录你自己进行的离线运行测试。ColdShelf 不会运行或独立验证此测试；结果可能因设备、账户或更新而改变。","loading":"正在加载你的离线测试报告…","reported":"你在 {{time}} 报告离线测试成功。这不是自动验证。","confirm":"我已从此归档恢复，并亲自离线测试了游戏。","save":"记录我的离线测试","clear":"删除我的报告","error":"无法加载或保存离线测试报告","changed":"保存时报告发生变化；请重新检查归档。"},
   "parityRequiresFolder":"校验数据扫描需要文件夹形式的卷；不支持 ISO 映像。",

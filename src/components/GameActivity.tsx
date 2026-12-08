@@ -50,7 +50,7 @@ export function GameActivity({ appId, store }: { appId: string; store: ActivityS
   return (
     <section aria-busy={loading} className="relative overflow-hidden rounded-md border border-white/10 bg-[#0c0f15] shadow-[0_12px_30px_-20px_rgba(0,0,0,0.9)]">
       <div aria-hidden="true" className={`h-0.5 ${theme.topBarClass}`} />
-      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-48 opacity-60" style={{ backgroundImage: theme.heroGlowBackground }} />
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-60" style={{ backgroundImage: theme.heroGlowBackground }} />
       <div className="relative space-y-4 p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex min-w-0 items-center gap-3">

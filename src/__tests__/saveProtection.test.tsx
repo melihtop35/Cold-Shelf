@@ -17,6 +17,7 @@ vi.mock("../types/ipc", async (importOriginal) => ({
   pickArchiveExtraFiles: vi.fn(),
   pickArchiveExtraFolder: vi.fn(),
   listSaveSets: vi.fn(),
+  createOriginalSaveDirectory: vi.fn(),
   pickArchiveOutputDir: vi.fn(),
   previewSaveRestore: vi.fn(),
   restoreSaveSet: vi.fn(),
@@ -244,6 +245,48 @@ describe("save protection", () => {
     await user.click(screen.getByRole("button", { name: "Confirm save restore" }));
     expect(ipc.restoreSaveSet).toHaveBeenCalledWith("C:\\archive", 0, "C:\\new", "verified");
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("C:\\new\\safety"));
+  });
+
+  it("offers the archived folder as a destination without restoring until confirmed", async () => {
+    vi.mocked(ipc.listSaveSets).mockResolvedValue([{ source: "C:\\Documents\\20XX", isDirectory: true, fileCount: 1 }]);
+    vi.mocked(ipc.createOriginalSaveDirectory).mockResolvedValue("C:\\Documents\\20XX");
+    vi.mocked(ipc.previewSaveRestore).mockResolvedValue({ source: "C:\\Documents\\20XX", target: "C:\\Documents\\20XX", files: ["slot.sav"], conflicts: ["slot.sav"], steamCloudPath: false, token: "verified" });
+    vi.mocked(ipc.restoreSaveSet).mockResolvedValue({ safetyDirectory: "C:\\Documents\\20XX\\safety", restoredFiles: 1 });
+    const user = userEvent.setup();
+    render(<SaveRestore path={"C:\\archive"} expectedArchiveId="archive-id" disabled={false} />);
+    await user.click(await screen.findByRole("radio"));
+    expect(ipc.listSaveSets).toHaveBeenCalledWith("C:\\archive", "archive-id");
+    expect(ipc.createOriginalSaveDirectory).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Use original folder (create if missing)" }));
+    expect(ipc.createOriginalSaveDirectory).toHaveBeenCalledWith("C:\\archive", 0, "archive-id");
+    expect(await screen.findByText("Destination: C:\\Documents\\20XX")).toBeInTheDocument();
+    expect(ipc.restoreSaveSet).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Verify and preview" }));
+    expect(await screen.findByText("Existing files to replace: 1")).toBeInTheDocument();
+    expect(ipc.restoreSaveSet).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("checkbox", { name: /I understand the cloud overwrite risk/ }));
+    await user.click(screen.getByRole("button", { name: "Confirm save restore" }));
+    expect(ipc.restoreSaveSet).toHaveBeenCalledWith("C:\\archive", 0, "C:\\Documents\\20XX", "verified");
+  });
+
+  it("does not offer a file path as an original destination folder", async () => {
+    vi.mocked(ipc.listSaveSets).mockResolvedValue([{ source: "C:\\Documents\\slot.sav", isDirectory: false, fileCount: 1 }]);
+    render(<SaveRestore path="C:\\archive" expectedArchiveId="archive-id" disabled={false} />);
+    await userEvent.click(await screen.findByRole("radio"));
+    expect(screen.queryByRole("button", { name: "Use original folder (create if missing)" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose destination folder" })).toBeEnabled();
+  });
+
+  it("reports archive inspection errors instead of showing stale save sets", async () => {
+    vi.mocked(ipc.listSaveSets)
+      .mockResolvedValueOnce([{ source: "C:\\old", isDirectory: true, fileCount: 1 }])
+      .mockRejectedValueOnce(new Error("Archive changed"));
+    const user = userEvent.setup();
+    render(<SaveRestore path="C:\\archive" disabled={false} />);
+    await screen.findByRole("radio");
+    await user.click(screen.getByRole("button", { name: "Inspect archived save sets" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Archive changed");
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
   });
 
   it("requires cloud-risk confirmation again for each preview", async () => {

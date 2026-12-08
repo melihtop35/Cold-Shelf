@@ -315,6 +315,12 @@ pub async fn list_save_sets_cmd(path: PathBuf, expected_archive_id: Option<Strin
 }
 
 #[tauri::command]
+pub async fn create_original_save_directory_cmd(path: PathBuf, index: usize, expected_archive_id: String) -> Result<PathBuf, String> {
+    tauri::async_runtime::spawn_blocking(move || coldshelf_core::restore::saves::create_original_save_directory(&path, index, &expected_archive_id).map_err(|e| e.to_string()))
+        .await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 pub async fn preview_save_restore_cmd(path: PathBuf, index: usize, target: PathBuf) -> Result<coldshelf_core::restore::saves::SaveRestorePreview, String> {
     tauri::async_runtime::spawn_blocking(move || coldshelf_core::restore::saves::preview_save_restore(&path, index, &target).map_err(|e| e.to_string()))
         .await.map_err(|e| e.to_string())?

@@ -1457,15 +1457,34 @@ mod tests {
             custom_volume_bytes: None, max_chunk_bytes: None, compression_level: 1, emit_iso: false,
             parity_redundancy_pct: None, extra_files: vec![], extra_notes: Default::default(),
         };
-        let archive = pack_archive_with_saves(&game, &options, &[saves], None, None).unwrap();
+        let archive = pack_archive_with_saves(&game, &options, &[saves.clone()], None, None).unwrap();
         let volume = &archive.output_paths[0];
         assert_eq!(crate::restore::saves::list_save_sets_for_archive(volume, Some(&archive.manifest.archive_id)).unwrap().len(), 1);
         assert!(crate::restore::saves::list_save_sets_for_archive(volume, Some("different-archive")).is_err());
         assert_eq!(crate::restore::saves::list_save_sets(volume).unwrap().len(), 1);
-        let steam_target = tmp.path().join("userdata").join("123").join("456").join("remote");
-        fs::create_dir_all(&steam_target).unwrap();
+        fs::rename(&saves, tmp.path().join("old-saves")).unwrap();
+        assert!(crate::restore::saves::create_original_save_directory(volume, 0, "different-archive").is_err());
+        assert!(!saves.exists());
         let manifest_path = volume.join("coldshelf.toml");
         let original_manifest = fs::read(&manifest_path).unwrap();
+        let mut invalid_manifest = archive.manifest.clone();
+        invalid_manifest.extensions.save_sets[0].is_directory = false;
+        fs::write(&manifest_path, invalid_manifest.to_toml_string().unwrap()).unwrap();
+        assert!(crate::restore::saves::create_original_save_directory(volume, 0, &archive.manifest.archive_id).is_err());
+        invalid_manifest.extensions.save_sets[0].is_directory = true;
+        invalid_manifest.extensions.save_sets[0].source = tmp.path().join("other").join("..").join("saves").to_string_lossy().into_owned();
+        fs::write(&manifest_path, invalid_manifest.to_toml_string().unwrap()).unwrap();
+        assert!(crate::restore::saves::create_original_save_directory(volume, 0, &archive.manifest.archive_id).is_err());
+        fs::write(&manifest_path, &original_manifest).unwrap();
+        let restored_target = crate::restore::saves::create_original_save_directory(volume, 0, &archive.manifest.archive_id).unwrap();
+        assert_eq!(restored_target, saves);
+        assert_eq!(crate::restore::saves::create_original_save_directory(volume, 0, &archive.manifest.archive_id).unwrap(), saves);
+        let original_preview = crate::restore::saves::preview_save_restore(volume, 0, &saves).unwrap();
+        assert!(original_preview.conflicts.is_empty());
+        crate::restore::saves::restore_save_set(volume, 0, &saves, &original_preview.token).unwrap();
+        assert_eq!(fs::read(saves.join("profile").join("slot.sav")).unwrap(), b"archived");
+        let steam_target = tmp.path().join("userdata").join("123").join("456").join("remote");
+        fs::create_dir_all(&steam_target).unwrap();
         let mut steam_manifest = archive.manifest.clone();
         steam_manifest.game.store_app_id = "456".into();
         fs::write(&manifest_path, steam_manifest.to_toml_string().unwrap()).unwrap();
