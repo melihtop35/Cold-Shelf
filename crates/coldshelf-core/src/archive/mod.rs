@@ -811,6 +811,17 @@ fn copy_store_snapshot(game: &GameEntry, snapshot_files: &[String], dest_dir: &P
                 fs::copy(src, dest_dir.join(fname))?;
             }
         }
+    } else if game.store == StoreKind::Epic {
+        let manifest_dirs = crate::stores::epic::EpicAdapter::legacy_manifest_dirs();
+        for fname in snapshot_files {
+            for dir in &manifest_dirs {
+                let src = dir.join(fname);
+                if src.is_file() {
+                    fs::copy(src, dest_dir.join(fname))?;
+                    break;
+                }
+            }
+        }
     }
     Ok(())
 }

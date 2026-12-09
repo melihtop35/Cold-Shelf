@@ -17,7 +17,7 @@ pub mod ubisoft_cache;
 pub mod vdf;
 pub mod xbox;
 
-use crate::error::Result;
+use crate::error::{ColdShelfError, Result};
 use crate::manifest::ArchiveManifest;
 use crate::model::{GameEntry, StoreKind, StoreManifestRef};
 use amazon::AmazonAdapter;
@@ -34,6 +34,18 @@ use ubisoft::UbisoftAdapter;
 use walkdir::WalkDir;
 use xbox::XboxAdapter;
 
+/// Outcome of registering a restored game with its native storefront.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum StoreRegistrationStatus {
+    Registered,
+    RequiresElevation,
+    ManualActionRequired,
+    #[default]
+    NotApplicable,
+}
+
 /// Post-restore guidance returned to the UI or CLI after store injection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -41,6 +53,10 @@ use xbox::XboxAdapter;
 pub struct RestorePostAction {
     pub message: String,
     pub launch_uri: Option<String>,
+    #[serde(default)]
+    pub registration_status: StoreRegistrationStatus,
+    #[serde(default)]
+    pub requires_launcher_restart: bool,
 }
 
 /// Clean-room store adapter contract implemented per storefront.
@@ -267,6 +283,45 @@ pub(crate) fn mounted_fixed_drive_roots() -> Vec<PathBuf> {
     {
         Vec::new()
     }
+}
+
+/// Resolves an absolute path and strips any Windows verbatim (`\\?\`) prefix
+/// so external launchers and registry entries receive clean OS paths.
+pub(crate) fn clean_store_install_path(path: &Path) -> PathBuf {
+    let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let raw = abs.to_string_lossy();
+    if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        abs
+    }
+}
+
+/// Atomically writes `bytes` to `dest`, refusing to overwrite an existing symlink.
+pub(crate) fn write_file_atomic_no_symlink(dest: &Path, bytes: &[u8]) -> Result<()> {
+    match fs::symlink_metadata(dest) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return Err(ColdShelfError::InvalidPath(format!(
+                "refusing to overwrite symbolic link '{}'",
+                dest.display()
+            )));
+        }
+        Ok(_) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err.into()),
+    }
+    let parent = dest.parent().ok_or_else(|| {
+        ColdShelfError::InvalidPath(format!("invalid destination path '{}'", dest.display()))
+    })?;
+    fs::create_dir_all(parent)?;
+    use std::io::Write;
+    let mut staged = tempfile::NamedTempFile::new_in(parent)?;
+    staged.write_all(bytes)?;
+    staged.flush()?;
+    staged.persist(dest).map_err(|err| err.error)?;
+    Ok(())
 }
 
 /// Attempts to locate a primary top-level executable inside a game folder.

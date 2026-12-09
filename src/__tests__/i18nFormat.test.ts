@@ -177,9 +177,60 @@ describe("i18nFormat helpers (EN/TR)", () => {
       postAction: {
         message: "Restored Steam manifest...",
         launchUri: "steam://validate/10",
+        registrationStatus: "registered",
+        requiresLauncherRestart: true,
       },
     };
     expect(localizeRestorePostAction(t, restore, "steam")).toContain("Steam bildirimi");
+
+    const epicRegistered: RestoreResult = {
+      archiveId: "a2",
+      gameTitle: "20XX",
+      destinationDir: "C:\\Users\\Melih\\Epic Games\\TwentyXX",
+      restoredFiles: 3743,
+      postAction: {
+        message: "Registered Epic",
+        launchUri: "com.epicgames.launcher://apps/ns%3Aitem%3AQuail?action=launch&silent=true",
+        registrationStatus: "registered",
+        requiresLauncherRestart: true,
+      },
+    };
+    expect(localizeRestorePostAction(t, epicRegistered)).toContain("Epic Games");
+    expect(localizeRestorePostAction(t, epicRegistered)).toContain("yeniden başlatın");
+
+    const gogElevation: RestoreResult = {
+      archiveId: "a3",
+      gameTitle: "The Coma",
+      destinationDir: "C:\\GOG Games\\The Coma",
+      restoredFiles: 100,
+      postAction: {
+        message: "Elevation needed",
+        launchUri: "goggalaxy://openGameView/1163487128",
+        registrationStatus: "requires_elevation",
+        requiresLauncherRestart: false,
+      },
+    };
+    expect(localizeRestorePostAction(t, gogElevation, "gog")).toContain("yönetici izni");
+
+    await i18n.changeLanguage("en");
+    const tEn = i18n.t.bind(i18n);
+    expect(localizeRestorePostAction(tEn, epicRegistered, "epic")).toContain("Restart Epic Games Launcher");
+    expect(localizeRestorePostAction(tEn, gogElevation, "gog")).toContain("administrator permission");
+    expect(
+      localizeRestorePostAction(
+        tEn,
+        {
+          ...epicRegistered,
+          postAction: {
+            message: "Manual Epic step",
+            launchUri: null,
+            registrationStatus: "manual_action_required",
+            requiresLauncherRestart: false,
+          },
+        },
+        "epic",
+      ),
+    ).toContain("resume/verify");
   });
 
   it("formats durations dynamically in hours, minutes, and seconds for EN and TR", async () => {

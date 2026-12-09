@@ -986,7 +986,7 @@
       "targetLabel": "Целевая папка на SSD",
       "targetPlaceholder": "/путь/к/библиотеке/ПапкаИгры",
       "verifyFilesOption": "Проверить каждый извлечённый файл по .coldshelf/checksums.b3",
-      "registerStoreOption": "Зарегистрировать восстановленную игру в исходном магазине (например, Steam .acf)",
+      "registerStoreOption": "Зарегистрировать восстановленную игру в исходном магазине (Steam, Epic, GOG, Amazon, EA, Ubisoft, Xbox)",
       "startButton": "Проверить и восстановить на SSD",
       "swapModalTitle": "Требуется следующий том",
       "swapModalBody": "Вставьте или подключите том {{expected}} из {{total}} для «{{title}}», затем укажите его путь или Disk{{expected}}.iso ниже:",
@@ -995,7 +995,12 @@
       "completedBody": "Восстановлено {{files}} проверенных файлов в {{dest}}.",
       "openInstallFolder": "Открыть папку установки",
       "launchValidate": "Открыть URI проверки Steam",
+      "launchEpic": "Открыть в Epic Games",
+      "launchGog": "Открыть в GOG Galaxy",
+      "launchAmazon": "Открыть в Amazon Games",
+      "launchEa": "Открыть в EA App",
       "launchUbisoft": "Открыть в Ubisoft Connect",
+      "launchXbox": "Открыть в приложении Xbox",
       "extrasTitle": "Просмотр руководства и дополнений из коробки",
       "extraNote": "Заметка",
       "extraPreviewError": "Предпросмотр недоступен: {{error}}",
@@ -1043,6 +1048,23 @@
         "ubisoft": "Игра Ubisoft Connect «{{title}}» восстановлена в {{dest}}. Нажмите «Найти установленную игру» в Ubisoft Connect и выберите эту папку.",
         "xbox": "Игра Xbox / GDK «{{title}}» восстановлена в {{dest}}. При запросе проверьте или восстановите её в приложении Xbox.",
         "manual": "Игра «{{title}}» вручную восстановлена в {{dest}}."
+      },
+      "postActionsRegistered": {
+        "steam": "Игра Steam «{{title}}» зарегистрирована в {{dest}}. Перезапустите Steam, если он открыт, чтобы она стала доступна для запуска.",
+        "epic": "Игра Epic Games «{{title}}» зарегистрирована в {{dest}}. Перезапустите Epic Games Launcher, если он открыт, чтобы появилась кнопка запуска.",
+        "gog": "Игра GOG «{{title}}» зарегистрирована в {{dest}} для GOG Galaxy. Перезапустите GOG Galaxy, если он открыт.",
+        "amazon": "Игра Amazon Games «{{title}}» зарегистрирована в {{dest}}. Перезапустите Amazon Games, если приложение открыто.",
+        "ea": "Игра EA «{{title}}» зарегистрирована в {{dest}} для EA App. Перезапустите EA App, если приложение открыто.",
+        "ubisoft": "Игра Ubisoft Connect «{{title}}» зарегистрирована в {{dest}}. Перезапустите Ubisoft Connect, если он открыт.",
+        "xbox": "Игра Xbox / GDK «{{title}}» зарегистрирована в {{dest}} в Windows."
+      },
+      "postActionsElevation": {
+        "gog": "Игра GOG «{{title}}» восстановлена в {{dest}}, но для регистрации в реестре Windows для GOG Galaxy требуются права администратора.",
+        "ea": "Игра EA «{{title}}» восстановлена в {{dest}}, но для регистрации в реестре Windows для EA App требуются права администратора.",
+        "ubisoft": "Игра Ubisoft Connect «{{title}}» восстановлена в {{dest}}, но для регистрации в реестре Windows требуются права администратора.",
+        "epic": "Игра Epic «{{title}}» восстановлена в {{dest}}, но для обновления метаданных Epic Games Launcher требуются права администратора.",
+        "default": "Игра «{{title}}» восстановлена в {{dest}}, но для регистрации в магазине требуются права администратора.",
+        "hint": "Перезапустите ColdShelf от имени администратора, чтобы автоматически привязать игру к её магазину."
       }
     },
     "print": {

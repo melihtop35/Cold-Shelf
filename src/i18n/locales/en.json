@@ -986,7 +986,7 @@
       "targetLabel": "Target SSD Destination Folder",
       "targetPlaceholder": "/path/to/library/GameFolder",
       "verifyFilesOption": "Verify every extracted file against .coldshelf/checksums.b3",
-      "registerStoreOption": "Register restored game with original store (e.g. Steam .acf)",
+      "registerStoreOption": "Register restored game with its original store (Steam, Epic, GOG, Amazon, EA, Ubisoft, Xbox)",
       "startButton": "Verify & Restore to SSD",
       "swapModalTitle": "Next Volume Required",
       "swapModalBody": "Insert or mount Volume {{expected}} of {{total}} for '{{title}}', then enter its path or Disk{{expected}}.iso below:",
@@ -995,7 +995,12 @@
       "completedBody": "Restored {{files}} verified files to {{dest}}.",
       "openInstallFolder": "Open Install Folder",
       "launchValidate": "Open Steam Verification URI",
+      "launchEpic": "Open in Epic Games",
+      "launchGog": "Open in GOG Galaxy",
+      "launchAmazon": "Open in Amazon Games",
+      "launchEa": "Open in EA App",
       "launchUbisoft": "Open in Ubisoft Connect",
+      "launchXbox": "Open in Xbox App",
       "extrasTitle": "In-Box Manual & Extras Viewer",
       "extraNote": "Note",
       "extraPreviewError": "Preview unavailable: {{error}}",
@@ -1043,6 +1048,23 @@
         "ubisoft": "Ubisoft Connect title '{{title}}' restored at {{dest}}. Click 'Locate installed game' in Ubisoft Connect and select this folder.",
         "xbox": "Xbox / GDK game '{{title}}' restored at {{dest}}. Verify or repair in the Xbox App if prompted.",
         "manual": "Manual game '{{title}}' restored cleanly to {{dest}}."
+      },
+      "postActionsRegistered": {
+        "steam": "Registered Steam game '{{title}}' at {{dest}}. Restart Steam if it is currently running so it appears ready to play.",
+        "epic": "Registered Epic Games title '{{title}}' at {{dest}}. Restart Epic Games Launcher if it is currently open so it switches to Play.",
+        "gog": "Registered GOG game '{{title}}' at {{dest}} in GOG Galaxy. Restart GOG Galaxy if it is currently open.",
+        "amazon": "Registered Amazon Games title '{{title}}' at {{dest}}. Restart Amazon Games if it is currently open.",
+        "ea": "Registered EA game '{{title}}' at {{dest}} for EA App. Restart EA App if it is currently open.",
+        "ubisoft": "Registered Ubisoft Connect title '{{title}}' at {{dest}}. Restart Ubisoft Connect if it is currently open.",
+        "xbox": "Registered Xbox / GDK game '{{title}}' at {{dest}} with Windows."
+      },
+      "postActionsElevation": {
+        "gog": "GOG game '{{title}}' was restored at {{dest}}, but registering it in GOG Galaxy's Windows registry requires administrator permission.",
+        "ea": "EA game '{{title}}' was restored at {{dest}}, but registering it in EA App's Windows registry requires administrator permission.",
+        "ubisoft": "Ubisoft Connect title '{{title}}' was restored at {{dest}}, but registering it in Ubisoft Connect's Windows registry requires administrator permission.",
+        "epic": "Epic game '{{title}}' was restored at {{dest}}, but updating Epic Games Launcher metadata requires administrator permission.",
+        "default": "Game '{{title}}' was restored at {{dest}}, but store registration requires administrator permission.",
+        "hint": "Restart ColdShelf as Administrator to register this game with its store automatically."
       }
     },
     "print": {

@@ -145,5 +145,5 @@ pub use stores::{
         DiscoveryConfidence, DiscoveryConfig,
     },
     manual::{ManualAdapter, ManualGameSpec},
-    scan_all_games, scan_games_isolated, RestorePostAction, ScanConfig,
+    scan_all_games, scan_games_isolated, RestorePostAction, ScanConfig, StoreRegistrationStatus,
 };

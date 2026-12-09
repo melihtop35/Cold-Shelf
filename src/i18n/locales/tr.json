@@ -986,7 +986,7 @@
       "targetLabel": "Hedef SSD Klasörü",
       "targetPlaceholder": "/kütüphane/OyunKlasörü",
       "verifyFilesOption": "Çıkarılan her dosyayı .coldshelf/checksums.b3 ile doğrula",
-      "registerStoreOption": "Geri yüklenen oyunu mağazasına kaydet (örn. Steam .acf)",
+      "registerStoreOption": "Geri yüklenen oyunu mağazasına otomatik bağla (Steam, Epic, GOG, Amazon, EA, Ubisoft, Xbox)",
       "startButton": "Doğrula ve SSD'ye Geri Yükle",
       "swapModalTitle": "Sonraki Birim Gerekli",
       "swapModalBody": "'{{title}}' için {{total}} birimden {{expected}}. birimi takın/bağlayın ve yolunu veya Disk{{expected}}.iso dosyasını aşağıya girin:",
@@ -995,7 +995,12 @@
       "completedBody": "{{files}} doğrulanmış dosya {{dest}} konumuna geri yüklendi.",
       "openInstallFolder": "Kurulum Klasörünü Aç",
       "launchValidate": "Steam Doğrulama Bağlantısını Aç",
+      "launchEpic": "Epic Games'te Aç",
+      "launchGog": "GOG Galaxy'de Aç",
+      "launchAmazon": "Amazon Games'te Aç",
+      "launchEa": "EA App'te Aç",
       "launchUbisoft": "Ubisoft Connect'te Aç",
+      "launchXbox": "Xbox Uygulamasında Aç",
       "extrasTitle": "Kutu İçi Kılavuz ve Ekstralar Görüntüleyici",
       "extraNote": "Not",
       "extraPreviewError": "Önizleme kullanılamıyor: {{error}}",
@@ -1043,6 +1048,23 @@
         "ubisoft": "Ubisoft Connect oyunu '{{title}}' {{dest}} konumuna geri yüklendi. Ubisoft Connect'te 'Kurulu oyunu bul' seçeneğiyle bu klasörü gösterin.",
         "xbox": "Xbox / GDK oyunu '{{title}}' {{dest}} konumuna geri yüklendi. Gerekirse Xbox uygulamasından doğrulama veya onarım yapın.",
         "manual": "Manuel oyun '{{title}}' {{dest}} konumuna sorunsuzca geri yüklendi."
+      },
+      "postActionsRegistered": {
+        "steam": "Steam bildirimi ve oyunu '{{title}}' {{dest}} konumunda kaydedildi. Oyna durumuna geçmesi için Steam açıksa yeniden başlatın.",
+        "epic": "Epic Games oyunu '{{title}}' {{dest}} konumunda kaydedildi. Oyna durumuna geçmesi için Epic Games Launcher açıksa yeniden başlatın.",
+        "gog": "GOG oyunu '{{title}}' {{dest}} konumunda GOG Galaxy'ye kaydedildi. GOG Galaxy açıksa yeniden başlatın.",
+        "amazon": "Amazon Games oyunu '{{title}}' {{dest}} konumunda kaydedildi. Amazon Games açıksa yeniden başlatın.",
+        "ea": "EA oyunu '{{title}}' {{dest}} konumunda EA App için kaydedildi. EA App açıksa yeniden başlatın.",
+        "ubisoft": "Ubisoft Connect oyunu '{{title}}' {{dest}} konumunda kaydedildi. Ubisoft Connect açıksa yeniden başlatın.",
+        "xbox": "Xbox / GDK oyunu '{{title}}' {{dest}} konumunda Windows'a kaydedildi."
+      },
+      "postActionsElevation": {
+        "gog": "GOG oyunu '{{title}}' {{dest}} konumuna geri yüklendi, ancak GOG Galaxy Windows kayıt defterine bağlamak için yönetici izni gerekiyor.",
+        "ea": "EA oyunu '{{title}}' {{dest}} konumuna geri yüklendi, ancak EA App Windows kayıt defterine bağlamak için yönetici izni gerekiyor.",
+        "ubisoft": "Ubisoft Connect oyunu '{{title}}' {{dest}} konumuna geri yüklendi, ancak Ubisoft Connect Windows kayıt defterine bağlamak için yönetici izni gerekiyor.",
+        "epic": "Epic oyunu '{{title}}' {{dest}} konumuna geri yüklendi, ancak Epic Games Launcher verilerini güncellemek için yönetici izni gerekiyor.",
+        "default": "Oyun '{{title}}' {{dest}} konumuna geri yüklendi, ancak mağaza kaydı için yönetici izni gerekiyor.",
+        "hint": "Bu oyunu mağazasına otomatik bağlamak için ColdShelf'i yönetici olarak yeniden başlatın."
       }
     },
     "print": {

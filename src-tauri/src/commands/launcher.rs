@@ -638,6 +638,64 @@ fn validate_restore_launch_uri(uri: &str) -> Result<String, String> {
         });
     }
 
+    if trimmed == "com.epicgames.launcher://store/library" {
+        return Ok(trimmed.to_owned());
+    }
+
+    if let Some(rest) = trimmed.strip_prefix("com.epicgames.launcher://apps/") {
+        if let Some(triple) = rest.strip_suffix("?action=launch&silent=true") {
+            let parts: Vec<&str> = triple.split("%3A").collect();
+            let valid_part = |s: &str| {
+                !s.is_empty()
+                    && s.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+            };
+            if let [ns, item, art] = parts.as_slice() {
+                if valid_part(ns) && valid_part(item) && valid_part(art) {
+                    return Ok(format!(
+                        "com.epicgames.launcher://apps/{ns}%3A{item}%3A{art}?action=launch&silent=true"
+                    ));
+                }
+            }
+        }
+        return Err("Unsupported or invalid store launch URI".to_owned());
+    }
+
+    if let Some(game_id) = trimmed.strip_prefix("goggalaxy://openGameView/") {
+        if valid_gog_game_id(game_id) && game_id.parse::<u64>().is_ok_and(|n| n > 0) {
+            return Ok(format!("goggalaxy://openGameView/{game_id}"));
+        }
+        return Err("Unsupported or invalid store launch URI".to_owned());
+    }
+
+    if let Some(app_id) = trimmed.strip_prefix("amazon-games://play/") {
+        if let Ok(uri) = amazon_game_uri(app_id, true) {
+            return Ok(uri);
+        }
+        return Err("Unsupported or invalid store launch URI".to_owned());
+    }
+
+    if let Some(offer_ids) = trimmed.strip_prefix("origin2://game/launch/?offerIds=") {
+        let ids: Vec<&str> = offer_ids.split(',').collect();
+        let valid_id = |id: &str| {
+            !id.is_empty()
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':'))
+        };
+        if !ids.is_empty() && ids.iter().all(|id| valid_id(id)) {
+            return Ok(format!("origin2://game/launch/?offerIds={offer_ids}"));
+        }
+        return Err("Unsupported or invalid store launch URI".to_owned());
+    }
+
+    if let Some(product_id) = trimmed.strip_prefix("msxbox://game/?productId=") {
+        if let Ok(uri) = xbox_product_uri(product_id) {
+            return Ok(uri);
+        }
+        return Err("Unsupported or invalid store launch URI".to_owned());
+    }
+
     Err("Unsupported or invalid store launch URI".to_owned())
 }
 
@@ -1622,23 +1680,25 @@ mod tests {
     }
 
     #[test]
-    fn restore_launch_uri_allows_only_validated_steam_and_ubisoft_schemes() {
-        assert_eq!(
-            validate_restore_launch_uri("steam://validate/620").unwrap(),
-            "steam://validate/620"
-        );
-        assert_eq!(
-            validate_restore_launch_uri("  steam://validate/1091500  ").unwrap(),
-            "steam://validate/1091500"
-        );
-        assert_eq!(
-            validate_restore_launch_uri("uplay://launch/609/0").unwrap(),
-            "uplay://launch/609/0"
-        );
-        assert_eq!(
-            validate_restore_launch_uri("uplay://launch/609").unwrap(),
-            "uplay://launch/609"
-        );
+    fn restore_launch_uri_allows_only_validated_store_schemes() {
+        for valid in [
+            "steam://validate/620",
+            "  steam://validate/1091500  ",
+            "uplay://launch/609/0",
+            "uplay://launch/609",
+            "com.epicgames.launcher://apps/4c7117cadb714722950338f02850fd8d%3A017e3132e017486bbb3a9a641c984b3a%3AQuail?action=launch&silent=true",
+            "com.epicgames.launcher://store/library",
+            "goggalaxy://openGameView/1163487128",
+            "amazon-games://play/13a0d6e1-fce9-4b6c-9f3a-582a0f04b6b7",
+            "origin2://game/launch/?offerIds=16425884",
+            "origin2://game/launch/?offerIds=101,102",
+            "msxbox://game/?productId=9ABC1234DEF5",
+        ] {
+            assert_eq!(
+                validate_restore_launch_uri(valid).unwrap(),
+                valid.trim()
+            );
+        }
 
         for invalid in [
             "",
@@ -1664,6 +1724,20 @@ mod tests {
             "uplay://launch/609/0/extra",
             "uplay://launch/609/0?x=1",
             "uplay://launch/abc/0",
+            "com.epicgames.launcher://apps/ns%3Aitem?action=launch&silent=true",
+            "com.epicgames.launcher://apps/ns%3Aitem%3Aart?action=install",
+            "com.epicgames.launcher://apps/ns%3A%3Aart?action=launch&silent=true",
+            "com.epicgames.launcher://apps/ns%3Aitem%3Aart?action=launch&silent=true&evil=1",
+            "goggalaxy://openGameView/0",
+            "goggalaxy://openGameView/abc",
+            "amazon-games://install/123",
+            "amazon-games://play/..",
+            "amazon-games://play/foo/bar",
+            "origin2://game/launch/?offerIds=",
+            "origin2://game/launch/?offerIds=123,",
+            "origin2://game/launch/?offerIds=123&extra=1",
+            "msxbox://game/?productId=SHORT",
+            "msxbox://game/?productId=9ABC1234DEF!",
         ] {
             assert!(
                 validate_restore_launch_uri(invalid).is_err(),

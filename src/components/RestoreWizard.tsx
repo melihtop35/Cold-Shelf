@@ -80,6 +80,16 @@ function appendGameFolderIfNeeded(pickedDir: string, gameFolderName?: string | n
   return `${trimmed}${sep}${folder}`;
 }
 
+function launchActionLabelKey(launchUri: string): string {
+  if (launchUri.startsWith("uplay://")) return "views.restore.launchUbisoft";
+  if (launchUri.startsWith("com.epicgames.launcher://")) return "views.restore.launchEpic";
+  if (launchUri.startsWith("goggalaxy://")) return "views.restore.launchGog";
+  if (launchUri.startsWith("amazon-games://")) return "views.restore.launchAmazon";
+  if (launchUri.startsWith("origin2://")) return "views.restore.launchEa";
+  if (launchUri.startsWith("msxbox://")) return "views.restore.launchXbox";
+  return "views.restore.launchValidate";
+}
+
 export function RestoreWizard({
   initialSourcePath,
   initialTargetDir,
@@ -604,13 +614,28 @@ export function RestoreWizard({
               >
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>
-                  {result.postAction.launchUri.startsWith("uplay://")
-                    ? t("views.restore.launchUbisoft")
-                    : t("views.restore.launchValidate")}
+                  {t(launchActionLabelKey(result.postAction.launchUri))}
                 </span>
               </button>
             )}
           </div>
+          {result.postAction?.registrationStatus === "requires_elevation" &&
+            platform !== "linux" &&
+            !isElevated && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-100">
+                <span>{t("views.restore.postActionsElevation.hint")}</span>
+                <button
+                  type="button"
+                  disabled={elevating}
+                  onClick={() => void handleRestartAsAdmin()}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-amber-400/50 bg-amber-500 px-3 py-1 font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {elevating
+                    ? t("views.restore.restartingAsAdmin")
+                    : t("views.restore.restartAsAdminButton")}
+                </button>
+              </div>
+            )}
           {postActionError && (
             <div
               role="alert"

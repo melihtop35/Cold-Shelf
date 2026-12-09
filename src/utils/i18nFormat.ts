@@ -364,6 +364,18 @@ export function localizeRepairMessage(t: TFunction, report: ShelfRepairReport): 
   });
 }
 
+function inferStoreFromLaunchUri(uri?: string | null): StoreKind | null {
+  if (!uri) return null;
+  if (uri.startsWith("steam://")) return "steam";
+  if (uri.startsWith("com.epicgames.launcher://")) return "epic";
+  if (uri.startsWith("goggalaxy://")) return "gog";
+  if (uri.startsWith("amazon-games://")) return "amazon";
+  if (uri.startsWith("origin2://")) return "ea";
+  if (uri.startsWith("uplay://")) return "ubisoft";
+  if (uri.startsWith("msxbox://")) return "xbox";
+  return null;
+}
+
 export function localizeRestorePostAction(
   t: TFunction,
   result: RestoreResult,
@@ -371,8 +383,40 @@ export function localizeRestorePostAction(
 ): string {
   if (!result.postAction) return "";
   const effectiveStore: StoreKind | null =
-    store ??
-    (result.postAction.launchUri?.startsWith("steam://") ? "steam" : null);
+    store ?? inferStoreFromLaunchUri(result.postAction.launchUri);
+  const status = result.postAction.registrationStatus;
+
+  if (status === "registered" && effectiveStore) {
+    return t(`views.restore.postActionsRegistered.${effectiveStore}`, {
+      title: result.gameTitle,
+      dest: result.destinationDir,
+      defaultValue: t(`views.restore.postActions.${effectiveStore}`, {
+        title: result.gameTitle,
+        dest: result.destinationDir,
+        defaultValue: result.postAction.message,
+      }),
+    });
+  }
+
+  if (status === "requires_elevation") {
+    if (effectiveStore) {
+      return t(`views.restore.postActionsElevation.${effectiveStore}`, {
+        title: result.gameTitle,
+        dest: result.destinationDir,
+        defaultValue: t("views.restore.postActionsElevation.default", {
+          title: result.gameTitle,
+          dest: result.destinationDir,
+          defaultValue: result.postAction.message,
+        }),
+      });
+    }
+    return t("views.restore.postActionsElevation.default", {
+      title: result.gameTitle,
+      dest: result.destinationDir,
+      defaultValue: result.postAction.message,
+    });
+  }
+
   if (effectiveStore) {
     return t(`views.restore.postActions.${effectiveStore}`, {
       title: result.gameTitle,

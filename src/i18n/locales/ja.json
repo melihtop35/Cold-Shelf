@@ -986,7 +986,7 @@
       "targetLabel": "復元先 SSD フォルダー",
       "targetPlaceholder": "/path/to/library/GameFolder",
       "verifyFilesOption": "展開したすべてのファイルを .coldshelf/checksums.b3 と照合",
-      "registerStoreOption": "復元したゲームを元のストアに登録（例: Steam .acf）",
+      "registerStoreOption": "復元したゲームを元のストアに自動登録（Steam, Epic, GOG, Amazon, EA, Ubisoft, Xbox）",
       "startButton": "検証して SSD に復元",
       "swapModalTitle": "次のボリュームが必要です",
       "swapModalBody": "「{{title}}」用のボリューム {{expected}} / {{total}} を挿入またはマウントし、以下にパスまたは Disk{{expected}}.iso を入力してください:",
@@ -995,7 +995,12 @@
       "completedBody": "検証済みファイル {{files}} 個を {{dest}} に復元しました。",
       "openInstallFolder": "インストールフォルダーを開く",
       "launchValidate": "Steam 検証 URI を開く",
+      "launchEpic": "Epic Games で開く",
+      "launchGog": "GOG Galaxy で開く",
+      "launchAmazon": "Amazon Games で開く",
+      "launchEa": "EA アプリで開く",
       "launchUbisoft": "Ubisoft Connect で開く",
+      "launchXbox": "Xbox アプリで開く",
       "extrasTitle": "箱内マニュアルと追加データビューア",
       "extraNote": "メモ",
       "extraPreviewError": "プレビューを利用できません: {{error}}",
@@ -1043,6 +1048,23 @@
         "ubisoft": "Ubisoft Connect のタイトル「{{title}}」を {{dest}} に復元しました。Ubisoft Connect で「インストール済みゲームを指定」をクリックし、このフォルダーを選択してください。",
         "xbox": "Xbox / GDK ゲーム「{{title}}」を {{dest}} に復元しました。必要に応じて Xbox アプリで検証または修復してください。",
         "manual": "手動ゲーム「{{title}}」を {{dest}} に正常に復元しました。"
+      },
+      "postActionsRegistered": {
+        "steam": "Steam ゲーム「{{title}}」を {{dest}} に登録しました。Steam が起動中の場合は再起動してプレイ可能にしてください。",
+        "epic": "Epic Games タイトル「{{title}}」を {{dest}} に登録しました。Epic Games Launcher が開いている場合は再起動して「起動」に切り替えてください。",
+        "gog": "GOG ゲーム「{{title}}」を {{dest}} で GOG Galaxy に登録しました。GOG Galaxy が開いている場合は再起動してください。",
+        "amazon": "Amazon Games タイトル「{{title}}」を {{dest}} に登録しました。Amazon Games が開いている場合は再起動してください。",
+        "ea": "EA ゲーム「{{title}}」を {{dest}} で EA アプリに登録しました。EA アプリが開いている場合は再起動してください。",
+        "ubisoft": "Ubisoft Connect タイトル「{{title}}」を {{dest}} に登録しました。Ubisoft Connect が開いている場合は再起動してください。",
+        "xbox": "Xbox / GDK ゲーム「{{title}}」を {{dest}} で Windows に登録しました。"
+      },
+      "postActionsElevation": {
+        "gog": "GOG ゲーム「{{title}}」は {{dest}} に復元されましたが、GOG Galaxy の Windows レジストリへの登録には管理者権限が必要です。",
+        "ea": "EA ゲーム「{{title}}」は {{dest}} に復元されましたが、EA アプリの Windows レジストリへの登録には管理者権限が必要です。",
+        "ubisoft": "Ubisoft Connect タイトル「{{title}}」は {{dest}} に復元されましたが、Windows レジストリへの登録には管理者権限が必要です。",
+        "epic": "Epic ゲーム「{{title}}」は {{dest}} に復元されましたが、Epic Games Launcher メタデータの更新には管理者権限が必要です。",
+        "default": "ゲーム「{{title}}」は {{dest}} に復元されましたが、ストア登録には管理者権限が必要です。",
+        "hint": "このゲームを元のストアへ自動登録するには、ColdShelf を管理者として再起動してください。"
       }
     },
     "print": {

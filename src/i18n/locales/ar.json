@@ -986,7 +986,7 @@
       "targetLabel": "مجلد وجهة SSD المستهدف",
       "targetPlaceholder": "/path/to/library/GameFolder",
       "verifyFilesOption": "التحقق من كل ملف مستخرج مقابل .coldshelf/checksums.b3",
-      "registerStoreOption": "تسجيل اللعبة المستعادة لدى المتجر الأصلي (مثل Steam .acf)",
+      "registerStoreOption": "تسجيل اللعبة المستعادة لدى متجرها الأصلي (Steam, Epic, GOG, Amazon, EA, Ubisoft, Xbox)",
       "startButton": "التحقق والاستعادة إلى SSD",
       "swapModalTitle": "المجلد التالي مطلوب",
       "swapModalBody": "أدخل أو صِل المجلد {{expected}} من {{total}} للعبة «{{title}}»، ثم أدخل مساره أو Disk{{expected}}.iso أدناه:",
@@ -995,7 +995,12 @@
       "completedBody": "استُعيدت {{files}} ملفات متحقق منها إلى {{dest}}.",
       "openInstallFolder": "فتح مجلد التثبيت",
       "launchValidate": "فتح رابط التحقق من Steam",
+      "launchEpic": "الفتح في Epic Games",
+      "launchGog": "الفتح في GOG Galaxy",
+      "launchAmazon": "الفتح في Amazon Games",
+      "launchEa": "الفتح في EA App",
       "launchUbisoft": "الفتح في Ubisoft Connect",
+      "launchXbox": "الفتح في تطبيق Xbox",
       "extrasTitle": "عارض دليل العلبة والإضافات",
       "extraNote": "ملاحظة",
       "extraPreviewError": "المعاينة غير متاحة: {{error}}",
@@ -1043,6 +1048,23 @@
         "ubisoft": "استُعيد عنوان Ubisoft Connect «{{title}}» في {{dest}}. انقر «تحديد لعبة مثبتة» في Ubisoft Connect واختر هذا المجلد.",
         "xbox": "استُعيدت لعبة Xbox / GDK «{{title}}» في {{dest}}. تحقّق منها أو أصلحها في تطبيق Xbox إذا طُلب ذلك.",
         "manual": "استُعيدت اللعبة اليدوية «{{title}}» بنجاح إلى {{dest}}."
+      },
+      "postActionsRegistered": {
+        "steam": "تم تسجيل لعبة Steam «{{title}}» في {{dest}}. أعد تشغيل Steam إذا كان مفتوحًا ليصبح جاهزًا للعب.",
+        "epic": "تم تسجيل لعبة Epic Games «{{title}}» في {{dest}}. أعد تشغيل Epic Games Launcher إذا كان مفتوحًا ليظهر زر التشغيل.",
+        "gog": "تم تسجيل لعبة GOG «{{title}}» في {{dest}} لدى GOG Galaxy. أعد تشغيل GOG Galaxy إذا كان مفتوحًا.",
+        "amazon": "تم تسجيل لعبة Amazon Games «{{title}}» في {{dest}}. أعد تشغيل Amazon Games إذا كان مفتوحًا.",
+        "ea": "تم تسجيل لعبة EA «{{title}}» في {{dest}} لتطبيق EA App. أعد تشغيل EA App إذا كان مفتوحًا.",
+        "ubisoft": "تم تسجيل لعبة Ubisoft Connect «{{title}}» في {{dest}}. أعد تشغيل Ubisoft Connect إذا كان مفتوحًا.",
+        "xbox": "تم تسجيل لعبة Xbox / GDK «{{title}}» في {{dest}} لدى Windows."
+      },
+      "postActionsElevation": {
+        "gog": "استُعيدت لعبة GOG «{{title}}» في {{dest}}، لكن تسجيلها في سجل Windows لبرنامج GOG Galaxy يتطلب صلاحية المسؤول.",
+        "ea": "استُعيدت لعبة EA «{{title}}» في {{dest}}، لكن تسجيلها في سجل Windows لتطبيق EA App يتطلب صلاحية المسؤول.",
+        "ubisoft": "استُعيدت لعبة Ubisoft Connect «{{title}}» في {{dest}}، لكن تسجيلها في سجل Windows لـ Ubisoft Connect يتطلب صلاحية المسؤول.",
+        "epic": "استُعيدت لعبة Epic «{{title}}» في {{dest}}، لكن تحديث بيانات Epic Games Launcher يتطلب صلاحية المسؤول.",
+        "default": "استُعيدت اللعبة «{{title}}» في {{dest}}، لكن التسجيل لدى المتجر يتطلب صلاحية المسؤول.",
+        "hint": "أعد تشغيل ColdShelf كمسؤول لتسجيل هذه اللعبة تلقائيًا لدى متجرها."
       }
     },
     "print": {

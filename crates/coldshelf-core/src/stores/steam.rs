@@ -6,6 +6,7 @@ use crate::model::{GameEntry, Platform, StoreKind, StoreManifestFormat, StoreMan
 use crate::stores::vdf::{escape_vdf_str, parse_vdf, VdfValue};
 use crate::stores::{
     calculate_dir_size, find_candidate_executable, RestorePostAction, StoreAdapter,
+    StoreRegistrationStatus,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -209,6 +210,42 @@ impl SteamAdapter {
             buildid = escape_vdf_str(buildid),
         )
     }
+
+    pub(crate) fn rewrite_acf_installdir(acf_content: &str, new_installdir: &str) -> String {
+        let current = parse_vdf(acf_content)
+            .ok()
+            .and_then(|v| {
+                v.get_ci("AppState")
+                    .and_then(|app| app.get_ci("installdir"))
+                    .and_then(VdfValue::as_str)
+                    .map(ToOwned::to_owned)
+            });
+        if current.as_deref() == Some(new_installdir) {
+            return acf_content.to_owned();
+        }
+        let escaped = escape_vdf_str(new_installdir);
+        let mut replaced = false;
+        let mut lines: Vec<String> = Vec::new();
+        for line in acf_content.lines() {
+            let trimmed = line.trim_start();
+            if !replaced && trimmed.to_ascii_lowercase().starts_with("\"installdir\"") {
+                let indent_len = line.len() - trimmed.len();
+                let indent = &line[..indent_len];
+                lines.push(format!("{indent}\"installdir\"\t\t\"{escaped}\""));
+                replaced = true;
+            } else {
+                lines.push(line.to_owned());
+            }
+        }
+        if !replaced {
+            return acf_content.to_owned();
+        }
+        let mut out = lines.join("\n");
+        if acf_content.ends_with('\n') {
+            out.push('\n');
+        }
+        out
+    }
 }
 
 impl StoreAdapter for SteamAdapter {
@@ -297,10 +334,26 @@ impl StoreAdapter for SteamAdapter {
         let mut staged = tempfile::NamedTempFile::new_in(dest_acf.parent().ok_or_else(|| {
             ColdShelfError::InvalidPath("invalid Steam manifest path".to_owned())
         })?)?;
+        let target_dir_name = target_dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(str::trim)
+            .filter(|n| !n.is_empty());
+
         if let Some(src) = snapshot_acf {
-            io::copy(&mut fs::File::open(src)?, &mut staged)?;
+            if let (Some(dir_name), Ok(raw)) = (target_dir_name, fs::read_to_string(&src)) {
+                let updated = Self::rewrite_acf_installdir(&raw, dir_name);
+                staged.write_all(updated.as_bytes())?;
+            } else {
+                io::copy(&mut fs::File::open(src)?, &mut staged)?;
+            }
         } else {
-            staged.write_all(Self::build_acf_content(manifest).as_bytes())?;
+            let generated = Self::build_acf_content(manifest);
+            let final_acf = match target_dir_name {
+                Some(dir_name) => Self::rewrite_acf_installdir(&generated, dir_name),
+                None => generated,
+            };
+            staged.write_all(final_acf.as_bytes())?;
         }
         staged.persist(&dest_acf).map_err(|err| err.error)?;
 
@@ -310,6 +363,88 @@ impl StoreAdapter for SteamAdapter {
                 dest_acf.display()
             ),
             launch_uri: Some(format!("steam://validate/{appid}")),
+            registration_status: StoreRegistrationStatus::Registered,
+            requires_launcher_restart: true,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{ArchiveSummary, ChunkEntry, GameMetadata, MediaPreset, VolumeInfo};
+    use tempfile::tempdir;
+
+    #[test]
+    fn register_restored_game_updates_snapshot_installdir_for_renamed_folder() {
+        let tmp = tempdir().unwrap();
+        let steamapps = tmp.path().join("SteamLibrary").join("steamapps");
+        let target_dir = steamapps.join("common").join("Portal 2 Renamed");
+        let snap_dir = tmp.path().join("snapshot");
+        fs::create_dir_all(&target_dir).unwrap();
+        fs::create_dir_all(&snap_dir).unwrap();
+        fs::write(
+            snap_dir.join("appmanifest_620.acf"),
+            "\"AppState\"\n{\n\t\"appid\"\t\t\"620\"\n\t\"name\"\t\t\"Portal 2\"\n\t\"installdir\"\t\t\"Portal 2\"\n\t\"buildid\"\t\t\"14289103\"\n}\n",
+        )
+        .unwrap();
+
+        let mut metadata = BTreeMap::new();
+        metadata.insert("appid".to_owned(), "620".to_owned());
+        metadata.insert("installdir".to_owned(), "Portal 2".to_owned());
+        let manifest = ArchiveManifest::new(
+            Some("f47ac10b-58cc-4372-a567-0e02b2c3d479".to_owned()),
+            GameMetadata {
+                title: "Portal 2".to_owned(),
+                store: StoreKind::Steam,
+                store_app_id: "620".to_owned(),
+                build_version: "14289103".to_owned(),
+                executable_rel_path: Some("portal2.exe".to_owned()),
+                original_install_dir: "Portal 2".to_owned(),
+                platform: Platform::Windows,
+            },
+            ArchiveSummary {
+                original_size_bytes: 1024,
+                compressed_size_bytes: 512,
+                file_count: 1,
+                compression_algo: "zstd".to_owned(),
+                compression_level: 6,
+                checksum_algo: "blake3".to_owned(),
+                stream_blake3: "0".repeat(64),
+                read_only: true,
+            },
+            VolumeInfo {
+                index: 1,
+                total: 1,
+                media_preset: MediaPreset::SingleDrive,
+                chunks: vec![ChunkEntry {
+                    path: "payload/data.tar.zst.001".to_owned(),
+                    size_bytes: 512,
+                    blake3: "a".repeat(64),
+                }],
+            },
+            StoreManifestRef {
+                format: StoreManifestFormat::SteamAcf,
+                snapshot_files: vec!["appmanifest_620.acf".to_owned()],
+                metadata,
+            },
+        );
+
+        let action = SteamAdapter
+            .register_restored_game(&target_dir, &manifest, Some(&snap_dir))
+            .unwrap();
+        assert_eq!(action.registration_status, StoreRegistrationStatus::Registered);
+        assert!(action.requires_launcher_restart);
+        assert_eq!(action.launch_uri.as_deref(), Some("steam://validate/620"));
+
+        let written = fs::read_to_string(steamapps.join("appmanifest_620.acf")).unwrap();
+        let parsed = parse_vdf(&written).unwrap();
+        assert_eq!(
+            parsed
+                .get_ci("AppState")
+                .and_then(|s| s.get_ci("installdir"))
+                .and_then(VdfValue::as_str),
+            Some("Portal 2 Renamed")
+        );
     }
 }

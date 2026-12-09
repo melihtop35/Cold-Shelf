@@ -3,7 +3,10 @@
 use crate::error::{ColdShelfError, Result};
 use crate::manifest::ArchiveManifest;
 use crate::model::{GameEntry, Platform, StoreKind, StoreManifestFormat, StoreManifestRef};
-use crate::stores::{calculate_dir_size, find_candidate_executable, RestorePostAction, StoreAdapter};
+use crate::stores::{
+    calculate_dir_size, find_candidate_executable, RestorePostAction, StoreAdapter,
+    StoreRegistrationStatus,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -135,6 +138,8 @@ impl StoreAdapter for ManualAdapter {
                 exe_hint
             ),
             launch_uri: None,
+            registration_status: StoreRegistrationStatus::NotApplicable,
+            requires_launcher_restart: false,
         })
     }
 }

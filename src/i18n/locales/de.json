@@ -986,7 +986,7 @@
       "targetLabel": "Zielordner auf der SSD",
       "targetPlaceholder": "/pfad/zur/bibliothek/Spielordner",
       "verifyFilesOption": "Jede entpackte Datei mit .coldshelf/checksums.b3 prüfen",
-      "registerStoreOption": "Wiederhergestelltes Spiel beim ursprünglichen Store registrieren (z. B. Steam .acf)",
+      "registerStoreOption": "Wiederhergestelltes Spiel beim ursprünglichen Store registrieren (Steam, Epic, GOG, Amazon, EA, Ubisoft, Xbox)",
       "startButton": "Prüfen & auf SSD wiederherstellen",
       "swapModalTitle": "Nächstes Volume erforderlich",
       "swapModalBody": "Lege Volume {{expected}} von {{total}} für „{{title}}“ ein oder binde es ein und gib unten dessen Pfad oder Disk{{expected}}.iso ein:",
@@ -995,7 +995,12 @@
       "completedBody": "{{files}} geprüfte Dateien wurden nach {{dest}} wiederhergestellt.",
       "openInstallFolder": "Installationsordner öffnen",
       "launchValidate": "Steam-Prüf-URI öffnen",
+      "launchEpic": "In Epic Games öffnen",
+      "launchGog": "In GOG Galaxy öffnen",
+      "launchAmazon": "In Amazon Games öffnen",
+      "launchEa": "In EA app öffnen",
       "launchUbisoft": "In Ubisoft Connect öffnen",
+      "launchXbox": "In der Xbox App öffnen",
       "extrasTitle": "Handbuch- & Extras-Betrachter",
       "extraNote": "Notiz",
       "extraPreviewError": "Vorschau nicht verfügbar: {{error}}",
@@ -1043,6 +1048,23 @@
         "ubisoft": "Ubisoft-Connect-Titel „{{title}}“ wurde unter {{dest}} wiederhergestellt. Klicke in Ubisoft Connect auf „Installiertes Spiel suchen“ und wähle diesen Ordner.",
         "xbox": "Xbox-/GDK-Spiel „{{title}}“ wurde unter {{dest}} wiederhergestellt. Prüfe oder repariere es bei Aufforderung in der Xbox App.",
         "manual": "Manuelles Spiel „{{title}}“ wurde erfolgreich nach {{dest}} wiederhergestellt."
+      },
+      "postActionsRegistered": {
+        "steam": "Steam-Spiel „{{title}}“ unter {{dest}} registriert. Starte Steam neu, falls es geöffnet ist, damit es spielbereit angezeigt wird.",
+        "epic": "Epic-Games-Titel „{{title}}“ unter {{dest}} registriert. Starte den Epic Games Launcher neu, falls er geöffnet ist, damit er auf Spielen wechselt.",
+        "gog": "GOG-Spiel „{{title}}“ unter {{dest}} in GOG Galaxy registriert. Starte GOG Galaxy neu, falls es geöffnet ist.",
+        "amazon": "Amazon-Games-Titel „{{title}}“ unter {{dest}} registriert. Starte Amazon Games neu, falls es geöffnet ist.",
+        "ea": "EA-Spiel „{{title}}“ unter {{dest}} für EA app registriert. Starte EA app neu, falls sie geöffnet ist.",
+        "ubisoft": "Ubisoft-Connect-Titel „{{title}}“ unter {{dest}} registriert. Starte Ubisoft Connect neu, falls es geöffnet ist.",
+        "xbox": "Xbox-/GDK-Spiel „{{title}}“ unter {{dest}} in Windows registriert."
+      },
+      "postActionsElevation": {
+        "gog": "Das GOG-Spiel „{{title}}“ wurde unter {{dest}} wiederhergestellt, aber für die Registrierung in der Windows-Registry von GOG Galaxy sind Administratorrechte erforderlich.",
+        "ea": "Das EA-Spiel „{{title}}“ wurde unter {{dest}} wiederhergestellt, aber für die Registrierung in der Windows-Registry der EA app sind Administratorrechte erforderlich.",
+        "ubisoft": "Der Ubisoft-Connect-Titel „{{title}}“ wurde unter {{dest}} wiederhergestellt, aber für die Registrierung in der Windows-Registry sind Administratorrechte erforderlich.",
+        "epic": "Das Epic-Spiel „{{title}}“ wurde unter {{dest}} wiederhergestellt, aber zum Aktualisieren der Epic-Games-Launcher-Metadaten sind Administratorrechte erforderlich.",
+        "default": "Das Spiel „{{title}}“ wurde unter {{dest}} wiederhergestellt, aber für die Store-Registrierung sind Administratorrechte erforderlich.",
+        "hint": "Starte ColdShelf als Administrator neu, um dieses Spiel automatisch bei seinem Store zu registrieren."
       }
     },
     "print": {

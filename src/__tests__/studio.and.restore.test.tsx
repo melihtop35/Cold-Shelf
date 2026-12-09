@@ -1545,6 +1545,8 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
             postAction: {
               message: "Restored Steam manifest.",
               launchUri: "steam://validate/620",
+              registrationStatus: "registered",
+              requiresLauncherRestart: true,
             },
           },
         },
@@ -1612,5 +1614,189 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
     );
     expect(screen.getByText("v0.30.1")).toBeTruthy();
     expect(screen.queryByText("Soğuk Depolama Stüdyosu")).toBeNull();
+  });
+
+  it("renders Epic launch button and elevation recovery action for post-restore registration", async () => {
+    const eventHandlers = new Map<string, (event: { payload: unknown }) => void>();
+    const epicManifest = {
+      format: "ColdShelf-v1",
+      created_at: "2026-12-08T12:00:00Z",
+      game: {
+        store: "epic" as const,
+        store_app_id: "Quail",
+        title: "20XX",
+        build_version: "1.42.13rc1",
+        platform: "windows" as const,
+        original_install_dir: "TwentyXX",
+        executable_rel_path: "20XX.exe",
+        custom_launch_args: [],
+      },
+      archive: {
+        archive_id: "arch-20xx",
+        codec: "zstd",
+        compression_level: 10,
+        original_size_bytes: 1_663_566_884,
+        compressed_size_bytes: 800_000_000,
+        solid_block_size: 67108864,
+        chunk_size: 16777216,
+        chunks: [],
+        files: [],
+      },
+      redundancy: {
+        scheme: "rs-shard",
+        data_shards: 10,
+        parity_shards: 2,
+        parity_files: [],
+      },
+      volume: {
+        index: 1,
+        total: 1,
+        label: "USB_32GB",
+        max_volume_bytes: 32000000000,
+      },
+    };
+
+    mockListen.mockImplementation(async (eventName, cb) => {
+      eventHandlers.set(eventName, cb);
+      return () => {};
+    });
+
+    mockInvoke.mockImplementation(async (cmd) => {
+      if (cmd === "inspect_coldshelf_media") return epicManifest;
+      if (cmd === "list_archive_extras_cmd") return [];
+      if (cmd === "list_save_sets_cmd") return [];
+      if (cmd === "resolve_restore_target_cmd") {
+        return {
+          store: "epic",
+          gameFolderName: "TwentyXX",
+          recommendedDir: "C:\\Users\\Melih\\Epic Games\\TwentyXX",
+          candidates: [],
+          reason: "store_library_found",
+        };
+      }
+      if (cmd === "preview_game_restore_cmd") {
+        return {
+          fileCount: 10,
+          conflictCount: 0,
+          conflicts: [],
+          recovery: {
+            destination: "C:\\Users\\Melih\\Epic Games\\TwentyXX",
+            destinationExists: false,
+            filesystemType: "NTFS",
+            sameFilesystemStaging: true,
+            supportsRollback: true,
+            supportsResume: true,
+            supportsHardLinks: true,
+            requiredBytes: 1024,
+            availableBytes: 100_000_000,
+            hasSufficientSpace: true,
+            conflictBytes: 0,
+            recommendedStrategy: "backup_and_rollback",
+            unsupportedReason: null,
+          },
+        };
+      }
+      if (cmd === "check_restore_target_writable_cmd") return true;
+      if (cmd === "start_restore_job") return { jobId: "restore-epic-1" };
+      if (cmd === "open_restore_launch_uri_cmd") return undefined;
+      if (cmd === "relaunch_as_admin_cmd") return undefined;
+      return undefined;
+    });
+
+    render(
+      <RestoreWizard
+        initialSourcePath={"F:\\20XX\\vol_001"}
+        platform="windows"
+        isElevated={false}
+      />,
+    );
+
+    const targetInput = await screen.findByPlaceholderText("/path/to/library/GameFolder");
+    await waitFor(() => {
+      expect((targetInput as HTMLInputElement).value).toBe(
+        "C:\\Users\\Melih\\Epic Games\\TwentyXX",
+      );
+    });
+
+    const acknowledgement = await screen.findByRole("checkbox", {
+      name: /I understand existing files may be replaced/i,
+    });
+    fireEvent.click(acknowledgement);
+
+    const startBtn = screen.getByRole("button", { name: /Verify & Restore to SSD/i });
+    await waitFor(() => {
+      expect((startBtn as HTMLButtonElement).disabled).toBe(false);
+    });
+    fireEvent.click(startBtn);
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("start_restore_job", expect.anything());
+      expect(eventHandlers.has("coldshelf://job-finished")).toBe(true);
+    });
+
+    const epicUri = "com.epicgames.launcher://apps/ns20xx%3Aitem20xx%3AQuail?action=launch&silent=true";
+    await act(async () => {
+      eventHandlers.get("coldshelf://job-finished")?.({
+        payload: {
+          jobId: "restore-epic-1",
+          result: {
+            archiveId: "arch-20xx",
+            gameTitle: "20XX",
+            destinationDir: "C:\\Users\\Melih\\Epic Games\\TwentyXX",
+            restoredFiles: 10,
+            postAction: {
+              message: "Registered Epic Games title.",
+              launchUri: epicUri,
+              registrationStatus: "registered",
+              requiresLauncherRestart: true,
+            },
+          },
+        },
+      });
+    });
+
+    const epicLaunchBtn = await screen.findByRole("button", { name: /Open in Epic Games/i });
+    fireEvent.click(epicLaunchBtn);
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("open_restore_launch_uri_cmd", {
+        uri: epicUri,
+      });
+    });
+
+    // Trigger a second restore job that returns requires_elevation
+    if (!(acknowledgement as HTMLInputElement).checked) {
+      fireEvent.click(acknowledgement);
+    }
+    fireEvent.click(startBtn);
+    await screen.findByText(/Starting operation/i);
+    await act(async () => {
+      eventHandlers.get("coldshelf://job-finished")?.({
+        payload: {
+          jobId: "restore-epic-1",
+          result: {
+            archiveId: "arch-20xx",
+            gameTitle: "20XX",
+            destinationDir: "C:\\Users\\Melih\\Epic Games\\TwentyXX",
+            restoredFiles: 10,
+            postAction: {
+              message: "Elevation required",
+              launchUri: null,
+              registrationStatus: "requires_elevation",
+              requiresLauncherRestart: false,
+            },
+          },
+        },
+      });
+    });
+
+    expect(await screen.findByText(/Restart ColdShelf as Administrator to register this game/i)).toBeTruthy();
+    const adminBtn = screen.getByRole("button", { name: /Restart as Administrator/i });
+    fireEvent.click(adminBtn);
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("relaunch_as_admin_cmd", {
+        restoreSource: "F:\\20XX\\vol_001",
+        restoreDest: "C:\\Users\\Melih\\Epic Games\\TwentyXX",
+      });
+    });
   });
 });

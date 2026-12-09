@@ -986,7 +986,7 @@
       "targetLabel": "Pasta de destino no SSD",
       "targetPlaceholder": "/caminho/da/biblioteca/PastaDoJogo",
       "verifyFilesOption": "Verificar cada arquivo extraído com .coldshelf/checksums.b3",
-      "registerStoreOption": "Registrar o jogo restaurado na loja original (por exemplo, Steam .acf)",
+      "registerStoreOption": "Registrar o jogo restaurado na loja original (Steam, Epic, GOG, Amazon, EA, Ubisoft, Xbox)",
       "startButton": "Verificar e restaurar no SSD",
       "swapModalTitle": "Próximo volume necessário",
       "swapModalBody": "Insira ou monte o volume {{expected}} de {{total}} de '{{title}}' e informe abaixo o caminho dele ou Disk{{expected}}.iso:",
@@ -995,7 +995,12 @@
       "completedBody": "{{files}} arquivos verificados foram restaurados em {{dest}}.",
       "openInstallFolder": "Abrir pasta de instalação",
       "launchValidate": "Abrir URI de verificação da Steam",
+      "launchEpic": "Abrir na Epic Games",
+      "launchGog": "Abrir no GOG Galaxy",
+      "launchAmazon": "Abrir no Amazon Games",
+      "launchEa": "Abrir no EA app",
       "launchUbisoft": "Abrir no Ubisoft Connect",
+      "launchXbox": "Abrir no aplicativo Xbox",
       "extrasTitle": "Visualizador de manual e extras",
       "extraNote": "Observação",
       "extraPreviewError": "Prévia indisponível: {{error}}",
@@ -1043,6 +1048,23 @@
         "ubisoft": "O título do Ubisoft Connect '{{title}}' foi restaurado em {{dest}}. Clique em 'Localizar jogo instalado' no Ubisoft Connect e selecione esta pasta.",
         "xbox": "O jogo Xbox / GDK '{{title}}' foi restaurado em {{dest}}. Verifique ou repare no aplicativo Xbox se solicitado.",
         "manual": "O jogo manual '{{title}}' foi restaurado em {{dest}}."
+      },
+      "postActionsRegistered": {
+        "steam": "Jogo da Steam '{{title}}' registrado em {{dest}}. Reinicie a Steam se estiver aberta para que apareça pronto para jogar.",
+        "epic": "Jogo da Epic Games '{{title}}' registrado em {{dest}}. Reinicie o inicializador da Epic Games se estiver aberto para mudar para Jogar.",
+        "gog": "Jogo da GOG '{{title}}' registrado em {{dest}} no GOG Galaxy. Reinicie o GOG Galaxy se estiver aberto.",
+        "amazon": "Título do Amazon Games '{{title}}' registrado em {{dest}}. Reinicie o Amazon Games se estiver aberto.",
+        "ea": "Jogo da EA '{{title}}' registrado em {{dest}} para o EA app. Reinicie o EA app se estiver aberto.",
+        "ubisoft": "Título do Ubisoft Connect '{{title}}' registrado em {{dest}}. Reinicie o Ubisoft Connect se estiver aberto.",
+        "xbox": "Jogo Xbox / GDK '{{title}}' registrado em {{dest}} no Windows."
+      },
+      "postActionsElevation": {
+        "gog": "O jogo da GOG '{{title}}' foi restaurado em {{dest}}, mas registrá-lo no registro do Windows do GOG Galaxy requer permissão de administrador.",
+        "ea": "O jogo da EA '{{title}}' foi restaurado em {{dest}}, mas registrá-lo no registro do Windows do EA app requer permissão de administrador.",
+        "ubisoft": "O título do Ubisoft Connect '{{title}}' foi restaurado em {{dest}}, mas registrá-lo no registro do Windows requer permissão de administrador.",
+        "epic": "O jogo da Epic '{{title}}' foi restaurado em {{dest}}, mas atualizar os metadados da Epic Games requer permissão de administrador.",
+        "default": "O jogo '{{title}}' foi restaurado em {{dest}}, mas registrá-lo na loja requer permissão de administrador.",
+        "hint": "Reinicie o ColdShelf como administrador para registrar este jogo automaticamente na loja."
       }
     },
     "print": {

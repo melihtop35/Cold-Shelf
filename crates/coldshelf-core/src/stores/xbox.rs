@@ -10,8 +10,9 @@ use crate::error::{ColdShelfError, Result};
 use crate::manifest::ArchiveManifest;
 use crate::model::{GameEntry, Platform, StoreKind, StoreManifestFormat, StoreManifestRef};
 use crate::stores::{
-    calculate_dir_size, find_candidate_executable, mounted_fixed_drive_roots, RestorePostAction,
-    StoreAdapter,
+    calculate_dir_size, clean_store_install_path, find_candidate_executable,
+    mounted_fixed_drive_roots, write_file_atomic_no_symlink, RestorePostAction, StoreAdapter,
+    StoreRegistrationStatus,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -670,6 +671,76 @@ impl XboxAdapter {
         games
     }
 
+    pub(crate) fn build_xbox_launch_uri(store_id: &str) -> Option<String> {
+        let trimmed = store_id.trim();
+        looks_like_store_id(trimmed).then(|| format!("msxbox://game/?productId={trimmed}"))
+    }
+
+    pub(crate) fn restore_snapshot_game_config(
+        target_dir: &Path,
+        snapshot_dir: Option<&Path>,
+    ) -> Result<()> {
+        let content_cfg = target_dir.join("Content").join("MicrosoftGame.config");
+        let root_cfg = target_dir.join("MicrosoftGame.config");
+        if content_cfg.exists() || root_cfg.exists() {
+            return Ok(());
+        }
+        let Some(snap) = snapshot_dir else {
+            return Ok(());
+        };
+        let src = snap.join("MicrosoftGame.config");
+        if src.is_file() {
+            let dest = if target_dir.join("Content").is_dir() {
+                content_cfg
+            } else {
+                root_cfg
+            };
+            let bytes = fs::read(&src)?;
+            write_file_atomic_no_symlink(&dest, &bytes)?;
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "windows")]
+    fn find_appx_manifest_no_symlink(target_dir: &Path) -> Result<Option<PathBuf>> {
+        for candidate in [
+            target_dir.join("Content").join("AppxManifest.xml"),
+            target_dir.join("AppxManifest.xml"),
+        ] {
+            match fs::symlink_metadata(&candidate) {
+                Ok(meta) if meta.file_type().is_symlink() => {
+                    return Err(ColdShelfError::InvalidPath(format!(
+                        "refusing to register symbolic link '{}'",
+                        candidate.display()
+                    )));
+                }
+                Ok(meta) if meta.is_file() => return Ok(Some(candidate)),
+                Ok(_) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                Err(err) => return Err(err.into()),
+            }
+        }
+        Ok(None)
+    }
+
+    #[cfg(target_os = "windows")]
+    fn register_appx_manifest(manifest_path: &Path) -> bool {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+        std::process::Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "Add-AppxPackage -Register -DisableDevelopmentMode -Path $env:COLDSHELF_APPX_MANIFEST",
+            ])
+            .env("COLDSHELF_APPX_MANIFEST", manifest_path)
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .is_ok_and(|output| output.status.success())
+    }
+
     /// Scans only the provided XboxGames root or game directories (strictly isolated for tests).
     pub fn scan_paths_only(&self, roots: &[PathBuf]) -> Vec<GameEntry> {
         self.scan_roots_internal(roots, false)
@@ -725,23 +796,53 @@ impl StoreAdapter for XboxAdapter {
         &self,
         target_dir: &Path,
         manifest: &ArchiveManifest,
-        _snapshot_dir: Option<&Path>,
+        snapshot_dir: Option<&Path>,
     ) -> Result<RestorePostAction> {
+        let clean_target = clean_store_install_path(target_dir);
+        Self::restore_snapshot_game_config(&clean_target, snapshot_dir)?;
+
+        let store_id = manifest
+            .store_manifest
+            .metadata
+            .get("store_id")
+            .map(|s| s.trim())
+            .filter(|s| looks_like_store_id(s))
+            .unwrap_or_else(|| manifest.game.store_app_id.trim());
+        let launch_uri = Self::build_xbox_launch_uri(store_id);
+
+        #[cfg(target_os = "windows")]
+        if let Some(appx_path) = Self::find_appx_manifest_no_symlink(&clean_target)? {
+            if Self::register_appx_manifest(&appx_path) {
+                return Ok(RestorePostAction {
+                    message: format!(
+                        "Registered Xbox / GDK game '{}' at {}.",
+                        manifest.game.title,
+                        clean_target.display()
+                    ),
+                    launch_uri,
+                    registration_status: StoreRegistrationStatus::Registered,
+                    requires_launcher_restart: false,
+                });
+            }
+        }
+
         let exe_hint = manifest
             .game
             .executable_rel_path
             .as_deref()
-            .map(|rel| format!(" Launch executable: {}", target_dir.join(rel).display()))
+            .map(|rel| format!(" Launch executable: {}", clean_target.join(rel).display()))
             .unwrap_or_default();
 
         Ok(RestorePostAction {
             message: format!(
                 "Xbox / GDK game '{}' restored at {}. Verify or repair in the Xbox App if prompted.{}",
                 manifest.game.title,
-                target_dir.display(),
+                clean_target.display(),
                 exe_hint
             ),
-            launch_uri: None,
+            launch_uri,
+            registration_status: StoreRegistrationStatus::ManualActionRequired,
+            requires_launcher_restart: false,
         })
     }
 }
@@ -884,5 +985,27 @@ mod tests {
         };
         assert!(!protected_entry.is_archivable());
         assert!(XboxAdapter.prepare_snapshot(&protected_entry).is_err());
+    }
+
+    #[test]
+    fn restores_xbox_game_config_snapshot_and_validates_store_uri() {
+        let tmp = tempdir().unwrap();
+        let game_dir = tmp.path().join("XboxGames").join("Alpha GDK");
+        let snap_dir = tmp.path().join("snapshot");
+        fs::create_dir_all(game_dir.join("Content")).unwrap();
+        fs::create_dir_all(&snap_dir).unwrap();
+        fs::write(snap_dir.join("MicrosoftGame.config"), b"<Game/>").unwrap();
+
+        XboxAdapter::restore_snapshot_game_config(&game_dir, Some(&snap_dir)).unwrap();
+        assert!(game_dir
+            .join("Content")
+            .join("MicrosoftGame.config")
+            .is_file());
+
+        assert_eq!(
+            XboxAdapter::build_xbox_launch_uri("9ABC1234DEF5").as_deref(),
+            Some("msxbox://game/?productId=9ABC1234DEF5")
+        );
+        assert!(XboxAdapter::build_xbox_launch_uri("Studio.AlphaGdk").is_none());
     }
 }

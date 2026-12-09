@@ -4,10 +4,12 @@ use crate::error::Result;
 use crate::manifest::ArchiveManifest;
 use crate::model::{GameEntry, Platform, StoreKind, StoreManifestFormat, StoreManifestRef};
 use crate::stores::{
-    calculate_dir_size, find_candidate_executable, RestorePostAction, StoreAdapter,
+    calculate_dir_size, clean_store_install_path, find_candidate_executable,
+    write_file_atomic_no_symlink, RestorePostAction, StoreAdapter, StoreRegistrationStatus,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 /// EA Games / EA App store adapter using public `__Installer/installerdata.xml` metadata.
@@ -241,6 +243,169 @@ impl EaAdapter {
         })
     }
 
+    pub(crate) fn is_allowed_ea_registry_target(subkey: &str, value_name: &str) -> bool {
+        if !matches!(value_name, "Install Dir" | "InstallDir") {
+            return false;
+        }
+        let trimmed = subkey.trim();
+        if trimmed.is_empty()
+            || trimmed.contains("..")
+            || trimmed.contains('/')
+            || trimmed.chars().any(|c| c.is_control())
+            || trimmed.ends_with('\\')
+        {
+            return false;
+        }
+        let lower = trimmed.to_ascii_lowercase();
+        const ALLOWED_PREFIXES: &[&str] = &[
+            r"software\ea games\",
+            r"software\ea sports\",
+            r"software\electronic arts\",
+            r"software\origin games\",
+            r"software\bioware\",
+            r"software\maxis\",
+            r"software\respawn\",
+            r"software\popcap\",
+            r"software\dice\",
+            r"software\wow6432node\ea games\",
+            r"software\wow6432node\ea sports\",
+            r"software\wow6432node\electronic arts\",
+            r"software\wow6432node\origin games\",
+            r"software\wow6432node\bioware\",
+            r"software\wow6432node\maxis\",
+            r"software\wow6432node\respawn\",
+            r"software\wow6432node\popcap\",
+            r"software\wow6432node\dice\",
+        ];
+        ALLOWED_PREFIXES.iter().any(|prefix| {
+            lower
+                .strip_prefix(prefix)
+                .is_some_and(|rest| !rest.trim().is_empty() && !rest.trim().starts_with('\\'))
+        })
+    }
+
+    /// Extracts validated `(subkey, value_name)` pairs from `[HKEY_LOCAL_MACHINE\...\Install Dir]`
+    /// references inside an EA `installerdata.xml`.
+    pub(crate) fn extract_hklm_install_dir_targets(xml: &str) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        let mut seen = BTreeSet::new();
+        let needle = "[HKEY_LOCAL_MACHINE\\";
+        let mut search_from = 0usize;
+        while let Some(rel) = xml[search_from..].find(needle) {
+            let start = search_from + rel + needle.len();
+            let Some(end_rel) = xml[start..].find(']') else {
+                break;
+            };
+            let inner = &xml[start..start + end_rel];
+            if let Some(last_slash) = inner.rfind('\\') {
+                let subkey = inner[..last_slash].trim();
+                let value_name = inner[last_slash + 1..].trim();
+                if Self::is_allowed_ea_registry_target(subkey, value_name) {
+                    let dedup_key = (subkey.to_ascii_lowercase(), value_name.to_owned());
+                    if seen.insert(dedup_key) {
+                        out.push((subkey.to_owned(), value_name.to_owned()));
+                    }
+                }
+            }
+            search_from = start + end_rel + 1;
+        }
+        out
+    }
+
+    pub(crate) fn restore_snapshot_installer_xml(
+        target_dir: &Path,
+        snapshot_dir: Option<&Path>,
+    ) -> Result<()> {
+        if Self::installer_xml_path(target_dir).is_some() {
+            return Ok(());
+        }
+        let Some(snap) = snapshot_dir else {
+            return Ok(());
+        };
+        let src = snap.join("installerdata.xml");
+        if src.is_file() {
+            let dest = target_dir.join("__Installer").join("installerdata.xml");
+            let bytes = fs::read(&src)?;
+            write_file_atomic_no_symlink(&dest, &bytes)?;
+        }
+        Ok(())
+    }
+
+    fn build_ea_launch_uri(content_id: &str) -> Option<String> {
+        let id = content_id.trim();
+        let valid = !id.is_empty()
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':'));
+        valid.then(|| format!("origin2://game/launch/?offerIds={id}"))
+    }
+
+    #[cfg(target_os = "windows")]
+    fn paired_hklm_subkey(subkey: &str) -> Option<String> {
+        let lower = subkey.to_ascii_lowercase();
+        if let Some(rest) = lower.strip_prefix(r"software\wow6432node\") {
+            let offset = r"software\wow6432node\".len();
+            let _ = rest;
+            Some(format!(r"SOFTWARE\{}", &subkey[offset..]))
+        } else if lower.starts_with(r"software\") {
+            let offset = r"software\".len();
+            Some(format!(r"SOFTWARE\WOW6432Node\{}", &subkey[offset..]))
+        } else {
+            None
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn write_ea_registry_targets(
+        targets: &[(String, String)],
+        install_dir_with_slash: &str,
+        display_name: &str,
+        locale: Option<&str>,
+    ) -> std::result::Result<(), io::Error> {
+        use winreg::enums::HKEY_LOCAL_MACHINE;
+        use winreg::RegKey;
+
+        let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+        let mut all_keys: Vec<(String, String)> = Vec::new();
+        let mut seen = BTreeSet::new();
+        for (subkey, val_name) in targets {
+            if seen.insert((subkey.to_ascii_lowercase(), val_name.clone())) {
+                all_keys.push((subkey.clone(), val_name.clone()));
+            }
+            if let Some(paired) = Self::paired_hklm_subkey(subkey) {
+                if seen.insert((paired.to_ascii_lowercase(), val_name.clone())) {
+                    all_keys.push((paired, val_name.clone()));
+                }
+            }
+        }
+
+        let mut wrote_any = false;
+        let mut last_perm_err: Option<io::Error> = None;
+        for (subkey, val_name) in all_keys {
+            match hklm.create_subkey(&subkey) {
+                Ok((reg_key, _)) => {
+                    reg_key.set_value(&val_name, &install_dir_with_slash)?;
+                    reg_key.set_value("DisplayName", &display_name)?;
+                    if let Some(loc) = locale.filter(|l| !l.trim().is_empty()) {
+                        reg_key.set_value("Locale", &loc.trim())?;
+                    }
+                    wrote_any = true;
+                }
+                Err(err) if err.kind() == io::ErrorKind::PermissionDenied => {
+                    last_perm_err = Some(err);
+                }
+                Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+                Err(err) => return Err(err),
+            }
+        }
+        if !wrote_any {
+            if let Some(err) = last_perm_err {
+                return Err(err);
+            }
+        }
+        Ok(())
+    }
+
     /// Scans only the provided EA root or game directories (without host auto-discovery).
     pub fn scan_paths_only(&self, roots: &[PathBuf]) -> Vec<GameEntry> {
         let mut search_roots = BTreeSet::new();
@@ -304,8 +469,44 @@ impl StoreAdapter for EaAdapter {
         metadata.insert("build_version".to_owned(), game.build_version.clone());
 
         let mut snapshot_files = Vec::new();
-        if Self::installer_xml_path(&game.install_path).is_some() {
+        if let Some(xml_path) = Self::installer_xml_path(&game.install_path) {
             snapshot_files.push("installerdata.xml".to_owned());
+            if let Ok(xml) = fs::read_to_string(&xml_path) {
+                let targets = Self::extract_hklm_install_dir_targets(&xml);
+                if let Some((subkey, value_name)) = targets.first() {
+                    metadata.insert("registry_key".to_owned(), subkey.clone());
+                    metadata.insert("registry_value".to_owned(), value_name.clone());
+
+                    #[cfg(target_os = "windows")]
+                    {
+                        use winreg::enums::HKEY_LOCAL_MACHINE;
+                        use winreg::RegKey;
+                        let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+                        let mut keys_to_try = vec![subkey.clone()];
+                        if let Some(paired) = Self::paired_hklm_subkey(subkey) {
+                            keys_to_try.push(paired);
+                        }
+                        for key_path in keys_to_try {
+                            if let Ok(reg_key) = hklm.open_subkey(&key_path) {
+                                if let Ok(loc) = reg_key.get_value::<String, _>("Locale") {
+                                    if !loc.trim().is_empty() {
+                                        metadata.insert("locale".to_owned(), loc.trim().to_owned());
+                                    }
+                                }
+                                if let Ok(guid) = reg_key.get_value::<String, _>("Product GUID") {
+                                    if !guid.trim().is_empty() {
+                                        metadata.insert(
+                                            "product_guid".to_owned(),
+                                            guid.trim().to_owned(),
+                                        );
+                                    }
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         Ok(StoreManifestRef {
@@ -319,15 +520,110 @@ impl StoreAdapter for EaAdapter {
         &self,
         target_dir: &Path,
         manifest: &ArchiveManifest,
-        _snapshot_dir: Option<&Path>,
+        snapshot_dir: Option<&Path>,
     ) -> Result<RestorePostAction> {
+        let clean_target = clean_store_install_path(target_dir);
+        Self::restore_snapshot_installer_xml(&clean_target, snapshot_dir)?;
+
+        let content_id = manifest
+            .store_manifest
+            .metadata
+            .get("content_id")
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| manifest.game.store_app_id.trim());
+        let launch_uri = Self::build_ea_launch_uri(content_id);
+
+        #[cfg(target_os = "windows")]
+        {
+            let mut targets = Self::installer_xml_path(&clean_target)
+                .and_then(|p| fs::read_to_string(p).ok())
+                .map(|xml| Self::extract_hklm_install_dir_targets(&xml))
+                .unwrap_or_default();
+
+            if targets.is_empty() {
+                if let (Some(k), v) = (
+                    manifest.store_manifest.metadata.get("registry_key"),
+                    manifest
+                        .store_manifest
+                        .metadata
+                        .get("registry_value")
+                        .map(String::as_str)
+                        .unwrap_or("Install Dir"),
+                ) {
+                    if Self::is_allowed_ea_registry_target(k, v) {
+                        targets.push((k.clone(), v.to_owned()));
+                    }
+                }
+            }
+
+            if targets.is_empty() {
+                let dir_name = clean_target
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty() && !s.contains('\\') && !s.contains('/'))
+                    .unwrap_or("EAGame");
+                let fallback_key = format!(r"SOFTWARE\EA Games\{dir_name}");
+                if Self::is_allowed_ea_registry_target(&fallback_key, "Install Dir") {
+                    targets.push((fallback_key, "Install Dir".to_owned()));
+                }
+            }
+
+            if !targets.is_empty() {
+                let mut install_dir = clean_target.to_string_lossy().into_owned();
+                if !install_dir.ends_with('\\') {
+                    install_dir.push('\\');
+                }
+                let locale = manifest
+                    .store_manifest
+                    .metadata
+                    .get("locale")
+                    .map(String::as_str);
+                match Self::write_ea_registry_targets(
+                    &targets,
+                    &install_dir,
+                    &manifest.game.title,
+                    locale,
+                ) {
+                    Ok(()) => {
+                        return Ok(RestorePostAction {
+                            message: format!(
+                                "Registered EA game '{}' at {}. Restart EA App if it is currently running so it appears ready to play.",
+                                manifest.game.title,
+                                clean_target.display()
+                            ),
+                            launch_uri,
+                            registration_status: StoreRegistrationStatus::Registered,
+                            requires_launcher_restart: true,
+                        });
+                    }
+                    Err(err) if err.kind() == io::ErrorKind::PermissionDenied => {
+                        return Ok(RestorePostAction {
+                            message: format!(
+                                "EA game '{}' restored at {}, but registering it in Windows HKLM registry requires administrator permission.",
+                                manifest.game.title,
+                                clean_target.display()
+                            ),
+                            launch_uri,
+                            registration_status: StoreRegistrationStatus::RequiresElevation,
+                            requires_launcher_restart: false,
+                        });
+                    }
+                    Err(err) => return Err(err.into()),
+                }
+            }
+        }
+
         Ok(RestorePostAction {
             message: format!(
                 "EA game '{}' restored at {}. In EA App, choose Download and point it to this folder (or launch directly if DRM-free) to verify files.",
                 manifest.game.title,
-                target_dir.display()
+                clean_target.display()
             ),
-            launch_uri: None,
+            launch_uri,
+            registration_status: StoreRegistrationStatus::ManualActionRequired,
+            requires_launcher_restart: false,
         })
     }
 }
@@ -374,5 +670,49 @@ mod tests {
             games[0].executable_rel_path.as_deref(),
             Some("MassEffect.exe")
         );
+    }
+
+    #[test]
+    fn extracts_only_allowlisted_ea_hklm_targets_and_restores_installer_xml() {
+        let xml = r#"<DiPManifest version="4.0">
+            <runtime>
+                <launcher>
+                    <filePath>[HKEY_LOCAL_MACHINE\SOFTWARE\EA Sports\EA SPORTS FC 27\Install Dir]Game.exe</filePath>
+                </launcher>
+                <launcher>
+                    <filePath>[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Run\Evil]evil.exe</filePath>
+                </launcher>
+                <launcher>
+                    <filePath>[HKEY_LOCAL_MACHINE\SOFTWARE\EA Games\..\Evil\Install Dir]evil.exe</filePath>
+                </launcher>
+            </runtime>
+        </DiPManifest>"#;
+
+        let targets = EaAdapter::extract_hklm_install_dir_targets(xml);
+        assert_eq!(
+            targets,
+            vec![(
+                r"SOFTWARE\EA Sports\EA SPORTS FC 27".to_owned(),
+                "Install Dir".to_owned()
+            )]
+        );
+        assert!(!EaAdapter::is_allowed_ea_registry_target(
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run",
+            "Install Dir"
+        ));
+        assert!(!EaAdapter::is_allowed_ea_registry_target(
+            r"SOFTWARE\EA Games\Valid",
+            "NotInstallDir"
+        ));
+
+        let tmp = tempdir().unwrap();
+        let game_dir = tmp.path().join("EA Games").join("FC 27");
+        let snap_dir = tmp.path().join("snapshot");
+        fs::create_dir_all(&game_dir).unwrap();
+        fs::create_dir_all(&snap_dir).unwrap();
+        fs::write(snap_dir.join("installerdata.xml"), xml).unwrap();
+
+        EaAdapter::restore_snapshot_installer_xml(&game_dir, Some(&snap_dir)).unwrap();
+        assert!(game_dir.join("__Installer").join("installerdata.xml").is_file());
     }
 }

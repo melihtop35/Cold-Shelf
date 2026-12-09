@@ -4,10 +4,12 @@ use crate::error::Result;
 use crate::manifest::ArchiveManifest;
 use crate::model::{GameEntry, Platform, StoreKind, StoreManifestFormat, StoreManifestRef};
 use crate::stores::{
-    calculate_dir_size, find_candidate_executable, RestorePostAction, StoreAdapter,
+    calculate_dir_size, clean_store_install_path, find_candidate_executable,
+    write_file_atomic_no_symlink, RestorePostAction, StoreAdapter, StoreRegistrationStatus,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 /// Ubisoft Connect store adapter using local install markers and registry entries.
@@ -130,6 +132,60 @@ impl UbisoftAdapter {
         })
     }
 
+    pub(crate) fn is_valid_uplay_id(id: &str) -> bool {
+        !id.is_empty()
+            && id.bytes().all(|c| c.is_ascii_digit())
+            && id.parse::<u32>().is_ok_and(|n| n > 0)
+    }
+
+    pub(crate) fn format_ubisoft_install_dir(target_dir: &Path) -> String {
+        let clean = clean_store_install_path(target_dir);
+        let mut s = clean.to_string_lossy().replace('\\', "/");
+        while s.ends_with('/') {
+            s.pop();
+        }
+        s.push('/');
+        s
+    }
+
+    pub(crate) fn restore_snapshot_state_file(
+        target_dir: &Path,
+        snapshot_dir: Option<&Path>,
+    ) -> Result<()> {
+        let Some(snap) = snapshot_dir else {
+            return Ok(());
+        };
+        let src = snap.join("uplay_install.state");
+        let dest = target_dir.join("uplay_install.state");
+        if src.is_file() && !dest.exists() {
+            let bytes = fs::read(&src)?;
+            write_file_atomic_no_symlink(&dest, &bytes)?;
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "windows")]
+    fn write_ubisoft_registry(
+        uplay_id: &str,
+        install_dir: &str,
+        language: &str,
+    ) -> io::Result<()> {
+        use winreg::enums::HKEY_LOCAL_MACHINE;
+        use winreg::RegKey;
+
+        let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+        let wow_key = format!(r"SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs\{uplay_id}");
+        let std_key = format!(r"SOFTWARE\Ubisoft\Launcher\Installs\{uplay_id}");
+        let (reg_key, _) = match hklm.create_subkey(&wow_key) {
+            Ok(res) => res,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => hklm.create_subkey(&std_key)?,
+            Err(err) => return Err(err),
+        };
+        reg_key.set_value("InstallDir", &install_dir)?;
+        reg_key.set_value("Language", &language)?;
+        Ok(())
+    }
+
     /// Scans only the provided Ubisoft root or game directories (without host auto-discovery).
     pub fn scan_paths_only(&self, roots: &[PathBuf]) -> Vec<GameEntry> {
         let entries: Vec<(PathBuf, Option<String>)> =
@@ -220,6 +276,27 @@ impl StoreAdapter for UbisoftAdapter {
         metadata.insert("uplay_id".to_owned(), game.store_app_id.clone());
         metadata.insert("build_version".to_owned(), game.build_version.clone());
 
+        #[cfg(target_os = "windows")]
+        {
+            use winreg::enums::HKEY_LOCAL_MACHINE;
+            use winreg::RegKey;
+            let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+            for base in [
+                r"SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs",
+                r"SOFTWARE\Ubisoft\Launcher\Installs",
+            ] {
+                if let Ok(key) = hklm.open_subkey(format!(r"{base}\{}", game.store_app_id)) {
+                    if let Ok(lang) = key.get_value::<String, _>("Language") {
+                        let trimmed = lang.trim();
+                        if !trimmed.is_empty() {
+                            metadata.insert("language".to_owned(), trimmed.to_owned());
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+
         let mut snapshot_files = Vec::new();
         if game.install_path.join("uplay_install.state").is_file() {
             snapshot_files.push("uplay_install.state".to_owned());
@@ -236,22 +313,78 @@ impl StoreAdapter for UbisoftAdapter {
         &self,
         target_dir: &Path,
         manifest: &ArchiveManifest,
-        _snapshot_dir: Option<&Path>,
+        snapshot_dir: Option<&Path>,
     ) -> Result<RestorePostAction> {
-        let launch_uri = manifest
+        let clean_target = clean_store_install_path(target_dir);
+        Self::restore_snapshot_state_file(&clean_target, snapshot_dir)?;
+
+        let uplay_id = manifest
             .store_manifest
             .metadata
             .get("uplay_id")
-            .filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()))
+            .map(|s| s.trim())
+            .filter(|id| Self::is_valid_uplay_id(id))
+            .map(ToOwned::to_owned)
+            .or_else(|| {
+                let s = manifest.game.store_app_id.trim();
+                Self::is_valid_uplay_id(s).then(|| s.to_owned())
+            })
+            .or_else(|| {
+                Self::read_state_app_id(&clean_target).filter(|id| Self::is_valid_uplay_id(id))
+            });
+
+        let launch_uri = uplay_id
+            .as_deref()
             .map(|id| format!("uplay://launch/{id}/0"));
+
+        #[cfg(target_os = "windows")]
+        if let Some(ref id) = uplay_id {
+            let install_dir = Self::format_ubisoft_install_dir(&clean_target);
+            let language = manifest
+                .store_manifest
+                .metadata
+                .get("language")
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("en-US");
+            match Self::write_ubisoft_registry(id, &install_dir, language) {
+                Ok(()) => {
+                    return Ok(RestorePostAction {
+                        message: format!(
+                            "Registered Ubisoft Connect title '{}' at {}. Restart Ubisoft Connect if it is currently running so it appears ready to play.",
+                            manifest.game.title,
+                            clean_target.display()
+                        ),
+                        launch_uri,
+                        registration_status: StoreRegistrationStatus::Registered,
+                        requires_launcher_restart: true,
+                    });
+                }
+                Err(err) if err.kind() == io::ErrorKind::PermissionDenied => {
+                    return Ok(RestorePostAction {
+                        message: format!(
+                            "Ubisoft Connect title '{}' restored at {}, but registering it in Windows HKLM registry requires administrator permission.",
+                            manifest.game.title,
+                            clean_target.display()
+                        ),
+                        launch_uri,
+                        registration_status: StoreRegistrationStatus::RequiresElevation,
+                        requires_launcher_restart: false,
+                    });
+                }
+                Err(err) => return Err(err.into()),
+            }
+        }
 
         Ok(RestorePostAction {
             message: format!(
                 "Ubisoft Connect title '{}' restored at {}. In Ubisoft Connect, click 'Locate installed game' and select this directory to verify files.",
                 manifest.game.title,
-                target_dir.display()
+                clean_target.display()
             ),
             launch_uri,
+            registration_status: StoreRegistrationStatus::ManualActionRequired,
+            requires_launcher_restart: false,
         })
     }
 }
@@ -294,5 +427,26 @@ mod tests {
         let games = UbisoftAdapter.scan_entries(&entries);
         assert_eq!(games.len(), 1);
         assert_eq!(games[0].store_app_id, "609");
+    }
+
+    #[test]
+    fn restores_uplay_state_snapshot_and_formats_install_dir_with_trailing_slash() {
+        let tmp = tempdir().unwrap();
+        let game_dir = tmp.path().join("Ubisoft").join("Child of Light");
+        let snap_dir = tmp.path().join("snapshot");
+        fs::create_dir_all(&game_dir).unwrap();
+        fs::create_dir_all(&snap_dir).unwrap();
+        fs::write(snap_dir.join("uplay_install.state"), b"game_id: 609\n").unwrap();
+
+        UbisoftAdapter::restore_snapshot_state_file(&game_dir, Some(&snap_dir)).unwrap();
+        assert!(game_dir.join("uplay_install.state").is_file());
+
+        let formatted = UbisoftAdapter::format_ubisoft_install_dir(&game_dir);
+        assert!(formatted.ends_with('/'));
+        assert!(!formatted.contains('\\'));
+        assert!(!formatted.starts_with("//?/"));
+        assert!(UbisoftAdapter::is_valid_uplay_id("609"));
+        assert!(!UbisoftAdapter::is_valid_uplay_id("0"));
+        assert!(!UbisoftAdapter::is_valid_uplay_id("Child of Light"));
     }
 }

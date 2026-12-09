@@ -205,7 +205,9 @@ export type ArchiveManifest = { spec_version: string, archive_id: string, create
 
 export type VerifyReport = { archiveId: string, gameTitle: string, volumeCount: number, verifiedChunks: number, verifiedFiles: number, streamBlake3Valid: boolean, };
 
-export type RestorePostAction = { message: string, launchUri: string | null, };
+export type StoreRegistrationStatus = "registered" | "requires_elevation" | "manual_action_required" | "not_applicable";
+
+export type RestorePostAction = { message: string, launchUri: string | null, registrationStatus: StoreRegistrationStatus, requiresLauncherRestart: boolean, };
 
 export type RestoreResult = { archiveId: string, gameTitle: string, destinationDir: string, restoredFiles: number, postAction: RestorePostAction | null, };
 

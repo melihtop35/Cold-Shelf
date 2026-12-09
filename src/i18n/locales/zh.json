@@ -986,7 +986,7 @@
       "targetLabel": "目标 SSD 目录",
       "targetPlaceholder": "/游戏库路径/游戏文件夹",
       "verifyFilesOption": "根据 .coldshelf/checksums.b3 校验每个解压文件",
-      "registerStoreOption": "将恢复的游戏注册到原商店（例如 Steam .acf）",
+      "registerStoreOption": "将恢复的游戏自动注册到原商店（Steam、Epic、GOG、Amazon、EA、Ubisoft、Xbox）",
       "startButton": "校验并恢复至 SSD",
       "swapModalTitle": "需要下一卷",
       "swapModalBody": "请插入或挂载“{{title}}”的第 {{expected}} / {{total}} 卷，然后在下方输入其路径或 Disk{{expected}}.iso：",
@@ -995,7 +995,12 @@
       "completedBody": "已将 {{files}} 个已校验文件恢复至 {{dest}}。",
       "openInstallFolder": "打开安装文件夹",
       "launchValidate": "打开 Steam 校验 URI",
+      "launchEpic": "在 Epic Games 中打开",
+      "launchGog": "在 GOG Galaxy 中打开",
+      "launchAmazon": "在 Amazon Games 中打开",
+      "launchEa": "在 EA App 中打开",
       "launchUbisoft": "在 Ubisoft Connect 中打开",
+      "launchXbox": "在 Xbox 应用中打开",
       "extrasTitle": "盒内手册与附件查看器",
       "extraNote": "备注",
       "extraPreviewError": "无法预览：{{error}}",
@@ -1043,6 +1048,23 @@
         "ubisoft": "Ubisoft Connect 游戏“{{title}}”已恢复至 {{dest}}。请在 Ubisoft Connect 中点击“查找已安装游戏”并选择此文件夹。",
         "xbox": "Xbox / GDK 游戏“{{title}}”已恢复至 {{dest}}。如有提示，请在 Xbox App 中校验或修复。",
         "manual": "手动游戏“{{title}}”已完整恢复至 {{dest}}。"
+      },
+      "postActionsRegistered": {
+        "steam": "已将 Steam 游戏“{{title}}”注册到 {{dest}}。如果 Steam 正在运行，请重启以显示为可启动。",
+        "epic": "已将 Epic Games 游戏“{{title}}”注册到 {{dest}}。如果 Epic Games 启动器正在运行，请重启以切换为“开始游戏”。",
+        "gog": "已在 GOG Galaxy 中将 GOG 游戏“{{title}}”注册到 {{dest}}。如果 GOG Galaxy 正在运行，请重启。",
+        "amazon": "已将 Amazon Games 游戏“{{title}}”注册到 {{dest}}。如果 Amazon Games 正在运行，请重启。",
+        "ea": "已为 EA App 将 EA 游戏“{{title}}”注册到 {{dest}}。如果 EA App 正在运行，请重启。",
+        "ubisoft": "已将 Ubisoft Connect 游戏“{{title}}”注册到 {{dest}}。如果 Ubisoft Connect 正在运行，请重启。",
+        "xbox": "已在 Windows 中将 Xbox / GDK 游戏“{{title}}”注册到 {{dest}}。"
+      },
+      "postActionsElevation": {
+        "gog": "GOG 游戏“{{title}}”已恢复至 {{dest}}，但将其写入 GOG Galaxy 的 Windows 注册表需要管理员权限。",
+        "ea": "EA 游戏“{{title}}”已恢复至 {{dest}}，但将其写入 EA App 的 Windows 注册表需要管理员权限。",
+        "ubisoft": "Ubisoft Connect 游戏“{{title}}”已恢复至 {{dest}}，但将其写入 Windows 注册表需要管理员权限。",
+        "epic": "Epic 游戏“{{title}}”已恢复至 {{dest}}，但更新 Epic Games 启动器元数据需要管理员权限。",
+        "default": "游戏“{{title}}”已恢复至 {{dest}}，但将其注册到商店需要管理员权限。",
+        "hint": "以管理员身份重启 ColdShelf，即可自动将此游戏关联回其商店。"
       }
     },
     "print": {
