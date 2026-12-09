@@ -3,10 +3,11 @@
 use super::recovery::{
     are_on_same_filesystem, clear_readonly_if_needed_path, collect_missing_dirs_deepest_first,
     hash_file_blake3, is_reparse_or_symlink, is_reparse_or_symlink_cap,
-    probe_filesystem_recovery_with_override, write_operation_plan, write_record_raw,
-    BeginRestoreOperation, OperationPlan, PendingRestoreOperation, PlannedRestoreFile,
-    PlannedStoreFile, RecoveryProbeOverride, RestoreFaultHook, RestoreHookPoint, RestoreOperation,
-    RestoreOperationStage, RestoreRecoveryPreflight, RestoreRecoveryStrategy,
+    probe_filesystem_recovery_with_override, remove_workspace_with_progress, write_operation_plan,
+    write_record_raw, BeginRestoreOperation, OperationPlan, PendingRestoreOperation,
+    PlannedRestoreFile, PlannedStoreFile, RecoveryProbeOverride, RestoreFaultHook,
+    RestoreHookPoint, RestoreOperation, RestoreOperationStage, RestoreRecoveryPreflight,
+    RestoreRecoveryStrategy,
 };
 use super::source::{sanitize_rel_str, VolumeProvider, VolumeSource};
 use super::store_register::register_restored_with_store;
@@ -21,7 +22,9 @@ use cap_fs_ext::DirExt;
 use cap_std::ambient_authority;
 use cap_std::fs::{Dir, OpenOptions};
 use chrono::Utc;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
+#[cfg(not(target_os = "windows"))]
+use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -49,7 +52,7 @@ pub struct GameRestorePreview {
 
 /// Read-only snapshot of conflicts, free space, and recovery support for a game restore.
 pub fn preview_game_restore(volume: &Path, destination: &Path) -> Result<GameRestorePreview> {
-    preview_game_restore_with_override(volume, destination, None)
+    preview_game_restore_with_progress(volume, destination, None, None)
 }
 
 pub fn preview_game_restore_with_override(
@@ -57,10 +60,231 @@ pub fn preview_game_restore_with_override(
     destination: &Path,
     probe_override: Option<&RecoveryProbeOverride>,
 ) -> Result<GameRestorePreview> {
+    preview_game_restore_with_progress(volume, destination, probe_override, None)
+}
+
+#[derive(Default)]
+struct PreviewDirNode {
+    files: Vec<(String, String)>,
+    subdirs: BTreeMap<String, PreviewDirNode>,
+    total_files: usize,
+}
+
+#[cfg(target_os = "windows")]
+type PreviewLookupKey = String;
+#[cfg(not(target_os = "windows"))]
+type PreviewLookupKey = OsString;
+
+#[cfg(target_os = "windows")]
+fn preview_lookup_key_str(name: &str) -> PreviewLookupKey {
+    name.to_lowercase()
+}
+
+#[cfg(not(target_os = "windows"))]
+fn preview_lookup_key_str(name: &str) -> PreviewLookupKey {
+    OsString::from(name)
+}
+
+#[cfg(target_os = "windows")]
+fn preview_lookup_key_os(name: &std::ffi::OsStr) -> PreviewLookupKey {
+    name.to_string_lossy().to_lowercase()
+}
+
+#[cfg(not(target_os = "windows"))]
+fn preview_lookup_key_os(name: &std::ffi::OsStr) -> PreviewLookupKey {
+    name.to_os_string()
+}
+
+fn build_preview_tree(files: &BTreeMap<String, String>) -> Result<PreviewDirNode> {
+    let mut root = PreviewDirNode::default();
+    for path in files.keys() {
+        let components: Vec<_> = Path::new(path).components().collect();
+        if components.is_empty() {
+            return Err(ColdShelfError::InvalidPath(format!(
+                "unsafe restore path '{path}'"
+            )));
+        }
+        let mut dir_parts = Vec::with_capacity(components.len() - 1);
+        for component in &components[..components.len() - 1] {
+            let Component::Normal(name) = component else {
+                return Err(ColdShelfError::InvalidPath(format!(
+                    "unsafe restore path '{path}'"
+                )));
+            };
+            dir_parts.push(
+                name.to_str()
+                    .ok_or_else(|| ColdShelfError::InvalidPath(format!("unsafe restore path '{path}'")))?
+                    .to_owned(),
+            );
+        }
+        let Some(Component::Normal(file_os)) = components.last() else {
+            return Err(ColdShelfError::InvalidPath(format!(
+                "unsafe restore path '{path}'"
+            )));
+        };
+        let file_name = file_os
+            .to_str()
+            .ok_or_else(|| ColdShelfError::InvalidPath(format!("unsafe restore path '{path}'")))?
+            .to_owned();
+
+        let mut node = &mut root;
+        node.total_files += 1;
+        for part in dir_parts {
+            node = node.subdirs.entry(part).or_default();
+            node.total_files += 1;
+        }
+        node.files.push((file_name, path.clone()));
+    }
+    Ok(root)
+}
+
+struct ConflictScanState<'a> {
+    conflict_count: usize,
+    conflict_bytes: u64,
+    conflicts: Vec<String>,
+    checked_files: u64,
+    total_files: u64,
+    last_reported: u64,
+    progress: Option<&'a dyn ProgressReporter>,
+}
+
+impl ConflictScanState<'_> {
+    fn maybe_report(&mut self, item: &str, force: bool) {
+        let Some(reporter) = self.progress else {
+            return;
+        };
+        if force
+            || self.checked_files == self.total_files
+            || self.checked_files.saturating_sub(self.last_reported) >= 64
+        {
+            self.last_reported = self.checked_files;
+            reporter.on_progress(
+                "scanning_conflicts",
+                self.checked_files,
+                self.total_files,
+                item,
+            );
+        }
+    }
+}
+
+fn scan_preview_dir(
+    dir: &Dir,
+    node: &PreviewDirNode,
+    state: &mut ConflictScanState<'_>,
+) -> Result<()> {
+    let needed_files: HashSet<PreviewLookupKey> = node
+        .files
+        .iter()
+        .map(|(name, _)| preview_lookup_key_str(name))
+        .collect();
+    let needed_subdirs: HashSet<PreviewLookupKey> = node
+        .subdirs
+        .keys()
+        .map(|name| preview_lookup_key_str(name))
+        .collect();
+
+    let mut present_files: HashMap<PreviewLookupKey, Option<u64>> =
+        HashMap::with_capacity(needed_files.len());
+    let mut present_subdirs: HashSet<PreviewLookupKey> =
+        HashSet::with_capacity(needed_subdirs.len());
+
+    if !needed_files.is_empty() || !needed_subdirs.is_empty() {
+        for entry_res in dir.entries()? {
+            let entry = entry_res?;
+            let os_name = entry.file_name();
+            let key = preview_lookup_key_os(&os_name);
+            if needed_files.contains(&key) {
+                let len = entry.metadata().ok().map(|meta| meta.len());
+                present_files.insert(key.clone(), len);
+            }
+            if needed_subdirs.contains(&key) {
+                present_subdirs.insert(key);
+            }
+        }
+    }
+
+    for (file_name, full_rel_path) in &node.files {
+        let key = preview_lookup_key_str(file_name);
+        match present_files.get(&key) {
+            Some(Some(len)) => {
+                state.conflict_count += 1;
+                state.conflict_bytes = state.conflict_bytes.saturating_add(*len);
+                state.conflicts.push(full_rel_path.clone());
+            }
+            Some(None) => match dir.symlink_metadata(file_name) {
+                Ok(meta) => {
+                    state.conflict_count += 1;
+                    state.conflict_bytes = state.conflict_bytes.saturating_add(meta.len());
+                    state.conflicts.push(full_rel_path.clone());
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            },
+            None => {
+                #[cfg(target_os = "windows")]
+                if !file_name.is_ascii() {
+                    match dir.symlink_metadata(file_name) {
+                        Ok(meta) => {
+                            state.conflict_count += 1;
+                            state.conflict_bytes = state.conflict_bytes.saturating_add(meta.len());
+                            state.conflicts.push(full_rel_path.clone());
+                        }
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                        Err(error) => return Err(error.into()),
+                    }
+                }
+            }
+        }
+        state.checked_files += 1;
+        state.maybe_report(full_rel_path, false);
+    }
+
+    for (subdir_name, child_node) in &node.subdirs {
+        let key = preview_lookup_key_str(subdir_name);
+        let might_exist = present_subdirs.contains(&key) || {
+            #[cfg(target_os = "windows")]
+            {
+                !subdir_name.is_ascii()
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                false
+            }
+        };
+        if !might_exist {
+            state.checked_files += child_node.total_files as u64;
+            state.maybe_report(subdir_name, true);
+            continue;
+        }
+        match dir.open_dir_nofollow(subdir_name) {
+            Ok(child_dir) => scan_preview_dir(&child_dir, child_node, state)?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                state.checked_files += child_node.total_files as u64;
+                state.maybe_report(subdir_name, true);
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+
+    Ok(())
+}
+
+/// Read-only snapshot of conflicts, free space, and recovery support for a game restore,
+/// reporting scan stages to an optional `ProgressReporter`.
+pub fn preview_game_restore_with_progress(
+    volume: &Path,
+    destination: &Path,
+    probe_override: Option<&RecoveryProbeOverride>,
+    progress: Option<&dyn ProgressReporter>,
+) -> Result<GameRestorePreview> {
     if volume.as_os_str().is_empty() || destination.as_os_str().is_empty() {
         return Err(ColdShelfError::InvalidInput(
             "Restore source and destination are required".into(),
         ));
+    }
+    if let Some(reporter) = progress {
+        reporter.on_progress("reading_checksums", 0, 0, ".coldshelf/checksums.b3");
     }
     let source = VolumeSource::open_path(volume)?;
     let manifest = source.read_manifest()?;
@@ -80,6 +304,7 @@ pub fn preview_game_restore_with_override(
         ));
     }
     let files = parse_checksums_b3(&raw)?;
+    let tree = build_preview_tree(&files)?;
     let destination = std::path::absolute(destination)?;
     let parent = destination.parent().ok_or_else(|| {
         ColdShelfError::InvalidPath("restore destination must not be a filesystem root".into())
@@ -87,6 +312,10 @@ pub fn preview_game_restore_with_override(
     let name = destination
         .file_name()
         .ok_or_else(|| ColdShelfError::InvalidPath("invalid restore destination".into()))?;
+    let total_files = files.len() as u64;
+    if let Some(reporter) = progress {
+        reporter.on_progress("scanning_conflicts", 0, total_files, "");
+    }
     let target = match Dir::open_ambient_dir(parent, ambient_authority()) {
         Ok(parent) => match parent.open_dir_nofollow(name) {
             Ok(dir) => Some(dir),
@@ -96,61 +325,38 @@ pub fn preview_game_restore_with_override(
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => return Err(error.into()),
     };
-    let mut conflict_count = 0;
-    let mut conflict_bytes = 0u64;
-    let mut conflicts = Vec::new();
+    let mut scan_state = ConflictScanState {
+        conflict_count: 0,
+        conflict_bytes: 0,
+        conflicts: Vec::new(),
+        checked_files: 0,
+        total_files,
+        last_reported: 0,
+        progress,
+    };
     if let Some(target) = target {
-        for path in files.keys() {
-            let components: Vec<_> = Path::new(path).components().collect();
-            let mut dir = target.try_clone()?;
-            let mut missing = false;
-            for component in &components[..components.len() - 1] {
-                let Component::Normal(name) = component else {
-                    return Err(ColdShelfError::InvalidPath(format!(
-                        "unsafe restore path '{path}'"
-                    )));
-                };
-                match dir.open_dir_nofollow(name) {
-                    Ok(next) => dir = next,
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                        missing = true;
-                        break;
-                    }
-                    Err(error) => return Err(error.into()),
-                }
-            }
-            if missing {
-                continue;
-            }
-            let Some(Component::Normal(name)) = components.last() else {
-                return Err(ColdShelfError::InvalidPath(format!(
-                    "unsafe restore path '{path}'"
-                )));
-            };
-            match dir.symlink_metadata(name) {
-                Ok(meta) => {
-                    conflict_count += 1;
-                    conflict_bytes = conflict_bytes.saturating_add(meta.len());
-                    if conflicts.len() < MAX_PREVIEW_CONFLICTS {
-                        conflicts.push(path.clone());
-                    }
-                }
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error.into()),
-            }
-        }
+        scan_preview_dir(&target, &tree, &mut scan_state)?;
+    } else {
+        scan_state.checked_files = total_files;
+        scan_state.maybe_report("", true);
+    }
+    scan_state.conflicts.sort();
+    scan_state.conflicts.truncate(MAX_PREVIEW_CONFLICTS);
+    if let Some(reporter) = progress {
+        let dest_str = destination.to_string_lossy();
+        reporter.on_progress("probing_filesystem", total_files, total_files, &dest_str);
     }
     let recovery = probe_filesystem_recovery_with_override(
         &destination,
         manifest.archive.original_size_bytes,
-        conflict_bytes,
+        scan_state.conflict_bytes,
         false,
         probe_override,
     );
     Ok(GameRestorePreview {
         file_count: files.len(),
-        conflict_count,
-        conflicts,
+        conflict_count: scan_state.conflict_count,
+        conflicts: scan_state.conflicts,
         recovery,
     })
 }
@@ -399,6 +605,7 @@ struct BuildGamePlanArgs<'a> {
     destination: &'a Path,
     destination_existed_before: bool,
     register_with_store: bool,
+    progress: Option<&'a dyn ProgressReporter>,
 }
 
 fn build_game_operation_plan(args: BuildGamePlanArgs<'_>) -> Result<OperationPlan> {
@@ -411,6 +618,7 @@ fn build_game_operation_plan(args: BuildGamePlanArgs<'_>) -> Result<OperationPla
         destination,
         destination_existed_before,
         register_with_store,
+        progress,
     } = args;
     let mut rel_files = Vec::new();
     for entry in walkdir::WalkDir::new(stage_path).min_depth(1) {
@@ -434,8 +642,13 @@ fn build_game_operation_plan(args: BuildGamePlanArgs<'_>) -> Result<OperationPla
     let created_dirs =
         collect_missing_dirs_deepest_first(destination, rel_files.iter().map(String::as_str));
 
+    let total_plan_files = rel_files.len() as u64;
+    if let Some(reporter) = progress {
+        reporter.on_progress("preparing_backup", 0, total_plan_files, "");
+    }
+
     let mut files = Vec::with_capacity(rel_files.len());
-    for rel_posix in &rel_files {
+    for (idx, rel_posix) in rel_files.iter().enumerate() {
         let staged_file = stage_path.join(rel_posix);
         let expected_blake3 = match expected_checksums.get(rel_posix) {
             Some(digest) => digest.clone(),
@@ -494,6 +707,12 @@ fn build_game_operation_plan(args: BuildGamePlanArgs<'_>) -> Result<OperationPla
             original_blake3,
             original_size_bytes,
         });
+        if let Some(reporter) = progress {
+            let done = (idx + 1) as u64;
+            if done == 1 || done.is_multiple_of(16) || done == total_plan_files {
+                reporter.on_progress("preparing_backup", done, total_plan_files, rel_posix);
+            }
+        }
     }
 
     let mut store_files = Vec::new();
@@ -572,6 +791,7 @@ fn install_planned_game_files(
     workspace: &Path,
     strategy: RestoreRecoveryStrategy,
     cancel: Option<&AtomicBool>,
+    progress: Option<&dyn ProgressReporter>,
     hook: Option<&dyn RestoreFaultHook>,
     mut on_progress: impl FnMut(usize, usize),
 ) -> Result<usize> {
@@ -583,6 +803,10 @@ fn install_planned_game_files(
 
     let mut installed = 0usize;
     let mut backed_up = 0usize;
+    let total_files = plan.files.len() as u64;
+    if let Some(reporter) = progress {
+        reporter.on_progress("backing_up_and_installing", 0, total_files, "");
+    }
 
     for (file_index, file) in plan.files.iter().enumerate() {
         if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
@@ -710,6 +934,17 @@ fn install_planned_game_files(
 
         installed += 1;
         on_progress(installed, backed_up);
+        if let Some(reporter) = progress {
+            let done = installed as u64;
+            if done == 1 || done.is_multiple_of(16) || done == total_files {
+                reporter.on_progress(
+                    "backing_up_and_installing",
+                    done,
+                    total_files,
+                    &file.rel_path,
+                );
+            }
+        }
 
         if let Some(h) = hook {
             h.on_point(&RestoreHookPoint::AfterInstallFile {
@@ -729,6 +964,7 @@ pub(crate) fn resume_game_operation(
     record: &mut RestoreOperation,
     workspace: &Path,
     plan: &OperationPlan,
+    progress: Option<&dyn ProgressReporter>,
     hook: Option<&dyn RestoreFaultHook>,
 ) -> Result<usize> {
     if !plan.destination.is_dir() {
@@ -739,23 +975,36 @@ pub(crate) fn resume_game_operation(
     record.updated_at = Some(Utc::now().to_rfc3339());
     write_record_raw(base, record)?;
 
-    let installed = install_planned_game_files(
+    let total_files = plan.files.len();
+    let initial_backed_up = record.backed_up_files;
+    let install_res = install_planned_game_files(
         plan,
         workspace,
         record.strategy,
         None,
+        progress,
         hook,
         |inst, bkp| {
             record.installed_files = inst;
-            record.backed_up_files = record.backed_up_files.max(bkp);
-            let _ = write_record_raw(base, record);
+            record.backed_up_files = initial_backed_up.max(record.backed_up_files).max(bkp);
+            if inst == 1 || inst.is_multiple_of(64) || inst == total_files || hook.is_some() {
+                let _ = write_record_raw(base, record);
+            }
         },
-    )?;
+    );
+    if install_res.is_err() {
+        let _ = write_record_raw(base, record);
+    }
+    let installed = install_res?;
 
     if record.register_with_store {
         record.stage = RestoreOperationStage::Registering;
         record.updated_at = Some(Utc::now().to_rfc3339());
         write_record_raw(base, record)?;
+
+        if let Some(reporter) = progress {
+            reporter.on_progress("registering_store", 0, 1, "");
+        }
 
         if let Some(h) = hook {
             h.on_point(&RestoreHookPoint::BeforeStoreRegister)?;
@@ -764,9 +1013,12 @@ pub(crate) fn resume_game_operation(
         let vol1 = VolumeSource::open_path(&record.source)?;
         let vol1_manifest = vol1.read_manifest()?;
         register_restored_with_store(&vol1, &vol1_manifest, &plan.destination)?;
+        if let Some(reporter) = progress {
+            reporter.on_progress("registering_store", 1, 1, &vol1_manifest.game.title);
+        }
     }
 
-    fs::remove_dir_all(workspace)?;
+    remove_workspace_with_progress(workspace, progress)?;
     Ok(installed)
 }
 
@@ -941,6 +1193,7 @@ pub fn restore_archive_with_recovery(
             destination: &destination,
             destination_existed_before,
             register_with_store: options.register_with_store,
+            progress,
         })?;
         write_operation_plan(&workspace_path, &plan)?;
 
@@ -963,21 +1216,40 @@ pub fn restore_archive_with_recovery(
             })?;
         }
 
-        install_planned_game_files(
+        let total_plan_files = plan.files.len();
+        let mut latest_counts: Option<(usize, usize)> = None;
+        let install_res = install_planned_game_files(
             &plan,
             &workspace_path,
             options.recovery_strategy,
             cancel,
+            progress,
             hook,
             |installed, backed_up| {
-                if let Some(ref mut p) = pending {
-                    let _ = p.update(|rec| {
-                        rec.installed_files = installed;
-                        rec.backed_up_files = backed_up;
-                    });
+                latest_counts = Some((installed, backed_up));
+                if installed == 1
+                    || installed.is_multiple_of(64)
+                    || installed == total_plan_files
+                    || hook.is_some()
+                {
+                    if let Some(ref mut p) = pending {
+                        let _ = p.update(|rec| {
+                            rec.installed_files = installed;
+                            rec.backed_up_files = backed_up;
+                        });
+                    }
                 }
             },
-        )?;
+        );
+        if let Err(err) = install_res {
+            if let (Some(ref mut p), Some((installed, backed_up))) = (&mut pending, latest_counts) {
+                let _ = p.update(|rec| {
+                    rec.installed_files = installed;
+                    rec.backed_up_files = backed_up;
+                });
+            }
+            return Err(err);
+        }
 
         let post_action = if options.register_with_store {
             if let Some(ref mut p) = pending {
@@ -985,14 +1257,21 @@ pub fn restore_archive_with_recovery(
                     rec.stage = RestoreOperationStage::Registering;
                 })?;
             }
+            if let Some(reporter) = progress {
+                reporter.on_progress("registering_store", 0, 1, &vol1_manifest.game.title);
+            }
             if let Some(h) = hook {
                 h.on_point(&RestoreHookPoint::BeforeStoreRegister)?;
             }
-            Some(register_restored_with_store(
+            let action = register_restored_with_store(
                 &vol1,
                 &vol1_manifest,
                 &options.destination_dir,
-            )?)
+            )?;
+            if let Some(reporter) = progress {
+                reporter.on_progress("registering_store", 1, 1, &vol1_manifest.game.title);
+            }
+            Some(action)
         } else {
             None
         };
@@ -1008,7 +1287,7 @@ pub fn restore_archive_with_recovery(
 
     match run {
         Ok(result) => {
-            let _ = fs::remove_dir_all(&workspace_path);
+            let _ = remove_workspace_with_progress(&workspace_path, progress);
             if let Some(p) = pending {
                 p.complete()?;
             }

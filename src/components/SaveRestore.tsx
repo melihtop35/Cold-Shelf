@@ -5,6 +5,8 @@ import {
   type SaveSetSummary, type SaveRestorePreview, type SaveRestoreResult,
 } from "../types/ipc";
 import { CloudConflictPanel } from "./CloudConflictPanel";
+import { useTaskProgress } from "../hooks/useTaskProgress";
+import { formatTaskProgressText, MiniProgressBar } from "./MiniProgressBar";
 
 export function SaveRestore({ path, disabled, expectedArchiveId, onBusyChange, onPendingChange }: { path: string; disabled: boolean; expectedArchiveId?: string; onBusyChange?: (busy: boolean) => void; onPendingChange?: (pending: boolean) => void }) {
   const { t } = useTranslation();
@@ -16,6 +18,8 @@ export function SaveRestore({ path, disabled, expectedArchiveId, onBusyChange, o
   const [result, setResult] = useState<SaveRestoreResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [restoringSet, setRestoringSet] = useState(false);
+  const saveRestoreProgress = useTaskProgress("save_restore_action", restoringSet);
   const [restoredSets, setRestoredSets] = useState<Set<number>>(() => new Set());
   const [skipped, setSkipped] = useState(false);
 
@@ -102,10 +106,15 @@ export function SaveRestore({ path, disabled, expectedArchiveId, onBusyChange, o
         })}
         onConfirm={() => void run(async () => {
           if (index !== null && target) {
-            setResult(await restoreSaveSet(path, index, target, preview.token));
-            setRestoredSets((previous) => new Set(previous).add(index));
-            setPreview(null);
-            setCloudReviewed(false);
+            setRestoringSet(true);
+            try {
+              setResult(await restoreSaveSet(path, index, target, preview.token));
+              setRestoredSets((previous) => new Set(previous).add(index));
+              setPreview(null);
+              setCloudReviewed(false);
+            } finally {
+              setRestoringSet(false);
+            }
           }
         })}
         onCancel={() => {
@@ -113,6 +122,13 @@ export function SaveRestore({ path, disabled, expectedArchiveId, onBusyChange, o
           setCloudReviewed(false);
         }}
         secondaryButtonClass={secondaryButtonClass}
+      />
+    )}
+    {restoringSet && (
+      <MiniProgressBar
+        {...formatTaskProgressText(t, saveRestoreProgress, t("progress.stages.restoring_saves"))}
+        tone="emerald"
+        size="xs"
       />
     )}
     {result && <p role="status" className="break-all text-xs text-emerald-300">{t("saveProtection.restored", { count: result.restoredFiles })}{result.safetyDirectory && ` · ${t("saveProtection.safety")}: ${result.safetyDirectory}`}</p>}

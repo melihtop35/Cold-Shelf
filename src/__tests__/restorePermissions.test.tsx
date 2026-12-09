@@ -155,7 +155,9 @@ describe("RestoreWizard Windows permission recovery & elevated relaunch", () => 
     fireEvent.click(screen.getByRole("checkbox", { name: /I understand the cloud overwrite risk/ }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm save restore" }));
     await screen.findByText(/Restored 1 file/);
-    expect(screen.getByRole("button", { name: "Verify & Restore to SSD" })).toBeEnabled();
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Verify & Restore to SSD" })).toBeEnabled();
+    });
     expect(mockInvoke).toHaveBeenCalledWith("list_save_sets_cmd", {
       path: "E:\\ColdShelf\\child-of-light",
       expectedArchiveId: "arch-child",

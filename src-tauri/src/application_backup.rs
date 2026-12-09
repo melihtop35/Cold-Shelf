@@ -1,12 +1,13 @@
 use crate::personal_artwork;
 use crate::state::{AppSettings, AppState};
+use coldshelf_core::model::ProgressReporter;
 use coldshelf_core::ColdShelfCatalog;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use tauri::State;
+use tauri::{AppHandle, State};
 
 const FORMAT_VERSION: u32 = 1;
 const MAX_CATALOG: u64 = 512 * 1024 * 1024;
@@ -55,22 +56,32 @@ pub async fn pick_application_backup_cmd(save: bool) -> Result<Option<PathBuf>, 
 
 #[tauri::command]
 pub async fn create_application_backup_cmd(
+    app: AppHandle,
     state: State<'_, AppState>,
     path: PathBuf,
 ) -> Result<(), String> {
     let settings = state.settings.lock().map_err(|e| e.to_string())?.clone();
     let base = state.base_dir();
     let catalog = state.catalog_path.clone();
-    tauri::async_runtime::spawn_blocking(move || create(&base, &catalog, &settings, &path))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        let reporter = crate::commands::TauriTaskProgressReporter::new(app, "app_backup");
+        create_with_progress(&base, &catalog, &settings, &path, Some(&reporter))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub async fn inspect_application_backup_cmd(path: PathBuf) -> Result<BackupPreview, String> {
-    tauri::async_runtime::spawn_blocking(move || inspect(&path))
-        .await
-        .map_err(|e| e.to_string())?
+pub async fn inspect_application_backup_cmd(
+    app: AppHandle,
+    path: PathBuf,
+) -> Result<BackupPreview, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let reporter = crate::commands::TauriTaskProgressReporter::new(app, "app_backup");
+        inspect_with_progress(&path, Some(&reporter))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn record(bytes: &[u8]) -> FileRecord {
@@ -129,6 +140,17 @@ pub fn create(
     settings: &AppSettings,
     destination: &Path,
 ) -> Result<(), String> {
+    create_with_progress(base, catalog_path, settings, destination, None)
+}
+
+/// Creates a new backup without overwriting an existing file, reporting step progress.
+pub fn create_with_progress(
+    base: &Path,
+    catalog_path: &Path,
+    settings: &AppSettings,
+    destination: &Path,
+    progress: Option<&dyn ProgressReporter>,
+) -> Result<(), String> {
     let parent = destination
         .parent()
         .ok_or("Backup destination has no parent")?;
@@ -143,6 +165,10 @@ pub fn create(
         .map_err(|e| e.to_string())?;
     let references = ColdShelfCatalog::snapshot_personal_artwork_references(&catalog_snapshot)
         .map_err(|e| e.to_string())?;
+    let total_steps = (3 + references.len()) as u64;
+    if let Some(reporter) = progress {
+        reporter.on_progress("packing_app_backup", 0, total_steps, "catalog.sqlite");
+    }
     let catalog_size = fs::metadata(&catalog_snapshot)
         .map_err(|e| e.to_string())?
         .len();
@@ -183,7 +209,15 @@ pub fn create(
             File::open(&catalog_snapshot).map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())?;
+        let mut completed_steps = 1u64;
+        if let Some(reporter) = progress {
+            reporter.on_progress("packing_app_backup", completed_steps, total_steps, "catalog.sqlite");
+        }
         add_bytes(&mut tar, "settings.json", &settings_bytes)?;
+        completed_steps += 1;
+        if let Some(reporter) = progress {
+            reporter.on_progress("packing_app_backup", completed_steps, total_steps, "settings.json");
+        }
         let mut total = catalog_size + settings_bytes.len() as u64;
         for token in references {
             let name = artwork_name(&token)?;
@@ -202,6 +236,10 @@ pub fn create(
             let entry = format!("personal_artwork/{name}");
             files.insert(entry.clone(), record(&bytes));
             add_bytes(&mut tar, &entry, &bytes)?;
+            completed_steps += 1;
+            if let Some(reporter) = progress {
+                reporter.on_progress("packing_app_backup", completed_steps, total_steps, &entry);
+            }
         }
         let manifest = serde_json::to_vec(&BackupManifest {
             format_version: FORMAT_VERSION,
@@ -214,6 +252,9 @@ pub fn create(
         add_bytes(&mut tar, "manifest.json", &manifest)?;
         let encoder = tar.into_inner().map_err(|e| e.to_string())?;
         encoder.finish().map_err(|e| e.to_string())?;
+        if let Some(reporter) = progress {
+            reporter.on_progress("packing_app_backup", total_steps, total_steps, "manifest.json");
+        }
     }
     temporary.as_file().sync_all().map_err(|e| e.to_string())?;
     temporary
@@ -247,6 +288,17 @@ pub(crate) fn verify_and_stage(
     source: &Path,
     stage_parent: Option<&Path>,
 ) -> Result<VerifiedBackup, String> {
+    verify_and_stage_with_progress(source, stage_parent, None)
+}
+
+pub(crate) fn verify_and_stage_with_progress(
+    source: &Path,
+    stage_parent: Option<&Path>,
+    progress: Option<&dyn ProgressReporter>,
+) -> Result<VerifiedBackup, String> {
+    if let Some(reporter) = progress {
+        reporter.on_progress("inspecting_app_backup", 0, 0, "source.backup");
+    }
     let stage = match stage_parent {
         Some(parent) => tempfile::Builder::new()
             .prefix(".restore-stage-")
@@ -294,6 +346,9 @@ pub(crate) fn verify_and_stage(
         let name = std::str::from_utf8(&raw_name)
             .map_err(|e| e.to_string())?
             .to_owned();
+        if let Some(reporter) = progress {
+            reporter.on_progress("inspecting_app_backup", seen.len() as u64, 0, &name);
+        }
         if name.contains('\\') || !seen.insert(name.clone()) {
             return Err("Duplicate or invalid backup path".into());
         }
@@ -420,6 +475,9 @@ pub(crate) fn verify_and_stage(
         inaccessible_paths: paths.into_iter().filter(|path| !path.exists()).collect(),
         source_blake3,
     };
+    if let Some(reporter) = progress {
+        reporter.on_progress("inspecting_app_backup", 1, 1, "manifest.json");
+    }
     Ok(VerifiedBackup {
         preview,
         stage,
@@ -429,7 +487,15 @@ pub(crate) fn verify_and_stage(
 
 /// Validates the entire archive and discards the private staging files.
 pub fn inspect(source: &Path) -> Result<BackupPreview, String> {
-    Ok(verify_and_stage(source, None)?.preview)
+    inspect_with_progress(source, None)
+}
+
+/// Validates the entire archive and discards the private staging files, reporting progress.
+pub fn inspect_with_progress(
+    source: &Path,
+    progress: Option<&dyn ProgressReporter>,
+) -> Result<BackupPreview, String> {
+    Ok(verify_and_stage_with_progress(source, None, progress)?.preview)
 }
 
 #[cfg(test)]

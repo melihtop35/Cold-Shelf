@@ -8,13 +8,13 @@ import {
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { formatBytes, type JobProgressEvent } from "../types/ipc";
+import { type JobProgressEvent } from "../types/ipc";
 import type {
   BackgroundArchiveJob,
   BackgroundJobStatus,
   BackgroundRestoreJob,
 } from "../types/backgroundJobs";
-import { formatDuration, localizeJobPhase } from "../utils/i18nFormat";
+import { formatJobProgressSummary, localizeJobPhase } from "../utils/i18nFormat";
 
 interface BackgroundJobsDockProps {
   archiveJob: BackgroundArchiveJob | null;
@@ -102,16 +102,7 @@ function JobCard({
       ? cancelling
         ? t("backgroundJobs.cancelling")
         : progress && totalBytes > 0
-          ? `${localizeJobPhase(t, progress.phase)} · ${
-              progress.bytesPerSec > 0
-                ? t("views.archive.progressStats", {
-                    processed: formatBytes(progress.bytesProcessed),
-                    total: formatBytes(totalBytes),
-                    speed: formatBytes(progress.bytesPerSec),
-                    eta: formatDuration(t, progress.etaSeconds),
-                  })
-                : `${formatBytes(progress.bytesProcessed)} / ${formatBytes(totalBytes)}`
-            }`
+          ? `${localizeJobPhase(t, progress.phase)} · ${formatJobProgressSummary(t, progress)}`
           : progress
             ? localizeJobPhase(t, progress.phase)
             : t("progress.actions.preparingJob")

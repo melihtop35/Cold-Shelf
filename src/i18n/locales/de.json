@@ -291,6 +291,7 @@
   },
   "restoreSafety": {
     "warning": "Die Wiederherstellung kann vorhandene Dateien am Ziel ersetzen. Bei Unterbrechung oder Fehler kann das Spiel unvollständig bleiben; automatisches Zurücksetzen ist nicht verfügbar.",
+    "warningSafe": "Die Wiederherstellung kann vorhandene Dateien am Ziel ersetzen. Auf einem unterstützten Dateisystem sichert die Option „Sichere Sicherung & Zurücksetzen“ betroffene Dateien vor Änderungen, sodass Sie bei einer Unterbrechung zurücksetzen oder fortsetzen können; prüfen Sie Ziel und Sicherungen vorab.",
     "confirm": "Ich verstehe, dass Dateien ersetzt werden können, und habe Ziel und Sicherungen geprüft.",
     "required": "Bitte das Wiederherstellungsrisiko vor dem Fortfahren bestätigen."
   },
@@ -443,6 +444,7 @@
       "seconds": "{{count}} Sek."
     },
     "browseHint": "Lokalen Ordner oder .iso-Pfad eingeben",
+    "filesUnit": "Dateien",
     "loading": "Wird geladen...",
     "errorPrefix": "Fehler",
     "unknown": "Unbekannt",
@@ -942,7 +944,11 @@
         "building_iso": "ISO wird erstellt",
         "vault_packing": "Tresor wird gepackt",
         "restoring": "Wiederherstellung läuft",
-        "verifying": "BLAKE3 wird geprüft"
+        "verifying": "BLAKE3 wird geprüft",
+        "preparing_backup": "Sicherungsplan wird erstellt",
+        "backing_up_and_installing": "Bestehende Dateien sichern & installieren",
+        "registering_store": "Im Store wird registriert",
+        "cleaning_workspace": "Temporäre Sicherung wird bereinigt"
       },
       "mediaLabels": {
         "externalSsdSd": "{{size}} externe SSD / SD",
@@ -1008,6 +1014,7 @@
       "restartAsAdminButton": "Als Administrator neu starten",
       "restartingAsAdmin": "Erhöhung wird angefordert...",
       "chooseAnotherFolderButton": "Anderen Ordner auswählen",
+      "slowMediaHint": "Das Laufwerk oder Medium reagiert ungewöhnlich langsam. Prüfen Sie, ob der Wechseldatenträger verbunden und fehlerfrei ist.",
       "detectedStoreBanner": "{{store}}-Bibliothek erkannt -> {{folder}}",
       "candidateFreeSpace": "{{free}} frei",
       "targetReasons": {
@@ -1577,7 +1584,19 @@
       "diffing_files": "Installierte Dateien werden mit dem Archiv verglichen",
       "scanning_stores": "Store-Installationen werden durchsucht",
       "reconciling_shelf": "Physisches Regal & Laufwerke werden abgeglichen",
-      "grouping_library": "Bibliothek wird gruppiert"
+      "grouping_library": "Bibliothek wird gruppiert",
+      "reading_checksums": "Archiv-Dateiliste wird gelesen",
+      "scanning_conflicts": "Zielordner wird auf vorhandene Dateien geprüft",
+      "probing_filesystem": "Speicherplatz & Dateisystem-Wiederherstellung werden geprüft",
+      "verifying_staged": "Bereitgestellte Dateien werden mit BLAKE3 geprüft",
+      "backing_up_and_installing": "Bestehende Dateien sichern & installieren",
+      "registering_store": "Im Store wird registriert",
+      "rolling_back": "Originaldateien werden wiederhergestellt",
+      "cleaning_workspace": "Temporäre Sicherung wird bereinigt",
+      "backing_up_saves": "Spielstände werden gesichert",
+      "restoring_saves": "Spielstände werden wiederhergestellt",
+      "packing_app_backup": "Anwendungssicherung wird erstellt",
+      "inspecting_app_backup": "Anwendungssicherung wird geprüft"
     },
     "actions": {
       "advisingMedia": "Spieldateien und bestgeeignete Medien werden analysiert...",

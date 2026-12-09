@@ -291,6 +291,7 @@
   },
   "restoreSafety": {
     "warning": "Geri yükleme hedefteki mevcut dosyaların üzerine yazabilir. Kesinti veya hata oyunu kısmen yüklenmiş bırakabilir; otomatik geri alma kullanılamaz.",
+    "warningSafe": "Geri yükleme hedefteki mevcut dosyaların üzerine yazabilir. Desteklenen bir dosya sisteminde güvenli yedekleme ve geri alma ile mevcut dosyalar değiştirilmeden önce yedeklenir ve kesinti durumunda geri alma veya devam etme yapılabilir; başlamadan önce hedefi ve yedeklerinizi kontrol edin.",
     "confirm": "Mevcut dosyaların değiştirilebileceğini anlıyorum; hedefi ve yedeklerimi kontrol ettim.",
     "required": "Devam etmeden önce geri yükleme riskini inceleyip onaylayın."
   },
@@ -443,6 +444,7 @@
       "seconds": "{{count}} sn"
     },
     "browseHint": "Yerel klasör veya .iso yolu girin",
+    "filesUnit": "dosya",
     "loading": "Yükleniyor...",
     "errorPrefix": "Hata",
     "unknown": "Bilinmiyor",
@@ -942,7 +944,11 @@
         "building_iso": "ISO Oluşturuluyor",
         "vault_packing": "Kasa Paketleniyor",
         "restoring": "Geri Yükleniyor",
-        "verifying": "BLAKE3 Doğrulanıyor"
+        "verifying": "BLAKE3 Doğrulanıyor",
+        "preparing_backup": "Yedekleme planı hazırlanıyor",
+        "backing_up_and_installing": "Mevcut dosyalar yedeklenip kuruluyor",
+        "registering_store": "Mağaza kaydı yapılıyor",
+        "cleaning_workspace": "Geçici yedekler temizleniyor"
       },
       "mediaLabels": {
         "externalSsdSd": "{{size}} Harici SSD / SD",
@@ -1008,6 +1014,7 @@
       "restartAsAdminButton": "Yönetici Olarak Yeniden Başlat",
       "restartingAsAdmin": "Yönetici izni isteniyor...",
       "chooseAnotherFolderButton": "Başka Klasör Seç",
+      "slowMediaHint": "Sürücü veya medya normalden uzun süredir yanıt vermiyor. Çıkarılabilir diskin bağlı ve sağlıklı olduğunu kontrol edin.",
       "detectedStoreBanner": "{{store}} kütüphanesi bulundu -> {{folder}}",
       "candidateFreeSpace": "{{free}} boş alan",
       "targetReasons": {
@@ -1577,7 +1584,19 @@
       "diffing_files": "Arşiv ile kurulum farkları karşılaştırılıyor",
       "scanning_stores": "Mağaza ve oyun klasörleri taranıyor",
       "reconciling_shelf": "Fiziksel Raf ve bağlı diskler eşitleniyor",
-      "grouping_library": "Kütüphane gruplanıyor"
+      "grouping_library": "Kütüphane gruplanıyor",
+      "reading_checksums": "Arşiv dosya listesi okunuyor",
+      "scanning_conflicts": "Hedefteki mevcut dosyalar taranıyor",
+      "probing_filesystem": "Disk alanı ve dosya sistemi kurtarma desteği kontrol ediliyor",
+      "verifying_staged": "Hazırlanan dosyalar BLAKE3 ile doğrulanıyor",
+      "backing_up_and_installing": "Mevcut dosyalar yedeklenip kuruluyor",
+      "registering_store": "Mağaza kaydı yapılıyor",
+      "rolling_back": "Özgün dosyalara geri dönülüyor",
+      "cleaning_workspace": "Geçici yedekler temizleniyor",
+      "backing_up_saves": "Kayıt dosyaları yedekleniyor",
+      "restoring_saves": "Kayıt dosyaları geri yükleniyor",
+      "packing_app_backup": "Uygulama yedeği oluşturuluyor",
+      "inspecting_app_backup": "Uygulama yedeği inceleniyor"
     },
     "actions": {
       "advisingMedia": "Oyun dosyaları ve en uygun disk analiz ediliyor...",

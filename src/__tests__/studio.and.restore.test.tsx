@@ -404,10 +404,13 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
     });
 
     render(<RestoreWizard initialSourcePath="E:\\ColdShelf\\netgame" initialTargetDir="N:\\Share\\Game" />);
+    expect(screen.getByText(/safe backup & rollback backs up replaced files/i)).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole("button", { name: "Preview destination conflicts" }));
 
     expect(await screen.findByText(/Insufficient space at destination/i)).toBeInTheDocument();
     expect(screen.getByText(/Network filesystem \(cifs\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/automatic rollback is not available/i)).toBeInTheDocument();
     const safeRadio = screen.getByRole("radio", { name: /Safe backup & rollback/i });
     const directRadio = screen.getByRole("radio", { name: /Direct replace without rollback/i });
     expect(safeRadio).toBeDisabled();
@@ -415,6 +418,86 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
 
     fireEvent.click(screen.getByRole("checkbox", { name: /I understand existing files may be replaced/ }));
     expect(screen.getByRole("button", { name: "Verify & Restore to SSD" })).toBeDisabled();
+  });
+
+  it("RestoreWizard streams live game_restore_preview task progress while checking destination conflicts", async () => {
+    let resolvePreview!: (value: Record<string, unknown>) => void;
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "preview_game_restore_cmd") {
+        return new Promise((resolve) => {
+          resolvePreview = resolve;
+        });
+      }
+      return Promise.resolve(null);
+    });
+
+    render(<RestoreWizard initialSourcePath="E:\\ColdShelf\\twentyxx" initialTargetDir="C:\\Games\\TwentyXX" />);
+    fireEvent.click(screen.getByRole("button", { name: "Preview destination conflicts" }));
+
+    const bar = await screen.findByRole("progressbar");
+    expect(bar).toHaveAttribute("aria-label", "Checking destination…");
+
+    await waitFor(() => {
+      expect(eventHandlers.has("coldshelf://task-progress")).toBe(true);
+    });
+
+    await act(async () => {
+      eventHandlers.get("coldshelf://task-progress")?.({
+        payload: {
+          task: "game_restore_preview",
+          stage: "scanning_conflicts",
+          currentItem: "bin/asset.dat",
+          current: 120,
+          total: 3746,
+          done: false,
+        },
+      });
+    });
+
+    expect(await screen.findByText("Scanning destination for existing files")).toBeInTheDocument();
+    expect(screen.getByText(/3% \(120\/3746\)/)).toBeInTheDocument();
+
+    await act(async () => {
+      resolvePreview({
+        fileCount: 3746,
+        conflictCount: 0,
+        conflicts: [],
+        recovery: {
+          destination: "C:\\Games\\TwentyXX",
+          destinationExists: true,
+          filesystemType: "NTFS",
+          sameFilesystemStaging: true,
+          supportsRollback: true,
+          supportsResume: true,
+          supportsHardLinks: true,
+          requiredBytes: 700_000_000,
+          availableBytes: 100_000_000_000,
+          hasSufficientSpace: true,
+          conflictBytes: 0,
+          recommendedStrategy: "backup_and_rollback",
+          unsupportedReason: null,
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    });
+    expect(screen.getByText(/3746 files listed in the archive/)).toBeInTheDocument();
+  });
+
+  it("RestoreWizard surfaces inspect errors on mount and avoids calling list_archive_extras when inspect fails", async () => {
+    mockInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "inspect_coldshelf_media") {
+        throw new Error("Aygıt hazır değil (E:\\ColdShelf\\20xx)");
+      }
+      return null;
+    });
+
+    render(<RestoreWizard initialSourcePath="E:\\ColdShelf\\20xx" />);
+
+    expect(await screen.findByText(/Aygıt hazır değil/)).toBeInTheDocument();
+    expect(mockInvoke).not.toHaveBeenCalledWith("list_archive_extras_cmd", expect.anything());
   });
 
   it("PrintStudioView supports multi-slot selection, gallery import, undo/redo, and 3D controls for all 6 templates", async () => {

@@ -291,6 +291,7 @@
   },
   "restoreSafety": {
     "warning": "復元先の既存ファイルが置き換えられる場合があります。中断や失敗によりゲームが一部だけ復元される場合があり、自動ロールバックは利用できません。",
+    "warningSafe": "復元により復元先の既存ファイルが置き換えられる場合があります。対応ファイルシステムでは「安全なバックアップとロールバック」が変更前に既存ファイルを退避するため、中断時にロールバックや再開が可能です。開始前に復元先とバックアップを確認してください。",
     "confirm": "既存ファイルが置き換えられる可能性を理解し、復元先とバックアップを確認しました。",
     "required": "続行する前に復元のリスクを確認してください。"
   },
@@ -443,6 +444,7 @@
       "seconds": "{{count}}秒"
     },
     "browseHint": "ローカルフォルダーまたは .iso のパスを入力",
+    "filesUnit": "件のファイル",
     "loading": "読み込み中...",
     "errorPrefix": "エラー",
     "unknown": "不明",
@@ -942,7 +944,11 @@
         "building_iso": "ISO を作成中",
         "vault_packing": "保管庫をパック中",
         "restoring": "復元中",
-        "verifying": "BLAKE3 を検証中"
+        "verifying": "BLAKE3 を検証中",
+        "preparing_backup": "バックアップ計画を準備中",
+        "backing_up_and_installing": "既存ファイルをバックアップしてインストール中",
+        "registering_store": "ストアに登録中",
+        "cleaning_workspace": "一時バックアップを削除中"
       },
       "mediaLabels": {
         "externalSsdSd": "{{size}} 外付け SSD / SD",
@@ -1008,6 +1014,7 @@
       "restartAsAdminButton": "管理者として再起動",
       "restartingAsAdmin": "権限の昇格を要求しています...",
       "chooseAnotherFolderButton": "別のフォルダーを選択",
+      "slowMediaHint": "ドライブまたはメディアの応答に通常より時間がかかっています。リムーバブルディスクが正しく接続され正常に動作しているか確認してください。",
       "detectedStoreBanner": "{{store}} ライブラリを検出: {{folder}}",
       "candidateFreeSpace": "空き {{free}}",
       "targetReasons": {
@@ -1577,7 +1584,19 @@
       "diffing_files": "インストール済みファイルとアーカイブを比較中",
       "scanning_stores": "ストアのインストールをスキャン中",
       "reconciling_shelf": "物理シェルフとドライブを照合中",
-      "grouping_library": "ライブラリをグループ化中"
+      "grouping_library": "ライブラリをグループ化中",
+      "reading_checksums": "アーカイブのファイル一覧を読み込み中",
+      "scanning_conflicts": "復元先の既存ファイルをスキャン中",
+      "probing_filesystem": "空き容量と復旧対応状況を確認中",
+      "verifying_staged": "ステージ済みファイルを BLAKE3 で検証中",
+      "backing_up_and_installing": "既存ファイルをバックアップしてインストール中",
+      "registering_store": "ストアに登録中",
+      "rolling_back": "元のファイルにロールバック中",
+      "cleaning_workspace": "一時バックアップを削除中",
+      "backing_up_saves": "セーブファイルをバックアップ中",
+      "restoring_saves": "セーブファイルを復元中",
+      "packing_app_backup": "アプリバックアップを作成中",
+      "inspecting_app_backup": "アプリバックアップを確認中"
     },
     "actions": {
       "advisingMedia": "ゲームファイルと最適なメディアを解析中...",

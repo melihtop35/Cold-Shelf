@@ -137,10 +137,39 @@ pub async fn delete_archive_from_storage_cmd(
 
 #[tauri::command]
 pub async fn inspect_coldshelf_media(path: PathBuf) -> Result<ArchiveManifest, String> {
-    tauri::async_runtime::spawn_blocking(move || inspect_volume(&path))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        let start = std::time::Instant::now();
+        crate::diagnostics::append_log(
+            "INFO",
+            "inspect_media",
+            &format!("step=inspect status=started path={path:?}"),
+        );
+        let result = inspect_volume(&path).map_err(|e| e.to_string());
+        match &result {
+            Ok(manifest) => crate::diagnostics::append_log(
+                "INFO",
+                "inspect_media",
+                &format!(
+                    "step=inspect status=completed elapsed_ms={} title={:?} vol={}/{}",
+                    start.elapsed().as_millis(),
+                    manifest.game.title,
+                    manifest.volume.index,
+                    manifest.volume.total
+                ),
+            ),
+            Err(error) => crate::diagnostics::append_log(
+                "ERROR",
+                "inspect_media",
+                &format!(
+                    "step=inspect status=failed elapsed_ms={} error={error:?}",
+                    start.elapsed().as_millis()
+                ),
+            ),
+        }
+        result
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

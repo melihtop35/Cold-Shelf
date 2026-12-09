@@ -16,6 +16,7 @@ import type {
   BackgroundArchiveJob,
   BackgroundRestoreJob,
 } from "../types/backgroundJobs";
+import { localizeJobPhase } from "../utils/i18nFormat";
 import type { AccountSyncProgress, AppInfo } from "../types/ipc";
 
 export type NavSection = "library" | "shelf" | "media" | "print" | "settings";
@@ -155,7 +156,11 @@ export const TopConsoleBar = memo(function TopConsoleBar({
           <button
             type="button"
             onClick={onOpenArchiveJob}
-            title={archiveJob.label}
+            title={
+              archiveJob.progress?.phase
+                ? `${archiveJob.label} — ${localizeJobPhase(t, archiveJob.progress.phase)}`
+                : archiveJob.label
+            }
             className="flex min-w-36 flex-col gap-1 rounded-sm border border-amber-500/45 bg-amber-500/15 px-2.5 py-1 text-left font-mono text-[11px] text-amber-200 transition-colors hover:border-amber-400 hover:bg-amber-500/25"
           >
             <span className="inline-flex items-center gap-1.5">
@@ -183,7 +188,11 @@ export const TopConsoleBar = memo(function TopConsoleBar({
           <button
             type="button"
             onClick={onOpenRestoreJob}
-            title={restoreJob.label}
+            title={
+              restoreJob.progress?.phase
+                ? `${restoreJob.label} — ${localizeJobPhase(t, restoreJob.progress.phase)}`
+                : restoreJob.label
+            }
             className="flex min-w-36 flex-col gap-1 rounded-sm border border-emerald-500/45 bg-emerald-500/15 px-2.5 py-1 text-left font-mono text-[11px] text-emerald-200 transition-colors hover:border-emerald-400 hover:bg-emerald-500/25"
           >
             <span className="inline-flex items-center gap-1.5">

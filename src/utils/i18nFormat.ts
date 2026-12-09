@@ -3,6 +3,7 @@ import type {
   BestFitRecommendation,
   BundleScenario,
   ClassifiedStorageVolume,
+  JobProgressEvent,
   MediaRecommendation,
   Platform,
   RestoreResult,
@@ -11,6 +12,7 @@ import type {
   StorageBusType,
   StoreKind,
 } from "../types/ipc";
+import { formatBytes } from "../types/ipc";
 
 export function getIntlLocale(lang: string): string {
   const language = lang.trim().toLowerCase().split("-")[0];
@@ -206,6 +208,40 @@ export function localizeBundleScenario(
 
 export function localizeJobPhase(t: TFunction, phase: string): string {
   return t(`views.archive.phases.${phase}`, { defaultValue: phase });
+}
+
+const FILE_COUNT_JOB_PHASES = new Set([
+  "preparing_backup",
+  "backing_up_and_installing",
+  "registering_store",
+  "cleaning_workspace",
+  "rolling_back",
+  "verifying_staged",
+]);
+
+export function isFileCountJobPhase(phase: string): boolean {
+  return FILE_COUNT_JOB_PHASES.has(phase);
+}
+
+export function formatJobProgressSummary(
+  t: TFunction,
+  progress: Pick<
+    JobProgressEvent,
+    "phase" | "bytesProcessed" | "totalBytes" | "bytesPerSec" | "etaSeconds"
+  >,
+): string {
+  if (isFileCountJobPhase(progress.phase)) {
+    return `${progress.bytesProcessed} / ${progress.totalBytes} ${t("common.filesUnit")}`;
+  }
+  if (progress.bytesPerSec > 0) {
+    return t("views.archive.progressStats", {
+      processed: formatBytes(progress.bytesProcessed),
+      total: formatBytes(progress.totalBytes),
+      speed: formatBytes(progress.bytesPerSec),
+      eta: formatDuration(t, progress.etaSeconds),
+    });
+  }
+  return `${formatBytes(progress.bytesProcessed)} / ${formatBytes(progress.totalBytes)}`;
 }
 
 export function formatDuration(

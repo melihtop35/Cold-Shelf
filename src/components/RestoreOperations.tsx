@@ -11,6 +11,8 @@ import {
   type RestoreRecoveryOutcome,
 } from "../types/ipc";
 import { formatLocaleDateTime } from "../utils/i18nFormat";
+import { useTaskProgress } from "../hooks/useTaskProgress";
+import { formatTaskProgressText, MiniProgressBar } from "./MiniProgressBar";
 
 export function RestoreOperations() {
   const { t, i18n } = useTranslation();
@@ -18,6 +20,7 @@ export function RestoreOperations() {
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<RestoreRecoveryOutcome | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const recoveryProgress = useTaskProgress("restore_recovery_action", busy !== null);
   const generation = useRef(0);
 
   async function refreshList(activeFlag = true) {
@@ -282,6 +285,12 @@ export function RestoreOperations() {
                   {t("restoreOperations.acknowledge")}
                 </button>
               </div>
+              {busy === operation.id && (
+                <MiniProgressBar
+                  {...formatTaskProgressText(t, recoveryProgress, t("restoreOperations.working"))}
+                  size="xs"
+                />
+              )}
             </div>
           )}
         </div>

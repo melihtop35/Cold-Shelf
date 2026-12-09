@@ -7,6 +7,7 @@ import {
   FolderSearch,
   HardDrive,
   HardDriveDownload,
+  Loader2,
   RefreshCw,
   ShieldAlert,
   XCircle,
@@ -41,9 +42,14 @@ import {
   type RestoreTargetSuggestion,
   type VolumeSwapEvent,
 } from "../types/ipc";
-import { formatDuration, localizeJobPhase, localizeRestorePostAction } from "../utils/i18nFormat";
+import {
+  formatJobProgressSummary,
+  localizeJobPhase,
+  localizeRestorePostAction,
+} from "../utils/i18nFormat";
+import { useTaskProgress } from "../hooks/useTaskProgress";
 import { ExtrasViewer } from "./ExtrasViewer";
-import { MiniProgressBar } from "./MiniProgressBar";
+import { formatTaskProgressText, MiniProgressBar } from "./MiniProgressBar";
 import { SaveRestore } from "./SaveRestore";
 import { RestoreOperations } from "./RestoreOperations";
 
@@ -93,6 +99,7 @@ export function RestoreWizard({
   const [gamePreview, setGamePreview] = useState<GameRestorePreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewing, setPreviewing] = useState(false);
+  const previewProgress = useTaskProgress("game_restore_preview", previewing);
   const previewGeneration = useRef(0);
   const [manifest, setManifest] = useState<ArchiveManifest | null>(null);
   const [manifestSourcePath, setManifestSourcePath] = useState<string | null>(null);
@@ -102,6 +109,8 @@ export function RestoreWizard({
   const [targetSuggestion, setTargetSuggestion] = useState<RestoreTargetSuggestion | null>(null);
   const [resolvingTarget, setResolvingTarget] = useState(false);
   const [loadingManifest, setLoadingManifest] = useState(false);
+  const manifestGeneration = useRef(0);
+  const [slowMediaWait, setSlowMediaWait] = useState(false);
   const [extras, setExtras] = useState<ExtraFileEntry[]>([]);
   const [showExtras, setShowExtras] = useState(false);
 
@@ -170,13 +179,14 @@ export function RestoreWizard({
     async (pathToLoad: string, silentOnError = false) => {
       const trimmed = pathToLoad.trim();
       if (!trimmed) return;
+      const generation = ++manifestGeneration.current;
       if (!silentOnError) setLocalError(null);
       setLoadingManifest(true);
       try {
-        const [m, extraList] = await Promise.all([
-          inspectColdShelfMedia(trimmed),
-          listArchiveExtras(trimmed).catch(() => []),
-        ]);
+        const m = await inspectColdShelfMedia(trimmed);
+        if (manifestGeneration.current !== generation || !m) return;
+        const extraList = await listArchiveExtras(trimmed).catch(() => []);
+        if (manifestGeneration.current !== generation) return;
         setManifest(m);
         setManifestSourcePath(trimmed);
         setExtras(extraList);
@@ -185,15 +195,32 @@ export function RestoreWizard({
         }
         await detectStoreTargetForManifest(m, false);
       } catch (err) {
-        if (!silentOnError) {
+        if (manifestGeneration.current === generation && !silentOnError) {
           setLocalError(err instanceof Error ? err.message : String(err));
         }
       } finally {
-        setLoadingManifest(false);
+        if (manifestGeneration.current === generation) {
+          setLoadingManifest(false);
+        }
       }
     },
     [detectStoreTargetForManifest],
   );
+
+  useEffect(() => {
+    if (!loadingManifest && !previewing) {
+      setSlowMediaWait(false);
+      return;
+    }
+    setSlowMediaWait(false);
+    const timer = window.setTimeout(() => {
+      setSlowMediaWait(true);
+    }, 5000);
+    return () => {
+      window.clearTimeout(timer);
+      setSlowMediaWait(false);
+    };
+  }, [loadingManifest, previewing]);
 
   useEffect(() => {
     if (initialTargetDir?.trim()) {
@@ -206,8 +233,11 @@ export function RestoreWizard({
     if (initialSourcePath) {
       setSourcePath(initialSourcePath);
       userEditedTargetRef.current = Boolean(initialTargetDir?.trim());
-      void loadManifestFromPath(initialSourcePath, true);
+      void loadManifestFromPath(initialSourcePath, false);
     }
+    return () => {
+      manifestGeneration.current += 1;
+    };
   }, [initialSourcePath, initialTargetDir, loadManifestFromPath]);
 
   useEffect(() => {
@@ -493,15 +523,7 @@ export function RestoreWizard({
             />
           </div>
           <p className="truncate text-xs text-zinc-400">
-            {progress.bytesPerSec > 0
-              ? t("views.archive.progressStats", {
-                  processed: formatBytes(progress.bytesProcessed),
-                  total: formatBytes(progress.totalBytes),
-                  speed: formatBytes(progress.bytesPerSec),
-                  eta: formatDuration(t, progress.etaSeconds),
-                })
-              : `${formatBytes(progress.bytesProcessed)} / ${formatBytes(progress.totalBytes)}`}{" "}
-            · {progress.currentFile}
+            {formatJobProgressSummary(t, progress)} · {progress.currentFile}
           </p>
         </div>
       )}
@@ -839,7 +861,13 @@ export function RestoreWizard({
         </div>
 
         <div className="space-y-3 rounded-sm border border-amber-500/40 p-3 text-xs text-amber-200">
-          <p>{t("restoreSafety.warning")}</p>
+          <p>
+            {t(
+              recoveryStrategy === "backup_and_rollback"
+                ? "restoreSafety.warningSafe"
+                : "restoreSafety.warning",
+            )}
+          </p>
           <p className="break-all font-mono text-[11px] text-zinc-200">
             {t("gameRestorePreview.destinationLabel")}:{" "}
             {targetDir.trim() || t("views.restore.targetPlaceholder")}
@@ -891,8 +919,22 @@ export function RestoreWizard({
             onClick={() => void handlePreviewGameRestore()}
             className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-amber-400/35 bg-[#181B22] px-3 py-2 text-xs font-semibold text-amber-100 shadow-xs transition-all duration-150 enabled:hover:border-amber-400 enabled:hover:bg-amber-500/20 enabled:hover:text-white enabled:hover:shadow-[0_0_12px_rgba(245,158,11,0.18)] enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-45"
           >
+            {previewing && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
             {t(previewing ? "gameRestorePreview.loading" : "gameRestorePreview.action")}
           </button>
+          {previewing && (
+            <div className="space-y-1.5">
+              <MiniProgressBar
+                {...formatTaskProgressText(t, previewProgress, t("gameRestorePreview.loading"))}
+                size="xs"
+              />
+              {slowMediaWait && (
+                <p role="status" className="text-[11px] text-amber-300">
+                  {t("views.restore.slowMediaHint")}
+                </p>
+              )}
+            </div>
+          )}
           {previewError && <p role="alert">{t("gameRestorePreview.error")}: {previewError}</p>}
           {gamePreview && (
             <div className="space-y-1.5">
@@ -954,14 +996,21 @@ export function RestoreWizard({
         </div>
 
         {(loadingManifest || resolvingTarget) && (
-          <MiniProgressBar
-            label={
-              loadingManifest
-                ? t("progress.actions.loadingArchiveInfo")
-                : t("progress.actions.resolvingRestoreTarget")
-            }
-            size="xs"
-          />
+          <div className="space-y-1.5">
+            <MiniProgressBar
+              label={
+                loadingManifest
+                  ? t("progress.actions.loadingArchiveInfo")
+                  : t("progress.actions.resolvingRestoreTarget")
+              }
+              size="xs"
+            />
+            {loadingManifest && slowMediaWait && (
+              <p role="status" className="text-[11px] text-amber-300">
+                {t("views.restore.slowMediaHint")}
+              </p>
+            )}
+          </div>
         )}
 
         <div className="flex flex-wrap items-center gap-3">

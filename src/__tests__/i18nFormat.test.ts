@@ -8,6 +8,7 @@ import type {
 } from "../types/ipc";
 import {
   formatDuration,
+  formatJobProgressSummary,
   formatLocaleDate,
   getIntlLocale,
   localizeAccountLabel,
@@ -202,5 +203,40 @@ describe("i18nFormat helpers (EN/TR)", () => {
     expect(formatDuration(tEn, 45)).toBe("45s");
     expect(formatDuration(tEn, 0)).toBe("0s");
     expect(formatDuration(tEn, undefined)).toBe("calculating...");
+  });
+
+  it("formats file-count phases with file counts and byte phases with byte units", async () => {
+    await i18n.changeLanguage("en");
+    const tEn = i18n.t.bind(i18n);
+    expect(
+      formatJobProgressSummary(tEn, {
+        phase: "backing_up_and_installing",
+        bytesProcessed: 120,
+        totalBytes: 3746,
+        bytesPerSec: 0,
+        etaSeconds: null,
+      }),
+    ).toBe("120 / 3746 files");
+    expect(
+      formatJobProgressSummary(tEn, {
+        phase: "restoring",
+        bytesProcessed: 1024 * 1024,
+        totalBytes: 4 * 1024 * 1024,
+        bytesPerSec: 0,
+        etaSeconds: null,
+      }),
+    ).toBe("1.00 MiB / 4.00 MiB");
+
+    await i18n.changeLanguage("tr");
+    const tTr = i18n.t.bind(i18n);
+    expect(
+      formatJobProgressSummary(tTr, {
+        phase: "cleaning_workspace",
+        bytesProcessed: 400,
+        totalBytes: 1000,
+        bytesPerSec: 0,
+        etaSeconds: null,
+      }),
+    ).toBe("400 / 1000 dosya");
   });
 });

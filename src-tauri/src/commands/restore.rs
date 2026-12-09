@@ -400,9 +400,51 @@ pub(crate) async fn run_logged_save_step<T: Send + 'static>(
 }
 
 #[tauri::command]
-pub async fn preview_game_restore_cmd(path: PathBuf, target: PathBuf) -> Result<coldshelf_core::restore::extract::GameRestorePreview, String> {
-    tauri::async_runtime::spawn_blocking(move || coldshelf_core::restore::extract::preview_game_restore(&path, &target).map_err(|e| e.to_string()))
-        .await.map_err(|e| e.to_string())?
+pub async fn preview_game_restore_cmd(
+    app: AppHandle,
+    path: PathBuf,
+    target: PathBuf,
+) -> Result<coldshelf_core::restore::extract::GameRestorePreview, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let start = Instant::now();
+        let op_id = Uuid::new_v4();
+        append_log(
+            "INFO",
+            "game_restore_preview",
+            &format!("step=preview operation_id={op_id} status=started archive={path:?} target={target:?}"),
+        );
+        let reporter = TauriTaskProgressReporter::new(app, "game_restore_preview");
+        let result = coldshelf_core::restore::extract::preview_game_restore_with_progress(
+            &path,
+            &target,
+            None,
+            Some(&reporter),
+        )
+        .map_err(|e| e.to_string());
+        match &result {
+            Ok(preview) => append_log(
+                "INFO",
+                "game_restore_preview",
+                &format!(
+                    "step=preview operation_id={op_id} status=completed elapsed_ms={} files={} conflicts={}",
+                    start.elapsed().as_millis(),
+                    preview.file_count,
+                    preview.conflict_count
+                ),
+            ),
+            Err(error) => append_log(
+                "ERROR",
+                "game_restore_preview",
+                &format!(
+                    "step=preview operation_id={op_id} status=failed elapsed_ms={} error={error:?}",
+                    start.elapsed().as_millis()
+                ),
+            ),
+        }
+        result
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -416,9 +458,14 @@ pub async fn restore_save_set_cmd(app: AppHandle, state: State<'_, AppState>, pa
     let base = state.base_dir();
     let details = format!("archive={path:?} set_index={index} target={target:?}");
     run_logged_save_step("restore", details, move || {
+        let reporter = TauriTaskProgressReporter::new(app.clone(), "save_restore_action");
+        reporter.emit_stage("restoring_saves", 0, 1, "");
         let _ = app.emit("coldshelf://restore-operations-changed", ());
         let result = coldshelf_core::restore::saves::restore_save_set_with_journal(&path, index, &target, &expected_token, &base)
             .map_err(|e| e.to_string());
+        if result.is_ok() {
+            reporter.emit_stage("restoring_saves", 1, 1, "");
+        }
         let _ = app.emit("coldshelf://restore-operations-changed", ());
         result
     }, |result| format!("restored_files={} safety_copy={}", result.restored_files, result.safety_directory.is_some())).await

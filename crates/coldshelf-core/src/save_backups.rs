@@ -2,7 +2,7 @@
 
 use crate::cloud_conflict::{detect_cloud_conflicts, CloudConflictContext};
 use crate::error::{ColdShelfError, Result};
-use crate::model::{GameEntry, StoreKind};
+use crate::model::{GameEntry, ProgressReporter, StoreKind};
 use crate::restore::recovery::{
     probe_filesystem_recovery_with_override, RecoveryProbeOverride, RestoreFaultHook,
 };
@@ -243,6 +243,18 @@ pub fn create_save_backup(
     save_paths: &[PathBuf],
     label: Option<&str>,
 ) -> Result<SaveBackupVersionSummary> {
+    create_save_backup_with_progress(root, game, save_paths, label, None)
+}
+
+/// Creates a new immutable, timestamped, BLAKE3-verified save backup version under `root`,
+/// reporting file progress via `progress`.
+pub fn create_save_backup_with_progress(
+    root: &Path,
+    game: &GameEntry,
+    save_paths: &[PathBuf],
+    label: Option<&str>,
+    progress: Option<&dyn ProgressReporter>,
+) -> Result<SaveBackupVersionSummary> {
     if !root.is_absolute()
         || root
             .components()
@@ -285,6 +297,76 @@ pub fn create_save_backup(
             .or_insert_with(|| source.clone());
     }
 
+    let mut prepared_sources = Vec::new();
+    let mut total_save_files = 0u64;
+    for source in unique_sources.values() {
+        let source_text = source
+            .to_str()
+            .ok_or_else(|| invalid("Save path is not valid UTF-8"))?;
+        let metadata = fs::symlink_metadata(source)?;
+        if metadata.file_type().is_symlink()
+            || is_reparse_point(&metadata)
+            || !(metadata.is_dir() || metadata.is_file())
+        {
+            return Err(invalid(format!(
+                "Save source must be a regular file or directory: {source_text}"
+            )));
+        }
+        let parent = source
+            .parent()
+            .ok_or_else(|| invalid("Save source has no parent"))?;
+        let name = source
+            .file_name()
+            .ok_or_else(|| invalid("Invalid save source"))?;
+        let parent_dir = Dir::open_ambient_dir(parent, ambient_authority())?;
+        let is_directory = metadata.is_dir();
+        let source_root = if is_directory {
+            parent_dir.open_dir_nofollow(name)?
+        } else {
+            parent_dir
+        };
+
+        let mut paths = Vec::new();
+        if is_directory {
+            for entry in WalkDir::new(source).min_depth(1).follow_links(false) {
+                let entry = entry?;
+                let entry_meta = fs::symlink_metadata(entry.path())?;
+                if entry_meta.file_type().is_symlink() || is_reparse_point(&entry_meta) {
+                    return Err(invalid(format!(
+                        "Unsupported linked save entry: {}",
+                        entry.path().display()
+                    )));
+                }
+                if entry_meta.is_file() {
+                    paths.push(
+                        entry
+                            .path()
+                            .strip_prefix(source)
+                            .map_err(|e| invalid(e.to_string()))?
+                            .to_path_buf(),
+                    );
+                } else if !entry_meta.is_dir() {
+                    return Err(invalid(format!(
+                        "Unsupported save entry: {}",
+                        entry.path().display()
+                    )));
+                }
+            }
+            paths.sort();
+        } else {
+            paths.push(PathBuf::from(name));
+        }
+
+        if paths.is_empty() {
+            return Err(invalid(format!("No save files found in {source_text}")));
+        }
+        if paths.len() > MAX_FILES {
+            return Err(invalid("Save set contains too many files"));
+        }
+        total_save_files += paths.len() as u64;
+        prepared_sources.push((source_text.to_owned(), is_directory, source_root, paths));
+    }
+
     let game_dir = root.join(game_folder_name(game));
     fs::create_dir_all(&game_dir)?;
 
@@ -294,73 +376,14 @@ pub fn create_save_backup(
     let files_dir = temp_dir.join("files");
     fs::create_dir_all(&files_dir)?;
 
+    if let Some(reporter) = progress {
+        reporter.on_progress("backing_up_saves", 0, total_save_files, "");
+    }
+    let mut copied_count = 0u64;
+
     let build = (|| -> Result<SaveBackupManifest> {
         let mut sets = Vec::new();
-        for source in unique_sources.values() {
-            let source_text = source
-                .to_str()
-                .ok_or_else(|| invalid("Save path is not valid UTF-8"))?;
-            let metadata = fs::symlink_metadata(source)?;
-            if metadata.file_type().is_symlink()
-                || is_reparse_point(&metadata)
-                || !(metadata.is_dir() || metadata.is_file())
-            {
-                return Err(invalid(format!(
-                    "Save source must be a regular file or directory: {source_text}"
-                )));
-            }
-            let parent = source
-                .parent()
-                .ok_or_else(|| invalid("Save source has no parent"))?;
-            let name = source
-                .file_name()
-                .ok_or_else(|| invalid("Invalid save source"))?;
-            let parent_dir = Dir::open_ambient_dir(parent, ambient_authority())?;
-            let is_directory = metadata.is_dir();
-            let source_root = if is_directory {
-                parent_dir.open_dir_nofollow(name)?
-            } else {
-                parent_dir
-            };
-
-            let mut paths = Vec::new();
-            if is_directory {
-                for entry in WalkDir::new(source).min_depth(1).follow_links(false) {
-                    let entry = entry?;
-                    let entry_meta = fs::symlink_metadata(entry.path())?;
-                    if entry_meta.file_type().is_symlink() || is_reparse_point(&entry_meta) {
-                        return Err(invalid(format!(
-                            "Unsupported linked save entry: {}",
-                            entry.path().display()
-                        )));
-                    }
-                    if entry_meta.is_file() {
-                        paths.push(
-                            entry
-                                .path()
-                                .strip_prefix(source)
-                                .map_err(|e| invalid(e.to_string()))?
-                                .to_path_buf(),
-                        );
-                    } else if !entry_meta.is_dir() {
-                        return Err(invalid(format!(
-                            "Unsupported save entry: {}",
-                            entry.path().display()
-                        )));
-                    }
-                }
-                paths.sort();
-            } else {
-                paths.push(PathBuf::from(name));
-            }
-
-            if paths.is_empty() {
-                return Err(invalid(format!("No save files found in {source_text}")));
-            }
-            if paths.len() > MAX_FILES {
-                return Err(invalid("Save set contains too many files"));
-            }
-
+        for (source_text, is_directory, source_root, paths) in prepared_sources {
             let mut set_files = Vec::new();
             let mut total_size = 0u64;
             for rel_path in paths {
@@ -411,6 +434,10 @@ pub fn create_save_backup(
                     .map_err(|e| e.into_error())?
                     .sync_all()?;
                 total_size += size;
+                copied_count += 1;
+                if let Some(reporter) = progress {
+                    reporter.on_progress("backing_up_saves", copied_count, total_save_files, &relative);
+                }
                 set_files.push(SaveBackupFile {
                     relative_path: relative,
                     payload_path: format!("files/{payload_name}"),
@@ -419,7 +446,7 @@ pub fn create_save_backup(
                 });
             }
             sets.push(SaveBackupSet {
-                source: source_text.to_owned(),
+                source: source_text,
                 is_directory,
                 files: set_files,
             });

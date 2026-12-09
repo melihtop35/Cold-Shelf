@@ -1,3 +1,6 @@
+use coldshelf_core::restore::{
+    preview_game_restore_with_progress, rollback_restore_operation_with_progress,
+};
 use coldshelf_core::restore::saves::{
     preview_save_restore_with_override, restore_save_set_with_recovery,
 };
@@ -9,13 +12,14 @@ use coldshelf_core::{
     pack_archive_with_saves, preview_game_restore, restore_archive_with_recovery,
     resume_restore_operation_with_hook, rollback_restore_operation_with_hook, ArchiveJobOptions,
     ColdShelfError, GameEntry, ManualAdapter, ManualGameSpec, MediaPreset, Platform,
-    RecoveryProbeOverride, RestoreFaultHook, RestoreHookPoint, RestoreJobOptions,
+    ProgressReporter, RecoveryProbeOverride, RestoreFaultHook, RestoreHookPoint, RestoreJobOptions,
     RestoreOperationStage, RestoreRecoveryStrategy, SiblingOnlyVolumeProvider, StoreKind,
 };
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use tempfile::tempdir;
 
 struct FailOnHook<F>
@@ -864,4 +868,206 @@ fn real_process_crash_mid_game_install_rolls_back_cleanly() {
     rollback_restore_operation_with_hook(&base, &ops[0].id, None).unwrap();
     assert_destination_matches_original_and_unrelated(&dest);
     assert!(list_restore_operations(&base).unwrap().is_empty());
+}
+
+#[derive(Default)]
+struct RecordingPreviewProgress {
+    events: Mutex<Vec<(String, u64, u64, String)>>,
+}
+
+impl ProgressReporter for RecordingPreviewProgress {
+    fn on_progress(&self, phase: &str, current: u64, total: u64, current_item: &str) {
+        self.events.lock().unwrap().push((
+            phase.to_owned(),
+            current,
+            total,
+            current_item.to_owned(),
+        ));
+    }
+}
+
+#[test]
+fn preview_game_restore_tree_scan_reports_progress_and_preserves_readonly_guarantees() {
+    let tmp = tempdir().unwrap();
+    let source = tmp.path().join("many_files_game");
+    for d in 0..8 {
+        fs::create_dir_all(source.join(format!("dir_{d:02}/nested"))).unwrap();
+    }
+    let total_files = 720usize;
+    for i in 0..total_files {
+        let dir_idx = i % 8;
+        let rel = format!("dir_{dir_idx:02}/nested/asset_{i:04}.dat");
+        fs::write(source.join(&rel), format!("archive-payload-{i:04}")).unwrap();
+    }
+
+    let game = ManualAdapter::from_spec(&ManualGameSpec {
+        title: "ManyFilesGame".to_owned(),
+        install_path: source.clone(),
+        executable_rel_path: Some("dir_00/nested/asset_0000.dat".to_owned()),
+        version_tag: Some("1.0".to_owned()),
+    })
+    .unwrap();
+    let archive_out = tmp.path().join("archive_out");
+    let packed = pack_archive(
+        &game,
+        &ArchiveJobOptions {
+            source_dir: source,
+            output_dir: archive_out,
+            media_preset: MediaPreset::SingleDrive,
+            custom_volume_bytes: None,
+            max_chunk_bytes: None,
+            compression_level: 1,
+            emit_iso: false,
+            parity_redundancy_pct: None,
+            extra_files: Vec::new(),
+            extra_notes: Default::default(),
+        },
+        None,
+        None,
+    )
+    .unwrap();
+    let vol1 = packed.output_paths[0].clone();
+
+    let dest = tmp.path().join("dest");
+    // Populate only dir_00..dir_05 so dir_06..dir_07 are missing subtrees (tests subtree skip),
+    // and add 540 real conflicts to test sorting & MAX_PREVIEW_CONFLICTS=500 truncation cleanly.
+    let mut expected_conflicts = Vec::new();
+    let mut expected_conflict_bytes = 0u64;
+    for i in 0..total_files {
+        let dir_idx = i % 8;
+        if dir_idx >= 6 {
+            continue;
+        }
+        let rel = format!("dir_{dir_idx:02}/nested/asset_{i:04}.dat");
+        let full = dest.join(&rel);
+        fs::create_dir_all(full.parent().unwrap()).unwrap();
+        let data = b"old-dest-data".to_vec();
+        expected_conflict_bytes += data.len() as u64;
+        fs::write(&full, &data).unwrap();
+        expected_conflicts.push(rel);
+    }
+    expected_conflicts.sort();
+    fs::write(dest.join("unrelated.keep"), b"untouched").unwrap();
+
+    let recorder = RecordingPreviewProgress::default();
+    let preview = preview_game_restore_with_progress(&vol1, &dest, None, Some(&recorder)).unwrap();
+
+    assert_eq!(preview.file_count, total_files);
+    assert_eq!(preview.conflict_count, 540);
+    assert_eq!(preview.conflicts.len(), 500);
+    assert_eq!(preview.conflicts, expected_conflicts[..500]);
+    assert_eq!(preview.recovery.conflict_bytes, expected_conflict_bytes);
+
+    let events = recorder.events.lock().unwrap();
+    assert!(events.iter().any(|(phase, _, _, _)| phase == "reading_checksums"));
+    let scan_events: Vec<_> = events
+        .iter()
+        .filter(|(phase, _, _, _)| phase == "scanning_conflicts")
+        .collect();
+    assert!(!scan_events.is_empty());
+    assert_eq!(scan_events.last().unwrap().1, total_files as u64);
+    assert_eq!(scan_events.last().unwrap().2, total_files as u64);
+    assert!(events
+        .iter()
+        .any(|(phase, _, _, _)| phase == "probing_filesystem"));
+
+    // Read-only guarantee: unrelated and existing files remain untouched, no .coldshelf-op-* created
+    assert_eq!(fs::read(dest.join("unrelated.keep")).unwrap(), b"untouched");
+    assert_eq!(
+        fs::read(dest.join("dir_00/nested/asset_0000.dat")).unwrap(),
+        b"old-dest-data"
+    );
+    let temp_ops: Vec<_> = fs::read_dir(&dest)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_string_lossy().starts_with(".coldshelf-op-"))
+        .collect();
+    assert!(temp_ops.is_empty());
+
+    // Blocked parent component (file occupying directory path) still returns Err
+    let blocked = tmp.path().join("blocked_dest");
+    fs::create_dir_all(&blocked).unwrap();
+    fs::write(blocked.join("dir_00"), b"not-a-directory").unwrap();
+    assert!(preview_game_restore_with_progress(&vol1, &blocked, None, None).is_err());
+}
+
+#[test]
+fn restore_and_rollback_emit_multiphase_percentage_progress_events() {
+    let tmp = tempdir().unwrap();
+    let (archive, expected) = pack_multi_file_game(tmp.path());
+    let base = tmp.path().join("journal");
+    let dest = tmp.path().join("dest");
+    seed_destination_with_conflicts_and_unrelated(&dest);
+
+    let recorder = RecordingPreviewProgress::default();
+    let opts = RestoreJobOptions {
+        volume_one_path: archive.clone(),
+        destination_dir: dest.clone(),
+        verify_extracted_files: true,
+        register_with_store: false,
+        recovery_strategy: RestoreRecoveryStrategy::BackupAndRollback,
+    };
+    restore_archive_with_recovery(
+        &opts,
+        Some(&base),
+        &SiblingOnlyVolumeProvider,
+        Some(&recorder),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    assert_destination_matches_restored_and_unrelated(&dest, &expected);
+
+    {
+        let events = recorder.events.lock().unwrap();
+        let file_count = expected.len() as u64;
+        for phase in [
+            "preparing_backup",
+            "backing_up_and_installing",
+            "cleaning_workspace",
+        ] {
+            let phase_events: Vec<_> = events.iter().filter(|(p, _, _, _)| p == phase).collect();
+            assert!(!phase_events.is_empty(), "missing progress events for {phase}");
+            let last = phase_events.last().unwrap();
+            assert_eq!(last.1, last.2, "{phase} did not finish at 100%");
+            if phase != "cleaning_workspace" {
+                assert_eq!(last.2, file_count, "{phase} total did not match file count");
+            }
+        }
+    }
+
+    // Now test rollback progress reporting after an interrupted restore
+    let dest_rb = tmp.path().join("dest_rb");
+    seed_destination_with_conflicts_and_unrelated(&dest_rb);
+    let hook = FailOnHook::once(|pt| {
+        matches!(pt, RestoreHookPoint::AfterInstallFile { file_index: 1, .. })
+    });
+    assert!(restore_archive_with_recovery(
+        &RestoreJobOptions {
+            destination_dir: dest_rb.clone(),
+            ..opts
+        },
+        Some(&base),
+        &SiblingOnlyVolumeProvider,
+        None,
+        None,
+        Some(&hook),
+        None,
+    )
+    .is_err());
+
+    let ops = list_restore_operations(&base).unwrap();
+    assert_eq!(ops.len(), 1);
+    let rb_recorder = RecordingPreviewProgress::default();
+    rollback_restore_operation_with_progress(&base, &ops[0].id, Some(&rb_recorder), None).unwrap();
+    assert_destination_matches_original_and_unrelated(&dest_rb);
+
+    let rb_events = rb_recorder.events.lock().unwrap();
+    for phase in ["rolling_back", "cleaning_workspace"] {
+        let phase_events: Vec<_> = rb_events.iter().filter(|(p, _, _, _)| p == phase).collect();
+        assert!(!phase_events.is_empty(), "missing rollback events for {phase}");
+        let last = phase_events.last().unwrap();
+        assert_eq!(last.1, last.2, "{phase} did not finish at 100%");
+    }
 }

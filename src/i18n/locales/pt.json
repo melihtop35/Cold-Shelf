@@ -291,6 +291,7 @@
   },
   "restoreSafety": {
     "warning": "A restauração pode substituir arquivos existentes no destino. Uma interrupção ou falha pode deixar o jogo parcialmente restaurado; não há reversão automática.",
+    "warningSafe": "A restauração pode substituir arquivos existentes no destino. Em um sistema de arquivos compatível, o backup e reversão seguros salvam os arquivos antes das alterações para que você possa reverter ou retomar se houver interrupção; verifique o destino e seus backups antes de iniciar.",
     "confirm": "Entendo que arquivos podem ser substituídos e conferi o destino e meus backups.",
     "required": "Reconheça o risco da restauração antes de continuar."
   },
@@ -443,6 +444,7 @@
       "seconds": "{{count}}s"
     },
     "browseHint": "Informe uma pasta local ou o caminho de um .iso",
+    "filesUnit": "arquivos",
     "loading": "Carregando...",
     "errorPrefix": "Erro",
     "unknown": "Desconhecido",
@@ -942,7 +944,11 @@
         "building_iso": "Criando ISO",
         "vault_packing": "Empacotando cofre",
         "restoring": "Restaurando",
-        "verifying": "Verificando BLAKE3"
+        "verifying": "Verificando BLAKE3",
+        "preparing_backup": "Preparando plano de backup",
+        "backing_up_and_installing": "Fazendo backup dos arquivos existentes e instalando",
+        "registering_store": "Registrando na loja",
+        "cleaning_workspace": "Limpando backup temporário"
       },
       "mediaLabels": {
         "externalSsdSd": "SSD / SD externo de {{size}}",
@@ -1008,6 +1014,7 @@
       "restartAsAdminButton": "Reiniciar como administrador",
       "restartingAsAdmin": "Solicitando elevação...",
       "chooseAnotherFolderButton": "Escolher outra pasta",
+      "slowMediaHint": "A unidade ou mídia está demorando mais que o normal para responder. Verifique se o disco removível está conectado e saudável.",
       "detectedStoreBanner": "Biblioteca {{store}} detectada -> {{folder}}",
       "candidateFreeSpace": "{{free}} livres",
       "targetReasons": {
@@ -1577,7 +1584,19 @@
       "diffing_files": "Comparando arquivos instalados com o arquivo",
       "scanning_stores": "Verificando instalações das lojas",
       "reconciling_shelf": "Conciliando estante física e unidades",
-      "grouping_library": "Agrupando biblioteca"
+      "grouping_library": "Agrupando biblioteca",
+      "reading_checksums": "Lendo lista de arquivos do pacote",
+      "scanning_conflicts": "Verificando arquivos existentes no destino",
+      "probing_filesystem": "Verificando espaço livre e suporte à recuperação",
+      "verifying_staged": "Verificando arquivos preparados com BLAKE3",
+      "backing_up_and_installing": "Fazendo backup dos arquivos existentes e instalando",
+      "registering_store": "Registrando na loja",
+      "rolling_back": "Revertendo para os arquivos originais",
+      "cleaning_workspace": "Limpando backup temporário",
+      "backing_up_saves": "Fazendo backup dos arquivos de save",
+      "restoring_saves": "Restaurando arquivos de save",
+      "packing_app_backup": "Criando backup do aplicativo",
+      "inspecting_app_backup": "Inspecionando backup do aplicativo"
     },
     "actions": {
       "advisingMedia": "Analisando arquivos do jogo e mídias ideais...",

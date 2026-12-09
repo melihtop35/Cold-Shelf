@@ -3,7 +3,7 @@ use crate::state::AppState;
 use coldshelf_core::cloud_conflict::CloudConflictContext;
 use coldshelf_core::restore::saves::{SaveRestorePreview, SaveRestoreResult};
 use coldshelf_core::save_backups::{
-    create_original_save_backup_directory, create_save_backup, delete_save_backup,
+    create_original_save_backup_directory, create_save_backup_with_progress, delete_save_backup,
     list_save_backups, preview_save_backup_restore_with_context, restore_save_backup_with_journal,
     SaveBackupVersionSummary,
 };
@@ -100,6 +100,7 @@ pub async fn remove_verified_save_location_cmd(
 
 #[tauri::command]
 pub async fn create_save_backup_cmd(
+    app: AppHandle,
     state: State<'_, AppState>,
     game: GameEntry,
     save_paths: Vec<PathBuf>,
@@ -117,7 +118,9 @@ pub async fn create_save_backup_cmd(
         "backup_create",
         details,
         move || {
-            create_save_backup(&root, &game, &save_paths, label.as_deref()).map_err(|e| e.to_string())
+            let reporter = super::TauriTaskProgressReporter::new(app, "save_backup_action");
+            create_save_backup_with_progress(&root, &game, &save_paths, label.as_deref(), Some(&reporter))
+                .map_err(|e| e.to_string())
         },
         |summary| {
             format!(
@@ -205,6 +208,8 @@ pub async fn restore_save_backup_cmd(
         "backup_restore",
         details,
         move || {
+            let reporter = super::TauriTaskProgressReporter::new(app.clone(), "save_backup_action");
+            reporter.emit_stage("restoring_saves", 0, 1, "");
             let _ = app.emit("coldshelf://restore-operations-changed", ());
             let result = restore_save_backup_with_journal(
                 &backup_path,
@@ -214,6 +219,9 @@ pub async fn restore_save_backup_cmd(
                 &base,
             )
             .map_err(|e| e.to_string());
+            if result.is_ok() {
+                reporter.emit_stage("restoring_saves", 1, 1, "");
+            }
             let _ = app.emit("coldshelf://restore-operations-changed", ());
             result
         },

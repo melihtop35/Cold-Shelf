@@ -11,6 +11,11 @@ import { mockIpc } from "../test/ipcMocks";
 import * as ipc from "../types/ipc";
 
 vi.mock("../types/ipc", async (importOriginal) => ({
+  IPC_EVENTS: {
+    RESTORE_OPERATIONS_CHANGED: "coldshelf://restore-operations-changed",
+    TASK_PROGRESS: "coldshelf://task-progress",
+  },
+  subscribeEvent: vi.fn(async () => () => {}),
   formatBytes: (await importOriginal<typeof ipc>()).formatBytes,
   discoverSaveCandidates: vi.fn(),
   updateSaveLocationDatabase: vi.fn(),
@@ -69,6 +74,7 @@ function sampleRecovery(overrides: Partial<ipc.RestoreRecoveryPreflight> = {}): 
 describe("save protection", () => {
   beforeEach(async () => {
     vi.resetAllMocks();
+    vi.mocked(ipc.subscribeEvent).mockResolvedValue(() => {});
     vi.mocked(ipc.discoverSaveCandidates).mockResolvedValue(report());
     vi.mocked(ipc.listVerifiedSaveLocations).mockResolvedValue([]);
     vi.mocked(ipc.listSaveBackups).mockResolvedValue([]);

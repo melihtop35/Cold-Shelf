@@ -291,6 +291,7 @@
   },
   "restoreSafety": {
     "warning": "Restoration can replace existing files at the destination. An interruption or failure may leave a partially restored game; automatic rollback is not available.",
+    "warningSafe": "Restoring can replace existing files at the destination. On a supported filesystem, safe backup & rollback backs up replaced files before changes so you can roll back or resume if interrupted; verify your destination and backups before starting.",
     "confirm": "I understand existing files may be replaced and have checked the destination and my backups.",
     "required": "Review and acknowledge the restore risk before continuing."
   },
@@ -443,6 +444,7 @@
       "seconds": "{{count}}s"
     },
     "browseHint": "Enter local folder or .iso path",
+    "filesUnit": "files",
     "loading": "Loading...",
     "errorPrefix": "Error",
     "unknown": "Unknown",
@@ -942,7 +944,11 @@
         "building_iso": "Building ISO",
         "vault_packing": "Packing Vault",
         "restoring": "Restoring",
-        "verifying": "Verifying BLAKE3"
+        "verifying": "Verifying BLAKE3",
+        "preparing_backup": "Preparing backup plan",
+        "backing_up_and_installing": "Backing up existing files & installing",
+        "registering_store": "Registering with store",
+        "cleaning_workspace": "Cleaning up temporary backup"
       },
       "mediaLabels": {
         "externalSsdSd": "{{size}} External SSD / SD",
@@ -1008,6 +1014,7 @@
       "restartAsAdminButton": "Restart as Administrator",
       "restartingAsAdmin": "Requesting elevation...",
       "chooseAnotherFolderButton": "Choose Another Folder",
+      "slowMediaHint": "The drive or media is taking unusually long to respond. Check that the removable disk is connected and healthy.",
       "detectedStoreBanner": "Detected {{store}} library -> {{folder}}",
       "candidateFreeSpace": "{{free}} free",
       "targetReasons": {
@@ -1577,7 +1584,19 @@
       "diffing_files": "Comparing installed files vs archive",
       "scanning_stores": "Scanning store installations",
       "reconciling_shelf": "Reconciling Physical Shelf & drives",
-      "grouping_library": "Grouping library"
+      "grouping_library": "Grouping library",
+      "reading_checksums": "Reading archive file list",
+      "scanning_conflicts": "Scanning destination for existing files",
+      "probing_filesystem": "Checking disk space & filesystem recovery support",
+      "verifying_staged": "Verifying staged files with BLAKE3",
+      "backing_up_and_installing": "Backing up existing files & installing",
+      "registering_store": "Registering with store",
+      "rolling_back": "Rolling back to original files",
+      "cleaning_workspace": "Cleaning up temporary backup",
+      "backing_up_saves": "Backing up save files",
+      "restoring_saves": "Restoring save files",
+      "packing_app_backup": "Creating application backup",
+      "inspecting_app_backup": "Inspecting application backup"
     },
     "actions": {
       "advisingMedia": "Analyzing game files and best-fit media...",

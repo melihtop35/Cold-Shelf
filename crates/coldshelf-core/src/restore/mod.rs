@@ -12,15 +12,18 @@ use crate::stores::RestorePostAction;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-pub use extract::{preview_game_restore, restore_archive, restore_archive_with_recovery, GameRestorePreview};
+pub use extract::{
+    preview_game_restore, preview_game_restore_with_progress, restore_archive,
+    restore_archive_with_recovery, GameRestorePreview,
+};
 pub use recovery::{
     acknowledge_restore_operation, are_on_same_filesystem, list_restore_operations,
     probe_filesystem_recovery, probe_filesystem_recovery_with_override, resume_restore_operation,
     resume_restore_operation_with_hook, rollback_restore_operation,
-    rollback_restore_operation_with_hook, BeginRestoreOperation, PendingRestoreOperation,
-    RecoveryProbeOverride, RestoreFaultHook, RestoreHookPoint, RestoreOperation,
-    RestoreOperationStage, RestoreRecoveryOutcome, RestoreRecoveryPreflight,
-    RestoreRecoveryStrategy,
+    rollback_restore_operation_with_hook, rollback_restore_operation_with_progress,
+    BeginRestoreOperation, PendingRestoreOperation, RecoveryProbeOverride, RestoreFaultHook,
+    RestoreHookPoint, RestoreOperation, RestoreOperationStage, RestoreRecoveryOutcome,
+    RestoreRecoveryPreflight, RestoreRecoveryStrategy,
 };
 pub use source::{
     decode_base64, encode_base64, inspect_volume, list_archive_extras, read_archive_extra_bytes,

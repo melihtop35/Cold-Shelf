@@ -52,7 +52,14 @@ pub enum VolumeSource {
 impl VolumeSource {
     /// Opens either a directory containing `coldshelf.toml` or a `.iso` image file.
     pub fn open_path(path: &Path) -> Result<Self> {
-        if path.is_file() {
+        let meta = match fs::metadata(path) {
+            Ok(meta) => meta,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                return Err(ColdShelfError::VolumeNotFound(path.display().to_string()));
+            }
+            Err(err) => return Err(err.into()),
+        };
+        if meta.is_file() {
             let is_iso = path
                 .extension()
                 .and_then(|e| e.to_str())
@@ -65,7 +72,7 @@ impl VolumeSource {
             }
             return Ok(Self::Iso(IsoImage::open(path)?));
         }
-        if path.is_dir() {
+        if meta.is_dir() {
             return Ok(Self::Directory(path.to_path_buf()));
         }
         Err(ColdShelfError::VolumeNotFound(path.display().to_string()))

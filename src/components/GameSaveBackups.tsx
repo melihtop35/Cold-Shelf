@@ -26,6 +26,8 @@ import {
   type VerifiedSaveLocation,
 } from "../types/ipc";
 import { CloudConflictPanel } from "./CloudConflictPanel";
+import { useTaskProgress } from "../hooks/useTaskProgress";
+import { formatTaskProgressText, MiniProgressBar } from "./MiniProgressBar";
 
 function savePathKey(path: string): string {
   if (/^[a-z]:[\\/]/i.test(path) || path.startsWith("\\\\")) {
@@ -113,6 +115,8 @@ export function GameSaveBackups({ game }: { game: UnifiedGameEntry }) {
   const [cloudReviewed, setCloudReviewed] = useState(false);
   const [restoreResult, setRestoreResult] = useState<SaveRestoreResult | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [activeProgressOp, setActiveProgressOp] = useState<"backup" | "restore" | null>(null);
+  const saveBackupProgress = useTaskProgress("save_backup_action", activeProgressOp !== null);
 
   const gameKey = `${game.store}:${game.storeAppId}`;
   const gameEntry = toGameEntry(game);
@@ -397,20 +401,32 @@ export function GameSaveBackups({ game }: { game: UnifiedGameEntry }) {
               type="button"
               disabled={busy || !backupConfirmed}
               onClick={() => void runAction(async () => {
-                const created = await createSaveBackup(gameEntry, selectedPaths, label.trim() || null);
-                setLabel("");
-                setBackupConfirmed(false);
-                setSelectedBackupPath(created.backupPath);
-                setSelectedSetIndex(0);
-                setTarget(null);
-                setPreview(null);
-                setCloudReviewed(false);
-                await refreshAll(false);
+                setActiveProgressOp("backup");
+                try {
+                  const created = await createSaveBackup(gameEntry, selectedPaths, label.trim() || null);
+                  setLabel("");
+                  setBackupConfirmed(false);
+                  setSelectedBackupPath(created.backupPath);
+                  setSelectedSetIndex(0);
+                  setTarget(null);
+                  setPreview(null);
+                  setCloudReviewed(false);
+                  await refreshAll(false);
+                } finally {
+                  setActiveProgressOp(null);
+                }
               })}
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm bg-emerald-500 px-3 py-1.5 text-xs font-bold text-zinc-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-45"
             >
               {t("saveBackups.createButton")}
             </button>
+            {activeProgressOp === "backup" && (
+              <MiniProgressBar
+                {...formatTaskProgressText(t, saveBackupProgress, t("progress.stages.backing_up_saves"))}
+                tone="emerald"
+                size="xs"
+              />
+            )}
           </div>
         )}
 
@@ -613,21 +629,34 @@ export function GameSaveBackups({ game }: { game: UnifiedGameEntry }) {
                 })}
                 onConfirm={() => void runAction(async () => {
                   if (!target) return;
-                  const res = await restoreSaveBackup(
-                    selectedBackup.backupPath,
-                    selectedSetIndex,
-                    target,
-                    preview.token,
-                  );
-                  setRestoreResult(res);
-                  setPreview(null);
-                  setCloudReviewed(false);
+                  setActiveProgressOp("restore");
+                  try {
+                    const res = await restoreSaveBackup(
+                      selectedBackup.backupPath,
+                      selectedSetIndex,
+                      target,
+                      preview.token,
+                    );
+                    setRestoreResult(res);
+                    setPreview(null);
+                    setCloudReviewed(false);
+                  } finally {
+                    setActiveProgressOp(null);
+                  }
                 })}
                 onCancel={() => {
                   setPreview(null);
                   setCloudReviewed(false);
                 }}
                 secondaryButtonClass={buttonClass}
+              />
+            )}
+
+            {activeProgressOp === "restore" && (
+              <MiniProgressBar
+                {...formatTaskProgressText(t, saveBackupProgress, t("progress.stages.restoring_saves"))}
+                tone="emerald"
+                size="xs"
               />
             )}
 

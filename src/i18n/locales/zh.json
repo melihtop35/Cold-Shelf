@@ -291,6 +291,7 @@
   },
   "restoreSafety": {
     "warning": "恢复可能替换目标位置的现有文件。中断或失败可能导致游戏只恢复一部分；不支持自动回滚。",
+    "warningSafe": "恢复可能替换目标位置的现有文件。在受支持的文件系统上，安全备份和回滚会在修改前备份将被替换的文件，以便在中断时回滚或继续；开始前请核对目标位置和备份。",
     "confirm": "我了解现有文件可能被替换，并已检查目标位置和备份。",
     "required": "继续前请确认恢复风险。"
   },
@@ -443,6 +444,7 @@
       "seconds": "{{count}} 秒"
     },
     "browseHint": "输入本地文件夹或 .iso 路径",
+    "filesUnit": "个文件",
     "loading": "正在加载...",
     "errorPrefix": "错误",
     "unknown": "未知",
@@ -942,7 +944,11 @@
         "building_iso": "正在创建 ISO",
         "vault_packing": "正在打包保险库",
         "restoring": "正在恢复",
-        "verifying": "正在校验 BLAKE3"
+        "verifying": "正在校验 BLAKE3",
+        "preparing_backup": "正在准备备份计划",
+        "backing_up_and_installing": "正在备份现有文件并安装",
+        "registering_store": "正在注册到商店",
+        "cleaning_workspace": "正在清理临时备份"
       },
       "mediaLabels": {
         "externalSsdSd": "{{size}} 外置 SSD / SD",
@@ -1008,6 +1014,7 @@
       "restartAsAdminButton": "以管理员身份重启",
       "restartingAsAdmin": "正在请求提升权限...",
       "chooseAnotherFolderButton": "选择其他文件夹",
+      "slowMediaHint": "驱动器或介质响应时间异常偏长。请检查可移动磁盘是否已连接且工作正常。",
       "detectedStoreBanner": "检测到 {{store}} 游戏库 -> {{folder}}",
       "candidateFreeSpace": "可用 {{free}}",
       "targetReasons": {
@@ -1577,7 +1584,19 @@
       "diffing_files": "正在比较已安装文件与归档",
       "scanning_stores": "正在扫描商店安装",
       "reconciling_shelf": "正在核对实体书架与驱动器",
-      "grouping_library": "正在整理游戏库"
+      "grouping_library": "正在整理游戏库",
+      "reading_checksums": "正在读取归档文件列表",
+      "scanning_conflicts": "正在扫描目标目录中的现有文件",
+      "probing_filesystem": "正在检查磁盘空间和恢复支持",
+      "verifying_staged": "正在使用 BLAKE3 校验暂存文件",
+      "backing_up_and_installing": "正在备份现有文件并安装",
+      "registering_store": "正在注册到商店",
+      "rolling_back": "正在回滚到原始文件",
+      "cleaning_workspace": "正在清理临时备份",
+      "backing_up_saves": "正在备份存档文件",
+      "restoring_saves": "正在恢复存档文件",
+      "packing_app_backup": "正在创建应用备份",
+      "inspecting_app_backup": "正在检查应用备份"
     },
     "actions": {
       "advisingMedia": "正在分析游戏文件与最佳匹配介质...",

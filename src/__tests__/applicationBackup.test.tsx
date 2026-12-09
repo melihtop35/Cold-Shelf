@@ -7,6 +7,9 @@ import { ApplicationBackupSettings } from "../components/settings/ApplicationBac
 import * as ipc from "../types/ipc";
 
 vi.mock("../types/ipc", () => ({
+  IPC_EVENTS: { TASK_PROGRESS: "coldshelf://task-progress" },
+  formatBytes: (n: number) => `${n} B`,
+  subscribeEvent: vi.fn(async () => () => {}),
   pickApplicationBackup: vi.fn(),
   createApplicationBackup: vi.fn(),
   inspectApplicationBackup: vi.fn(),
@@ -20,6 +23,7 @@ vi.mock("../types/ipc", () => ({
 describe("application backups", () => {
   beforeEach(async () => {
     vi.resetAllMocks();
+    vi.mocked(ipc.subscribeEvent).mockResolvedValue(() => {});
     vi.mocked(ipc.scheduledApplicationRestore).mockResolvedValue(false);
     vi.mocked(ipc.applicationRestoreResult).mockResolvedValue(null);
     await i18n.changeLanguage("en");

@@ -1145,12 +1145,21 @@ fn move_regular_file_replace(src: &Path, dst: &Path) -> Result<()> {
 }
 
 pub fn rollback_restore_operation(base: &Path, id: &str) -> Result<RestoreRecoveryOutcome> {
-    rollback_restore_operation_with_hook(base, id, None)
+    rollback_restore_operation_with_progress(base, id, None, None)
 }
 
 pub fn rollback_restore_operation_with_hook(
     base: &Path,
     id: &str,
+    hook: Option<&dyn RestoreFaultHook>,
+) -> Result<RestoreRecoveryOutcome> {
+    rollback_restore_operation_with_progress(base, id, None, hook)
+}
+
+pub fn rollback_restore_operation_with_progress(
+    base: &Path,
+    id: &str,
+    progress: Option<&dyn ProgressReporter>,
     hook: Option<&dyn RestoreFaultHook>,
 ) -> Result<RestoreRecoveryOutcome> {
     let (lock_file, mut record) = acquire_inactive_operation(base, id)?;
@@ -1178,8 +1187,10 @@ pub fn rollback_restore_operation_with_hook(
         let mut cleaned_workspace = false;
         if workspace.exists() {
             validate_workspace_dir(&workspace)?;
-            fs::remove_dir_all(&workspace).map_err(|err| ColdShelfError::RecoveryFailed {
-                detail: format!("Failed to remove staging workspace: {err}"),
+            remove_workspace_with_progress(&workspace, progress).map_err(|err| {
+                ColdShelfError::RecoveryFailed {
+                    detail: format!("Failed to remove staging workspace: {err}"),
+                }
             })?;
             cleaned_workspace = true;
         }
@@ -1286,6 +1297,11 @@ pub fn rollback_restore_operation_with_hook(
             }
         }
 
+        let total_files = plan.files.len() as u64;
+        if let Some(reporter) = progress {
+            reporter.on_progress("rolling_back", 0, total_files, "");
+        }
+
         for (file_index, file) in plan.files.iter().enumerate() {
             if let Some(hook) = hook {
                 hook.on_point(&RestoreHookPoint::DuringRollback {
@@ -1366,6 +1382,12 @@ pub fn rollback_restore_operation_with_hook(
                 })?;
                 removed_new_files += 1;
             }
+            if let Some(reporter) = progress {
+                let done = (file_index + 1) as u64;
+                if done == 1 || done.is_multiple_of(16) || done == total_files {
+                    reporter.on_progress("rolling_back", done, total_files, &file.rel_path);
+                }
+            }
         }
 
         if plan.destination.exists() {
@@ -1384,8 +1406,10 @@ pub fn rollback_restore_operation_with_hook(
             }
         }
         validate_workspace_dir(&workspace)?;
-        fs::remove_dir_all(&workspace).map_err(|err| ColdShelfError::RecoveryFailed {
-            detail: format!("Failed to clean recovery workspace after rollback: {err}"),
+        remove_workspace_with_progress(&workspace, progress).map_err(|err| {
+            ColdShelfError::RecoveryFailed {
+                detail: format!("Failed to clean recovery workspace after rollback: {err}"),
+            }
         })?;
         if !plan.destination_existed_before && plan.destination.is_dir() {
             let _ = fs::remove_dir(&plan.destination);
@@ -1473,7 +1497,7 @@ pub fn resume_restore_operation_with_hook(
         // Clean partial staging workspace and re-run full verified game restore under a fresh op.
         if workspace.exists() {
             validate_workspace_dir(&workspace)?;
-            fs::remove_dir_all(&workspace)?;
+            remove_workspace_with_progress(&workspace, progress)?;
         }
         let op_path = operation_path(base, id)?;
         fs::remove_file(&op_path)?;
@@ -1515,8 +1539,12 @@ pub fn resume_restore_operation_with_hook(
     let backup_root = workspace.join("backup");
 
     // Pre-verify every staged or already-installed file before touching destination!
+    let total_files = plan.files.len() as u64;
+    if let Some(reporter) = progress {
+        reporter.on_progress("verifying_staged", 0, total_files, "");
+    }
     let verify_res = (|| -> Result<()> {
-        for file in &plan.files {
+        for (idx, file) in plan.files.iter().enumerate() {
             let parts = check_rel_path_components(&file.rel_path)?;
             let mut staged_path = stage_root.clone();
             let mut dst_path = plan.destination.clone();
@@ -1552,6 +1580,12 @@ pub fn resume_restore_operation_with_hook(
                     ),
                 });
             }
+            if let Some(reporter) = progress {
+                let done = (idx + 1) as u64;
+                if done == 1 || done.is_multiple_of(16) || done == total_files {
+                    reporter.on_progress("verifying_staged", done, total_files, &file.rel_path);
+                }
+            }
         }
         Ok(())
     })();
@@ -1571,6 +1605,7 @@ pub fn resume_restore_operation_with_hook(
                 &mut record,
                 &workspace,
                 &plan,
+                progress,
                 hook,
             )?;
             return Ok(RestoreRecoveryOutcome {
@@ -1610,6 +1645,9 @@ pub fn resume_restore_operation_with_hook(
         };
 
         let mut installed_files = 0usize;
+        if let Some(reporter) = progress {
+            reporter.on_progress("backing_up_and_installing", 0, total_files, "");
+        }
         for (file_index, file) in plan.files.iter().enumerate() {
             let parts = check_rel_path_components(&file.rel_path)?;
             let mut staged_path = stage_root.clone();
@@ -1729,6 +1767,12 @@ pub fn resume_restore_operation_with_hook(
             installed_files += 1;
             record.installed_files = installed_files;
             write_operation_record(base, &record)?;
+            if let Some(reporter) = progress {
+                let done = installed_files as u64;
+                if done == 1 || done.is_multiple_of(16) || done == total_files {
+                    reporter.on_progress("backing_up_and_installing", done, total_files, &file.rel_path);
+                }
+            }
 
             if let Some(hook) = hook {
                 hook.on_point(&RestoreHookPoint::AfterInstallFile {
@@ -1739,7 +1783,7 @@ pub fn resume_restore_operation_with_hook(
         }
 
         validate_workspace_dir(&workspace)?;
-        fs::remove_dir_all(&workspace)?;
+        remove_workspace_with_progress(&workspace, progress)?;
 
         Ok(RestoreRecoveryOutcome {
             operation_id: id.to_owned(),
@@ -1809,4 +1853,44 @@ where
 
 pub(crate) fn write_record_raw(base: &Path, record: &RestoreOperation) -> Result<()> {
     write_operation_record(base, record)
+}
+
+pub(crate) fn remove_workspace_with_progress(
+    workspace: &Path,
+    progress: Option<&dyn ProgressReporter>,
+) -> io::Result<()> {
+    if !workspace.exists() {
+        return Ok(());
+    }
+    if let Some(reporter) = progress {
+        let entries: Vec<_> = walkdir::WalkDir::new(workspace)
+            .contents_first(true)
+            .into_iter()
+            .filter_map(|e| e.ok())
+            .collect();
+        let total = entries.len() as u64;
+        reporter.on_progress("cleaning_workspace", 0, total, "");
+        let mut removed = 0u64;
+        for entry in entries {
+            let path = entry.path();
+            if entry.file_type().is_dir() {
+                let _ = fs::remove_dir(path);
+            } else {
+                let _ = clear_readonly_if_needed_path(path);
+                let _ = fs::remove_file(path);
+            }
+            removed += 1;
+            if removed == 1 || removed.is_multiple_of(32) || removed == total {
+                let name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("");
+                reporter.on_progress("cleaning_workspace", removed, total, name);
+            }
+        }
+    }
+    if workspace.exists() {
+        fs::remove_dir_all(workspace)?;
+    }
+    Ok(())
 }

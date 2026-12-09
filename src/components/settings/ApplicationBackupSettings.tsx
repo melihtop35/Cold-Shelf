@@ -12,6 +12,8 @@ import {
   type ApplicationRestoreResult,
   type BackupPreview,
 } from "../../types/ipc";
+import { useTaskProgress } from "../../hooks/useTaskProgress";
+import { formatTaskProgressText, MiniProgressBar } from "../MiniProgressBar";
 
 export function ApplicationBackupSettings() {
   const { t } = useTranslation();
@@ -22,6 +24,8 @@ export function ApplicationBackupSettings() {
   const [scheduled, setScheduled] = useState<boolean | null>(null);
   const [restoreResult, setRestoreResult] = useState<ApplicationRestoreResult | null>(null);
   const [busy, setBusy] = useState(false);
+  const [progressOp, setProgressOp] = useState<"packing" | "inspecting" | null>(null);
+  const appBackupProgress = useTaskProgress("app_backup", progressOp !== null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -63,7 +67,15 @@ export function ApplicationBackupSettings() {
           setPreviewPath(null);
           setRestoreConfirm(false);
           const path = await pickApplicationBackup(false);
-          if (path) { setPreview(await inspectApplicationBackup(path)); setPreviewPath(path); }
+          if (path) {
+            setProgressOp("inspecting");
+            try {
+              setPreview(await inspectApplicationBackup(path));
+              setPreviewPath(path);
+            } finally {
+              setProgressOp(null);
+            }
+          }
         })} className="rounded-sm border border-white/15 px-3 py-2 text-xs text-zinc-200 disabled:opacity-50">
           {t("appBackup.inspect")}
         </button>
@@ -72,9 +84,14 @@ export function ApplicationBackupSettings() {
         <p>{t("appBackup.confirm")}</p><p className="break-all">{destination}</p>
         <div className="flex gap-2">
           <button type="button" disabled={busy} onClick={() => void run(async () => {
-            await createApplicationBackup(destination);
-            setDestination(null);
-            setMessage(t("appBackup.saved"));
+            setProgressOp("packing");
+            try {
+              await createApplicationBackup(destination);
+              setDestination(null);
+              setMessage(t("appBackup.saved"));
+            } finally {
+              setProgressOp(null);
+            }
           })} className="rounded-sm bg-amber-500 px-3 py-2 font-semibold text-black disabled:opacity-50">{t("appBackup.confirmButton")}</button>
           <button type="button" disabled={busy} onClick={() => setDestination(null)} className="rounded-sm border border-white/15 px-3 py-2">{t("common.cancel")}</button>
         </div>
@@ -119,6 +136,20 @@ export function ApplicationBackupSettings() {
           setRestoreResult(null);
         })} className="rounded-sm border border-white/15 px-3 py-2 disabled:opacity-50">{t("appRestore.dismiss")}</button>
       </div>}
+      {progressOp && (
+        <MiniProgressBar
+          {...formatTaskProgressText(
+            t,
+            appBackupProgress,
+            t(
+              progressOp === "packing"
+                ? "progress.stages.packing_app_backup"
+                : "progress.stages.inspecting_app_backup",
+            ),
+          )}
+          size="xs"
+        />
+      )}
       {message && <p role="status" className="text-xs text-emerald-300">{message}</p>}
       {error && <p role="alert" className="break-words text-xs text-amber-300">{t("appBackup.error")}: {error}</p>}
     </section>

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
 import i18n from "../i18n";
@@ -13,7 +13,11 @@ import {
 } from "../types/ipc";
 
 vi.mock("../types/ipc", () => ({
-  IPC_EVENTS: { RESTORE_OPERATIONS_CHANGED: "changed" },
+  IPC_EVENTS: {
+    RESTORE_OPERATIONS_CHANGED: "changed",
+    TASK_PROGRESS: "coldshelf://task-progress",
+  },
+  formatBytes: (bytes: number) => `${bytes} B`,
   acknowledgeRestoreOperation: vi.fn(),
   listRestoreOperations: vi.fn(),
   rollbackRestoreOperation: vi.fn(),
@@ -169,5 +173,71 @@ describe("restore operation notices & recovery", () => {
     vi.mocked(listRestoreOperations).mockRejectedValue(new Error("storage unavailable"));
     render(<RestoreOperations />);
     expect(await screen.findByRole("alert")).toHaveTextContent("storage unavailable");
+  });
+
+  it("streams live percentage progress bar while rolling back or resuming", async () => {
+    const listeners = new Map<string, (payload: unknown) => void>();
+    vi.mocked(subscribeEvent).mockImplementation(async (eventName: string, cb) => {
+      listeners.set(eventName, cb as (payload: unknown) => void);
+      return () => {
+        listeners.delete(eventName);
+      };
+    });
+
+    const op = makeOperation({ id: "rb-live", kind: "game", canRollback: true, canResume: true });
+    vi.mocked(listRestoreOperations)
+      .mockResolvedValueOnce([op])
+      .mockResolvedValueOnce([]);
+
+    let resolveRollback!: (val: {
+      operationId: string;
+      action: "rollback";
+      kind: "game";
+      destination: string;
+      restoredOriginalFiles: number;
+      removedNewFiles: number;
+      installedFiles: number;
+      cleanedWorkspace: boolean;
+      detail: string;
+    }) => void;
+    vi.mocked(rollbackRestoreOperation).mockImplementation(
+      () => new Promise((resolve) => { resolveRollback = resolve; }),
+    );
+
+    render(<RestoreOperations />);
+    fireEvent.click(await screen.findByRole("button", { name: "Roll back changes" }));
+
+    expect(await screen.findByRole("progressbar")).toBeInTheDocument();
+    await waitFor(() => expect(listeners.has("coldshelf://task-progress")).toBe(true));
+
+    await act(async () => {
+      listeners.get("coldshelf://task-progress")?.({
+        task: "restore_recovery_action",
+        stage: "rolling_back",
+        currentItem: "bin/game.exe",
+        current: 50,
+        total: 100,
+        done: false,
+      });
+    });
+
+    expect(await screen.findByText("Rolling back to original files")).toBeInTheDocument();
+    expect(screen.getByText(/50% \(50\/100\)/)).toBeInTheDocument();
+
+    await act(async () => {
+      resolveRollback({
+        operationId: "rb-live",
+        action: "rollback",
+        kind: "game",
+        destination: "D:\\Games\\Portal 2",
+        restoredOriginalFiles: 100,
+        removedNewFiles: 0,
+        installedFiles: 0,
+        cleanedWorkspace: true,
+        detail: "Rolled back",
+      });
+    });
+
+    await waitFor(() => expect(screen.queryByRole("progressbar")).not.toBeInTheDocument());
   });
 });

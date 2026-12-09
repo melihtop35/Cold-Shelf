@@ -791,3 +791,39 @@ Chronological log of architectural decisions, implementation milestones, verific
   - Windows `cargo test --workspace -j 1` (`coldshelf-core`: 316 lib [4 ignored], 9 `restore_recovery`, 9 `roundtrip`, 7 `save_backups`; `coldshelf-app`: 88 lib [2 ignored], 4 `ipc_contract`; `coldshelf-cli`: 1 `export_stl_cli`) and `cargo clippy --workspace --all-targets -- -D warnings` passed with 0 warnings.
   - Linux Docker (`rust:1-bookworm`) `cargo test --workspace -j 1` (`coldshelf-core`: 318 lib [2 ignored], 9 `restore_recovery`, 10 `roundtrip`, 7 `save_backups`; `coldshelf-app`: 86 lib, 4 `ipc_contract`; `coldshelf-cli`: 1 `export_stl_cli`) and `cargo clippy --workspace --all-targets -- -D warnings` passed with 0 warnings.
   - Disposable Windows live-host CLI check (`pack -> verify -> restore` over existing conflicting + unrelated files in `%TEMP%\coldshelf-phase218-live`, subsequently deleted) passed cleanly.
+
+## 2026-12-09 — v0.60.1 Fast Tree-Scan Conflict Preview, Live Progress & Strategy Warning
+
+- Optimized `coldshelf-core::restore::extract::preview_game_restore` with a single-pass directory-tree walk (`PreviewDirNode` + `scan_preview_dir` using one `Dir::entries()` call per existing directory, skipping missing subtrees cleanly, and preserving no-follow/case-folding/blocked-parent guarantees) and added `preview_game_restore_with_progress`. Previously, re-opening every ancestor directory per file caused thousands of redundant handle/stat syscalls on large games (e.g., 3,746 files) and made the check appear stalled.
+- Updated `preview_game_restore_cmd` in `src-tauri/src/commands/restore.rs` to stream `coldshelf://task-progress` stages (`reading_checksums`, `scanning_conflicts`, `probing_filesystem`) via `TauriTaskProgressReporter` and record `game_restore_preview` start/completed/failed timing entries via `append_log`.
+- Updated `src/components/RestoreWizard.tsx` to display a live `MiniProgressBar` and spinner (`Loader2`) while `game_restore_preview` is running, and switched the safety banner between `restoreSafety.warningSafe` (when `backup_and_rollback` is active) and `restoreSafety.warning` (when `direct_replace_no_rollback` is active) across all 10 locale files (`en`, `tr`, `ar`, `de`, `es`, `fr`, `ja`, `pt`, `ru`, `zh`).
+- Stabilized `src/__tests__/restorePermissions.test.tsx:158` with `waitFor` for React 19 passive `SaveRestore` effect flushing under parallel Vitest runs, and added progress/warning coverage in `src/__tests__/studio.and.restore.test.tsx` and `crates/coldshelf-core/tests/restore_recovery.rs`.
+- Bumped workspace version `0.60.0 -> 0.60.1` (`patch`).
+- Validation:
+  - `npm run typecheck`, `npm test` (11 script checks + 46 Vitest files / 298 tests), and `npm run build` passed.
+  - Windows `cargo test -p coldshelf-core --test restore_recovery -j 4` (10 passed), `cargo test -p coldshelf-app --lib commands::restore -j 4` (5 passed), `cargo test -p coldshelf-app --test ipc_contract -j 4` (4 passed), and `cargo clippy --workspace --all-targets -j 4 -- -D warnings` (0 warnings) passed.
+  - Post-bump `npm run typecheck` and `cargo test -p coldshelf-app --test ipc_contract -j 4` verified on `0.60.1`. Linux Docker check skipped because the Docker Desktop daemon was not running on this host.
+
+## 2026-12-09 — v0.60.2 Failing/Stalled Media Inspection Hardening & Diagnostics
+
+- Hardened `coldshelf-core::restore::source::VolumeSource::open_path` to use a single `fs::metadata(path)` call instead of separate `is_file()`/`is_dir()` stats and to propagate genuine OS I/O/controller errors (converting only `ErrorKind::NotFound` to `VolumeNotFound`), avoiding doubled OS timeouts and hidden disk errors on failing removable drives.
+- Added `inspect_media` start/completed/failed timing logs to `inspect_coldshelf_media` in `src-tauri/src/commands/storage.rs`.
+- Updated `RestoreWizard.tsx` to load archive metadata and extras sequentially (`inspectColdShelfMedia` before `listArchiveExtras`) with a `manifestGeneration` stale-load guard, surface initial-mount inspect errors visibly instead of silencing them (`silentOnError = false`), and show a `5s` `views.restore.slowMediaHint` alert below loading/preview progress bars across all 10 locale files (`ar`, `de`, `en`, `es`, `fr`, `ja`, `pt`, `ru`, `tr`, `zh`).
+- Added initial-mount inspect error test coverage in `src/__tests__/studio.and.restore.test.tsx`.
+- Bumped workspace version `0.60.1 -> 0.60.2` (`patch`).
+- Validation:
+  - `npm run typecheck`, `npm test` (11 script checks + 46 Vitest files / 299 tests), and `npm run build` passed.
+  - Windows `cargo test -p coldshelf-core --test restore_recovery -j 4` (10 passed), `cargo test -p coldshelf-app --lib commands::restore -j 4` (5 passed [85 filtered]), and `cargo clippy --workspace --all-targets -j 4 -- -D warnings` (0 warnings) passed.
+  - Post-bump `npm run typecheck` and `cargo test -p coldshelf-app --test ipc_contract -j 4` (4 passed) verified on `0.60.2`.
+
+## 2026-12-09 — v0.60.3 Complete Multi-Phase Percentage Progress Across Restore, Rollback, Resume & Backups
+
+- Eliminated silent post-extraction pauses during game restores by emitting structured percentage progress across every phase of `coldshelf-core::restore::{extract,recovery}`: `preparing_backup`, `backing_up_and_installing`, `registering_store`, and `cleaning_workspace` (`remove_workspace_with_progress`), and throttled redundant per-file `sync_all()` journal flushes in `install_planned_game_files` / `resume_game_operation` to every 64th file (still flushing on the 1st file, last file, whenever `hook.is_some()`, and before `record_failure`).
+- Exposed `rollback_restore_operation_with_progress`, added percentage progress reporting to `resume_restore_operation` (`verifying_staged`, `backing_up_and_installing`, `cleaning_workspace`) and `create_save_backup_with_progress` (`backing_up_saves`), and wired `TauriTaskProgressReporter` across `restore_journal.rs`, `commands/{saves,restore}.rs`, and `application_backup.rs` (`packing_app_backup`, `inspecting_app_backup`).
+- Updated `src/utils/i18nFormat.ts` (`isFileCountJobPhase`, `formatJobProgressSummary`), `RestoreWizard.tsx`, `BackgroundJobsDock.tsx`, and `TopConsoleBar.tsx` so file-count restore phases display accurate percentages and file counts instead of formatting counts as bytes, and added live percentage `MiniProgressBar` indicators to `RestoreOperations.tsx`, `GameSaveBackups.tsx`, `SaveRestore.tsx`, and `ApplicationBackupSettings.tsx`.
+- Added localized stage labels (`common.filesUnit`, `views.archive.phases.*`, `progress.stages.*`) across all 10 locale files (`ar`, `de`, `en`, `es`, `fr`, `ja`, `pt`, `ru`, `tr`, `zh`) and expanded tests in `crates/coldshelf-core/tests/restore_recovery.rs`, `src/__tests__/restoreOperations.test.tsx`, `src/__tests__/i18nFormat.test.ts`, `src/__tests__/applicationBackup.test.tsx`, and `src/__tests__/saveProtection.test.tsx`.
+- Bumped workspace version `0.60.2 -> 0.60.3` (`patch`).
+- Validation:
+  - `npm run typecheck`, `npm test` (11 script checks + 46 Vitest files / 301 tests), and `npm run build` passed.
+  - Windows `cargo test -p coldshelf-core --test restore_recovery -j 4` (11 passed), `cargo test -p coldshelf-core --test save_backups -j 4` (7 passed), `cargo test -p coldshelf-app --lib commands::restore -j 4` (5 passed [85 filtered]), `cargo test -p coldshelf-app --lib application_backup -j 4` (3 passed [87 filtered]), and `cargo clippy --workspace --all-targets -j 4 -- -D warnings` (0 warnings) passed.
+  - Post-bump `npm run typecheck` and `cargo test -p coldshelf-app --test ipc_contract -j 4` (4 passed) verified on `0.60.3`.

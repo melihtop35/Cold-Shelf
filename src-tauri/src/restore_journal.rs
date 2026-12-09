@@ -2,8 +2,9 @@ use crate::diagnostics::append_log;
 use crate::state::AppState;
 pub use coldshelf_core::{
     acknowledge_restore_operation, list_restore_operations, resume_restore_operation,
-    rollback_restore_operation, RestoreOperation, RestoreOperationStage, RestoreRecoveryOutcome,
-    RestoreRecoveryPreflight, RestoreRecoveryStrategy, SiblingOnlyVolumeProvider,
+    rollback_restore_operation, rollback_restore_operation_with_progress, RestoreOperation,
+    RestoreOperationStage, RestoreRecoveryOutcome, RestoreRecoveryPreflight,
+    RestoreRecoveryStrategy, SiblingOnlyVolumeProvider,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -33,8 +34,12 @@ pub async fn rollback_restore_operation_cmd(
 ) -> Result<RestoreRecoveryOutcome, String> {
     let base = state.base_dir();
     let op_id = id.clone();
+    let reporter_app = app.clone();
     let res = tauri::async_runtime::spawn_blocking(move || {
-        rollback_restore_operation(&base, &op_id).map_err(|e| e.to_string())
+        let reporter =
+            crate::commands::TauriTaskProgressReporter::new(reporter_app, "restore_recovery_action");
+        rollback_restore_operation_with_progress(&base, &op_id, Some(&reporter), None)
+            .map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -74,8 +79,11 @@ pub async fn resume_restore_operation_cmd(
 ) -> Result<RestoreRecoveryOutcome, String> {
     let base = state.base_dir();
     let op_id = id.clone();
+    let reporter_app = app.clone();
     let res = tauri::async_runtime::spawn_blocking(move || {
-        resume_restore_operation(&base, &op_id, &SiblingOnlyVolumeProvider, None, None)
+        let reporter =
+            crate::commands::TauriTaskProgressReporter::new(reporter_app, "restore_recovery_action");
+        resume_restore_operation(&base, &op_id, &SiblingOnlyVolumeProvider, Some(&reporter), None)
             .map_err(|e| e.to_string())
     })
     .await
