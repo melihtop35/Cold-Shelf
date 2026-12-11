@@ -1588,6 +1588,37 @@
           "oauth2_device": "OAuth デバイス",
           "oauth2_xsts": "Xbox XSTS",
           "npsso_beta": "PSN NPSSO（ベータ）"
+        },
+        "lastCompleteSyncLabel": "前回の完全同期: {{time}}",
+        "noCompleteSync": "完全同期の記録なし",
+        "lastAttemptLabel": "前回の試行: {{time}}",
+        "reconnectWithStore": "{{store}} に再接続",
+        "cachedLibraryRetained": "キャッシュ済みライブラリを保持しました（不完全なデータでは上書きされません）。",
+        "signOutCancelledSync": "{{store}} からサインアウトし、進行中の同期をキャンセルしました。",
+        "syncStatuses": {
+          "complete": "完了",
+          "stale": "古い (>7日)",
+          "partial": "部分的",
+          "failed": "失敗",
+          "expired": "セッション期限切れ",
+          "unverified": "未検証"
+        },
+        "syncBanners": {
+          "partial": "{{store}} の同期は部分的な結果のみ返しました。キャッシュを保持しました。",
+          "failed": "{{store}} の同期に失敗しました。キャッシュを保持しました。",
+          "expired": "{{store}} のセッションが期限切れまたは不足しています。再接続してください。",
+          "bulkPartial": "一括同期は警告またはエラー付きで終了しました。キャッシュは保持されました。"
+        },
+        "providerLimitationToggle": "プロバイダーの注意点と制限",
+        "providerLimitations": {
+          "steam": "Web API キーまたは WebView セッションを使用します。API リクエストのクエリ文字列に資格情報が含まれる場合があります。フォールバック時はキャッシュを保持します。",
+          "gog": "OS キーリングに保存された分離 WebView Cookie セッションを使用します（最大 24 時間で期限切れ）。非表示製品がある場合は上書きしません。",
+          "epic": "埋め込みクライアント資格情報とキーリングのリフレッシュトークンを使用します。完全なページネーションが必要です。",
+          "amazon": "PKCE デバイス登録とリフレッシュトークンを使用します。API 失敗時はキャッシュとローカル SQLite カタログを保持します。",
+          "ea": "OS キーリングの WebView セッショントークンを使用します。取得失敗や不完全なインポート時はキャッシュとローカルタイトルを保持します。",
+          "ubisoft": "OS キーリングの WebView セッションチケットを使用します。セッション不足または失敗時はキャッシュとローカルタイトルを保持します。",
+          "xbox": "Microsoft OAuth + XSTS TitleHub 履歴と公開米国 PC Game Pass カタログを使用します。不完全な同期でもキャッシュとパッケージ ID を保持します。",
+          "playstation": "実験的ベータ（実 PSN アカウント未検証）：コンソールカタログ専用で PC へのインストールやアーカイブはできません。埋め込み資格情報と NPSSO を使用します。"
         }
       }
     }

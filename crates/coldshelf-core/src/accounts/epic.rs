@@ -1,14 +1,205 @@
 //! Clean-room Epic Games OAuth2 authorization code exchange, paginated library-service client,
 //! and Catalog API metadata/DLC/Fab filtering.
 
-use crate::accounts::{emit_progress, SyncProgressFn};
+use crate::accounts::{emit_progress, sanitize_account_error, SyncProgressFn};
 use crate::error::{ColdShelfError, Result};
 use crate::model::{OwnedCloudGame, Platform, StoreKind};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::error::Error as StdError;
 use std::io::Read;
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+const EPIC_MAX_JSON_BYTES: usize = 64 * 1024 * 1024;
+const EPIC_MAX_TOKEN_BYTES: usize = 4 * 1024 * 1024;
+const EPIC_BODY_TOTAL_DEADLINE: Duration = Duration::from_secs(120);
+const EPIC_RETRY_DELAYS: &[Duration] = &[Duration::from_millis(400), Duration::from_millis(1000)];
+
+fn strip_url_clause(raw: &str) -> &str {
+    raw.split(" for url (").next().unwrap_or(raw)
+}
+
+fn format_epic_reqwest_error_parts(
+    context: &str,
+    is_timeout: bool,
+    is_connect: bool,
+    base_msg: &str,
+    source: Option<&(dyn StdError + 'static)>,
+) -> ColdShelfError {
+    if is_timeout {
+        return ColdShelfError::Http(format!("{context}: request timed out"));
+    }
+    let clean_base = sanitize_account_error(strip_url_clause(base_msg));
+    if is_connect {
+        let mut msg = format!("{context}: connection failed ({clean_base})");
+        if let Some(src) = source {
+            let src_text = sanitize_account_error(strip_url_clause(&src.to_string()));
+            if !src_text.is_empty() {
+                msg.push_str(&format!(": {src_text}"));
+            }
+        }
+        return ColdShelfError::Http(msg);
+    }
+    let mut msg = format!("{context}: {clean_base}");
+    if let Some(src) = source {
+        let src_text = sanitize_account_error(strip_url_clause(&src.to_string()));
+        if !src_text.is_empty() && !msg.contains(&src_text) {
+            msg.push_str(&format!(" ({src_text})"));
+        }
+    }
+    ColdShelfError::Http(msg)
+}
+
+fn format_epic_reqwest_error(context: &str, err: reqwest::Error) -> ColdShelfError {
+    let safe = err.without_url();
+    format_epic_reqwest_error_parts(
+        context,
+        safe.is_timeout(),
+        safe.is_connect(),
+        &safe.to_string(),
+        StdError::source(&safe),
+    )
+}
+
+fn format_epic_reqwest_error_ref(context: &str, err: &reqwest::Error) -> ColdShelfError {
+    format_epic_reqwest_error_parts(
+        context,
+        err.is_timeout(),
+        err.is_connect(),
+        &err.to_string(),
+        StdError::source(err),
+    )
+}
+
+fn read_response_text_bounded(
+    resp: &mut reqwest::blocking::Response,
+    max_bytes: usize,
+    max_total: Duration,
+    context: &str,
+) -> Result<String> {
+    let started = Instant::now();
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 16 * 1024];
+    loop {
+        if started.elapsed() >= max_total {
+            return Err(ColdShelfError::Http(format!(
+                "{context}: timed out after {}s while reading response body",
+                max_total.as_secs()
+            )));
+        }
+        match resp.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                if buf.len().saturating_add(n) > max_bytes {
+                    return Err(ColdShelfError::Http(format!(
+                        "{context}: response exceeded {} bytes",
+                        max_bytes
+                    )));
+                }
+                buf.extend_from_slice(&chunk[..n]);
+            }
+            Err(err) => {
+                if err.kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                if err.kind() == std::io::ErrorKind::TimedOut {
+                    return Err(ColdShelfError::Http(format!(
+                        "{context}: timed out while reading response body"
+                    )));
+                }
+                if let Some(req_err) = err
+                    .get_ref()
+                    .and_then(|inner| inner.downcast_ref::<reqwest::Error>())
+                {
+                    if req_err.is_timeout() {
+                        return Err(ColdShelfError::Http(format!(
+                            "{context}: timed out while reading response body"
+                        )));
+                    }
+                    return Err(format_epic_reqwest_error_ref(
+                        &format!("{context} body"),
+                        req_err,
+                    ));
+                }
+                return Err(ColdShelfError::Http(format!(
+                    "{context}: failed while reading response body ({})",
+                    sanitize_account_error(&err.to_string())
+                )));
+            }
+        }
+    }
+    String::from_utf8(buf).map_err(|err| {
+        ColdShelfError::Http(format!("{context}: invalid UTF-8 response body ({err})"))
+    })
+}
+
+fn is_transient_http_status(status: reqwest::StatusCode) -> bool {
+    matches!(status.as_u16(), 429 | 500 | 502 | 503 | 504)
+}
+
+fn send_epic_get_text_with_backoff<F>(
+    mut build_request: F,
+    context: &str,
+    max_bytes: usize,
+    max_total: Duration,
+    retry_delays: &[Duration],
+) -> Result<String>
+where
+    F: FnMut() -> reqwest::blocking::RequestBuilder,
+{
+    for attempt in 0..=retry_delays.len() {
+        let send_res = build_request().send();
+        let mut resp = match send_res {
+            Ok(resp) => resp,
+            Err(err) => {
+                let mapped = format_epic_reqwest_error(context, err);
+                if attempt < retry_delays.len() {
+                    std::thread::sleep(retry_delays[attempt]);
+                    continue;
+                }
+                return Err(mapped);
+            }
+        };
+
+        let status = resp.status();
+        if !status.is_success() {
+            if is_transient_http_status(status) && attempt < retry_delays.len() {
+                std::thread::sleep(retry_delays[attempt]);
+                continue;
+            }
+            return Err(ColdShelfError::AccountError(format!(
+                "{context} failed: HTTP {status}"
+            )));
+        }
+
+        match read_response_text_bounded(&mut resp, max_bytes, max_total, context) {
+            Ok(body) => return Ok(body),
+            Err(err) => {
+                if attempt < retry_delays.len() {
+                    std::thread::sleep(retry_delays[attempt]);
+                    continue;
+                }
+                return Err(err);
+            }
+        }
+    }
+    unreachable!("retry loop always returns on final attempt")
+}
+
+fn send_epic_get_text<F>(build_request: F, context: &str) -> Result<String>
+where
+    F: FnMut() -> reqwest::blocking::RequestBuilder,
+{
+    send_epic_get_text_with_backoff(
+        build_request,
+        context,
+        EPIC_MAX_JSON_BYTES,
+        EPIC_BODY_TOTAL_DEADLINE,
+        EPIC_RETRY_DELAYS,
+    )
+}
 
 const EPIC_AUTH_HEADER: &str =
     "MzRhMDJjZjhmNDQxNGUyOWIxNTkyMTg3NmRhMzZmOWE6ZGFhZmJjY2M3Mzc3NDUwMzlkZmZlNTNkOTRmYzc2Y2Y=";
@@ -273,13 +464,14 @@ fn query_achievements(
     refresh: &mut impl FnMut() -> Result<String>,
 ) -> Result<serde_json::Value> {
     for attempt in 0..2 {
-        let response = client.post(endpoint)
+        let mut response = client.post(endpoint)
             .header(reqwest::header::AUTHORIZATION, format!("bearer {access_token}"))
             .header(reqwest::header::USER_AGENT, LAUNCHER_USER_AGENT)
             .header(reqwest::header::ACCEPT, "application/json")
             .header(reqwest::header::ACCEPT_LANGUAGE, language)
             .json(payload)
-            .send().map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
+            .send()
+            .map_err(|e| format_epic_reqwest_error("Epic achievement request", e))?;
         if attempt == 0 && matches!(response.status(), reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN) {
             *access_token = refresh()?;
             continue;
@@ -287,7 +479,17 @@ fn query_achievements(
         if !response.status().is_success() {
             return Err(ColdShelfError::AccountError(format!("Epic achievement request failed: HTTP {}", response.status())));
         }
-        return response.json().map_err(|e| ColdShelfError::Http(e.without_url().to_string()));
+        let body = read_response_text_bounded(
+            &mut response,
+            16 * 1024 * 1024,
+            Duration::from_secs(60),
+            "Epic achievement request",
+        )?;
+        return serde_json::from_str(&body).map_err(|err| {
+            ColdShelfError::AccountError(format!(
+                "Epic achievement request returned invalid JSON: {err}"
+            ))
+        });
     }
     unreachable!("the second achievement request returns its result")
 }
@@ -300,17 +502,23 @@ pub fn fetch_game_activity(access_token: &str, account_id: &str, target: &EpicLa
         return Err(ColdShelfError::AccountError("Invalid Epic activity identity".into()));
     }
     let client = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(20))
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(20))
         .redirect(reqwest::redirect::Policy::none()).build()
-        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
+        .map_err(|e| format_epic_reqwest_error("Epic activity HTTP client", e))?;
     let url = format!("https://library-service.live.use1a.on.epicgames.com/library/api/public/playtime/account/{account_id}/all");
     let playtime = (|| -> Result<Option<u64>> {
-        let response = client.get(url).bearer_auth(access_token).send()
-            .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
+        let mut response = client.get(url).bearer_auth(access_token).send()
+            .map_err(|e| format_epic_reqwest_error("Epic playtime request", e))?;
         if !response.status().is_success() {
             return Err(ColdShelfError::AccountError(format!("Epic playtime request failed: HTTP {}", response.status())));
         }
-        let body = response.text().map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
+        let body = read_response_text_bounded(
+            &mut response,
+            16 * 1024 * 1024,
+            Duration::from_secs(60),
+            "Epic playtime request",
+        )?;
         parse_playtime(&body, account_id, artifact_id)
     })();
     let mut achievement_token = access_token.to_owned();
@@ -391,13 +599,15 @@ pub fn refresh_access_token(refresh_token: &str) -> Result<EpicTokenResponse> {
 }
 
 fn request_tokens(endpoint: &str, grant_type: &str, credential_key: &str, credential: &str, operation: &str) -> Result<EpicTokenResponse> {
+    let context = format!("Epic token {operation}");
     let client = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(20))
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        .map_err(|e| format_epic_reqwest_error(&context, e))?;
 
-    let resp = client
+    let mut resp = client
         .post(endpoint)
         .header("Authorization", format!("Basic {EPIC_AUTH_HEADER}"))
         .form(&[
@@ -407,16 +617,23 @@ fn request_tokens(endpoint: &str, grant_type: &str, credential_key: &str, creden
             ("token_type", "eg1"),
         ])
         .send()
-        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
+        .map_err(|e| format_epic_reqwest_error(&context, e))?;
 
     if !resp.status().is_success() {
         return Err(ColdShelfError::AccountError(format!(
-            "Epic token {operation} failed: HTTP {}",
+            "{context} failed: HTTP {}",
             resp.status()
         )));
     }
-    resp.json::<EpicTokenResponse>()
-        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))
+    let body = read_response_text_bounded(
+        &mut resp,
+        EPIC_MAX_TOKEN_BYTES,
+        Duration::from_secs(60),
+        &context,
+    )?;
+    serde_json::from_str::<EpicTokenResponse>(&body).map_err(|err| {
+        ColdShelfError::AccountError(format!("{context} returned invalid JSON: {err}"))
+    })
 }
 
 fn looks_like_hex_uuid(raw: &str) -> bool {
@@ -475,7 +692,8 @@ pub fn fetch_account_display_name(access_token: &str, account_id: &str) -> Optio
         return None;
     }
     let client = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(12))
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(12))
         .build()
         .ok()?;
     let url = format!(
@@ -804,22 +1022,16 @@ fn fetch_catalog_bulk_map(
                 query.push(("country", "US"));
                 query.push(("locale", "en-US"));
 
-                let result = (|| {
-                    let resp = client_ref
-                        .get(&url)
-                        .query(&query)
-                        .bearer_auth(access_token)
-                        .send()
-                        .map_err(|err| ColdShelfError::Http(format!("Epic catalog request failed: {err}")))?;
-                    if !resp.status().is_success() {
-                        return Err(ColdShelfError::AccountError(format!(
-                            "Epic catalog request failed: HTTP {}",
-                            resp.status()
-                        )));
-                    }
-                    let body = resp
-                        .text()
-                        .map_err(|err| ColdShelfError::Http(err.to_string()))?;
+                let result: Result<(String, HashMap<String, EpicCatalogItem>)> = (|| {
+                    let body = send_epic_get_text(
+                        || {
+                            client_ref
+                                .get(&url)
+                                .query(&query)
+                                .bearer_auth(access_token)
+                        },
+                        "Epic catalog request",
+                    )?;
                     let parsed = parse_catalog_bulk_items_json(&body)?;
                     Ok((ns.to_ascii_lowercase(), parsed))
                 })();
@@ -960,36 +1172,29 @@ pub fn fetch_owned_games_and_targets_with_progress(
     progress: Option<SyncProgressFn<'_>>,
 ) -> Result<(Vec<OwnedCloudGame>, Vec<EpicLaunchTarget>)> {
     let client = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(20))
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(25))
         .build()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        .map_err(|e| format_epic_reqwest_error("Epic HTTP client", e))?;
 
     let mut candidates_by_key: BTreeMap<(String, String), EpicLibraryCandidate> = BTreeMap::new();
     let mut cursor: Option<String> = None;
     let mut seen_cursors: HashSet<String> = HashSet::new();
     for page_idx in 1..=200u32 {
-        let mut req = client
-            .get("https://library-service.live.use1a.on.epicgames.com/library/api/public/items")
-            .query(&[("includeMetadata", "true")])
-            .bearer_auth(access_token);
-        if let Some(ref c) = cursor {
-            req = req.query(&[("cursor", c.as_str())]);
-        }
-
-        let resp = req.send().map_err(|err| {
-            ColdShelfError::Http(format!("Epic library-service page {page_idx}: {err}"))
-        })?;
-
-        if !resp.status().is_success() {
-            return Err(ColdShelfError::AccountError(format!(
-                "Epic library-service page {page_idx} failed: HTTP {}",
-                resp.status()
-            )));
-        }
-
-        let body = resp
-            .text()
-            .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        let context = format!("Epic library-service page {page_idx}");
+        let body = send_epic_get_text(
+            || {
+                let mut req = client
+                    .get("https://library-service.live.use1a.on.epicgames.com/library/api/public/items")
+                    .query(&[("includeMetadata", "true")])
+                    .bearer_auth(access_token);
+                if let Some(ref c) = cursor {
+                    req = req.query(&[("cursor", c.as_str())]);
+                }
+                req
+            },
+            &context,
+        )?;
         let (page_candidates, next_cursor) = parse_library_items_page_candidates(&body)?;
         for c in page_candidates {
             let key = (
@@ -1042,20 +1247,14 @@ pub fn fetch_owned_games_and_targets_with_progress(
     }
 
     // Merge Windows launcher assets to enrich `app_name` and Windows-only titles before Catalog filtering.
-    let assets_resp = client
-        .get("https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/public/assets/Windows")
-        .bearer_auth(access_token)
-        .send()
-        .map_err(|err| ColdShelfError::Http(format!("Epic launcher assets request failed: {err}")))?;
-    if !assets_resp.status().is_success() {
-        return Err(ColdShelfError::AccountError(format!(
-            "Epic launcher assets request failed: HTTP {}",
-            assets_resp.status()
-        )));
-    }
-    let body = assets_resp
-        .text()
-        .map_err(|err| ColdShelfError::Http(err.to_string()))?;
+    let body = send_epic_get_text(
+        || {
+            client
+                .get("https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/public/assets/Windows")
+                .bearer_auth(access_token)
+        },
+        "Epic launcher assets",
+    )?;
     for row in parse_assets_rows_filtered(&body)? {
         let ns = row.namespace.unwrap_or_default().trim().to_owned();
         let app_name = row
@@ -1746,5 +1945,263 @@ mod tests {
     fn malformed_library_response_is_not_an_empty_library() {
         assert!(parse_library_items_page_candidates(r#"{"error":"unavailable"}"#).is_err());
         assert!(parse_library_items_page_candidates(r#"{"records":[]}"#).is_ok());
+    }
+
+    #[test]
+    fn streamed_epic_get_succeeds_across_slow_chunks_longer_than_chunk_timeout() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/items", listener.local_addr().unwrap());
+        let body = r#"{"records":[{"namespace":"ns","catalogItemId":"cid","appName":"app1"}]}"#;
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut req_buf = Vec::new();
+            let mut byte = [0];
+            while !req_buf.ends_with(b"\r\n\r\n") {
+                stream.read_exact(&mut byte).unwrap();
+                req_buf.push(byte[0]);
+            }
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            )
+            .unwrap();
+            stream.flush().unwrap();
+            for chunk in body.as_bytes().chunks((body.len() / 4).max(1)) {
+                std::thread::sleep(Duration::from_millis(120));
+                stream.write_all(chunk).unwrap();
+                stream.flush().unwrap();
+            }
+        });
+
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_millis(250))
+            .build()
+            .unwrap();
+        let res = send_epic_get_text_with_backoff(
+            || client.get(&url),
+            "Epic test stream",
+            EPIC_MAX_JSON_BYTES,
+            Duration::from_secs(5),
+            &[],
+        )
+        .unwrap();
+        server.join().unwrap();
+        assert_eq!(res, body);
+    }
+
+    #[test]
+    fn epic_get_retries_transient_503_and_truncated_drop_but_never_retries_401() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/retry", listener.local_addr().unwrap());
+        let expected = r#"{"ok":true}"#;
+        let server = std::thread::spawn(move || {
+            for attempt in 0..3 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut req_buf = Vec::new();
+                let mut byte = [0];
+                while !req_buf.ends_with(b"\r\n\r\n") {
+                    stream.read_exact(&mut byte).unwrap();
+                    req_buf.push(byte[0]);
+                }
+                match attempt {
+                    0 => {
+                        write!(
+                            stream,
+                            "HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        )
+                        .unwrap();
+                    }
+                    1 => {
+                        write!(
+                            stream,
+                            "HTTP/1.1 200 OK\r\nContent-Length: 1000\r\nConnection: close\r\n\r\n{{\"partial\":"
+                        )
+                        .unwrap();
+                    }
+                    _ => {
+                        write!(
+                            stream,
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{expected}",
+                            expected.len()
+                        )
+                        .unwrap();
+                    }
+                }
+            }
+        });
+
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap();
+        let body = send_epic_get_text_with_backoff(
+            || client.get(&url),
+            "Epic retry test",
+            EPIC_MAX_JSON_BYTES,
+            Duration::from_secs(5),
+            &[Duration::from_millis(10), Duration::from_millis(10)],
+        )
+        .unwrap();
+        server.join().unwrap();
+        assert_eq!(body, expected);
+
+        let listener_401 = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url_401 = format!("http://{}/unauth", listener_401.local_addr().unwrap());
+        let attempts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let attempts_server = std::sync::Arc::clone(&attempts);
+        let server_401 = std::thread::spawn(move || {
+            let (mut stream, _) = listener_401.accept().unwrap();
+            attempts_server.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let mut req_buf = Vec::new();
+            let mut byte = [0];
+            while !req_buf.ends_with(b"\r\n\r\n") {
+                stream.read_exact(&mut byte).unwrap();
+                req_buf.push(byte[0]);
+            }
+            write!(
+                stream,
+                "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+        });
+        let err = send_epic_get_text_with_backoff(
+            || client.get(&url_401),
+            "Epic auth test",
+            EPIC_MAX_JSON_BYTES,
+            Duration::from_secs(5),
+            &[Duration::from_millis(10), Duration::from_millis(10)],
+        )
+        .unwrap_err()
+        .to_string();
+        server_401.join().unwrap();
+        assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(err.contains("Epic auth test failed: HTTP 401"));
+    }
+
+    #[test]
+    fn stalled_epic_body_reports_stage_annotated_timeout() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/stall", listener.local_addr().unwrap());
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut req_buf = Vec::new();
+            let mut byte = [0];
+            while !req_buf.ends_with(b"\r\n\r\n") {
+                stream.read_exact(&mut byte).unwrap();
+                req_buf.push(byte[0]);
+            }
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: 500\r\nConnection: close\r\n\r\n{{\"part\":1"
+            )
+            .unwrap();
+            stream.flush().unwrap();
+            let _ = done_rx.recv_timeout(Duration::from_secs(5));
+        });
+
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_millis(150))
+            .build()
+            .unwrap();
+        let err = send_epic_get_text_with_backoff(
+            || client.get(&url),
+            "Epic stall stage",
+            EPIC_MAX_JSON_BYTES,
+            Duration::from_secs(5),
+            &[],
+        )
+        .unwrap_err()
+        .to_string();
+        let _ = done_tx.send(());
+        server.join().unwrap();
+        assert!(err.contains("Epic stall stage"), "unexpected error: {err}");
+        assert!(err.contains("timed out"), "unexpected error: {err}");
+        assert!(
+            !err.contains("error decoding response body"),
+            "bare reqwest timeout leak: {err}"
+        );
+    }
+
+    #[test]
+    fn request_tokens_decodes_gzip_payload_and_redacts_invalid_json_body() {
+        use flate2::write::GzEncoder;
+        use flate2::Compression;
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}/token", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            for attempt in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut req_buf = Vec::new();
+                let mut byte = [0];
+                while !req_buf.ends_with(b"\r\n\r\n") {
+                    stream.read_exact(&mut byte).unwrap();
+                    req_buf.push(byte[0]);
+                }
+                let headers = String::from_utf8_lossy(&req_buf).to_ascii_lowercase();
+                assert!(headers.contains("accept-encoding:"));
+                assert!(headers.contains("gzip"));
+                let content_len: usize = headers
+                    .lines()
+                    .find_map(|line| line.strip_prefix("content-length: "))
+                    .unwrap()
+                    .trim()
+                    .parse()
+                    .unwrap();
+                let mut req_body = vec![0; content_len];
+                stream.read_exact(&mut req_body).unwrap();
+
+                if attempt == 0 {
+                    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+                    encoder
+                        .write_all(br#"{"access_token":"eg1~gzipped","refresh_token":"ref~gzip","account_id":"acct-gz","displayName":"GzipPlayer"}"#)
+                        .unwrap();
+                    let compressed = encoder.finish().unwrap();
+                    write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        compressed.len()
+                    )
+                    .unwrap();
+                    stream.write_all(&compressed).unwrap();
+                } else {
+                    let bad_body = "not-json-secret-token-xyz";
+                    write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{bad_body}",
+                        bad_body.len()
+                    )
+                    .unwrap();
+                }
+            }
+        });
+
+        let ok = request_tokens(&endpoint, "authorization_code", "code", "abc", "exchange").unwrap();
+        assert_eq!(ok.access_token, "eg1~gzipped");
+        assert_eq!(ok.refresh_token.as_deref(), Some("ref~gzip"));
+        assert_eq!(ok.display_name.as_deref(), Some("GzipPlayer"));
+
+        let err = request_tokens(&endpoint, "authorization_code", "code", "abc", "exchange")
+            .unwrap_err()
+            .to_string();
+        server.join().unwrap();
+        assert!(err.contains("Epic token exchange returned invalid JSON"));
+        assert!(!err.contains("not-json-secret-token-xyz"));
     }
 }

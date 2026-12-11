@@ -9,7 +9,8 @@ use coldshelf_core::accounts::{
     amazon, ea, epic, gog, link_amazon_oauth_with_progress, link_amazon_with_fallback,
     link_ea_session_with_progress, link_epic_account_with_progress, link_gog_account_with_progress,
     link_playstation_session, link_ubisoft_session_with_progress,
-    link_xbox_oauth_code_with_options, link_xbox_session, playstation, ubisoft, xbox,
+    link_xbox_oauth_code_with_options, link_xbox_session, playstation, sanitize_account_error,
+    ubisoft, xbox,
 };
 use coldshelf_core::{AccountSyncProgress, ColdShelfCatalog, LinkedAccountInfo, StoreKind};
 use std::collections::HashMap;
@@ -115,6 +116,7 @@ fn amazon_init_script() -> &'static str {
       sent = true;
       var q = new URLSearchParams();
       q.set('store', 'amazon');
+      q.set('nonce', '__COLD_SHELF_CALLBACK_NONCE__');
       q.set('code', String(code));
       window.location.href = 'https://coldshelf.internal/auth-callback?' + q.toString();
     }
@@ -325,21 +327,6 @@ pub(crate) fn store_launch_config(store: StoreKind) -> (String, Option<&'static 
     }
 }
 
-fn sanitize_auth_log_error(err: &str) -> String {
-    let sanitized: String = err
-        .split_whitespace()
-        .map(|tok| {
-            if tok.starts_with("http://") || tok.starts_with("https://") {
-                tok.split_once('?').map_or(tok, |(base, _)| base)
-            } else {
-                tok
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ");
-    sanitized.chars().take(240).collect()
-}
-
 pub(crate) fn finalize_auth_in_background(
     app: AppHandle,
     store: StoreKind,
@@ -358,30 +345,6 @@ pub(crate) fn finalize_auth_in_background(
                 return;
             }
         }
-        let _gog_lock = if store == StoreKind::Gog {
-            let Ok(guard) = super::GOG_OPERATION_LOCK.lock() else {
-                emit_auth_result(
-                    &app,
-                    AccountAuthEventPayload {
-                        store,
-                        status: "error".to_owned(),
-                        account: None,
-                        message: Some("GOG operation lock failed".to_owned()),
-                    },
-                );
-                return;
-            };
-            if params
-                .get("generation")
-                .and_then(|value| value.parse::<u64>().ok())
-                != Some(super::gog_generation())
-            {
-                return;
-            }
-            Some(guard)
-        } else {
-            None
-        };
         let state = app.state::<AppState>();
         let (amazon_paths, ea_paths, ubisoft_paths) = state
             .settings
@@ -638,13 +601,14 @@ pub(crate) fn finalize_auth_in_background(
                 );
             }
             Err(err) => {
+                let safe_err = sanitize_account_error(&err);
                 append_log(
                     "WARN",
                     "auth_webview",
                     &format!(
                         "{}: authentication or synchronization failed: {}",
                         store.as_str(),
-                        sanitize_auth_log_error(&err)
+                        safe_err
                     ),
                 );
                 emit_sync_progress(
@@ -655,7 +619,7 @@ pub(crate) fn finalize_auth_in_background(
                         fetched_count: 0,
                         total_estimated: None,
                         current_page: None,
-                        message: Some(err.clone()),
+                        message: Some(safe_err.clone()),
                     },
                 );
                 emit_auth_result(
@@ -664,7 +628,7 @@ pub(crate) fn finalize_auth_in_background(
                         store,
                         status: "error".to_owned(),
                         account: None,
-                        message: Some(err),
+                        message: Some(safe_err),
                     },
                 );
             }
@@ -680,8 +644,19 @@ mod tests {
     fn ea_and_ubisoft_callbacks_include_operation_nonce() {
         assert_eq!(ea_init_script().matches("__COLD_SHELF_CALLBACK_NONCE__").count(), 2);
         assert_eq!(ubisoft_init_script().matches("__COLD_SHELF_CALLBACK_NONCE__").count(), 1);
-        assert!(super::super::store_operations(StoreKind::Ea).is_some());
-        assert!(super::super::store_operations(StoreKind::Ubisoft).is_some());
+        assert_eq!(amazon_init_script().matches("__COLD_SHELF_CALLBACK_NONCE__").count(), 1);
+        for store in [
+            StoreKind::Steam,
+            StoreKind::Gog,
+            StoreKind::Epic,
+            StoreKind::Amazon,
+            StoreKind::Ea,
+            StoreKind::Ubisoft,
+            StoreKind::Xbox,
+            StoreKind::Playstation,
+        ] {
+            assert!(super::super::store_operations(store).is_some());
+        }
     }
 
     #[test]

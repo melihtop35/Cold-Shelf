@@ -922,7 +922,7 @@ fn fetch_owned_games_query(
         .user_agent(STEAM_USER_AGENT)
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
 
     let endpoint = "https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/";
     let resp = client

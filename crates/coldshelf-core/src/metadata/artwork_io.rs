@@ -5,9 +5,12 @@ use crate::error::{ColdShelfError, Result};
 use crate::model::{CoverAspect, GameRichMetadata, MediaAssetOption};
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Cursor;
+use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+const MAX_REMOTE_IMAGE_BYTES: usize = 25 * 1024 * 1024;
+const REMOTE_IMAGE_TOTAL_DEADLINE: Duration = Duration::from_secs(120);
 
 pub(crate) fn existing_valid_path(path: Option<&PathBuf>) -> Option<PathBuf> {
     path.filter(|p| p.is_file()).cloned()
@@ -15,10 +18,17 @@ pub(crate) fn existing_valid_path(path: Option<&PathBuf>) -> Option<PathBuf> {
 
 pub(crate) fn build_http_client(timeout_secs: u64) -> Option<reqwest::blocking::Client> {
     reqwest::blocking::Client::builder()
+        .connect_timeout(Duration::from_secs(timeout_secs.min(15)))
         .timeout(Duration::from_secs(timeout_secs))
         .user_agent(format!("ColdShelf/{}", crate::CORE_VERSION))
         .build()
         .ok()
+}
+
+/// Builds a shared blocking HTTP client configured with connection/idle timeouts for artwork downloads.
+pub fn build_artwork_http_client() -> Result<reqwest::blocking::Client> {
+    build_http_client(20)
+        .ok_or_else(|| ColdShelfError::Http("Failed to initialize artwork HTTP client".to_owned()))
 }
 
 fn extension_from_url(url: &str, default_ext: &str) -> &'static str {
@@ -88,29 +98,150 @@ pub fn is_preferred_portrait(width: u32, height: u32) -> bool {
     (0.50..=0.88).contains(&ratio)
 }
 
+fn read_image_bytes_bounded(
+    resp: &mut reqwest::blocking::Response,
+    max_bytes: usize,
+    max_total: Duration,
+) -> Result<Vec<u8>> {
+    let started = Instant::now();
+    let mut bytes = Vec::new();
+    let mut chunk = [0u8; 16 * 1024];
+    loop {
+        if started.elapsed() >= max_total {
+            return Err(ColdShelfError::Http(format!(
+                "Image download timed out after {}s",
+                max_total.as_secs()
+            )));
+        }
+        match resp.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                if bytes.len().saturating_add(n) > max_bytes {
+                    return Err(ColdShelfError::Http(format!(
+                        "Remote image exceeded {} bytes",
+                        max_bytes
+                    )));
+                }
+                bytes.extend_from_slice(&chunk[..n]);
+            }
+            Err(err) => {
+                if err.kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                if err.kind() == std::io::ErrorKind::TimedOut {
+                    return Err(ColdShelfError::Http(
+                        "Timed out while reading image response".to_owned(),
+                    ));
+                }
+                if let Some(req_err) = err
+                    .get_ref()
+                    .and_then(|inner| inner.downcast_ref::<reqwest::Error>())
+                {
+                    if req_err.is_timeout() {
+                        return Err(ColdShelfError::Http(
+                            "Timed out while reading image response".to_owned(),
+                        ));
+                    }
+                    let raw = req_err.to_string();
+                    let clean = raw.split(" for url (").next().unwrap_or(&raw);
+                    return Err(ColdShelfError::Http(format!(
+                        "Image download failed: {clean}"
+                    )));
+                }
+                return Err(ColdShelfError::Http(format!(
+                    "Failed while reading image response ({})",
+                    err.kind()
+                )));
+            }
+        }
+    }
+    Ok(bytes)
+}
+
+pub(crate) fn fetch_cover_candidate_result(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    default_ext: &str,
+    max_total: Duration,
+    retry_delay: Option<Duration>,
+) -> Result<DownloadedCoverCandidate> {
+    let max_attempts = if retry_delay.is_some() { 2 } else { 1 };
+    let mut last_err: Option<ColdShelfError> = None;
+
+    for attempt in 0..max_attempts {
+        if attempt > 0 {
+            if let Some(delay) = retry_delay {
+                std::thread::sleep(delay);
+            }
+        }
+
+        let mut resp = match client.get(url).send() {
+            Ok(resp) => resp,
+            Err(err) => {
+                let safe = err.without_url();
+                let mapped = if safe.is_timeout() {
+                    ColdShelfError::Http("Image request timed out".to_owned())
+                } else {
+                    ColdShelfError::Http(format!("Image request failed: {safe}"))
+                };
+                last_err = Some(mapped);
+                continue;
+            }
+        };
+
+        let status = resp.status();
+        if !status.is_success() {
+            let err = ColdShelfError::Http(format!("Image download failed: HTTP {status}"));
+            if matches!(status.as_u16(), 429 | 500 | 502 | 503 | 504)
+                && attempt + 1 < max_attempts
+            {
+                last_err = Some(err);
+                continue;
+            }
+            return Err(err);
+        }
+
+        let bytes = match read_image_bytes_bounded(&mut resp, MAX_REMOTE_IMAGE_BYTES, max_total) {
+            Ok(bytes) => bytes,
+            Err(err) => {
+                last_err = Some(err);
+                continue;
+            }
+        };
+
+        if bytes.len() < 512 {
+            return Err(ColdShelfError::Http(
+                "Downloaded image payload was too small (< 512 bytes)".to_owned(),
+            ));
+        }
+        let dims = inspect_image_dimensions_bytes(&bytes);
+        let aspect = dims.map(|(w, h)| classify_cover_aspect(w, h));
+        let ext = extension_from_url(url, default_ext);
+        return Ok(DownloadedCoverCandidate {
+            bytes,
+            ext,
+            dims,
+            aspect,
+            source_url: Some(trimmed_url(url)),
+        });
+    }
+
+    Err(last_err.unwrap_or_else(|| ColdShelfError::Http("Image download failed".to_owned())))
+}
+
 pub(crate) fn fetch_cover_candidate(
     client: &reqwest::blocking::Client,
     url: &str,
     default_ext: &str,
 ) -> Option<DownloadedCoverCandidate> {
-    let resp = client.get(url).send().ok()?;
-    if !resp.status().is_success() {
-        return None;
-    }
-    let bytes = resp.bytes().ok()?;
-    if bytes.len() < 512 {
-        return None;
-    }
-    let dims = inspect_image_dimensions_bytes(&bytes);
-    let aspect = dims.map(|(w, h)| classify_cover_aspect(w, h));
-    let ext = extension_from_url(url, default_ext);
-    Some(DownloadedCoverCandidate {
-        bytes: bytes.to_vec(),
-        ext,
-        dims,
-        aspect,
-        source_url: Some(trimmed_url(url)),
-    })
+    fetch_cover_candidate_result(
+        client,
+        url,
+        default_ext,
+        REMOTE_IMAGE_TOTAL_DEADLINE,
+        Some(Duration::from_millis(250)),
+    )
+    .ok()
 }
 
 fn trimmed_url(url: &str) -> String {
@@ -301,8 +432,10 @@ pub(crate) fn merge_gallery_asset_unlimited(
     }
 }
 
-/// Downloads and validates a remote image URL into `<cache_root>/artwork_cache/<game_key>/`.
-pub fn cache_remote_media_asset(
+/// Downloads and validates a remote image URL into `<cache_root>/artwork_cache/<game_key>/`
+/// using a caller-supplied HTTP client.
+pub fn cache_remote_media_asset_with_client(
+    client: &reqwest::blocking::Client,
     game_key: &str,
     url: &str,
     slot_hint: &str,
@@ -331,21 +464,39 @@ pub fn cache_remote_media_asset(
         }
     }
 
-    let client = build_http_client(20).ok_or_else(|| {
-        ColdShelfError::InvalidPath("Failed to initialize HTTP client".to_owned())
-    })?;
-    let cand = fetch_cover_candidate(&client, trimmed, "jpg").ok_or_else(|| {
-        ColdShelfError::InvalidPath(format!("Failed to download valid image from {trimmed}"))
-    })?;
+    let cand = fetch_cover_candidate_result(
+        client,
+        trimmed,
+        "jpg",
+        REMOTE_IMAGE_TOTAL_DEADLINE,
+        Some(Duration::from_millis(250)),
+    )?;
     if cand.dims.is_none() {
-        return Err(ColdShelfError::InvalidPath(
+        return Err(ColdShelfError::Http(
             "Downloaded payload is not a supported image".to_owned(),
         ));
     }
     let stem = format!("{safe_slot}_{short_hash}");
     cand.write_to(&asset_dir, &stem).ok_or_else(|| {
-        ColdShelfError::InvalidPath("Failed to write cached remote artwork".to_owned())
+        ColdShelfError::Http("Failed to write cached remote artwork".to_owned())
     })
+}
+
+/// Downloads and validates a remote image URL into `<cache_root>/artwork_cache/<game_key>/`.
+pub fn cache_remote_media_asset(
+    game_key: &str,
+    url: &str,
+    slot_hint: &str,
+    cache_root: &Path,
+) -> Result<PathBuf> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
+        return Err(ColdShelfError::InvalidPath(
+            "Remote artwork URL must start with http:// or https://".to_owned(),
+        ));
+    }
+    let client = build_artwork_http_client()?;
+    cache_remote_media_asset_with_client(&client, game_key, trimmed, slot_hint, cache_root)
 }
 
 /// Validates and saves a user-uploaded image buffer into `<cache_root>/artwork_cache/<game_key>/`.

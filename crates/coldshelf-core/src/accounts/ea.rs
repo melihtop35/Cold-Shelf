@@ -402,7 +402,7 @@ pub fn fetch_owned_games_with_progress(
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
         .build()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
 
     const LIMIT: usize = 9999;
     const QUERY: &str = r#"query {
@@ -476,7 +476,7 @@ pub fn fetch_owned_games_with_progress(
         .get("https://gateway.ea.com/proxy/identity/pids/me")
         .bearer_auth(access_token)
         .send()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
     if !pid_resp.status().is_success() {
         return Err(ColdShelfError::AccountError(format!(
             "EA identity request failed: HTTP {} ({juno_err})",
@@ -485,7 +485,7 @@ pub fn fetch_owned_games_with_progress(
     }
     let pid_val: serde_json::Value = pid_resp
         .json()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
     let pid = pid_val
         .get("pid")
         .and_then(|p| p.get("pidId"))
@@ -509,14 +509,14 @@ pub fn fetch_owned_games_with_progress(
         .bearer_auth(access_token)
         .header("Accept", "application/vnd.origin.v3+json; x-cache/force-write")
         .send()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
     if !ent_resp.status().is_success() {
         return Err(ColdShelfError::AccountError(format!(
             "EA consolidatedentitlements returned HTTP {} ({juno_err})",
             ent_resp.status(),
         )));
     }
-    let body = ent_resp.text().map_err(|e| ColdShelfError::Http(e.to_string()))?;
+    let body = ent_resp.text().map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
     let games = parse_ea_consolidated_entitlements_json(&body)?;
     emit_progress(
         progress,

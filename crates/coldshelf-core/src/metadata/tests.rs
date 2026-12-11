@@ -788,3 +788,141 @@ fn filter_search_candidates_with_filters_retains_year_and_tags_beyond_top_15() {
     assert_eq!(combo_hits.len(), 1);
     assert_eq!(combo_hits[0].release_year.as_deref(), Some("2006"));
 }
+
+#[test]
+fn cache_remote_media_asset_streams_chunked_png_past_chunk_timeout() {
+    use std::io::{Cursor, Read, Write};
+    use std::net::TcpListener;
+    use std::time::Duration;
+
+    let img = image::RgbaImage::from_fn(96, 96, |x, y| {
+        image::Rgba([
+            ((x * 7 + y) % 255) as u8,
+            ((x + y * 5) % 255) as u8,
+            ((x ^ y) % 255) as u8,
+            255,
+        ])
+    });
+    let mut png_bytes = Vec::new();
+    image::DynamicImage::ImageRgba8(img)
+        .write_to(&mut Cursor::new(&mut png_bytes), image::ImageFormat::Png)
+        .unwrap();
+    assert!(png_bytes.len() >= 512);
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/shot.png?t=123", listener.local_addr().unwrap());
+    let payload = png_bytes.clone();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut req_buf = Vec::new();
+        let mut byte = [0];
+        while !req_buf.ends_with(b"\r\n\r\n") {
+            stream.read_exact(&mut byte).unwrap();
+            req_buf.push(byte[0]);
+        }
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            payload.len()
+        )
+        .unwrap();
+        stream.flush().unwrap();
+        for chunk in payload.chunks((payload.len() / 4).max(1)) {
+            std::thread::sleep(Duration::from_millis(120));
+            stream.write_all(chunk).unwrap();
+            stream.flush().unwrap();
+        }
+    });
+
+    let dir = tempdir().unwrap();
+    let client = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_millis(250))
+        .build()
+        .unwrap();
+    let saved = cache_remote_media_asset_with_client(
+        &client,
+        "steam:1086940",
+        &url,
+        "console_screenshot",
+        dir.path(),
+    )
+    .unwrap();
+    server.join().unwrap();
+    assert!(saved.is_file());
+    assert_eq!(fs::read(&saved).unwrap(), png_bytes);
+    assert_eq!(lookup_cached_artwork_url(&saved).as_deref(), Some(url.as_str()));
+}
+
+#[test]
+fn cache_remote_media_asset_reports_http_and_invalid_image_errors_without_invalid_path() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::time::Duration;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let url_404 = format!("http://{addr}/missing.jpg");
+    let url_bad_img = format!("http://{addr}/not_image.jpg");
+    let server = std::thread::spawn(move || {
+        for attempt in 0..2 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut req_buf = Vec::new();
+            let mut byte = [0];
+            while !req_buf.ends_with(b"\r\n\r\n") {
+                stream.read_exact(&mut byte).unwrap();
+                req_buf.push(byte[0]);
+            }
+            if attempt == 0 {
+                write!(
+                    stream,
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                )
+                .unwrap();
+            } else {
+                let garbage = vec![b'x'; 1024];
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    garbage.len()
+                )
+                .unwrap();
+                stream.write_all(&garbage).unwrap();
+            }
+        }
+    });
+
+    let dir = tempdir().unwrap();
+    let client = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap();
+
+    let err_404 = cache_remote_media_asset_with_client(
+        &client,
+        "steam:1",
+        &url_404,
+        "console_screenshot",
+        dir.path(),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&err_404, crate::ColdShelfError::Http(msg) if msg.contains("404")),
+        "unexpected error variant: {err_404:?}"
+    );
+
+    let err_bad = cache_remote_media_asset_with_client(
+        &client,
+        "steam:1",
+        &url_bad_img,
+        "console_screenshot",
+        dir.path(),
+    )
+    .unwrap_err();
+    server.join().unwrap();
+    assert!(
+        matches!(&err_bad, crate::ColdShelfError::Http(msg) if msg.contains("not a supported image")),
+        "unexpected error variant: {err_bad:?}"
+    );
+}

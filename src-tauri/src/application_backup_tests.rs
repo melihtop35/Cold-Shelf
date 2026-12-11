@@ -31,7 +31,7 @@ fn backup_includes_history_artwork_and_excludes_account_links() {
     let settings = AppSettings {
         temp_dir: dir.path().to_path_buf(),
         print_output_dir: None,
-        linked_accounts: vec![LinkedAccountInfo {
+            linked_accounts: vec![LinkedAccountInfo {
             store: StoreKind::Steam,
             linked: true,
             account_label: Some("private-account".into()),
@@ -39,6 +39,8 @@ fn backup_includes_history_artwork_and_excludes_account_links() {
             owned_count: 1,
             auth_mode: None,
             status_note: None,
+            sync_status: coldshelf_core::AccountSyncStatus::Unknown,
+            last_sync_attempt_at: None,
         }],
         steam_paths: vec![dir.path().join("missing")],
         ..Default::default()

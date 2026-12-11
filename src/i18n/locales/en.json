@@ -1588,6 +1588,37 @@
           "oauth2_device": "OAuth Device",
           "oauth2_xsts": "Xbox XSTS",
           "npsso_beta": "PSN NPSSO (Beta)"
+        },
+        "lastCompleteSyncLabel": "Last complete sync: {{time}}",
+        "noCompleteSync": "No complete sync recorded",
+        "lastAttemptLabel": "Last attempt: {{time}}",
+        "reconnectWithStore": "Reconnect {{store}}",
+        "cachedLibraryRetained": "Cached library retained (not replaced with incomplete data).",
+        "signOutCancelledSync": "Signed out of {{store}} and cancelled any in-flight sync.",
+        "syncStatuses": {
+          "complete": "Complete",
+          "stale": "Stale (>7d)",
+          "partial": "Partial",
+          "failed": "Failed",
+          "expired": "Session Expired",
+          "unverified": "Unverified"
+        },
+        "syncBanners": {
+          "partial": "{{store}} sync returned partial results; cached library was retained.",
+          "failed": "{{store}} sync failed; cached library was retained.",
+          "expired": "{{store}} session expired or is missing; reconnect to resume syncing.",
+          "bulkPartial": "Bulk sync finished with warnings or failed stores; cached libraries were retained."
+        },
+        "providerLimitationToggle": "Provider notes & limitations",
+        "providerLimitations": {
+          "steam": "Uses a user-supplied Web API key or WebView session; API requests may include credentials in query strings. Community-page fallbacks retain cached titles and do not advance the last complete sync time.",
+          "gog": "Uses an isolated WebView cookie session in OS Keyring (expires within 24 hours). Unofficial endpoints may change; libraries reporting hidden products are not replaced.",
+          "epic": "Uses an embedded desktop client credential and keyring refresh token; catalog requests are paginated and require a complete fetch before updating tokens.",
+          "amazon": "Uses PKCE device registration and keyring refresh tokens. On API failures, cached and local Amazon Games SQLite catalog titles remain available.",
+          "ea": "Uses an isolated WebView session token in OS Keyring. Failed fetches or incomplete session imports retain cached and local titles.",
+          "ubisoft": "Uses a WebView session ticket in OS Keyring alongside session metadata. Missing or failed sessions retain cached and local titles.",
+          "xbox": "Uses Microsoft public OAuth + XSTS TitleHub history plus optional public US PC Game Pass catalog (which does not verify subscription ownership). Incomplete syncs retain cached titles and package identities.",
+          "playstation": "Experimental Beta (untested without a live PSN account): console catalog only, cannot be installed or archived on PC. Uses embedded client credentials + NPSSO; partial results retain cached titles."
         }
       }
     }

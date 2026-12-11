@@ -10,12 +10,9 @@ use coldshelf_core::{AccountSyncProgress, LinkedAccountInfo, StoreKind};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
 use tauri::{AppHandle, Emitter};
 
 pub(crate) const AUTH_CALLBACK_HOST: &str = "coldshelf.internal";
-static GOG_GENERATION: AtomicU64 = AtomicU64::new(0);
-pub(crate) static GOG_OPERATION_LOCK: Mutex<()> = Mutex::new(());
 
 pub(crate) struct StoreOperations {
     lock: tokio::sync::Mutex<()>,
@@ -47,7 +44,10 @@ impl StoreOperations {
     }
 }
 
+static STEAM_OPERATIONS: StoreOperations = StoreOperations::new();
+static GOG_OPERATIONS: StoreOperations = StoreOperations::new();
 static EPIC_OPERATIONS: StoreOperations = StoreOperations::new();
+static AMAZON_OPERATIONS: StoreOperations = StoreOperations::new();
 static PLAYSTATION_OPERATIONS: StoreOperations = StoreOperations::new();
 static XBOX_OPERATIONS: StoreOperations = StoreOperations::new();
 static EA_OPERATIONS: StoreOperations = StoreOperations::new();
@@ -55,21 +55,16 @@ static UBISOFT_OPERATIONS: StoreOperations = StoreOperations::new();
 
 pub(crate) fn store_operations(store: StoreKind) -> Option<&'static StoreOperations> {
     match store {
+        StoreKind::Steam => Some(&STEAM_OPERATIONS),
+        StoreKind::Gog => Some(&GOG_OPERATIONS),
         StoreKind::Epic => Some(&EPIC_OPERATIONS),
+        StoreKind::Amazon => Some(&AMAZON_OPERATIONS),
         StoreKind::Playstation => Some(&PLAYSTATION_OPERATIONS),
         StoreKind::Xbox => Some(&XBOX_OPERATIONS),
         StoreKind::Ea => Some(&EA_OPERATIONS),
         StoreKind::Ubisoft => Some(&UBISOFT_OPERATIONS),
-        _ => None,
+        StoreKind::Manual => None,
     }
-}
-
-pub(crate) fn gog_generation() -> u64 {
-    GOG_GENERATION.load(Ordering::SeqCst)
-}
-
-pub(crate) fn invalidate_gog_login() {
-    GOG_GENERATION.fetch_add(1, Ordering::SeqCst);
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -155,5 +150,26 @@ mod tests {
         worker.join().unwrap();
         logout.join().unwrap();
         assert!(!stored.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn all_eight_stores_have_serialized_operations() {
+        for store in [
+            StoreKind::Steam,
+            StoreKind::Gog,
+            StoreKind::Epic,
+            StoreKind::Amazon,
+            StoreKind::Ea,
+            StoreKind::Ubisoft,
+            StoreKind::Xbox,
+            StoreKind::Playstation,
+        ] {
+            assert!(
+                store_operations(store).is_some(),
+                "expected serialized StoreOperations for {:?}",
+                store
+            );
+        }
+        assert!(store_operations(StoreKind::Manual).is_none());
     }
 }

@@ -1588,6 +1588,37 @@
           "oauth2_device": "OAuth Cihaz",
           "oauth2_xsts": "Xbox XSTS",
           "npsso_beta": "PSN NPSSO (Beta)"
+        },
+        "lastCompleteSyncLabel": "Son tam eşitleme: {{time}}",
+        "noCompleteSync": "Henüz tam eşitleme yok",
+        "lastAttemptLabel": "Son deneme: {{time}}",
+        "reconnectWithStore": "{{store}} ile Yeniden Bağlan",
+        "cachedLibraryRetained": "Önbellekteki kütüphane korundu (eksik veriyle değiştirilmedi).",
+        "signOutCancelledSync": "{{store}} oturumu kapatıldı ve sürmekte olan eşitleme iptal edildi.",
+        "syncStatuses": {
+          "complete": "Tamamlandı",
+          "stale": "Eski (>7g)",
+          "partial": "Kısmi",
+          "failed": "Başarısız",
+          "expired": "Oturum Süresi Doldu",
+          "unverified": "Doğrulanmadı"
+        },
+        "syncBanners": {
+          "partial": "{{store}} eşitlemesi kısmi sonuç döndürdü; önbellekteki kütüphane korundu.",
+          "failed": "{{store}} eşitlemesi başarısız oldu; önbellekteki kütüphane korundu.",
+          "expired": "{{store}} oturumunun süresi dolmuş veya eksik; eşitlemek için yeniden bağlanın.",
+          "bulkPartial": "Toplu eşitleme bazı mağazalarda uyarı veya hatayla tamamlandı; önbellekler korundu."
+        },
+        "providerLimitationToggle": "Sağlayıcı notları ve sınırlamalar",
+        "providerLimitations": {
+          "steam": "Kullanıcı tarafından sağlanan Web API anahtarı veya WebView oturumu kullanır; API istekleri sorgu dizesinde kimlik bilgisi taşıyabilir. Kısmi topluluk sayfası yedeğinde önbellek korunur ve son tam eşitleme zamanı ilerletilmez.",
+          "gog": "İşletim sistemi anahtar kasasında saklanan yalıtılmış WebView çerez oturumu kullanır (en geç 24 saatte sona erer). Resmi olmayan uç noktalar değişebilir; gizli ürün bildiren kütüphaneler üzerine yazılmaz.",
+          "epic": "Gömülü masaüstü istemci kimliği ve yenileme belirteci kullanır; tam kütüphane sayfalama ile alınır.",
+          "amazon": "PKCE cihaz kaydı ve yenileme belirteci kullanır. API hatalarında önbellekteki ve yerel Amazon Games SQLite katalog oyunları korunur.",
+          "ea": "Anahtar kasasında WebView oturum belirteci saklar. Başarısız veya eksik oturum aktarımlarında önbellekteki ve yerel başlıklar korunur.",
+          "ubisoft": "Anahtar kasasında WebView oturum bileti ve oturum üst verisi saklar. Eksik veya başarısız oturumlarda önbellekteki ve yerel başlıklar korunur.",
+          "xbox": "Microsoft genel OAuth + XSTS TitleHub geçmişi ve isteğe bağlı genel ABD PC Game Pass kataloğunu kullanır (katalog abonelik sahipliğini doğrulamaz). Eksik eşitlemelerde önbellek ve paket kimlikleri korunur.",
+          "playstation": "Deneysel Beta (canlı PSN hesabı olmadan test edilmedi): yalnızca konsol kataloğu içindir; PC'ye yüklenemez veya arşivlenemez. Gömülü istemci kimliği ve NPSSO kullanır; kısmi sonuçlarda önbellek korunur."
         }
       }
     }

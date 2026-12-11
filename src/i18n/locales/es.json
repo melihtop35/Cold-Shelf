@@ -1588,6 +1588,37 @@
           "oauth2_device": "Dispositivo OAuth",
           "oauth2_xsts": "Xbox XSTS",
           "npsso_beta": "PSN NPSSO (beta)"
+        },
+        "lastCompleteSyncLabel": "Última sincronización completa: {{time}}",
+        "noCompleteSync": "Sin sincronización completa registrada",
+        "lastAttemptLabel": "Último intento: {{time}}",
+        "reconnectWithStore": "Volver a conectar {{store}}",
+        "cachedLibraryRetained": "Biblioteca en caché conservada (no reemplazada por datos incompletos).",
+        "signOutCancelledSync": "Sesión cerrada en {{store}} y sincronización en curso cancelada.",
+        "syncStatuses": {
+          "complete": "Completa",
+          "stale": "Antigua (>7d)",
+          "partial": "Parcial",
+          "failed": "Fallida",
+          "expired": "Sesión caducada",
+          "unverified": "Sin verificar"
+        },
+        "syncBanners": {
+          "partial": "La sincronización de {{store}} devolvió resultados parciales; se conservó la caché.",
+          "failed": "La sincronización de {{store}} falló; se conservó la caché.",
+          "expired": "La sesión de {{store}} caducó o falta; vuelve a conectarte.",
+          "bulkPartial": "La sincronización masiva terminó con advertencias o errores; se conservaron las cachés."
+        },
+        "providerLimitationToggle": "Notas y limitaciones del proveedor",
+        "providerLimitations": {
+          "steam": "Usa clave Web API o sesión WebView; las consultas API pueden incluir credenciales en la URL. Los respaldos parciales conservan la caché.",
+          "gog": "Usa una sesión WebView aislada en el almacén del sistema (caduca en un máximo de 24 h). Las bibliotecas con productos ocultos no se sobrescriben.",
+          "epic": "Usa credenciales de cliente integradas y token de actualización en el almacén del sistema; requiere paginación completa.",
+          "amazon": "Usa registro de dispositivo PKCE y tokens de actualización. Si falla la API, se conservan los juegos en caché y del catálogo SQLite local.",
+          "ea": "Usa un token de sesión WebView en el almacén del sistema. Los fallos o importaciones parciales conservan la caché y los títulos locales.",
+          "ubisoft": "Usa un ticket de sesión WebView en el almacén del sistema. Las sesiones ausentes o fallidas conservan la caché y los títulos locales.",
+          "xbox": "Usa Microsoft OAuth + XSTS TitleHub y el catálogo público de PC Game Pass de EE. UU. Las sincronizaciones incompletas conservan la caché y las identidades de paquete.",
+          "playstation": "Beta experimental (sin probar con una cuenta PSN real): solo catálogo de consola; sin instalación ni archivado en PC. Usa credenciales integradas y NPSSO."
         }
       }
     }

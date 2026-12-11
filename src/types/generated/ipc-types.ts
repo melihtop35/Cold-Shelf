@@ -111,7 +111,9 @@ export type SaveDiscoveryWarning = "unmatched_game" | "ambiguous_game" | "unsupp
 
 export type SaveDiscoveryReport = { candidates: Array<SaveCandidate>, database: SaveDatabaseStatus, matchedGame: string | null, warnings: Array<SaveDiscoveryWarning>, };
 
-export type LinkedAccountInfo = { store: StoreKind, linked: boolean, accountLabel: string | null, lastSyncedAt: string | null, ownedCount: number, authMode: string | null, statusNote: string | null, };
+export type LinkedAccountInfo = { store: StoreKind, linked: boolean, accountLabel: string | null, lastSyncedAt: string | null, ownedCount: number, authMode: string | null, statusNote: string | null, syncStatus: AccountSyncStatus, lastSyncAttemptAt?: string, };
+
+export type AccountSyncStatus = "complete" | "partial" | "failed" | "expired" | "unknown";
 
 export type StoreAchievement = { id: string, name: string | null, description: string | null, unlocked: boolean, unlockedAt: number | null, };
 

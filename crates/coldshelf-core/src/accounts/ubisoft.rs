@@ -364,7 +364,7 @@ fn fetch_ubisoft_library(
         }
         let response = req
             .send()
-            .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+            .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
         if !response.status().is_success() {
             return Err(ColdShelfError::AccountError(format!(
                 "Ubisoft library request returned HTTP {}",
@@ -373,7 +373,7 @@ fn fetch_ubisoft_library(
         }
         let body: serde_json::Value = response
             .json()
-            .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+            .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
         if body
             .get("errors")
             .and_then(|v| v.as_array())
@@ -464,7 +464,7 @@ pub fn fetch_owned_games_with_progress(
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
         .build()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
 
     emit_progress(
         progress,

@@ -9,6 +9,7 @@ use crate::stores::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+#[cfg(target_os = "windows")]
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -138,6 +139,7 @@ impl UbisoftAdapter {
             && id.parse::<u32>().is_ok_and(|n| n > 0)
     }
 
+    #[cfg(any(target_os = "windows", test))]
     pub(crate) fn format_ubisoft_install_dir(target_dir: &Path) -> String {
         let clean = clean_store_install_path(target_dir);
         let mut s = clean.to_string_lossy().replace('\\', "/");

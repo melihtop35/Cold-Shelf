@@ -1,7 +1,8 @@
 use crate::state::AppState;
 use chrono::Utc;
 use coldshelf_core::{
-    build_box_art_scene, cache_remote_media_asset, decode_base64, default_physical_specs_catalog,
+    build_artwork_http_client, build_box_art_scene, cache_remote_media_asset,
+    cache_remote_media_asset_with_client, decode_base64, default_physical_specs_catalog,
     default_print_output_dir, encode_base64, encode_design_share_code_with_meta, export_case_stl,
     export_design_csbox, extract_palette_from_image, fetch_game_artwork, format_box_art_filename,
     format_stl_filename, generate_box_art_pdf, generate_case_pdf, generate_qr_matrix,
@@ -516,6 +517,53 @@ fn write_console_screenshot_index(path: &std::path::Path, items: &[MediaAssetOpt
     Ok(())
 }
 
+const MAX_CONSECUTIVE_SCREENSHOT_FAILURES: usize = 3;
+
+fn collect_uncached_console_screenshots<F, L>(
+    gallery: Vec<MediaAssetOption>,
+    mut cache_fn: F,
+    mut on_error: L,
+) -> (Vec<MediaAssetOption>, Option<String>)
+where
+    F: FnMut(&str) -> Result<PathBuf, String>,
+    L: FnMut(&str, &str),
+{
+    let mut screenshots = Vec::new();
+    let mut last_error = None;
+    let mut consecutive_failures = 0usize;
+    for mut asset in gallery.into_iter().filter(|a| {
+        a.kind == MediaAssetKind::Screenshot && !a.label.starts_with("Steam Trailer Still ")
+    }) {
+        if screenshots.len() >= 8 {
+            break;
+        }
+        if !asset.local_path.as_ref().is_some_and(|path| path.is_file()) {
+            let Some(url) = asset.url.as_deref() else {
+                continue;
+            };
+            match cache_fn(url) {
+                Ok(path) => {
+                    consecutive_failures = 0;
+                    asset.local_path = Some(path);
+                }
+                Err(err) => {
+                    on_error(url, &err);
+                    last_error = Some(err);
+                    consecutive_failures += 1;
+                    if consecutive_failures >= MAX_CONSECUTIVE_SCREENSHOT_FAILURES {
+                        break;
+                    }
+                    continue;
+                }
+            }
+        } else {
+            consecutive_failures = 0;
+        }
+        screenshots.push(asset);
+    }
+    (screenshots, last_error)
+}
+
 fn load_console_screenshots(
     catalog_path: &std::path::Path,
     cache_dir: &std::path::Path,
@@ -543,25 +591,36 @@ fn load_console_screenshots(
     let gallery = harvest_game_media_gallery_for_kind(
         &input, cache_dir, existing.as_ref(), Some(MediaAssetKind::Screenshot),
     ).map_err(|e| e.to_string())?;
-    let mut screenshots = Vec::new();
-    let mut last_error = None;
-    for mut asset in gallery.into_iter().filter(|a|
-        a.kind == MediaAssetKind::Screenshot && !a.label.starts_with("Steam Trailer Still ")
-    ) {
-        if screenshots.len() >= 8 { break; }
-        if !asset.local_path.as_ref().is_some_and(|path| path.is_file()) {
-            let Some(url) = asset.url.as_deref() else { continue };
-            match cache_remote_media_asset(&key, url, "console_screenshot", cache_dir) {
-                Ok(path) => asset.local_path = Some(path),
-                Err(err) => {
-                    eprintln!("Console screenshot download failed: {err}");
-                    last_error = Some(err.to_string());
-                    continue;
+    let mut shared_client: Option<reqwest::blocking::Client> = None;
+    let (screenshots, last_error) = collect_uncached_console_screenshots(
+        gallery,
+        |url| {
+            let client = match shared_client.as_ref() {
+                Some(client) => client,
+                None => {
+                    let built = build_artwork_http_client().map_err(|e| e.to_string())?;
+                    shared_client.insert(built)
                 }
-            }
-        }
-        screenshots.push(asset);
-    }
+            };
+            cache_remote_media_asset_with_client(
+                client,
+                &key,
+                url,
+                "console_screenshot",
+                cache_dir,
+            )
+            .map_err(|e| e.to_string())
+        },
+        |url, err| {
+            let safe_url = coldshelf_core::accounts::sanitize_account_error(url);
+            let safe_err = coldshelf_core::accounts::sanitize_account_error(err);
+            crate::diagnostics::append_log(
+                "WARN",
+                "console_screenshots",
+                &format!("game={key} url={safe_url} error={safe_err}"),
+            );
+        },
+    );
     if screenshots.is_empty() {
         if let Some(err) = last_error { return Err(err); }
         return Ok(screenshots);
@@ -1131,5 +1190,60 @@ mod screenshot_index_tests {
         std::fs::remove_file(image).unwrap();
         assert!(read_console_screenshot_index(&index).unwrap().is_empty());
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn consecutive_screenshot_failure_cap_stops_early_and_resets_on_success() {
+        let make_shot = |id: &str| MediaAssetOption {
+            id: id.to_owned(),
+            kind: MediaAssetKind::Screenshot,
+            provider: "steam".to_owned(),
+            label: format!("Screenshot {id}"),
+            url: Some(format!("https://example.test/{id}.jpg")),
+            local_path: None,
+            width: None,
+            height: None,
+        };
+
+        let gallery_all_fail: Vec<_> = (0..8).map(|i| make_shot(&format!("f{i}"))).collect();
+        let mut attempted = Vec::new();
+        let mut logged = 0usize;
+        let (shots, last_err) = collect_uncached_console_screenshots(
+            gallery_all_fail,
+            |url| {
+                attempted.push(url.to_owned());
+                Err("HTTP 503".to_owned())
+            },
+            |_url, _err| logged += 1,
+        );
+        assert!(shots.is_empty());
+        assert_eq!(attempted.len(), MAX_CONSECUTIVE_SCREENSHOT_FAILURES);
+        assert_eq!(logged, MAX_CONSECUTIVE_SCREENSHOT_FAILURES);
+        assert_eq!(last_err.as_deref(), Some("HTTP 503"));
+
+        let root = std::env::temp_dir().join(format!("coldshelf-shot-cap-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let saved_path = root.join("ok.jpg");
+        std::fs::write(&saved_path, b"ok").unwrap();
+
+        // Fail twice, succeed once (resets streak), then fail 3 times -> stops at index 5 (6 attempts total, not all 8).
+        let gallery_mixed: Vec<_> = (0..8).map(|i| make_shot(&format!("m{i}"))).collect();
+        let mut mixed_attempts = 0usize;
+        let (mixed_shots, _) = collect_uncached_console_screenshots(
+            gallery_mixed,
+            |_url| {
+                let idx = mixed_attempts;
+                mixed_attempts += 1;
+                if idx == 2 {
+                    Ok(saved_path.clone())
+                } else {
+                    Err("timeout".to_owned())
+                }
+            },
+            |_url, _err| {},
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(mixed_shots.len(), 1);
+        assert_eq!(mixed_attempts, 6);
     }
 }

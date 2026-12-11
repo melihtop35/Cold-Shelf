@@ -1588,6 +1588,37 @@
           "oauth2_device": "Dispositivo OAuth",
           "oauth2_xsts": "Xbox XSTS",
           "npsso_beta": "PSN NPSSO (Beta)"
+        },
+        "lastCompleteSyncLabel": "Última sincronização completa: {{time}}",
+        "noCompleteSync": "Nenhuma sincronização completa registrada",
+        "lastAttemptLabel": "Última tentativa: {{time}}",
+        "reconnectWithStore": "Reconectar {{store}}",
+        "cachedLibraryRetained": "Biblioteca em cache mantida (não substituída por dados incompletos).",
+        "signOutCancelledSync": "Sessão encerrada em {{store}} e sincronização em andamento cancelada.",
+        "syncStatuses": {
+          "complete": "Completa",
+          "stale": "Antiga (>7d)",
+          "partial": "Parcial",
+          "failed": "Falhou",
+          "expired": "Sessão expirada",
+          "unverified": "Não verificada"
+        },
+        "syncBanners": {
+          "partial": "A sincronização de {{store}} retornou resultados parciais; o cache foi mantido.",
+          "failed": "A sincronização de {{store}} falhou; o cache foi mantido.",
+          "expired": "A sessão de {{store}} expirou ou está ausente; reconecte-se.",
+          "bulkPartial": "A sincronização em lote terminou com avisos ou falhas; os caches foram mantidos."
+        },
+        "providerLimitationToggle": "Notas e limitações do provedor",
+        "providerLimitations": {
+          "steam": "Usa chave Web API ou sessão WebView; as requisições podem levar credenciais na query string. Fallbacks parciais mantêm o cache.",
+          "gog": "Usa sessão WebView isolada no chaveiro do sistema (expira em até 24 h). Bibliotecas com produtos ocultos não são substituídas.",
+          "epic": "Usa credenciais de cliente embutidas e token de atualização no chaveiro; exige paginação completa.",
+          "amazon": "Usa registro de dispositivo PKCE e tokens de atualização. Em falhas da API, os títulos em cache e do SQLite local são mantidos.",
+          "ea": "Usa token de sessão WebView no chaveiro do sistema. Falhas ou importações incompletas mantêm o cache e os títulos locais.",
+          "ubisoft": "Usa ticket de sessão WebView no chaveiro do sistema. Sessões ausentes ou com falha mantêm o cache e os títulos locais.",
+          "xbox": "Usa Microsoft OAuth + histórico XSTS TitleHub e catálogo público PC Game Pass dos EUA. Sincronizações incompletas mantêm o cache e identidades de pacote.",
+          "playstation": "Beta experimental (não testado sem conta PSN real): apenas catálogo de console; sem instalação ou arquivamento no PC. Usa credenciais embutidas e NPSSO."
         }
       }
     }

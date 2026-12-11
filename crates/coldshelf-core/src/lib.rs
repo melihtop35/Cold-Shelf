@@ -32,7 +32,7 @@ pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub use diag::set_log_sink;
 
-pub use accounts::{AccountSyncProgress, LinkedAccountInfo, OAuthConfigUrls};
+pub use accounts::{AccountSyncProgress, AccountSyncStatus, LinkedAccountInfo, OAuthConfigUrls};
 pub use artwork::{
     embed_artwork_into_archive, fetch_game_artwork, has_steamgriddb_api_key,
     save_steamgriddb_api_key, ArtworkBundle,
@@ -116,7 +116,8 @@ pub use model::{
     CURRENT_METADATA_SCHEMA_VERSION, MAX_CHUNK_BYTES,
 };
 pub use metadata::{
-    apply_metadata_candidate, cache_remote_media_asset, generate_fuzzy_fallback_queries,
+    apply_metadata_candidate, build_artwork_http_client, cache_remote_media_asset,
+    cache_remote_media_asset_with_client, generate_fuzzy_fallback_queries,
     harvest_game_media_gallery, harvest_game_media_gallery_for_kind, lookup_cached_artwork_url,
     metadata_game_key, normalize_title_for_search, parse_gog_catalog_json,
     parse_steam_appdetails_json, parse_steam_storesearch_appid, record_cached_artwork_url,

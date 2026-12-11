@@ -178,6 +178,7 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
             ownedCount: 3,
             authMode: "npsso_beta",
             statusNote: "PlayStation (Beta): console catalog only; results may be incomplete and cached titles were retained.",
+            syncStatus: "partial",
           };
         case "start_metadata_enrichment_cmd":
           return 2;

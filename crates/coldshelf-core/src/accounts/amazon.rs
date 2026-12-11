@@ -220,7 +220,7 @@ pub fn register_device(auth_code: &str, pkce: &AmazonPkceChallenge) -> Result<Am
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
         .build()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
     register_device_at(
         &client,
         "https://api.amazon.com/auth/register",
@@ -267,7 +267,7 @@ fn register_device_at(
         )
         .json(&payload)
         .send()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
     if !resp.status().is_success() {
         let status = resp.status();
         let body = resp.json::<serde_json::Value>().ok();
@@ -292,7 +292,7 @@ fn register_device_at(
             "Amazon auth register returned HTTP {status}{detail}"
         )));
     }
-    let body = resp.text().map_err(|e| ColdShelfError::Http(e.to_string()))?;
+    let body = resp.text().map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
     parse_device_register_json(&body, &pkce.device_serial)
 }
 
@@ -301,7 +301,7 @@ pub fn refresh_access_token(refresh_token: &str) -> Result<String> {
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
         .build()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
     let payload = serde_json::json!({
         "app_name": AMAZON_APP_NAME,
         "app_version": AMAZON_APP_VERSION,
@@ -313,7 +313,7 @@ pub fn refresh_access_token(refresh_token: &str) -> Result<String> {
         .post("https://api.amazon.com/auth/token")
         .json(&payload)
         .send()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
     if !resp.status().is_success() {
         return Err(ColdShelfError::AccountError(format!(
             "Amazon token refresh returned HTTP {}",
@@ -322,7 +322,7 @@ pub fn refresh_access_token(refresh_token: &str) -> Result<String> {
     }
     let val: serde_json::Value = resp
         .json()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
     val.get("access_token")
         .and_then(|v| v.as_str())
         .map(str::trim)
@@ -420,7 +420,7 @@ fn fetch_entitlements_from(
         .timeout(Duration::from_secs(20))
         .user_agent("com.amazon.agslauncher.win/3.0.9202.1")
         .build()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
 
     let hardware_hash = amazon_hardware_hash(device_serial);
     let mut by_id: BTreeMap<String, OwnedCloudGame> = BTreeMap::new();
@@ -447,7 +447,7 @@ fn fetch_entitlements_from(
             .header("x-amzn-token", access_token)
             .json(&body)
             .send()
-            .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+            .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
 
         if !resp.status().is_success() {
             return Err(ColdShelfError::AccountError(format!(
@@ -455,7 +455,7 @@ fn fetch_entitlements_from(
                 resp.status()
             )));
         }
-        let text = resp.text().map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        let text = resp.text().map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
         let page = parse_entitlements_page_json(&text)?;
         for g in page.games {
             by_id.entry(g.store_app_id.clone()).or_insert(g);

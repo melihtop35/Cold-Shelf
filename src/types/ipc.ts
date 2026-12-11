@@ -638,6 +638,10 @@ export async function cancelActiveJobsAndQuit(): Promise<void> {
   return invokeOrDevMock("cancel_active_jobs_and_quit", undefined, () => undefined);
 }
 
+export async function getLinkedAccounts(): Promise<LinkedAccountInfo[]> {
+  return invokeOrDevMock("get_linked_accounts", undefined, () => []);
+}
+
 export async function getOAuthUrls(): Promise<OAuthConfigUrls> {
   return invokeOrDevMock("get_oauth_urls", undefined, (m) => m.getOAuthUrls());
 }

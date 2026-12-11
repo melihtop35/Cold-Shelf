@@ -10,6 +10,7 @@ use crate::stores::{
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+#[cfg(target_os = "windows")]
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
@@ -170,6 +171,7 @@ impl GogAdapter {
         Self::is_valid_gog_id(game_id).then(|| format!("goggalaxy://openGameView/{game_id}"))
     }
 
+    #[cfg(any(target_os = "windows", test))]
     pub(crate) fn build_gog_registry_values(
         target_dir: &Path,
         manifest: &ArchiveManifest,

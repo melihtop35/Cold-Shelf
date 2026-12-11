@@ -302,12 +302,14 @@
 
 ### Phase 2.20 — Store Integration Reliability
 - [ ] Validate supported account integrations with real accounts on applicable Windows and Linux environments: sign-in, repeat and bulk sync, expiration, partial results and sign-out during in-flight work.
-- [ ] Show the last successful sync and distinguish stale, partial and failed results without replacing a complete cached library with incomplete data.
+- [x] Show the last successful sync and distinguish stale, partial and failed results without replacing a complete cached library with incomplete data.
   - [x] Preserve the previous sync time on warning-bearing fallback refreshes and avoid reporting a new complete-sync time for incomplete Steam, Amazon, EA, Ubisoft, Xbox and PlayStation link paths.
   - [x] Retain cached titles during partial EA and Xbox session imports, and known Xbox package identities unless mappings conflict.
-  - Full status classification and provider verification remain pending.
-- [ ] Document provider-specific limitations and unverified scenarios; never include credentials, cookies, tokens or credential-bearing URLs in test evidence.
-- [ ] Add isolated regression tests for failure and concurrency paths; record real-account and platform coverage separately from automated tests.
+  - [x] Added `AccountSyncStatus` (`Complete`, `Partial`, `Failed`, `Expired`, `Unknown`) + `last_sync_attempt_at` on `LinkedAccountInfo`, persisted single/bulk sync failures with `classify_account_error` & `build_failed_sync_account`, unified all 8 stores under `StoreOperations` sign-out serialization + per-window callback nonces, and surfaced distinct status pills (`Complete`, `Stale (>7d)`, `Partial`, `Failed`, `Session Expired`, `Unverified`), **Last complete sync** vs **Last attempt**, cached-library-retained notices, and mid-sync **Sign Out** in `AccountsSettings.tsx` across all 10 locales.
+- [x] Document provider-specific limitations and unverified scenarios; never include credentials, cookies, tokens or credential-bearing URLs in test evidence.
+  - [x] Added `sanitize_account_error` (plus `reqwest::Error::without_url()` across store adapters) to strip query/fragment parameters and redact token/cookie patterns before logging or UI display, documented provider caveats in `README.md` and collapsible per-card notes in `AccountsSettings.tsx`, and expanded [MANUAL_TESTING.md](./MANUAL_TESTING.md) with 6 concrete scenarios and a separate Real-Account & Platform Verification table.
+- [x] Add isolated regression tests for failure and concurrency paths; record real-account and platform coverage separately from automated tests.
+  - [x] Verified via isolated Rust (`crates/coldshelf-core/src/accounts/mod.rs`, `src-tauri/src/auth_webview/*.rs`, `src-tauri/src/commands/accounts.rs`, `ipc_contract.rs`) and Vitest (`src/__tests__/accountSyncReliability.test.tsx`, `i18n.parity.test.ts`) regression suites; real-account Windows and Linux Desktop checks remain `NOT RUN` and tracked separately in [MANUAL_TESTING.md](./MANUAL_TESTING.md).
 
 ### Phase 2.21 — Application Backup Lifecycle
 - [ ] Extend existing scheduled application backups with an explicit retention policy, free-space warnings, last-success status and a way to inspect or rehearse recovery.

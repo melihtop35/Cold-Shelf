@@ -32,7 +32,8 @@ use coldshelf_app_lib::state::{
 };
 use coldshelf_app_lib::watcher::MediaRemovedPayload;
 use coldshelf_core::{
-    default_physical_specs_catalog, AccountSyncProgress, ArchiveManifest, ArchiveManifestSummary,
+    default_physical_specs_catalog, AccountSyncProgress, AccountSyncStatus, ArchiveManifest,
+    ArchiveManifestSummary,
     ArchiveSummary, ArtworkBundle, BestFitRecommendation, BoxArtDesign, BoxArtExportRequest,
     BoxArtExportResult, BoxArtPalette, BoxArtScene, BoxArtTemplate, BundleScenario,
     BundleScenarioKind, CalibrationRulerSpec, CaseTemplate, CatalogStats, CdJewelLayoutSpec,
@@ -118,6 +119,7 @@ fn render_ipc_ts_file() -> String {
         SaveDiscoveryWarning::decl(),
         SaveDiscoveryReport::decl(),
         LinkedAccountInfo::decl(),
+        AccountSyncStatus::decl(),
         StoreAchievement::decl(),
         StoreGameActivity::decl(),
         OAuthConfigUrls::decl(),
@@ -711,4 +713,26 @@ fn serde_json_contract_round_trip_matches_camel_case_and_manifest_schemas() {
     assert_eq!(usb_json["bodyWidthMm"], 18.0);
     assert_eq!(usb_json["bodyThicknessMm"], 8.0);
     assert_eq!(usb_json["bodyLengthMm"], 45.0);
+
+    assert_eq!(serde_json::to_value(AccountSyncStatus::Complete).unwrap(), "complete");
+    assert_eq!(serde_json::to_value(AccountSyncStatus::Partial).unwrap(), "partial");
+    assert_eq!(serde_json::to_value(AccountSyncStatus::Failed).unwrap(), "failed");
+    assert_eq!(serde_json::to_value(AccountSyncStatus::Expired).unwrap(), "expired");
+    assert_eq!(serde_json::to_value(AccountSyncStatus::Unknown).unwrap(), "unknown");
+    let linked_json = serde_json::to_value(LinkedAccountInfo {
+        store: StoreKind::Steam,
+        linked: true,
+        account_label: Some("Archivist".to_owned()),
+        last_synced_at: Some(Utc::now()),
+        owned_count: 42,
+        auth_mode: Some("webview_session".to_owned()),
+        status_note: None,
+        sync_status: AccountSyncStatus::Complete,
+        last_sync_attempt_at: Some(Utc::now()),
+    })
+    .unwrap();
+    assert_eq!(linked_json["syncStatus"], "complete");
+    assert!(linked_json.get("lastSyncAttemptAt").is_some());
+    assert!(linked_json.get("lastSyncedAt").is_some());
+    assert!(linked_json.get("statusNote").is_some());
 }

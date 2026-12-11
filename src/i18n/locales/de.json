@@ -1588,6 +1588,37 @@
           "oauth2_device": "OAuth-Gerät",
           "oauth2_xsts": "Xbox XSTS",
           "npsso_beta": "PSN NPSSO (Beta)"
+        },
+        "lastCompleteSyncLabel": "Letzte vollständige Synchronisierung: {{time}}",
+        "noCompleteSync": "Keine vollständige Synchronisierung erfasst",
+        "lastAttemptLabel": "Letzter Versuch: {{time}}",
+        "reconnectWithStore": "{{store}} erneut verbinden",
+        "cachedLibraryRetained": "Zwischengespeicherte Bibliothek beibehalten (nicht durch unvollständige Daten ersetzt).",
+        "signOutCancelledSync": "Von {{store}} abgemeldet und laufende Synchronisierung abgebrochen.",
+        "syncStatuses": {
+          "complete": "Vollständig",
+          "stale": "Veraltet (>7T)",
+          "partial": "Teilweise",
+          "failed": "Fehlgeschlagen",
+          "expired": "Sitzung abgelaufen",
+          "unverified": "Nicht bestätigt"
+        },
+        "syncBanners": {
+          "partial": "Die Synchronisierung von {{store}} lieferte nur Teilergebnisse; zwischengespeicherte Bibliothek beibehalten.",
+          "failed": "Die Synchronisierung von {{store}} ist fehlgeschlagen; zwischengespeicherte Bibliothek beibehalten.",
+          "expired": "Die {{store}}-Sitzung ist abgelaufen oder fehlt; erneut anmelden.",
+          "bulkPartial": "Massensynchronisierung mit Warnungen oder Fehlern abgeschlossen; zwischengespeicherte Bibliotheken beibehalten."
+        },
+        "providerLimitationToggle": "Anbieterhinweise & Einschränkungen",
+        "providerLimitations": {
+          "steam": "Verwendet einen Web-API-Schlüssel oder eine WebView-Sitzung; API-Anfragen können Zugangsdaten in Query-Parametern enthalten. Bei Fallback-Ergebnissen bleibt der Cache erhalten.",
+          "gog": "Verwendet eine isolierte WebView-Cookie-Sitzung im OS-Schlüsselbund (läuft spätestens nach 24 Stunden ab). Bibliotheken mit versteckten Produkten werden nicht überschrieben.",
+          "epic": "Verwendet eingebettete Desktop-Client-Anmeldedaten und ein Aktualisierungstoken im Schlüsselbund; erfordert vollständige Paginierung.",
+          "amazon": "Verwendet PKCE-Geräteregistrierung und Aktualisierungstokens. Bei API-Fehlern bleiben zwischengespeicherte und lokale SQLite-Titel erhalten.",
+          "ea": "Verwendet ein WebView-Sitzungstoken im OS-Schlüsselbund. Bei Fehlern oder unvollständigen Importen bleiben Cache- und lokale Titel erhalten.",
+          "ubisoft": "Verwendet ein WebView-Sitzungsticket im OS-Schlüsselbund. Bei fehlender oder fehlgeschlagener Sitzung bleibt der Cache erhalten.",
+          "xbox": "Verwendet Microsoft OAuth + XSTS TitleHub-Verlauf sowie optional den öffentlichen US-PC-Game-Pass-Katalog. Unvollständige Läufe behalten Cache und Paketidentitäten bei.",
+          "playstation": "Experimentelle Beta (ohne Live-PSN-Konto ungetestet): nur Konsolenkatalog, keine PC-Installation oder Archivierung. Verwendet eingebettete Client-Daten und NPSSO."
         }
       }
     }

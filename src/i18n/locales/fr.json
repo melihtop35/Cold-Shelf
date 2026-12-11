@@ -1588,6 +1588,37 @@
           "oauth2_device": "Appareil OAuth",
           "oauth2_xsts": "Xbox XSTS",
           "npsso_beta": "PSN NPSSO (bêta)"
+        },
+        "lastCompleteSyncLabel": "Dernière synchronisation complète : {{time}}",
+        "noCompleteSync": "Aucune synchronisation complète enregistrée",
+        "lastAttemptLabel": "Dernière tentative : {{time}}",
+        "reconnectWithStore": "Reconnecter {{store}}",
+        "cachedLibraryRetained": "Bibliothèque en cache conservée (non remplacée par des données incomplètes).",
+        "signOutCancelledSync": "Déconnecté de {{store}} et synchronisation en cours annulée.",
+        "syncStatuses": {
+          "complete": "Complète",
+          "stale": "Ancienne (>7j)",
+          "partial": "Partielle",
+          "failed": "Échouée",
+          "expired": "Session expirée",
+          "unverified": "Non vérifiée"
+        },
+        "syncBanners": {
+          "partial": "La synchronisation {{store}} a renvoyé des résultats partiels ; le cache a été conservé.",
+          "failed": "La synchronisation {{store}} a échoué ; le cache a été conservé.",
+          "expired": "La session {{store}} a expiré ou est absente ; reconnectez-vous.",
+          "bulkPartial": "La synchronisation globale s'est terminée avec des avertissements ou des échecs ; les caches ont été conservés."
+        },
+        "providerLimitationToggle": "Notes et limites du fournisseur",
+        "providerLimitations": {
+          "steam": "Utilise une clé Web API ou une session WebView ; les requêtes peuvent inclure un jeton dans la chaîne de requête. Les solutions de repli conservent le cache.",
+          "gog": "Utilise une session WebView isolée dans le trousseau du système (expire sous 24 h max). Les bibliothèques signalant des produits masqués ne sont pas écrasées.",
+          "epic": "Utilise des identifiants client intégrés et un jeton d'actualisation dans le trousseau ; nécessite une pagination complète.",
+          "amazon": "Utilise l'enregistrement d'appareil PKCE et des jetons d'actualisation. En cas d'échec API, les titres en cache et SQLite locaux sont conservés.",
+          "ea": "Utilise un jeton de session WebView dans le trousseau. Les échecs ou imports incomplets conservent le cache et les jeux locaux.",
+          "ubisoft": "Utilise un ticket de session WebView dans le trousseau. Les sessions manquantes ou échouées conservent le cache et les jeux locaux.",
+          "xbox": "Utilise Microsoft OAuth + l'historique XSTS TitleHub et le catalogue public PC Game Pass US. Les synchronisations incomplètes conservent le cache et les identités de paquet.",
+          "playstation": "Bêta expérimentale (non testée sans compte PSN réel) : catalogue console uniquement ; ni installation ni archivage PC. Utilise des identifiants intégrés et NPSSO."
         }
       }
     }

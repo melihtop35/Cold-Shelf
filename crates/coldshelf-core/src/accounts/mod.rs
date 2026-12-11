@@ -90,6 +90,19 @@ pub(crate) fn emit_progress(
     }
 }
 
+/// Sync outcome classification for linked store accounts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum AccountSyncStatus {
+    Complete,
+    Partial,
+    Failed,
+    Expired,
+    #[default]
+    Unknown,
+}
+
 /// Non-secret account link metadata stored in `settings.json` and sent to UI.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -105,6 +118,158 @@ pub struct LinkedAccountInfo {
     pub auth_mode: Option<String>,
     #[serde(default)]
     pub status_note: Option<String>,
+    #[serde(default)]
+    pub sync_status: AccountSyncStatus,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    pub last_sync_attempt_at: Option<DateTime<Utc>>,
+}
+
+/// Strips URL query/fragment parameters and common credential tokens from error text before logging or display.
+pub fn sanitize_account_error(raw: &str) -> String {
+    let mut cleaned = String::with_capacity(raw.len().min(240));
+    let mut first = true;
+    for tok in raw.split_whitespace() {
+        let mut s = tok.to_owned();
+        if let Some(pos) = s.find("http://").or_else(|| s.find("https://")) {
+            let prefix = &s[..pos];
+            let rest = &s[pos..];
+            let end_idx = rest
+                .find([')', ']', '}', '"', '\'', ',', ';'])
+                .unwrap_or(rest.len());
+            let url_part = &rest[..end_idx];
+            let suffix = &rest[end_idx..];
+            let stripped = url_part
+                .split_once('?')
+                .or_else(|| url_part.split_once('#'))
+                .map_or(url_part, |(base, _)| base);
+            s = format!("{prefix}{stripped}{suffix}");
+        }
+
+        let lower = s.to_ascii_lowercase();
+        const SECRET_KV_KEYS: &[&str] = &[
+            "steamloginsecure=",
+            "sessionid=",
+            "steamrememberlogin=",
+            "npsso=",
+            "access_token=",
+            "refresh_token=",
+            "authorization_code=",
+            "code=",
+            "key=",
+            "token=",
+            "ticket=",
+            "t=",
+        ];
+        if let Some((k_idx, key)) = SECRET_KV_KEYS
+            .iter()
+            .filter_map(|key| lower.find(key).map(|idx| (idx, *key)))
+            .find(|(idx, _)| {
+                *idx == 0
+                    || matches!(
+                        s.as_bytes()[*idx - 1],
+                        b'?' | b'&' | b'#' | b';' | b',' | b'(' | b'"' | b'\''
+                    )
+            })
+        {
+            let val_start = k_idx + key.len();
+            let suffix_pos = s[val_start..]
+                .find(['&', ';', ')', ']', '}', '"', '\'', ','])
+                .map(|off| val_start + off)
+                .unwrap_or(s.len());
+            s = format!("{}[REDACTED]{}", &s[..val_start], &s[suffix_pos..]);
+        }
+
+        if !first {
+            cleaned.push(' ');
+        }
+        first = false;
+        cleaned.push_str(&s);
+    }
+
+    for marker in ["Bearer ", "Basic ", "Ubi_v1 t=", "XBL3.0 x=", "Authorization: ", "Cookie: "] {
+        loop {
+            let lower = cleaned.to_ascii_lowercase();
+            let marker_lower = marker.to_ascii_lowercase();
+            let Some(idx) = lower.find(&marker_lower) else {
+                break;
+            };
+            let val_start = idx + marker.len();
+            if cleaned[val_start..].starts_with("[REDACTED]") {
+                break;
+            }
+            let end = if marker == "Cookie: " {
+                cleaned[val_start..]
+                    .find(['"', '\'', ')', ']', '}', '\n', '\r'])
+                    .map(|off| val_start + off)
+                    .unwrap_or(cleaned.len())
+            } else if marker == "XBL3.0 x=" {
+                cleaned[val_start..]
+                    .find([' ', '"', '\'', ')', ']', '}', ','])
+                    .map(|off| val_start + off)
+                    .unwrap_or(cleaned.len())
+            } else {
+                cleaned[val_start..]
+                    .find([' ', '"', '\'', ')', ']', '}', ',', ';'])
+                    .map(|off| val_start + off)
+                    .unwrap_or(cleaned.len())
+            };
+            if end == val_start {
+                break;
+            }
+            cleaned.replace_range(val_start..end, "[REDACTED]");
+        }
+    }
+
+    cleaned.chars().take(240).collect()
+}
+
+/// Classifies an account refresh/auth failure as `Expired` or `Failed`.
+pub fn classify_account_error(error: &str) -> AccountSyncStatus {
+    let lower = error.to_ascii_lowercase();
+    const EXPIRED_PATTERNS: &[&str] = &[
+        "http 401",
+        "http 403",
+        "401 unauthorized",
+        "403 forbidden",
+        "expired",
+        "missing from os keyring",
+        "session missing",
+        "session is missing",
+        "session is invalid",
+        "not authenticated",
+        "sign in again",
+        "reconnect steam",
+        "must be renewed",
+        "invalid_grant",
+        "unauthorized",
+        "token missing",
+        "sessions do not match",
+        "session ticket was empty",
+    ];
+    if EXPIRED_PATTERNS.iter().any(|p| lower.contains(p)) {
+        AccountSyncStatus::Expired
+    } else {
+        AccountSyncStatus::Failed
+    }
+}
+
+/// Builds a failed/expired `LinkedAccountInfo` while preserving the previous `last_synced_at` and `owned_count`.
+pub fn build_failed_sync_account(
+    mut existing: LinkedAccountInfo,
+    raw_error: &str,
+) -> LinkedAccountInfo {
+    let sanitized = sanitize_account_error(raw_error);
+    let status = classify_account_error(&sanitized);
+    existing.sync_status = status;
+    existing.last_sync_attempt_at = Some(Utc::now());
+    existing.status_note = Some(match status {
+        AccountSyncStatus::Expired => format!(
+            "Session expired or missing ({sanitized}); sign in again. Cached library retained."
+        ),
+        _ => format!("Synchronization failed ({sanitized}); cached library retained."),
+    });
+    existing
 }
 
 fn last_complete_sync(info: &LinkedAccountInfo, status_note: &Option<String>) -> Option<DateTime<Utc>> {
@@ -119,22 +284,30 @@ fn resolve_ea_refresh(
     cached: Vec<OwnedCloudGame>,
     previous_label: Option<String>,
     result: Result<(Option<String>, Vec<OwnedCloudGame>)>,
-) -> (Vec<OwnedCloudGame>, Option<String>, Option<String>) {
+) -> (Vec<OwnedCloudGame>, Option<String>, Option<String>, AccountSyncStatus) {
     match result {
-        Ok((name, fetched)) => (fetched, name.or(previous_label), None),
+        Ok((name, fetched)) => (fetched, name.or(previous_label), None, AccountSyncStatus::Complete),
         Err(err) => {
-            eprintln!("[EA refresh] API fetch failed: {err}");
-            (cached, previous_label, Some(format!("EA API sync fallback ({err}); using cached and local EA catalog.")))
+            let safe = sanitize_account_error(&err.to_string());
+            eprintln!("[EA refresh] API fetch failed: {safe}");
+            let status = classify_account_error(&safe);
+            (
+                cached,
+                previous_label,
+                Some(format!("EA API sync fallback ({safe}); using cached and local EA catalog.")),
+                status,
+            )
         }
     }
 }
 
 fn steam_session_link_info(label: String, owned_count: usize, complete: bool) -> LinkedAccountInfo {
+    let now = Utc::now();
     LinkedAccountInfo {
         store: StoreKind::Steam,
         linked: true,
         account_label: Some(label),
-        last_synced_at: complete.then(Utc::now),
+        last_synced_at: complete.then_some(now),
         owned_count,
         auth_mode: Some("webview_session".to_owned()),
         status_note: if complete {
@@ -142,6 +315,12 @@ fn steam_session_link_info(label: String, owned_count: usize, complete: bool) ->
         } else {
             Some("Steam fallback may be incomplete; cached titles were retained.".to_owned())
         },
+        sync_status: if complete {
+            AccountSyncStatus::Complete
+        } else {
+            AccountSyncStatus::Partial
+        },
+        last_sync_attempt_at: Some(now),
     }
 }
 
@@ -155,6 +334,12 @@ fn steam_refresh_info(info: &LinkedAccountInfo, owned_count: usize, complete: bo
         last_synced_at: last_complete_sync(info, &status_note),
         owned_count,
         status_note,
+        sync_status: if complete {
+            AccountSyncStatus::Complete
+        } else {
+            AccountSyncStatus::Partial
+        },
+        last_sync_attempt_at: Some(Utc::now()),
         ..info.clone()
     }
 }
@@ -378,14 +563,17 @@ fn persist_webview_session(
         }
     }
     catalog.replace_owned_games(store, &games)?;
+    let now = Utc::now();
     let info = LinkedAccountInfo {
         store,
         linked: true,
         account_label: Some(account_label.unwrap_or_else(|| default_label.to_owned())),
-        last_synced_at: Some(Utc::now()),
+        last_synced_at: Some(now),
         owned_count: games.len(),
         auth_mode: Some("webview_session".to_owned()),
         status_note: None,
+        sync_status: AccountSyncStatus::Complete,
+        last_sync_attempt_at: Some(now),
     };
     Ok((info, games))
 }
@@ -409,14 +597,17 @@ pub fn link_steam_account(
     keyring_store::store_secret(secret_key_steam_id64(), id)?;
     catalog.replace_owned_games(StoreKind::Steam, &games)?;
 
+    let now = Utc::now();
     let info = LinkedAccountInfo {
         store: StoreKind::Steam,
         linked: true,
         account_label: Some(id.to_owned()),
-        last_synced_at: Some(Utc::now()),
+        last_synced_at: Some(now),
         owned_count: games.len(),
         auth_mode: Some("api_key".to_owned()),
         status_note: None,
+        sync_status: AccountSyncStatus::Complete,
+        last_sync_attempt_at: Some(now),
     };
     Ok((info, games))
 }
@@ -601,14 +792,17 @@ pub fn link_gog_account_with_progress(
     );
     catalog.replace_owned_games(StoreKind::Gog, &games)?;
 
+    let now = Utc::now();
     let info = LinkedAccountInfo {
         store: StoreKind::Gog,
         linked: true,
         account_label: Some(display_name),
-        last_synced_at: Some(Utc::now()),
+        last_synced_at: Some(now),
         owned_count: games.len(),
         auth_mode: Some("webview_session".to_owned()),
         status_note: None,
+        sync_status: AccountSyncStatus::Complete,
+        last_sync_attempt_at: Some(now),
     };
     emit_progress(
         progress,
@@ -671,14 +865,17 @@ pub fn link_epic_account_with_progress(
     let label = fetched_name
         .or(token.account_id)
         .unwrap_or_else(|| "Epic Account".to_owned());
+    let now = Utc::now();
     let info = LinkedAccountInfo {
         store: StoreKind::Epic,
         linked: true,
         account_label: Some(label),
-        last_synced_at: Some(Utc::now()),
+        last_synced_at: Some(now),
         owned_count: games.len(),
         auth_mode: Some("oauth2".to_owned()),
         status_note: None,
+        sync_status: AccountSyncStatus::Complete,
+        last_sync_attempt_at: Some(now),
     };
     emit_progress(
         progress,
@@ -733,6 +930,7 @@ pub fn link_amazon_oauth_with_progress(
     );
     catalog.replace_owned_games(StoreKind::Amazon, &merged)?;
 
+    let now = Utc::now();
     let info = LinkedAccountInfo {
         store: StoreKind::Amazon,
         linked: true,
@@ -741,10 +939,12 @@ pub fn link_amazon_oauth_with_progress(
                 .customer_name
                 .unwrap_or_else(|| "Amazon Account".to_owned()),
         ),
-        last_synced_at: Some(Utc::now()),
+        last_synced_at: Some(now),
         owned_count: merged.len(),
         auth_mode: Some("oauth2_device".to_owned()),
         status_note: None,
+        sync_status: AccountSyncStatus::Complete,
+        last_sync_attempt_at: Some(now),
     };
     emit_progress(
         progress,
@@ -772,6 +972,7 @@ pub fn link_amazon_with_fallback(
     let merged = amazon::reconcile_amazon_owned_games(cached, local_games);
     catalog.replace_owned_games(StoreKind::Amazon, &merged)?;
 
+    let sanitized_note = status_note.map(|n| sanitize_account_error(&n));
     let info = LinkedAccountInfo {
         store: StoreKind::Amazon,
         linked: false,
@@ -779,7 +980,9 @@ pub fn link_amazon_with_fallback(
         last_synced_at: None,
         owned_count: merged.len(),
         auth_mode: None,
-        status_note,
+        status_note: sanitized_note,
+        sync_status: AccountSyncStatus::Partial,
+        last_sync_attempt_at: Some(Utc::now()),
     };
     Ok((info, merged))
 }
@@ -825,20 +1028,24 @@ pub fn link_ea_session_with_progress(
     let mut cloud_games = parsed.cloud_games;
     let mut status_note = None;
     let mut complete = false;
+    let mut sync_status = AccountSyncStatus::Partial;
     if cloud_games.is_empty() {
         if let Some(ref tok) = parsed.access_token {
             match ea::fetch_owned_games_with_progress(tok, progress) {
                 Ok((api_name, api_games)) => {
                     complete = true;
+                    sync_status = AccountSyncStatus::Complete;
                     if fetched_label.is_none() {
                         fetched_label = api_name;
                     }
                     cloud_games = api_games;
                 }
                 Err(err) => {
-                    eprintln!("[EA sync] API fetch failed: {err}");
+                    let safe = sanitize_account_error(&err.to_string());
+                    eprintln!("[EA sync] API fetch failed: {safe}");
+                    sync_status = classify_account_error(&safe);
                     status_note = Some(format!(
-                        "EA API sync fallback ({err}); using cached and local EA catalog."
+                        "EA API sync fallback ({safe}); using cached and local EA catalog."
                     ));
                 }
             }
@@ -865,6 +1072,7 @@ pub fn link_ea_session_with_progress(
         info.last_synced_at = None;
     }
     info.status_note = status_note;
+    info.sync_status = sync_status;
     emit_progress(
         progress,
         StoreKind::Ea,
@@ -951,6 +1159,7 @@ pub fn link_ubisoft_session_with_progress(
     )?;
     if !complete {
         info.last_synced_at = None;
+        info.sync_status = AccountSyncStatus::Partial;
         info.status_note =
             Some("Ubisoft session data may be incomplete; cached titles were retained.".to_owned());
     }
@@ -983,16 +1192,18 @@ fn merge_xbox_sync_results(
     let titlehub = match titlehub {
         Ok(games) => games,
         Err(e) => {
-            eprintln!("[Xbox sync] TitleHub failed: {e}");
-            warnings.push(format!("Xbox title history failed: {e}"));
+            let safe = sanitize_account_error(&e.to_string());
+            eprintln!("[Xbox sync] TitleHub failed: {safe}");
+            warnings.push(format!("Xbox title history failed: {safe}"));
             fallback_cached.clone()
         }
     };
     let local = match local {
         Ok(games) => games,
         Err(e) => {
-            eprintln!("[Xbox sync] Local scan failed: {e}");
-            warnings.push(format!("Xbox local scan failed: {e}"));
+            let safe = sanitize_account_error(&e.to_string());
+            eprintln!("[Xbox sync] Local scan failed: {safe}");
+            warnings.push(format!("Xbox local scan failed: {safe}"));
             fallback_cached
         }
     };
@@ -1133,14 +1344,24 @@ pub fn link_xbox_oauth_code_with_options(
         refresh_public_game_pass_catalog(catalog, include_game_pass, progress),
     );
 
+    let now = Utc::now();
+    let sync_status = if status_note.is_none() {
+        AccountSyncStatus::Complete
+    } else if outcome.titlehub_ok {
+        AccountSyncStatus::Partial
+    } else {
+        classify_account_error(status_note.as_deref().unwrap_or(""))
+    };
     let info = LinkedAccountInfo {
         store: StoreKind::Xbox,
         linked: true,
         account_label: outcome.label.or_else(|| Some("Xbox Account".to_owned())),
-        last_synced_at: status_note.is_none().then(Utc::now),
+        last_synced_at: status_note.is_none().then_some(now),
         owned_count: count,
         auth_mode: Some("oauth2_xsts".to_owned()),
         status_note,
+        sync_status,
+        last_sync_attempt_at: Some(now),
     };
     emit_progress(
         progress,
@@ -1207,6 +1428,7 @@ pub fn link_xbox_session(
     )?;
     catalog.replace_xbox_owned_games(&games, Some(&identities))?;
     info.last_synced_at = None;
+    info.sync_status = AccountSyncStatus::Partial;
     info.status_note = Some("Xbox session data may be incomplete; cached titles were retained.".to_owned());
     Ok((info, games))
 }
@@ -1238,6 +1460,7 @@ pub fn link_playstation_session(
         "PlayStation Account",
         cloud_games,
     )?;
+    info.sync_status = AccountSyncStatus::Partial;
     info.status_note = Some(
         "PlayStation (Beta): console catalog only; results may be incomplete and cached titles were retained."
             .to_owned(),
@@ -1265,6 +1488,7 @@ pub fn link_playstation_npsso(
         cloud_games,
     )?;
     info.auth_mode = Some("npsso_beta".to_owned());
+    info.sync_status = AccountSyncStatus::Partial;
     info.status_note = Some(
         "PlayStation (Beta): console catalog only; results may be incomplete and cached titles were retained."
             .to_owned(),
@@ -1380,10 +1604,13 @@ pub fn refresh_account_with_progress(
             );
             let games = gog::fetch_owned_games_with_progress(&session, progress)?;
             catalog.replace_owned_games(StoreKind::Gog, &games)?;
+            let now = Utc::now();
             Ok(LinkedAccountInfo {
-                last_synced_at: Some(Utc::now()),
+                last_synced_at: Some(now),
                 owned_count: games.len(),
                 status_note: None,
+                sync_status: AccountSyncStatus::Complete,
+                last_sync_attempt_at: Some(now),
                 ..info.clone()
             })
         }
@@ -1408,11 +1635,14 @@ pub fn refresh_account_with_progress(
                         .and_then(|aid| epic::fetch_account_display_name(&token.access_token, aid))
                 })
                 .or_else(|| info.account_label.clone());
+            let now = Utc::now();
             Ok(LinkedAccountInfo {
                 account_label: next_label,
-                last_synced_at: Some(Utc::now()),
+                last_synced_at: Some(now),
                 owned_count: games.len(),
                 status_note: None,
+                sync_status: AccountSyncStatus::Complete,
+                last_sync_attempt_at: Some(now),
                 ..info.clone()
             })
         }
@@ -1434,22 +1664,34 @@ pub fn refresh_account_with_progress(
                 let token = amazon::refresh_access_token(&refresh)?;
                 amazon::fetch_entitlements_with_progress(&token, &serial, progress)
             })();
-            let (cloud, status_note) = match cloud_result {
-                Ok(games) => (games, None),
-                Err(err) => (
-                    existing_cloud,
-                    Some(format!(
-                        "Amazon API sync fallback ({err}); using cached and local Amazon Games catalog."
-                    )),
-                ),
+            let (cloud, status_note, sync_status) = match cloud_result {
+                Ok(games) => (games, None, AccountSyncStatus::Complete),
+                Err(err) => {
+                    let safe = sanitize_account_error(&err.to_string());
+                    let status = classify_account_error(&safe);
+                    (
+                        existing_cloud,
+                        Some(format!(
+                            "Amazon API sync fallback ({safe}); using cached and local Amazon Games catalog."
+                        )),
+                        status,
+                    )
+                }
             };
             let local_games = amazon::collect_owned_games(&scan_config.amazon_paths);
             let merged = amazon::reconcile_amazon_owned_games(cloud, local_games);
             catalog.replace_owned_games(StoreKind::Amazon, &merged)?;
+            let now = Utc::now();
             Ok(LinkedAccountInfo {
-                last_synced_at: last_complete_sync(info, &status_note),
+                last_synced_at: if status_note.is_some() {
+                    info.last_synced_at
+                } else {
+                    Some(now)
+                },
                 owned_count: merged.len(),
                 status_note,
+                sync_status,
+                last_sync_attempt_at: Some(now),
                 ..info.clone()
             })
         }
@@ -1457,28 +1699,38 @@ pub fn refresh_account_with_progress(
             let mut cloud = cached_cloud_for_store(catalog, StoreKind::Ea)?;
             let mut next_label = info.account_label.clone();
             let status_note;
+            let sync_status;
             if let Some(tok) = keyring_store::load_secret(secret_key_ea_session())? {
-                (cloud, next_label, status_note) = resolve_ea_refresh(
+                (cloud, next_label, status_note, sync_status) = resolve_ea_refresh(
                     cloud,
                     next_label,
                     ea::fetch_owned_games_with_progress(&tok, progress),
                 );
             } else {
                 status_note = Some("EA session is missing; sign in again to sync the library.".to_owned());
+                sync_status = AccountSyncStatus::Expired;
             }
             let merged = ea::reconcile_with_local(cloud, &scan_config.ea_paths)?;
             catalog.replace_owned_games(StoreKind::Ea, &merged)?;
+            let now = Utc::now();
             Ok(LinkedAccountInfo {
                 account_label: next_label,
-                last_synced_at: last_complete_sync(info, &status_note),
+                last_synced_at: if status_note.is_some() {
+                    info.last_synced_at
+                } else {
+                    Some(now)
+                },
                 owned_count: merged.len(),
                 status_note,
+                sync_status,
+                last_sync_attempt_at: Some(now),
                 ..info.clone()
             })
         }
         StoreKind::Ubisoft => {
             let mut cloud = cached_cloud_for_store(catalog, StoreKind::Ubisoft)?;
             let mut status_note = None;
+            let mut sync_status = AccountSyncStatus::Complete;
             if let Some(ticket) = keyring_store::load_large_secret(secret_key_ubisoft_session())? {
                 let meta_val = keyring_store::load_secret(secret_key_ubisoft_meta())
                     .ok()
@@ -1495,23 +1747,33 @@ pub fn refresh_account_with_progress(
                 match ubisoft::fetch_owned_games_with_progress(&ticket, sid, uid, progress) {
                     Ok(fetched) => cloud = fetched,
                     Err(err) => {
-                        eprintln!("[Ubisoft refresh] API fetch failed: {err}");
+                        let safe = sanitize_account_error(&err.to_string());
+                        eprintln!("[Ubisoft refresh] API fetch failed: {safe}");
+                        sync_status = classify_account_error(&safe);
                         status_note = Some(format!(
-                            "Ubisoft library sync failed ({err}); using cached and local catalog."
+                            "Ubisoft library sync failed ({safe}); using cached and local catalog."
                         ));
                     }
                 }
             } else {
+                sync_status = AccountSyncStatus::Expired;
                 status_note = Some(
                     "Ubisoft session is missing; sign in again to sync the library.".to_owned(),
                 );
             }
             let merged = ubisoft::reconcile_with_local(cloud, &scan_config.ubisoft_paths)?;
             catalog.replace_owned_games(StoreKind::Ubisoft, &merged)?;
+            let now = Utc::now();
             Ok(LinkedAccountInfo {
-                last_synced_at: last_complete_sync(info, &status_note),
+                last_synced_at: if status_note.is_some() {
+                    info.last_synced_at
+                } else {
+                    Some(now)
+                },
                 owned_count: merged.len(),
                 status_note,
+                sync_status,
+                last_sync_attempt_at: Some(now),
                 ..info.clone()
             })
         }
@@ -1532,24 +1794,26 @@ pub fn refresh_account_with_progress(
                         ) {
                             Ok(outcome) => outcome,
                             Err(err) => {
-                                eprintln!("[Xbox refresh] XBL/XSTS auth failed: {err}");
+                                let safe = sanitize_account_error(&err.to_string());
+                                eprintln!("[Xbox refresh] XBL/XSTS auth failed: {safe}");
                                 XboxCloudFetchOutcome {
                                     merged: cached,
                                     identities: None,
                                     label: info.account_label.clone(),
-                                    status_note: Some(format!("Xbox cloud auth failed: {err}")),
+                                    status_note: Some(format!("Xbox cloud auth failed: {safe}")),
                                     titlehub_ok: false,
                                 }
                             }
                         }
                     }
                     Err(err) => {
-                        eprintln!("[Xbox refresh] MSA token refresh failed: {err}");
+                        let safe = sanitize_account_error(&err.to_string());
+                        eprintln!("[Xbox refresh] MSA token refresh failed: {safe}");
                         XboxCloudFetchOutcome {
                             merged: cached,
                             identities: None,
                             label: info.account_label.clone(),
-                            status_note: Some(format!("Xbox token refresh failed: {err}")),
+                            status_note: Some(format!("Xbox token refresh failed: {safe}")),
                             titlehub_ok: false,
                         }
                     }
@@ -1577,19 +1841,32 @@ pub fn refresh_account_with_progress(
                 }
             };
             catalog.replace_xbox_owned_games(&refresh_res.merged, refresh_res.identities.as_deref())?;
-            let status_note = combine_xbox_warnings(
-                refresh_res.status_note,
-                refresh_public_game_pass_catalog(
-                    catalog,
-                    scan_config.include_xbox_game_pass,
-                    progress,
-                ),
-            );
+            let gp_warning = refresh_public_game_pass_catalog(
+                catalog,
+                scan_config.include_xbox_game_pass,
+                progress,
+            )
+            .map(|w| sanitize_account_error(&w));
+            let status_note = combine_xbox_warnings(refresh_res.status_note, gp_warning);
+            let sync_status = if status_note.is_none() {
+                AccountSyncStatus::Complete
+            } else if refresh_res.titlehub_ok {
+                AccountSyncStatus::Partial
+            } else {
+                classify_account_error(status_note.as_deref().unwrap_or(""))
+            };
+            let now = Utc::now();
             Ok(LinkedAccountInfo {
                 account_label: refresh_res.label.or_else(|| info.account_label.clone()),
-                last_synced_at: last_complete_sync(info, &status_note),
+                last_synced_at: if status_note.is_some() {
+                    info.last_synced_at
+                } else {
+                    Some(now)
+                },
                 owned_count: refresh_res.merged.len(),
                 status_note,
+                sync_status,
+                last_sync_attempt_at: Some(now),
                 ..info.clone()
             })
         }
@@ -1612,6 +1889,8 @@ pub fn refresh_account_with_progress(
                     "PlayStation (Beta): console catalog only; results may be incomplete and cached titles were retained."
                         .to_owned(),
                 ),
+                sync_status: AccountSyncStatus::Partial,
+                last_sync_attempt_at: Some(Utc::now()),
                 ..info.clone()
             })
         }
@@ -1635,7 +1914,7 @@ pub fn refresh_account_with_progress(
             0,
             None,
             None,
-            Some(err.to_string()),
+            Some(sanitize_account_error(&err.to_string())),
         ),
     }
     res
@@ -1701,6 +1980,8 @@ mod tests {
             owned_count: 12,
             auth_mode: None,
             status_note: None,
+            sync_status: AccountSyncStatus::Complete,
+            last_sync_attempt_at: Some(previous),
         };
         assert_eq!(last_complete_sync(&info, &Some("cached results".into())), Some(previous));
         info.last_synced_at = None;
@@ -1713,19 +1994,21 @@ mod tests {
         let game = |id: &str| OwnedCloudGame {
             store: StoreKind::Ea, store_app_id: id.into(), title: id.into(), platform: Platform::Windows,
         };
-        let (games, label, warning) = resolve_ea_refresh(
+        let (games, label, warning, status) = resolve_ea_refresh(
             vec![game("cached")], Some("previous".into()), Ok((None, vec![game("fresh")])),
         );
         assert_eq!(games[0].store_app_id, "fresh");
         assert_eq!(label.as_deref(), Some("previous"));
         assert!(warning.is_none());
-        let (games, label, warning) = resolve_ea_refresh(
+        assert_eq!(status, AccountSyncStatus::Complete);
+        let (games, label, warning, status) = resolve_ea_refresh(
             vec![game("cached")], Some("previous".into()),
             Err(ColdShelfError::AccountError("offline".into())),
         );
         assert_eq!(games[0].store_app_id, "cached");
         assert_eq!(label.as_deref(), Some("previous"));
         assert!(warning.unwrap().contains("using cached"));
+        assert_eq!(status, AccountSyncStatus::Failed);
     }
 
     #[test]
@@ -1912,5 +2195,186 @@ mod tests {
 
         catalog.clear_owned_games(StoreKind::Amazon).unwrap();
         assert!(catalog.list_owned_games().unwrap().is_empty());
+    }
+
+    #[test]
+    fn sanitize_account_error_strips_query_tokens_and_redacts_secrets() {
+        let raw = "Request https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/?key=SECRETKEY123&steamid=76561198000000001 failed; \
+            redirect=https://accounts.ea.com/connect/auth#access_token=EA_TOK_999; \
+            steamLoginSecure=76561198000000001||JWT_SECRET; npsso=PSN_NPSSO_ABC; \
+            Authorization: Bearer BEARER_XYZ; Authorization: Basic BASE64_CRED; \
+            Ubi_v1 t=UBI_TICKET_1; XBL3.0 x=12345;XSTS_TOK; Cookie: sessionid=abc; other=def";
+        let sanitized = sanitize_account_error(raw);
+        for secret in [
+            "SECRETKEY123",
+            "EA_TOK_999",
+            "JWT_SECRET",
+            "PSN_NPSSO_ABC",
+            "BEARER_XYZ",
+            "BASE64_CRED",
+            "UBI_TICKET_1",
+            "XSTS_TOK",
+            "sessionid=abc",
+        ] {
+            assert!(!sanitized.contains(secret), "leaked secret '{secret}' in '{sanitized}'");
+        }
+        assert!(sanitized.contains("https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/"));
+        assert!(sanitized.contains("[REDACTED]"));
+
+        let normal = "Steam returned HTTP 503 Service Unavailable";
+        assert_eq!(sanitize_account_error(normal), normal);
+    }
+
+    #[test]
+    fn classify_account_error_distinguishes_expired_from_transient_failures() {
+        for err in [
+            "GOG library page 1 failed: HTTP 401",
+            "Epic token refresh failed: HTTP 403",
+            "GOG session expired; sign in again",
+            "Steam session token or API key missing from OS keyring",
+            "PlayStation session missing; sign in again",
+            "Ubisoft session is missing; sign in again to sync the library.",
+            "GOG sign-in must be renewed for the web session.",
+            "invalid_grant",
+        ] {
+            assert_eq!(
+                classify_account_error(err),
+                AccountSyncStatus::Expired,
+                "expected Expired for '{err}'"
+            );
+        }
+
+        for err in [
+            "GOG library page 2 failed: HTTP 500",
+            "Request timed out",
+            "GOG library contains hidden products; synchronization cannot safely replace the cache",
+            "GOG library pagination changed during synchronization",
+        ] {
+            assert_eq!(
+                classify_account_error(err),
+                AccountSyncStatus::Failed,
+                "expected Failed for '{err}'"
+            );
+        }
+    }
+
+    #[test]
+    fn build_failed_sync_account_preserves_last_complete_sync_and_count() {
+        let prev = DateTime::from_timestamp(1_700_000_000, 0).unwrap();
+        let base = LinkedAccountInfo {
+            store: StoreKind::Gog,
+            linked: true,
+            account_label: Some("Archivist".to_owned()),
+            last_synced_at: Some(prev),
+            owned_count: 84,
+            auth_mode: Some("webview_session".to_owned()),
+            status_note: None,
+            sync_status: AccountSyncStatus::Complete,
+            last_sync_attempt_at: Some(prev),
+        };
+
+        let expired = build_failed_sync_account(
+            base.clone(),
+            "GOG session check failed: HTTP 401 with Cookie: gog-al=SECRET_COOKIE",
+        );
+        assert_eq!(expired.sync_status, AccountSyncStatus::Expired);
+        assert_eq!(expired.last_synced_at, Some(prev));
+        assert_eq!(expired.owned_count, 84);
+        assert!(expired.last_sync_attempt_at.is_some());
+        let exp_note = expired.status_note.as_deref().unwrap();
+        assert!(!exp_note.contains("SECRET_COOKIE"));
+        assert!(exp_note.contains("Session expired or missing"));
+
+        let failed = build_failed_sync_account(base, "Network error: connection reset");
+        assert_eq!(failed.sync_status, AccountSyncStatus::Failed);
+        assert_eq!(failed.last_synced_at, Some(prev));
+        assert_eq!(failed.owned_count, 84);
+        assert!(failed
+            .status_note
+            .as_deref()
+            .unwrap()
+            .contains("Synchronization failed"));
+    }
+
+    #[test]
+    fn legacy_linked_account_json_without_sync_status_deserializes_to_unknown() {
+        let legacy_json = r#"{
+            "store": "steam",
+            "linked": true,
+            "accountLabel": "LegacyUser",
+            "lastSyncedAt": "2026-12-01T10:00:00Z",
+            "ownedCount": 12,
+            "authMode": "webview_session",
+            "statusNote": null
+        }"#;
+        let parsed: LinkedAccountInfo = serde_json::from_str(legacy_json).unwrap();
+        assert_eq!(parsed.sync_status, AccountSyncStatus::Unknown);
+        assert!(parsed.last_sync_attempt_at.is_none());
+        assert_eq!(parsed.owned_count, 12);
+    }
+
+    #[test]
+    fn partial_and_failed_refreshes_do_not_replace_complete_cached_catalog() {
+        let dir = tempdir().unwrap();
+        let mut catalog = ColdShelfCatalog::open(&dir.path().join("catalog.sqlite")).unwrap();
+
+        let previous_sync = DateTime::from_timestamp(1_700_000_000, 0).unwrap();
+        let ea_cached = OwnedCloudGame {
+            store: StoreKind::Ea,
+            store_app_id: "ea-complete-1".to_owned(),
+            title: "Complete EA Game".to_owned(),
+            platform: Platform::Windows,
+        };
+        catalog.replace_owned_games(StoreKind::Ea, &[ea_cached]).unwrap();
+
+        let (ea_info, ea_games) =
+            link_ea_session(&mut catalog, Some("EAUser"), None, Some("[]"), &[]).unwrap();
+        assert_eq!(ea_info.sync_status, AccountSyncStatus::Partial);
+        assert!(ea_info.last_synced_at.is_none());
+        assert!(ea_games.iter().any(|g| g.store_app_id == "ea-complete-1"));
+
+        let xb_cached = OwnedCloudGame {
+            store: StoreKind::Xbox,
+            store_app_id: "xb-complete-1".to_owned(),
+            title: "Complete Xbox Game".to_owned(),
+            platform: Platform::Windows,
+        };
+        catalog
+            .replace_xbox_owned_games(
+                &[xb_cached],
+                Some(&[xbox::XboxPackageIdentity {
+                    store_app_id: "xb-complete-1".to_owned(),
+                    package_family_name: "Studio.Xbox_pub".to_owned(),
+                }]),
+            )
+            .unwrap();
+        let (xb_info, xb_games) =
+            link_xbox_session(&mut catalog, Some("Gamertag"), None, None, Some("[]")).unwrap();
+        assert_eq!(xb_info.sync_status, AccountSyncStatus::Partial);
+        assert!(xb_info.last_synced_at.is_none());
+        assert!(xb_games.iter().any(|g| g.store_app_id == "xb-complete-1"));
+        assert_eq!(
+            catalog
+                .get_xbox_package_identity("xb-complete-1")
+                .unwrap()
+                .unwrap()
+                .1,
+            "Studio.Xbox_pub"
+        );
+
+        let steam_prev = LinkedAccountInfo {
+            store: StoreKind::Steam,
+            linked: true,
+            account_label: Some("SteamUser".to_owned()),
+            last_synced_at: Some(previous_sync),
+            owned_count: 5,
+            auth_mode: Some("webview_session".to_owned()),
+            status_note: None,
+            sync_status: AccountSyncStatus::Complete,
+            last_sync_attempt_at: Some(previous_sync),
+        };
+        let steam_partial = steam_refresh_info(&steam_prev, 5, false);
+        assert_eq!(steam_partial.sync_status, AccountSyncStatus::Partial);
+        assert_eq!(steam_partial.last_synced_at, Some(previous_sync));
     }
 }

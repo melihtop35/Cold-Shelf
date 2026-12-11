@@ -9,6 +9,7 @@ use crate::stores::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+#[cfg(target_os = "windows")]
 use std::io;
 use std::path::{Path, PathBuf};
 

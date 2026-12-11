@@ -329,7 +329,7 @@ fn build_http_client() -> Result<reqwest::blocking::Client> {
         .timeout(Duration::from_secs(20))
         .user_agent(format!("ColdShelf/{}", crate::CORE_VERSION))
         .build()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))
+        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))
 }
 
 /// Exchanges an MSA OAuth2 authorization code for an access + refresh token.
@@ -345,7 +345,7 @@ pub fn exchange_msa_code(code: &str) -> Result<MsaTokenResponse> {
             ("scope", "XboxLive.signin offline_access"),
         ])
         .send()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
     if !resp.status().is_success() {
         return Err(ColdShelfError::AccountError(format!(
             "Xbox MSA token exchange failed: HTTP {}",
@@ -353,7 +353,7 @@ pub fn exchange_msa_code(code: &str) -> Result<MsaTokenResponse> {
         )));
     }
     resp.json::<MsaTokenResponse>()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))
+        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))
 }
 
 /// Refreshes an MSA OAuth2 token using a stored refresh token.
@@ -369,7 +369,7 @@ pub fn refresh_msa_token(refresh_token: &str) -> Result<MsaTokenResponse> {
             ("scope", "XboxLive.signin offline_access"),
         ])
         .send()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
     if !resp.status().is_success() {
         return Err(ColdShelfError::AccountError(format!(
             "Xbox MSA token refresh failed: HTTP {}",
@@ -377,7 +377,7 @@ pub fn refresh_msa_token(refresh_token: &str) -> Result<MsaTokenResponse> {
         )));
     }
     resp.json::<MsaTokenResponse>()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))
+        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))
 }
 
 /// Authenticates an MSA access token with `user.auth.xboxlive.com` to obtain an XBL user token.
@@ -398,7 +398,7 @@ pub fn authenticate_xbl_user(msa_access_token: &str) -> Result<String> {
             .header("x-xbl-contract-version", "1")
             .json(&body)
             .send()
-            .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+            .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
         if !resp.status().is_success() {
             if prefix == "d=" {
                 continue;
@@ -410,7 +410,7 @@ pub fn authenticate_xbl_user(msa_access_token: &str) -> Result<String> {
         }
         let val: serde_json::Value = resp
             .json()
-            .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+            .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
         if let Some(tok) = val
             .get("Token")
             .and_then(|v| v.as_str())
@@ -486,14 +486,14 @@ pub fn authorize_xsts_for_relying_party(xbl_token: &str, relying_party: &str) ->
         .header("x-xbl-contract-version", "1")
         .json(&body)
         .send()
-        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
     if !resp.status().is_success() {
         return Err(ColdShelfError::AccountError(format!(
             "Xbox XSTS authorization ({relying_party}) failed: HTTP {}",
             resp.status()
         )));
     }
-    let text = resp.text().map_err(|e| ColdShelfError::Http(e.to_string()))?;
+    let text = resp.text().map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
     parse_xsts_response_json(&text)
 }
 
@@ -584,7 +584,7 @@ pub fn fetch_titlehub_history_with_progress(
                     .header("x-xbl-contract-version", "2")
                     .header("Accept-Language", "en-US")
                     .send()
-                    .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+                    .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
                 if r.status().is_success() {
                     active_base = cand.clone();
                     resp_opt = Some(r);
@@ -916,13 +916,13 @@ pub fn resolve_displaycatalog_products(
                 );
                 let result = (|| {
                     let resp = client_ref.get(&url).send()
-                        .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+                        .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
                     if !resp.status().is_success() {
                         return Err(ColdShelfError::AccountError(format!(
                             "DisplayCatalog request failed: HTTP {}", resp.status()
                         )));
                     }
-                    let body = resp.text().map_err(|e| ColdShelfError::Http(e.to_string()))?;
+                    let body = resp.text().map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
                     parse_displaycatalog_chunk(&body, &chunk)
                 })();
                 if tx_worker.send(result).is_err() {
@@ -992,14 +992,14 @@ pub fn fetch_pc_gamepass_catalog_games(
         let resp = client
             .get(&url)
             .send()
-            .map_err(|e| ColdShelfError::Http(e.to_string()))?;
+            .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
         if !resp.status().is_success() {
             return Err(ColdShelfError::AccountError(format!(
                 "Game Pass catalog request failed: HTTP {}",
                 resp.status()
             )));
         }
-        let body = resp.text().map_err(|e| ColdShelfError::Http(e.to_string()))?;
+        let body = resp.text().map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
         let feed_ids = parse_gamepass_sigls_json(&body)?;
         if feed_ids.is_empty() {
             return Err(ColdShelfError::AccountError(format!(

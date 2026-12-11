@@ -655,14 +655,17 @@ export const mockIpc = {
   },
 
   syncSingleAccount(store: StoreKind): LinkedAccountInfo {
+    const now = new Date().toISOString();
     return {
       store,
       linked: true,
       accountLabel: `${store.toUpperCase()} Account`,
-      lastSyncedAt: new Date().toISOString(),
+      lastSyncedAt: now,
       ownedCount: 0,
       authMode: "webview_session",
       statusNote: null,
+      syncStatus: "complete",
+      lastSyncAttemptAt: now,
     };
   },
 

@@ -1588,6 +1588,37 @@
           "oauth2_device": "OAuth 设备",
           "oauth2_xsts": "Xbox XSTS",
           "npsso_beta": "PSN NPSSO（测试版）"
+        },
+        "lastCompleteSyncLabel": "上次完整同步：{{time}}",
+        "noCompleteSync": "尚无完整同步记录",
+        "lastAttemptLabel": "上次尝试：{{time}}",
+        "reconnectWithStore": "重新连接 {{store}}",
+        "cachedLibraryRetained": "已保留缓存游戏库（未使用不完整数据替换）。",
+        "signOutCancelledSync": "已退出 {{store}} 并取消正在进行的同步。",
+        "syncStatuses": {
+          "complete": "已完成",
+          "stale": "已过期 (>7天)",
+          "partial": "部分结果",
+          "failed": "失败",
+          "expired": "会话已过期",
+          "unverified": "未验证"
+        },
+        "syncBanners": {
+          "partial": "{{store}} 同步仅返回了部分结果；已保留缓存游戏库。",
+          "failed": "{{store}} 同步失败；已保留缓存游戏库。",
+          "expired": "{{store}} 会话已过期或缺失；请重新连接以继续同步。",
+          "bulkPartial": "批量同步完成，但部分商店出现警告或失败；已保留缓存数据。"
+        },
+        "providerLimitationToggle": "提供方说明与限制",
+        "providerLimitations": {
+          "steam": "使用用户提供的 Web API 密钥或 WebView 会话；API 请求可能在查询字符串中携带凭据。部分回退会保留缓存且不更新完整同步时间。",
+          "gog": "使用存储在系统密钥环中的隔离 WebView Cookie 会话（最多 24 小时后过期）。报告隐藏产品的库不会被覆盖。",
+          "epic": "使用内置桌面客户端凭据和密钥环刷新令牌；需要完整分页获取。",
+          "amazon": "使用 PKCE 设备注册和刷新令牌。API 失败时会保留缓存和本地 SQLite 游戏目录。",
+          "ea": "使用系统密钥环中的 WebView 会话令牌。获取失败或不完整导入会保留缓存和本地游戏。",
+          "ubisoft": "使用系统密钥环中的 WebView 会话票据。会话缺失或失败会保留缓存和本地游戏。",
+          "xbox": "使用 Microsoft OAuth + XSTS TitleHub 历史记录和可选的美国 PC Game Pass 公开目录。不完整同步会保留缓存和包标识。",
+          "playstation": "实验性测试版（未通过真实 PSN 账户验证）：仅限主机目录，无法在 PC 上安装或归档。使用内置客户端凭据和 NPSSO。"
         }
       }
     }

@@ -56,8 +56,7 @@ fn defer_close_webview(app: AppHandle, label: String) {
     });
 }
 
-fn watch_gog_login(app: AppHandle, label: String, handled: Arc<AtomicBool>) {
-    let generation = super::gog_generation();
+fn watch_gog_login(app: AppHandle, label: String, handled: Arc<AtomicBool>, generation: Option<u64>) {
     tauri::async_runtime::spawn_blocking(move || {
         let account_url = Url::parse("https://www.gog.com/account/getFilteredProducts").unwrap();
         let identity_url = Url::parse("https://www.gog.com/userData.json").unwrap();
@@ -65,7 +64,11 @@ fn watch_gog_login(app: AppHandle, label: String, handled: Arc<AtomicBool>) {
         let mut consecutive_read_errors = 0u32;
         thread::sleep(Duration::from_millis(800));
         for _ in 0..150 {
-            if handled.load(Ordering::SeqCst) {
+            if handled.load(Ordering::SeqCst)
+                || super::store_operations(StoreKind::Gog)
+                    .zip(generation)
+                    .is_some_and(|(ops, gen)| ops.generation() != gen)
+            {
                 return;
             }
             let Some(window) = app.get_webview_window(&label) else {
@@ -119,7 +122,9 @@ fn watch_gog_login(app: AppHandle, label: String, handled: Arc<AtomicBool>) {
                     Ok(serialized) => {
                         let mut params = HashMap::new();
                         params.insert("session".to_owned(), serialized);
-                        params.insert("generation".to_owned(), generation.to_string());
+                        if let Some(gen) = generation {
+                            params.insert("generation".to_owned(), gen.to_string());
+                        }
                         finalize_auth_in_background(app.clone(), StoreKind::Gog, params, None);
                     }
                     Err(_) => emit_auth_result(&app, AccountAuthEventPayload {
@@ -188,7 +193,7 @@ fn complete_steam_callback_in_background(
     });
 }
 
-fn watch_steam_login(app: AppHandle, label: String, handled: Arc<AtomicBool>) {
+fn watch_steam_login(app: AppHandle, label: String, handled: Arc<AtomicBool>, generation: Option<u64>) {
     tauri::async_runtime::spawn_blocking(move || {
         let store_url = Url::parse("https://store.steampowered.com/").unwrap();
         let community_url = Url::parse("https://steamcommunity.com/").unwrap();
@@ -200,7 +205,11 @@ fn watch_steam_login(app: AppHandle, label: String, handled: Arc<AtomicBool>) {
 
         thread::sleep(Duration::from_millis(800));
         for _ in 0..300 {
-            if handled.load(Ordering::SeqCst) {
+            if handled.load(Ordering::SeqCst)
+                || super::store_operations(StoreKind::Steam)
+                    .zip(generation)
+                    .is_some_and(|(ops, gen)| ops.generation() != gen)
+            {
                 return;
             }
             let Some(window) = app.get_webview_window(&label) else {
@@ -258,6 +267,9 @@ fn watch_steam_login(app: AppHandle, label: String, handled: Arc<AtomicBool>) {
                             }
                             let mut params = HashMap::new();
                             params.insert("steamid".to_owned(), steam_id);
+                            if let Some(gen) = generation {
+                                params.insert("generation".to_owned(), gen.to_string());
+                            }
                             if let Some(tok) = token {
                                 params.insert("token".to_owned(), tok);
                             }
@@ -294,7 +306,11 @@ fn watch_ea_login(app: AppHandle, label: String, handled: Arc<AtomicBool>, gener
 
         thread::sleep(Duration::from_millis(800));
         for _ in 0..300 {
-            if handled.load(Ordering::SeqCst) {
+            if handled.load(Ordering::SeqCst)
+                || super::store_operations(StoreKind::Ea)
+                    .zip(generation)
+                    .is_some_and(|(ops, gen)| ops.generation() != gen)
+            {
                 return;
             }
             let Some(window) = app.get_webview_window(&label) else {
@@ -362,7 +378,11 @@ fn watch_playstation_login(
 
         thread::sleep(Duration::from_millis(800));
         for _ in 0..300 {
-            if handled.load(Ordering::SeqCst) {
+            if handled.load(Ordering::SeqCst)
+                || super::store_operations(StoreKind::Playstation)
+                    .zip(generation)
+                    .is_some_and(|(ops, gen)| ops.generation() != gen)
+            {
                 return;
             }
             let Some(window) = app.get_webview_window(&label) else {
@@ -841,6 +861,9 @@ pub(crate) async fn open_store_login_webview(
                                 }
                                 let mut params = HashMap::new();
                                 params.insert("code".to_owned(), code);
+                                if let Some(generation) = generation {
+                                    params.insert("generation".to_owned(), generation.to_string());
+                                }
                                 finalize_auth_in_background(
                                     app_nav.clone(),
                                     StoreKind::Amazon,
@@ -854,10 +877,14 @@ pub(crate) async fn open_store_login_webview(
                                 if handled_nav.swap(true, Ordering::SeqCst) {
                                     return false;
                                 }
+                                let mut params = HashMap::new();
+                                if let Some(generation) = generation {
+                                    params.insert("generation".to_owned(), generation.to_string());
+                                }
                                 finalize_auth_in_background(
                                     app_nav.clone(),
                                     StoreKind::Amazon,
-                                    HashMap::new(),
+                                    params,
                                     Some("Amazon OAuth unavailable; synced local Amazon Games catalog instead.".to_owned()),
                                 );
                                 defer_close_webview(app_nav.clone(), label_nav.clone());
@@ -888,9 +915,9 @@ pub(crate) async fn open_store_login_webview(
         match builder.build() {
             Ok(window) => {
                 if store == StoreKind::Gog {
-                    watch_gog_login(app_for_build.clone(), label.clone(), handled_gog);
+                    watch_gog_login(app_for_build.clone(), label.clone(), handled_gog, generation);
                 } else if store == StoreKind::Steam {
-                    watch_steam_login(app_for_build.clone(), label.clone(), handled_steam);
+                    watch_steam_login(app_for_build.clone(), label.clone(), handled_steam, generation);
                 } else if store == StoreKind::Ea {
                     watch_ea_login(app_for_build.clone(), label.clone(), handled_ea, generation);
                 } else if store == StoreKind::Playstation {
@@ -960,6 +987,10 @@ mod tests {
         }
         assert!(is_auth_callback(&Url::parse("https://coldshelf.internal/auth-callback?store=playstation&nonce=expected").unwrap(), StoreKind::Playstation, Some("expected")));
         assert!(!is_auth_callback(&Url::parse("https://coldshelf.internal/auth-callback?store=playstation&nonce=wrong").unwrap(), StoreKind::Playstation, Some("expected")));
+        assert!(is_auth_callback(&Url::parse("https://coldshelf.internal/auth-callback?store=steam&nonce=expected&steamid=76561198000000001").unwrap(), StoreKind::Steam, Some("expected")));
+        assert!(!is_auth_callback(&Url::parse("https://coldshelf.internal/auth-callback?store=steam&steamid=76561198000000001").unwrap(), StoreKind::Steam, Some("expected")));
+        assert!(is_auth_callback(&Url::parse("https://coldshelf.internal/auth-callback?store=amazon&nonce=expected&code=abc").unwrap(), StoreKind::Amazon, Some("expected")));
+        assert!(!is_auth_callback(&Url::parse("https://coldshelf.internal/auth-callback?store=amazon&nonce=wrong&code=abc").unwrap(), StoreKind::Amazon, Some("expected")));
     }
 
     #[test]

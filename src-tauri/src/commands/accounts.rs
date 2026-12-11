@@ -89,6 +89,13 @@ pub async fn get_steam_game_activity_cmd(
     language: String,
 ) -> Result<accounts::StoreGameActivity, String> {
     let start = Instant::now();
+    let operations =
+        auth_webview::store_operations(StoreKind::Steam).ok_or("Steam operation lock unavailable")?;
+    let generation = operations.generation();
+    let _operation_lock = operations.lock().await;
+    if operations.generation() != generation {
+        return Err("The account operation was cancelled by sign-out.".into());
+    }
     let info = match state
         .settings
         .lock()
@@ -134,6 +141,10 @@ pub async fn get_steam_game_activity_cmd(
     .await
     .map_err(|e| e.to_string())
     .and_then(|res| res);
+    if operations.generation() != generation {
+        return Err("The account operation was cancelled by sign-out.".into());
+    }
+    let result = result.map_err(|err| accounts::sanitize_account_error(&err));
     log_store_activity_outcome(
         StoreKind::Steam,
         &app_id_for_log,
@@ -153,43 +164,15 @@ pub async fn get_store_game_activity_cmd(
     language: String,
 ) -> Result<accounts::StoreGameActivity, String> {
     let start = Instant::now();
-    if store == StoreKind::Gog {
-        let language = match language.split('-').next().unwrap_or("") {
-            "tr" => "tr-TR", "de" => "de-DE", "fr" => "fr-FR", "es" => "es-ES",
-            "pt" => "pt-BR", "ru" => "ru-RU", "ja" => "ja-JP", "zh" => "zh-CN",
-            "ar" => "ar-SA", _ => "en-US",
-        }.to_owned();
-        let generation = auth_webview::gog_generation();
-        let info = match state.settings.lock().map_err(|e| e.to_string())?
-            .linked_accounts.iter().find(|a| a.store == store && a.linked)
-            .cloned().ok_or_else(|| "Store account is not linked".to_owned())
-        {
-            Ok(info) => info,
-            Err(err) => {
-                let result = Err(err);
-                log_store_activity_outcome(store, &app_id, None, start.elapsed().as_millis(), &result, append_log);
-                return result;
-            }
-        };
-        let auth_mode = info.auth_mode.clone();
-        let catalog_path = state.catalog_path.clone();
-        let app_id_for_log = app_id.clone();
-        let result = tauri::async_runtime::spawn_blocking(move || {
-            let _guard = auth_webview::GOG_OPERATION_LOCK.lock().map_err(|_| "GOG operation lock failed".to_owned())?;
-            if generation != auth_webview::gog_generation() {
-                return Err("The account operation was cancelled by sign-out.".into());
-            }
-            let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
-            let result = accounts::fetch_store_game_activity(&catalog, &info, &app_id, &language).map_err(|e| e.to_string());
-            if generation != auth_webview::gog_generation() {
-                return Err("The account operation was cancelled by sign-out.".into());
-            }
-            result
-        }).await.map_err(|e| e.to_string()).and_then(|res| res);
-        log_store_activity_outcome(store, &app_id_for_log, auth_mode.as_deref(), start.elapsed().as_millis(), &result, append_log);
-        return result;
-    }
-    if !matches!(store, StoreKind::Playstation | StoreKind::Xbox | StoreKind::Epic | StoreKind::Ea | StoreKind::Ubisoft) {
+    if !matches!(
+        store,
+        StoreKind::Gog
+            | StoreKind::Playstation
+            | StoreKind::Xbox
+            | StoreKind::Epic
+            | StoreKind::Ea
+            | StoreKind::Ubisoft
+    ) {
         return Err("Activity is not supported for this store".into());
     }
     let operations = auth_webview::store_operations(store).ok_or("Account operation lock unavailable")?;
@@ -224,6 +207,7 @@ pub async fn get_store_game_activity_cmd(
     if operations.generation() != generation {
         return Err("The account operation was cancelled by sign-out.".into());
     }
+    let result = result.map_err(|err| accounts::sanitize_account_error(&err));
     log_store_activity_outcome(store, &app_id_for_log, auth_mode.as_deref(), start.elapsed().as_millis(), &result, append_log);
     result
 }
@@ -246,8 +230,8 @@ pub async fn start_store_webview_login_cmd(
     if store == StoreKind::Gog {
         accounts::remove_legacy_gog_token().map_err(|e| e.to_string())?;
         if app.get_webview_window(&auth_webview::auth_window_label(store)).is_none() {
-            if store == StoreKind::Gog {
-                auth_webview::invalidate_gog_login();
+            if let Some(ops) = operations {
+                ops.invalidate();
             }
             auth_webview::wipe_auth_session_dir(&app, &state.base_dir(), store).await?;
         }
@@ -268,14 +252,25 @@ pub async fn link_steam_account(
     steam_id64: String,
     api_key: String,
 ) -> Result<LinkedAccountInfo, String> {
+    let operations = auth_webview::store_operations(StoreKind::Steam)
+        .ok_or("Steam operation lock unavailable")?;
+    let generation = operations.generation();
+    let _operation_lock = operations.lock().await;
+    if operations.generation() != generation {
+        return Err("The account operation was cancelled by sign-out.".to_owned());
+    }
     let catalog_path = state.catalog_path.clone();
     let (info, _) = tauri::async_runtime::spawn_blocking(move || {
         let mut catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
-        accounts::link_steam_account(&mut catalog, &steam_id64, &api_key).map_err(|e| e.to_string())
+        accounts::link_steam_account(&mut catalog, &steam_id64, &api_key)
+            .map_err(|e| accounts::sanitize_account_error(&e.to_string()))
     })
     .await
     .map_err(|e| e.to_string())??;
 
+    if operations.generation() != generation {
+        return Err("The account operation was cancelled by sign-out.".to_owned());
+    }
     state.upsert_linked_account(info.clone())?;
     let _ = trigger_background_metadata_enrichment(&app, &state, false);
     Ok(info)
@@ -302,7 +297,7 @@ pub async fn link_epic_account(
             let _ = app_prog.emit("coldshelf://account-sync-progress", p);
         };
         accounts::link_epic_account_with_progress(&mut catalog, &auth_code, Some(&cb))
-            .map_err(|e| e.to_string())
+            .map_err(|e| accounts::sanitize_account_error(&e.to_string()))
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -351,14 +346,13 @@ pub async fn sync_single_account_cmd(
     state: State<'_, AppState>,
     store: StoreKind,
 ) -> Result<LinkedAccountInfo, String> {
-    sync_one_account(&app, &state, store, false, true).await
+    sync_one_account(&app, &state, store, true).await
 }
 
 async fn sync_one_account(
     app: &AppHandle,
     state: &AppState,
     store: StoreKind,
-    tolerate_failure: bool,
     trigger_enrichment: bool,
 ) -> Result<LinkedAccountInfo, String> {
     let operations = auth_webview::store_operations(store);
@@ -396,24 +390,37 @@ async fn sync_one_account(
     })
     .await
     .map_err(|e| e.to_string())?;
-    let refreshed = match refreshed {
-        Ok(refreshed) => refreshed,
-        Err(_) if tolerate_failure => {
-            failed_sync_account(existing_for_failure)
-        }
-        Err(error) => return Err(error),
-    };
     if operations.zip(generation).is_some_and(|(ops, generation)| ops.generation() != generation) {
         return Err("The account operation was cancelled by sign-out.".to_owned());
     }
+    let refreshed = match refreshed {
+        Ok(refreshed) => refreshed,
+        Err(error) => {
+            let failed = failed_sync_account(existing_for_failure, &error);
+            crate::diagnostics::append_log(
+                "WARN",
+                "account_sync",
+                &format!(
+                    "store={} sync_status={:?} note={}",
+                    store.as_str(),
+                    failed.sync_status,
+                    failed.status_note.as_deref().unwrap_or("")
+                ),
+            );
+            state.upsert_linked_account(failed.clone())?;
+            state.invalidate_scan_cache();
+            return Ok(failed);
+        }
+    };
 
     if refreshed.status_note.is_some() || store == StoreKind::Xbox {
         crate::diagnostics::append_log(
             "INFO",
             "account_sync",
             &format!(
-                "store={} count={} has_note={}",
+                "store={} sync_status={:?} count={} has_note={}",
                 store.as_str(),
+                refreshed.sync_status,
                 refreshed.owned_count,
                 refreshed.status_note.is_some()
             ),
@@ -447,7 +454,7 @@ pub async fn sync_all_accounts(
             if stagger {
                 tokio::time::sleep(std::time::Duration::from_millis(150)).await;
             }
-            sync_one_account(app_ref, state_ref, store, true, false).await
+            sync_one_account(app_ref, state_ref, store, false).await
         }
     })
     .await;
@@ -478,9 +485,8 @@ where
     skipped
 }
 
-fn failed_sync_account(mut account: LinkedAccountInfo) -> LinkedAccountInfo {
-    account.status_note = Some("Synchronization failed; retry or sign in again.".to_owned());
-    account
+fn failed_sync_account(account: LinkedAccountInfo, error: &str) -> LinkedAccountInfo {
+    accounts::build_failed_sync_account(account, error)
 }
 
 #[tauri::command]
@@ -489,9 +495,6 @@ pub async fn unlink_account(
     state: State<'_, AppState>,
     store: StoreKind,
 ) -> Result<(), String> {
-    if store == StoreKind::Gog {
-        auth_webview::invalidate_gog_login();
-    }
     let operations = auth_webview::store_operations(store);
     if let Some(ops) = operations {
         ops.invalidate();
@@ -516,11 +519,6 @@ pub async fn unlink_account(
     auth_webview::wipe_auth_session_dir(&app, &state.base_dir(), store).await?;
     let catalog_path = state.catalog_path.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let _gog_lock = if store == StoreKind::Gog {
-            Some(auth_webview::GOG_OPERATION_LOCK.lock().map_err(|_| "GOG operation lock failed".to_owned())?)
-        } else {
-            None
-        };
         let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
         accounts::unlink_account(&catalog, store, label.as_deref()).map_err(|e| e.to_string())
     })
@@ -544,32 +542,75 @@ mod tests {
             owned_count: count,
             auth_mode: None,
             status_note: None,
+            sync_status: coldshelf_core::AccountSyncStatus::Unknown,
+            last_sync_attempt_at: None,
         }
     }
 
     #[test]
-    fn failed_sync_preserves_account() {
-        let output = failed_sync_account(account(StoreKind::Epic, 10));
+    fn failed_sync_preserves_account_and_classifies_expired() {
+        let prev = chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap();
+        let mut base = account(StoreKind::Epic, 10);
+        base.last_synced_at = Some(prev);
+        let output = failed_sync_account(
+            base.clone(),
+            "https://api.example.test/items?access_token=secret123 returned HTTP 500",
+        );
         assert_eq!(output.owned_count, 10);
-        assert!(output.status_note.as_deref().unwrap().contains("failed"));
+        assert_eq!(output.last_synced_at, Some(prev));
+        assert!(output.last_sync_attempt_at.is_some());
+        assert_eq!(output.sync_status, coldshelf_core::AccountSyncStatus::Failed);
+        let note = output.status_note.as_deref().unwrap();
+        assert!(note.contains("failed"));
+        assert!(!note.contains("secret123"));
+
+        let expired = failed_sync_account(base, "GOG session expired; HTTP 401");
+        assert_eq!(expired.sync_status, coldshelf_core::AccountSyncStatus::Expired);
+        assert_eq!(expired.last_synced_at, Some(prev));
     }
 
     #[test]
-    fn bulk_sync_continues_after_cancelled_store() {
-        let input = vec![account(StoreKind::Epic, 1), account(StoreKind::Playstation, 2)];
+    fn bulk_sync_continues_after_cancelled_and_failed_stores() {
+        let prev = chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap();
+        let mut steam = account(StoreKind::Steam, 12);
+        steam.last_synced_at = Some(prev);
+        let input = vec![
+            account(StoreKind::Epic, 1),
+            steam.clone(),
+            account(StoreKind::Playstation, 2),
+        ];
         let seen = std::sync::Mutex::new(Vec::new());
+        let outcomes = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let skipped = tauri::async_runtime::block_on(sync_accounts_with(&input, |store| {
             seen.lock().unwrap().push(store);
+            let steam_copy = steam.clone();
+            let outcomes_ref = std::sync::Arc::clone(&outcomes);
             async move {
-                if store == StoreKind::Epic {
-                    Err("cancelled".to_owned())
-                } else {
-                    Ok(account(store, 2))
+                match store {
+                    StoreKind::Epic => Err("The account operation was cancelled by sign-out.".to_owned()),
+                    StoreKind::Steam => {
+                        let failed = failed_sync_account(steam_copy, "HTTP 503");
+                        outcomes_ref.lock().unwrap().push(failed.clone());
+                        Ok(failed)
+                    }
+                    _ => {
+                        let ok = account(store, 2);
+                        outcomes_ref.lock().unwrap().push(ok.clone());
+                        Ok(ok)
+                    }
                 }
             }
         }));
-        assert_eq!(*seen.lock().unwrap(), vec![StoreKind::Epic, StoreKind::Playstation]);
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec![StoreKind::Epic, StoreKind::Steam, StoreKind::Playstation]
+        );
         assert_eq!(skipped, vec![StoreKind::Epic]);
+        let collected = outcomes.lock().unwrap();
+        assert_eq!(collected.len(), 2);
+        assert_eq!(collected[0].store, StoreKind::Steam);
+        assert_eq!(collected[0].sync_status, coldshelf_core::AccountSyncStatus::Failed);
+        assert_eq!(collected[0].last_synced_at, Some(prev));
     }
 
     #[test]

@@ -178,6 +178,7 @@ pub(crate) fn steam_init_script() -> &'static str {
     sent = true;
     var q = new URLSearchParams();
     q.set('store', 'steam');
+    q.set('nonce', '__COLD_SHELF_CALLBACK_NONCE__');
     q.set('steamid', String(steamId));
     if (persona) q.set('persona', String(persona));
     if (token) q.set('token', String(token));
@@ -434,6 +435,7 @@ mod tests {
         assert!(script.contains("valve-ssr-data"));
         assert!(script.contains("gamesJson.length <= 45000"));
         assert!(script.contains("lastCfgAttemptMs"));
+        assert!(script.contains("__COLD_SHELF_CALLBACK_NONCE__"));
         assert!(!script.contains("d.token"));
     }
 

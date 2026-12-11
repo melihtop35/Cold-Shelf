@@ -277,6 +277,7 @@ impl AppState {
             .unwrap_or_default();
         for account in &mut settings.linked_accounts {
             if account.store == StoreKind::Gog && account.auth_mode.as_deref() == Some("oauth2") {
+                account.sync_status = coldshelf_core::AccountSyncStatus::Expired;
                 account.status_note = Some("GOG sign-in must be renewed for the web session.".to_owned());
             }
         }
@@ -427,6 +428,8 @@ mod tests {
             owned_count: 0,
             auth_mode: None,
             status_note: None,
+            sync_status: coldshelf_core::AccountSyncStatus::Unknown,
+            last_sync_attempt_at: None,
         };
         state.upsert_linked_account(account).unwrap();
         let stale = state.settings.lock().unwrap().clone();

@@ -83,7 +83,6 @@ fn ea_installed_target(app_id: &str, path: &std::path::Path) -> Result<String, S
     ea_launch_uri(&xml, app_id)
 }
 
-#[cfg(any(target_os = "windows", test))]
 fn xbox_product_uri(id: &str) -> Result<String, String> {
     if id.len() != 12 || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
         return Err("Invalid Xbox Store product ID".into());
