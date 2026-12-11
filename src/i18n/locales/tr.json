@@ -591,6 +591,7 @@
     "previewButton": "Konsol Ritüelini Önizle",
     "vaultDetected": "Çoklu Oyun Kasası Algılandı",
     "vaultGameCount": "Bu Kasada {{count}} oyun bulunuyor",
+    "collectionArchiveCount": "{{count}} arşiv",
     "restoreSelectedCta": "Seçili Oyunu Geri Yükle",
     "verifyVaultCta": "Kasayı Medya Ekranında İncele"
   },
@@ -688,6 +689,7 @@
       "deleteConfirmBody": "'{{title}}' ({{path}}) kaydı Fiziksel Raf kataloğundan kaldırılsın mı?",
       "deleteFilesOption": "Depolama birimindeki arşiv dosyalarını da kalıcı olarak sil",
       "deleteConfirmButton": "Kaldırmayı Onayla",
+      "deletingButton": "Kaldırılıyor...",
       "deleteCancelButton": "İptal",
       "deleteSuccessCatalogOnly": "'{{title}}' Fiziksel Raftan kaldırıldı (depolamadaki dosyalar korundu).",
       "deleteSuccessWithStorage": "'{{title}}' Fiziksel Raftan kaldırıldı ve depolamadaki arşiv dosyaları silindi.",
@@ -793,7 +795,8 @@
       "deleteConfirmPrompt": "'{{title}}' oyununun {{path}} konumundaki ColdShelf arşiv dosyaları kalıcı olarak silinsin mi? Bu işlem oyunu Fiziksel Raftan da kaldırır.",
       "deleteConfirmButton": "Kalıcı Olarak Sil",
       "deleteCancelButton": "İptal",
-      "deletedFromStorageAndShelf": "'{{title}}' depolamadan silindi ve Fiziksel Raftan kaldırıldı."
+      "deletedFromStorageAndShelf": "'{{title}}' depolamadan silindi ve Fiziksel Raftan kaldırıldı.",
+      "inspectArchiveAction": "İncele"
     },
     "archive": {
       "title": "Arşivleme Sihirbazı",
@@ -1618,7 +1621,10 @@
       "backing_up_saves": "Kayıt dosyaları yedekleniyor",
       "restoring_saves": "Kayıt dosyaları geri yükleniyor",
       "packing_app_backup": "Uygulama yedeği oluşturuluyor",
-      "inspecting_app_backup": "Uygulama yedeği inceleniyor"
+      "inspecting_app_backup": "Uygulama yedeği inceleniyor",
+      "checking_storage": "Depolama birimleri kontrol ediliyor",
+      "deleting_files": "Arşiv dosyaları siliniyor",
+      "updating_catalog": "Fiziksel Raf kataloğu güncelleniyor"
     },
     "actions": {
       "advisingMedia": "Oyun dosyaları ve en uygun disk analiz ediliyor...",
@@ -1631,6 +1637,7 @@
       "previewingSync": "Güncelleme farkları analiz ediliyor...",
       "applyingSync": "Değişiklikler arşive eşitleniyor (Sync-Back)...",
       "deletingArchive": "Arşiv dosyaları depolamadan siliniyor...",
+      "removingFromShelf": "Fiziksel Raftan kaldırılıyor...",
       "loadingArchiveInfo": "Arşiv bilgileri ve hedef önerileri yükleniyor...",
       "resolvingRestoreTarget": "Kurulum hedef klasörü tespit ediliyor...",
       "searchingMetadata": "Metadata sağlayıcılarında aranıyor...",
@@ -1865,6 +1872,96 @@
       "ludusavi_cloud_known": "Veritabanı bu oyun için bulut kayıt desteğini belirtiyor.",
       "steam_userdata_path_hint": "Hedef, bu oyunun Steam userdata remote düzeniyle eşleşiyor.",
       "store_client_running": "Mağaza veya eşitleme istemcisi yerel olarak çalışıyor."
+    }
+  },
+  "recoverability": {
+    "panelTitle": "Kurtarılabilirlik özeti",
+    "panelSummary": "{{store}} kopyası · {{archives}} kataloglanmış arşiv",
+    "expand": "Kurtarılabilirlik ayrıntılarını göster",
+    "collapse": "Ayrıntıları gizle",
+    "scopeMultiCopy": "Yalnızca seçili {{store}} kopyası (#{{appId}}) için kurtarılabilirlik gösteriliyor. Diğer kopyaların arşivleri ve bağımlılıkları ayrıdır.",
+    "otherCopyHasArchives": "Bu kopya için kataloglanmış arşiv yok; ancak bu oyunun başka bir mağaza kopyasında arşiv bulunuyor.",
+    "selectArchive": "İncelenecek arşiv konumu",
+    "noArchivesForCopy": "Bu kopya için henüz kataloglanmış bir ColdShelf arşivi yok.",
+    "checkingArchive": "Kataloglanan konumdaki arşiv bildirimi kontrol ediliyor…",
+    "archiveUnavailable": "Arşiv {{path}} konumunda erişilemiyor",
+    "archiveMismatch": "Arşiv kimliği uyuşmazlığı: beklenen {{expected}}, bulunan {{found}}. Kimliği uyuşmayan arşivden kayıt grupları ve çevrim dışı bildirimler gösterilmez.",
+    "openInMediaButton": "Doğrulamak için Depolama ve Medya'da aç",
+    "sections": {
+      "integrity": "1. Arşiv bütünlüğü",
+      "saves": "2. Kayıt kapsamı",
+      "dependencies": "3. Başlatıcı ve lisans bağımlılıkları",
+      "restoreSteps": "4. Bilinen geri yükleme adımları",
+      "offlinePlay": "5. Çevrim dışı oynama doğrulaması"
+    },
+    "badges": {
+      "verifiedSession": "Bu oturumda doğrulandı",
+      "historicalOnly": "Önceki oturumda doğrulandı",
+      "notVerified": "Doğrulanmadı",
+      "unavailable": "Erişilemiyor",
+      "mismatch": "Kimlik uyuşmazlığı",
+      "loading": "Kontrol ediliyor…",
+      "noArchive": "Arşiv yok",
+      "archiveCataloged": "Arşiv kataloglu",
+      "savesListed": "Kayıt listelendi",
+      "noSavesListed": "Kayıt listelenmedi",
+      "saveError": "Kayıt okuma hatası",
+      "catalogOnly": "Yalnızca katalog",
+      "incompleteMetadata": "Eksik üst veri",
+      "unverifiedDependencies": "Bağımlılıklar doğrulanmadı",
+      "notSupported": "Desteklenmiyor",
+      "multiVolume": "Çok birimli",
+      "guidance": "Manuel adımlar",
+      "userReported": "Kullanıcı bildirimi (doğrulanmamış)"
+    },
+    "saves": {
+      "noArchiveSets": "Bu kopya için kataloglanmış arşiv olmadığından arşiv içi kayıt grubu yok.",
+      "archiveSetsUnavailable": "Arşiv erişilemediği veya kimliği değiştiği için arşiv içi kayıt grupları okunamadı.",
+      "fileCount": "Listelenen gruplardaki toplam kayıt dosyası: {{files}}.",
+      "setItem": "{{source}} ({{files}} dosya)",
+      "loadingStandalone": "Bağımsız kayıt yedekleri ve doğrulanmış kayıt konumları kontrol ediliyor…",
+      "standaloneBackups": "Bu kopya için bağımsız sürümlü kayıt yedekleri: {{count}}.",
+      "noStandaloneBackups": "Bu kopya için kaydedilmiş bağımsız sürümlü kayıt yedeği yok.",
+      "standaloneError": "Bağımsız kayıt yedekleri listelenemedi",
+      "verifiedLocations": "Bu kopya için kullanıcı tarafından doğrulanmış kayıt konumları: {{count}}.",
+      "noVerifiedLocations": "Bu kopya için kaydedilmiş doğrulanmış kayıt konumu yok.",
+      "verifiedError": "Doğrulanmış kayıt konumları okunamadı",
+      "coverageNote": "Kayıt yedekleri yalnızca açıkça eklenen konumları kapsar; eksik veya onaylanmamış klasörlerin yedeklendiği garanti edilmez."
+    },
+    "dependencies": {
+      "steam": "Steam kurulumları genellikle Steam istemcisinin oyunu tanımasına, hesap sahipliğine ve varsa oyuna özgü DRM veya üçüncü taraf başlatıcılara bağlıdır.",
+      "epic": "Epic Games kurulumları Epic Games Launcher oturumu, çevrim içi hak doğrulaması veya başlatıcı yönetimli güncellemeler gerektirebilir.",
+      "gog": "GOG arşivleri çoğunlukla DRM'sizdir; ancak isteğe bağlı GOG GALAXY özellikleri, çok oyunculu mod veya ek çalışma zamanları istemci gerektirebilir.",
+      "amazon": "Amazon Games kurulumları Amazon Games istemcisini, aktif hesap oturumunu veya istemci üzerinden yeniden kurulumu gerektirebilir.",
+      "ea": "EA app oyunları genellikle EA app istemcisi, hesap oturumu ve çevrim içi lisans doğrulaması gerektirir.",
+      "ubisoft": "Ubisoft Connect oyunları genellikle Ubisoft Connect oturumu, kayıt defteri/istemci etkinleştirmesi ve oyuna özgü DRM kontrolleri gerektirir.",
+      "xbox": "Xbox PC / Microsoft Store oyunları Xbox uygulaması paketlemesine, Gaming Services hizmetine ve Windows/Microsoft hesap lisansına bağlıdır.",
+      "playstation": "PlayStation kayıtları yalnızca konsol kataloğu içindir; ColdShelf PlayStation oyunlarını arşivleyemez veya geri yükleyemez.",
+      "manual": "Manuel / DRM'siz klasörlerde mağaza istemcisi entegrasyonu yoktur; oyunun açılması çalıştırılabilir dosyaya, sistem bileşenlerine ve varsa gömülü DRM'e bağlıdır.",
+      "protectedXbox": "Bu Xbox paketi korumalı WindowsApps veya şifreli bir kapsayıcı içindedir ve ColdShelf tarafından arşivlenemez.",
+      "gamePass": "Bu kayıt Game Pass katalog üst verisiyle görünmektedir; abonelik durumu ve lisans geçerliliği doğrulanmamıştır."
+    },
+    "metadata": {
+      "incompleteTitle": "Eksik veya doğrulanmamış üst veri tespit edildi:",
+      "missingTitle": "Arşiv bildiriminde oyun başlığı eksik.",
+      "missingStoreAppId": "Mağaza uygulama kimliği eksik; geri yükleme sonrası otomatik mağaza eşleştirme başarısız olabilir.",
+      "missingBuildVersion": "Derleme/sürüm üst verisi eksik veya bilinmiyor; güncelleme durumu güvenilir biçimde karşılaştırılamaz.",
+      "missingInstallDir": "Özgün kurulum klasörü adı eksik; geri yükleme sırasında hedef klasörü elle seçin.",
+      "missingManualExecutable": "Bu manuel oyun için çalıştırılabilir dosya göreli yolu kaydedilmemiş.",
+      "missingStoreSnapshot": "Mağaza bildirim anlık görüntü dosyaları yok; çıkarım sonrası başlatıcının tanıması için istemcide elle doğrulama gerekebilir.",
+      "missingStreamChecksum": "Arşiv bildiriminde akış BLAKE3 sağlama toplamı eksik.",
+      "missingRichMetadata": "Bu kayıt için zengin mağaza üst verisi henüz çözümlenmedi veya önbelleğe alınmadı.",
+      "unconfirmedMetadataMatch": "Eşleşen mağaza üst verisi düşük güven puanına sahip ve kullanıcı tarafından kilitlenmedi."
+    },
+    "restoreSteps": {
+      "notSupported": "Bu kayıt için ColdShelf arşivleme ve geri yükleme desteklenmiyor.",
+      "noArchiveYet": "Doğrulanabilir bir ColdShelf kopyası ve mağaza anlık görüntüsü oluşturmak için önce bu kurulu kopyayı arşivleyin.",
+      "multiVolume": "Bu arşiv {{total}} birimden oluşuyor; geri yükleme sırasında tüm birimleri hazır tutun ve birim değiştirme istemlerini izleyin.",
+      "missingSnapshot": "Mağaza anlık görüntü dosyaları eksik olduğundan, dosyaları çıkardıktan sonra mağaza istemcisinde klasörü elle gösterin veya doğrulayın."
+    },
+    "offlinePlay": {
+      "requiresArchive": "Çevrim dışı oynama deneme bildirimleri kataloglanmış her arşiv konumu için ayrı kaydedilir.",
+      "unavailable": "Arşiv erişilemez veya kimliği uyuşmazken çevrim dışı oynama bildirimi yüklenemez."
     }
   }
 }

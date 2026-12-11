@@ -591,6 +591,7 @@
     "previewButton": "Aperçu du rituel console",
     "vaultDetected": "Coffre multijeux détecté",
     "vaultGameCount": "{{count}} jeux dans ce coffre",
+    "collectionArchiveCount": "{{count}} archives",
     "restoreSelectedCta": "Restaurer le jeu sélectionné",
     "verifyVaultCta": "Vérifier le coffre dans la vue Supports"
   },
@@ -688,6 +689,7 @@
       "deleteConfirmBody": "Retirer « {{title}} » ({{path}}) du catalogue de votre étagère physique ?",
       "deleteFilesOption": "Supprimer aussi définitivement les fichiers d’archive du dispositif de stockage",
       "deleteConfirmButton": "Confirmer le retrait",
+      "deletingButton": "Suppression en cours...",
       "deleteCancelButton": "Annuler",
       "deleteSuccessCatalogOnly": "« {{title}} » a été retiré du catalogue de l’étagère physique (fichiers conservés sur le support).",
       "deleteSuccessWithStorage": "« {{title}} » a été retiré de l’étagère physique et ses fichiers d’archive ont été supprimés du stockage.",
@@ -793,7 +795,8 @@
       "deleteConfirmPrompt": "Supprimer définitivement les fichiers d’archive ColdShelf de « {{title}} » dans {{path}} ? Le jeu sera aussi retiré de votre étagère physique.",
       "deleteConfirmButton": "Supprimer définitivement",
       "deleteCancelButton": "Annuler",
-      "deletedFromStorageAndShelf": "« {{title}} » a été supprimé du stockage et retiré de l’étagère physique."
+      "deletedFromStorageAndShelf": "« {{title}} » a été supprimé du stockage et retiré de l’étagère physique.",
+      "inspectArchiveAction": "Inspecter"
     },
     "archive": {
       "title": "Assistant d’archivage",
@@ -1618,7 +1621,10 @@
       "backing_up_saves": "Sauvegarde des fichiers de sauvegarde",
       "restoring_saves": "Restauration des fichiers de sauvegarde",
       "packing_app_backup": "Création de la sauvegarde de l'application",
-      "inspecting_app_backup": "Analyse de la sauvegarde de l'application"
+      "inspecting_app_backup": "Analyse de la sauvegarde de l'application",
+      "checking_storage": "Vérification des lecteurs de stockage",
+      "deleting_files": "Suppression des fichiers d’archive",
+      "updating_catalog": "Mise à jour du catalogue de l’étagère physique"
     },
     "actions": {
       "advisingMedia": "Analyse des fichiers du jeu et du support le mieux adapté...",
@@ -1631,6 +1637,7 @@
       "previewingSync": "Analyse des différences de mise à jour...",
       "applyingSync": "Resynchronisation des modifications vers l’archive...",
       "deletingArchive": "Suppression des fichiers d’archive...",
+      "removingFromShelf": "Retrait de l’étagère physique...",
       "loadingArchiveInfo": "Chargement des informations et suggestions de destination...",
       "resolvingRestoreTarget": "Détection du dossier de bibliothèque cible...",
       "searchingMetadata": "Recherche auprès des fournisseurs de métadonnées...",
@@ -1865,6 +1872,96 @@
       "ludusavi_cloud_known": "La base indique une prise en charge cloud pour ce jeu.",
       "steam_userdata_path_hint": "La destination correspond au dossier Steam userdata remote.",
       "store_client_running": "Un client de boutique ou de synchro fonctionne actuellement localement."
+    }
+  },
+  "recoverability": {
+    "panelTitle": "Aperçu de récupérabilité",
+    "panelSummary": "Copie {{store}} · {{archives}} archive(s) cataloguée(s)",
+    "expand": "Afficher les détails de récupérabilité",
+    "collapse": "Masquer les détails",
+    "scopeMultiCopy": "Affiche la récupérabilité uniquement pour la copie {{store}} sélectionnée (#{{appId}}). Les autres copies ont des archives et dépendances distinctes.",
+    "otherCopyHasArchives": "Cette copie n'a pas d'archive cataloguée, mais une autre copie boutique de ce jeu en possède une.",
+    "selectArchive": "Emplacement d'archive à inspecter",
+    "noArchivesForCopy": "Aucune archive ColdShelf cataloguée n'existe encore pour cette copie.",
+    "checkingArchive": "Vérification du manifeste d'archive à l'emplacement catalogué…",
+    "archiveUnavailable": "Archive indisponible à {{path}}",
+    "archiveMismatch": "Incohérence d'identité d'archive : {{expected}} attendu, {{found}} trouvé. Les sauvegardes et rapports hors ligne de cette archive ne sont pas affichés.",
+    "openInMediaButton": "Ouvrir dans Stockage et Médias pour vérifier",
+    "sections": {
+      "integrity": "1. Intégrité de l'archive",
+      "saves": "2. Inclusion des sauvegardes",
+      "dependencies": "3. Dépendances lanceur et licence",
+      "restoreSteps": "4. Étapes de restauration connues",
+      "offlinePlay": "5. Vérification du jeu hors ligne"
+    },
+    "badges": {
+      "verifiedSession": "Vérifié cette session",
+      "historicalOnly": "Vérifié précédemment",
+      "notVerified": "Non vérifié",
+      "unavailable": "Indisponible",
+      "mismatch": "Identité différente",
+      "loading": "Vérification…",
+      "noArchive": "Aucune archive",
+      "archiveCataloged": "Archive cataloguée",
+      "savesListed": "Sauvegardes listées",
+      "noSavesListed": "Aucune sauvegarde listée",
+      "saveError": "Erreur lecture sauvegardes",
+      "catalogOnly": "Catalogue uniquement",
+      "incompleteMetadata": "Métadonnées incomplètes",
+      "unverifiedDependencies": "Dépendances non vérifiées",
+      "notSupported": "Non pris en charge",
+      "multiVolume": "Multi-volumes",
+      "guidance": "Étapes manuelles",
+      "userReported": "Déclaré par l'utilisateur (non vérifié)"
+    },
+    "saves": {
+      "noArchiveSets": "Aucun ensemble de sauvegardes intégré car cette copie n'a pas d'archive cataloguée.",
+      "archiveSetsUnavailable": "Les sauvegardes de l'archive sont illisibles car l'archive est indisponible ou son identité a changé.",
+      "fileCount": "Nombre total de fichiers dans les ensembles listés : {{files}}.",
+      "setItem": "{{source}} ({{files}} fichier(s))",
+      "loadingStandalone": "Vérification des sauvegardes autonomes et emplacements vérifiés…",
+      "standaloneBackups": "Sauvegardes versionnées autonomes pour cette copie : {{count}}.",
+      "noStandaloneBackups": "Aucune sauvegarde versionnée autonome enregistrée pour cette copie.",
+      "standaloneError": "Impossible de lister les sauvegardes autonomes",
+      "verifiedLocations": "Emplacements de sauvegardes vérifiés par l'utilisateur pour cette copie : {{count}}.",
+      "noVerifiedLocations": "Aucun emplacement de sauvegarde vérifié pour cette copie.",
+      "verifiedError": "Impossible de lire les emplacements vérifiés",
+      "coverageNote": "Les sauvegardes ne couvrent que les emplacements explicitement inclus ; les dossiers manquants ou non confirmés ne sont pas garantis."
+    },
+    "dependencies": {
+      "steam": "Les installations Steam reposent généralement sur la reconnaissance du client Steam, la propriété du compte et d'éventuels DRM ou lanceurs tiers.",
+      "epic": "Les installations Epic Games peuvent nécessiter l'authentification Epic Games Launcher, un contrôle de licence en ligne ou des mises à jour via le lanceur.",
+      "gog": "Les archives GOG sont souvent sans DRM, mais les fonctionnalités GOG GALAXY, le multijoueur ou des bibliothèques requises peuvent nécessiter le client.",
+      "amazon": "Les installations Amazon Games peuvent nécessiter le client Amazon Games, une connexion active ou une réinstallation via le client.",
+      "ea": "Les titres EA app nécessitent généralement le client EA app, une connexion au compte et une validation de licence en ligne.",
+      "ubisoft": "Les titres Ubisoft Connect nécessitent généralement une connexion Ubisoft Connect, une activation client/registre et des vérifications DRM.",
+      "xbox": "Les titres Xbox PC / Microsoft Store dépendent de l'empaquetage Xbox, de Gaming Services et de la licence du compte Windows/Microsoft.",
+      "playstation": "Les entrées PlayStation sont uniquement des fiches catalogue console ; ColdShelf ne peut ni archiver ni restaurer les jeux PlayStation.",
+      "manual": "Les dossiers manuels / sans DRM n'ont pas d'intégration boutique ; le lancement dépend de l'exécutable, des composants OS et d'éventuels DRM intégrés.",
+      "protectedXbox": "Ce paquet Xbox se trouve dans un conteneur WindowsApps protégé ou chiffré et ne peut pas être archivé par ColdShelf.",
+      "gamePass": "Cette entrée provient des métadonnées du catalogue Game Pass ; la disponibilité de l'abonnement et la licence ne sont pas vérifiées."
+    },
+    "metadata": {
+      "incompleteTitle": "Métadonnées incomplètes ou non confirmées détectées :",
+      "missingTitle": "Le manifeste de l'archive ne contient pas de titre de jeu.",
+      "missingStoreAppId": "L'identifiant d'application boutique est manquant ; la réassociation automatique peut échouer.",
+      "missingBuildVersion": "La version/build est manquante ou inconnue ; l'état de mise à jour ne peut pas être comparé de façon fiable.",
+      "missingInstallDir": "Le nom du dossier d'installation d'origine est manquant ; choisissez la destination manuellement lors de la restauration.",
+      "missingManualExecutable": "Aucun chemin d'exécutable relatif n'est enregistré pour ce jeu manuel.",
+      "missingStoreSnapshot": "Les fichiers d'instantané de la boutique sont absents ; une vérification manuelle dans le client peut être nécessaire après restauration.",
+      "missingStreamChecksum": "La somme de contrôle BLAKE3 du flux est absente du manifeste.",
+      "missingRichMetadata": "Les métadonnées enrichies de la boutique n'ont pas encore été résolues ou mises en cache pour cette entrée.",
+      "unconfirmedMetadataMatch": "La correspondance de métadonnées a une faible confiance et n'a pas été verrouillée par l'utilisateur."
+    },
+    "restoreSteps": {
+      "notSupported": "L'archivage et la restauration ColdShelf ne sont pas pris en charge pour cette entrée.",
+      "noArchiveYet": "Archivez d'abord cette copie installée pour créer une archive ColdShelf vérifiable et un instantané boutique.",
+      "multiVolume": "Cette archive s'étend sur {{total}} volumes ; gardez tous les volumes disponibles et suivez les invites de changement de volume.",
+      "missingSnapshot": "Les fichiers d'instantané boutique étant absents, localisez ou vérifiez manuellement le dossier dans le client après extraction."
+    },
+    "offlinePlay": {
+      "requiresArchive": "Les rapports de test hors ligne sont enregistrés par emplacement d'archive catalogué.",
+      "unavailable": "Le rapport hors ligne ne peut pas être chargé tant que l'archive est indisponible ou incohérente."
     }
   }
 }

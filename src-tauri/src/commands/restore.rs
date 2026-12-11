@@ -963,6 +963,149 @@ mod tests {
     }
 
     #[test]
+    fn save_sets_and_offline_reports_enforce_archive_identity_and_copy_isolation() {
+        use coldshelf_core::{pack_archive_with_saves, ArchiveJobOptions, GameEntry};
+
+        let temp = tempfile::tempdir().unwrap();
+        let game_a_dir = temp.path().join("game_a");
+        let save_a_dir = temp.path().join("save_a");
+        let game_b_dir = temp.path().join("game_b");
+        let save_b_dir = temp.path().join("save_b");
+        for dir in [&game_a_dir, &save_a_dir, &game_b_dir, &save_b_dir] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::fs::write(game_a_dir.join("a.bin"), b"game-a").unwrap();
+        std::fs::write(save_a_dir.join("slot1.sav"), b"save-a-1").unwrap();
+        std::fs::write(game_b_dir.join("b.bin"), b"game-b").unwrap();
+        std::fs::write(save_b_dir.join("slot2.sav"), b"save-b-2").unwrap();
+        std::fs::write(save_b_dir.join("slot3.sav"), b"save-b-3").unwrap();
+
+        let game_a = GameEntry {
+            title: "Game A".into(),
+            store: StoreKind::Manual,
+            store_app_id: "manual-a".into(),
+            build_version: "1".into(),
+            install_path: game_a_dir.clone(),
+            install_dir_name: "game_a".into(),
+            executable_rel_path: None,
+            size_bytes: 6,
+            platform: Platform::current(),
+        };
+        let packed_a = pack_archive_with_saves(
+            &game_a,
+            &ArchiveJobOptions {
+                source_dir: game_a_dir,
+                output_dir: temp.path().join("archive_a"),
+                media_preset: MediaPreset::SingleDrive,
+                custom_volume_bytes: None,
+                max_chunk_bytes: None,
+                compression_level: 1,
+                emit_iso: false,
+                parity_redundancy_pct: None,
+                extra_files: Vec::new(),
+                extra_notes: Default::default(),
+            },
+            &[save_a_dir],
+            None,
+            None,
+        )
+        .unwrap();
+
+        let game_b = GameEntry {
+            title: "Game B".into(),
+            store: StoreKind::Manual,
+            store_app_id: "manual-b".into(),
+            build_version: "2".into(),
+            install_path: game_b_dir.clone(),
+            install_dir_name: "game_b".into(),
+            executable_rel_path: None,
+            size_bytes: 6,
+            platform: Platform::current(),
+        };
+        let packed_b = pack_archive_with_saves(
+            &game_b,
+            &ArchiveJobOptions {
+                source_dir: game_b_dir,
+                output_dir: temp.path().join("archive_b"),
+                media_preset: MediaPreset::SingleDrive,
+                custom_volume_bytes: None,
+                max_chunk_bytes: None,
+                compression_level: 1,
+                emit_iso: false,
+                parity_redundancy_pct: None,
+                extra_files: Vec::new(),
+                extra_notes: Default::default(),
+            },
+            &[save_b_dir],
+            None,
+            None,
+        )
+        .unwrap();
+
+        let vol_a = &packed_a.output_paths[0];
+        let vol_b = &packed_b.output_paths[0];
+        let copy_a2 = temp.path().join("archive_a_copy2");
+        for entry in walkdir::WalkDir::new(vol_a) {
+            let entry = entry.unwrap();
+            let dst = copy_a2.join(entry.path().strip_prefix(vol_a).unwrap());
+            if entry.file_type().is_dir() {
+                std::fs::create_dir_all(dst).unwrap();
+            } else {
+                std::fs::copy(entry.path(), dst).unwrap();
+            }
+        }
+
+        // Offline-play attestations remain isolated between copies of the same archive_id at different paths.
+        let catalog_path = temp.path().join("catalog.sqlite");
+        let catalog = coldshelf_core::ColdShelfCatalog::open(&catalog_path).unwrap();
+        let key_a1 = checked_archive_key(vol_a, &packed_a.manifest.archive_id).unwrap();
+        let key_a2 = checked_archive_key(&copy_a2, &packed_a.manifest.archive_id).unwrap();
+        catalog
+            .record_offline_play_attestation(&key_a1, &packed_a.manifest.archive_id, chrono::Utc::now())
+            .unwrap();
+        assert!(catalog
+            .last_offline_play_attestation(&key_a1, &packed_a.manifest.archive_id)
+            .unwrap()
+            .is_some());
+        assert_eq!(
+            catalog
+                .last_offline_play_attestation(&key_a2, &packed_a.manifest.archive_id)
+                .unwrap(),
+            None
+        );
+
+        // Save-set lookup succeeds for Archive A, fails on mismatch if Archive B replaces the path,
+        // and loads Archive B's save sets when queried with Archive B's ID.
+        let sets_a = coldshelf_core::restore::saves::list_save_sets_for_archive(
+            vol_a,
+            Some(&packed_a.manifest.archive_id),
+        )
+        .unwrap();
+        assert_eq!(sets_a.len(), 1);
+        assert_eq!(sets_a[0].file_count, 1);
+
+        let moved_a = temp.path().join("moved_a");
+        std::fs::rename(vol_a, &moved_a).unwrap();
+        std::fs::rename(vol_b, vol_a).unwrap();
+
+        assert!(checked_archive_key(vol_a, &packed_a.manifest.archive_id).is_err());
+        let mismatch_err = coldshelf_core::restore::saves::list_save_sets_for_archive(
+            vol_a,
+            Some(&packed_a.manifest.archive_id),
+        )
+        .unwrap_err();
+        assert!(mismatch_err.to_string().contains("Archive changed"));
+
+        let sets_b = coldshelf_core::restore::saves::list_save_sets_for_archive(
+            vol_a,
+            Some(&packed_b.manifest.archive_id),
+        )
+        .unwrap();
+        assert_eq!(sets_b.len(), 1);
+        assert_eq!(sets_b[0].file_count, 2);
+    }
+
+    #[test]
     fn verification_history_records_success_but_not_corrupted_attempts() {
         use coldshelf_core::{pack_archive, ArchiveJobOptions, GameEntry};
         let temp = tempfile::tempdir().unwrap();

@@ -60,6 +60,7 @@ export interface LibraryViewProps {
     imagePath?: string | null,
   ) => void;
   onRestoreArchivePath: (path: string) => void;
+  onInspectMediaPath?: (path: string) => void;
   onPrintBoxArt: (game: UnifiedGameEntry) => void;
   onMetadataMatched?: (metadata: GameRichMetadata) => void;
   onSplitDuplicateCopy?: (gameKey: string) => Promise<void> | void;

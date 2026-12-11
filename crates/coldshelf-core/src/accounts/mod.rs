@@ -502,10 +502,15 @@ pub fn link_steam_session_with_progress(
         }
 
         if resolved.is_none() {
-            if let Some(ref tok) = clean_token {
+            let fallback_token = clean_token
+                .clone()
+                .or_else(|| clean_cookie.as_deref().and_then(|c| steam::token_from_cookie(c, &id)));
+            if let Some(ref tok) = fallback_token {
                 match steam::fetch_owned_games_with_access_token_progress(&id, tok, progress) {
                     Ok(fetched) => {
-                        keyring_store::store_secret(secret_key_steam_webapi_token(), tok)?;
+                        if clean_token.is_some() {
+                            keyring_store::store_secret(secret_key_steam_webapi_token(), tok)?;
+                        }
                         resolved = Some((fetched, true));
                     }
                     Err(e) => {
@@ -1313,9 +1318,9 @@ pub fn refresh_account_with_progress(
                 {
                     Ok(g) => (g, true),
                     Err(comm_err) => {
-                        if let Some(webapi_tok) =
-                            keyring_store::load_secret(secret_key_steam_webapi_token())?
-                        {
+                        let fallback_token = keyring_store::load_secret(secret_key_steam_webapi_token())?
+                            .or_else(|| steam::token_from_cookie(&cookie, id));
+                        if let Some(webapi_tok) = fallback_token {
                             match steam::fetch_owned_games_with_access_token_progress(
                                 id,
                                 &webapi_tok,

@@ -24,6 +24,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 import { ArchiveWizard } from "../components/archive-wizard";
+import { joinArchiveSubdir } from "../components/archive-wizard/types";
 import { ArchiveProgressPanel } from "../components/archive-wizard/ArchiveProgressPanel";
 import {
   classifyMediaFeasibility,
@@ -68,6 +69,7 @@ function makeDevice(mountPath: string, label: string, freeBytes: number, totalBy
     eligibility: "eligible_removable",
     eligibilityReason: "Eligible removable USB",
     manifest: null,
+    manifests: [],
     vault: null,
   };
 }
@@ -226,7 +228,13 @@ describe("ArchiveWizard redesigned UX", () => {
     fireEvent.click(screen.getByRole("button", { name: /Start Cold Storage Archive/i }));
     await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith(
       "start_archive_job",
-      expect.objectContaining({ request: expect.objectContaining({ outputDir: saved, preserveMissing: true, savePaths: ["C:\\saves\\slot.sav"] }) }),
+      expect.objectContaining({
+        request: expect.objectContaining({
+          outputDir: `${saved}\\steam\\wwe-2k25`,
+          preserveMissing: true,
+          savePaths: ["C:\\saves\\slot.sav"],
+        }),
+      }),
     ));
     expect(mockInvoke).not.toHaveBeenCalledWith("save_settings", expect.anything());
   });
@@ -379,7 +387,7 @@ describe("ArchiveWizard redesigned UX", () => {
     expect(screen.queryByLabelText(/Media Capacity Preset/i)).not.toBeInTheDocument();
 
     // Requirement 3: Destination folder "Change" button works outside Advanced
-    expect(screen.getByText("F:\\ColdShelf\\wwe-2k25")).toBeInTheDocument();
+    expect(screen.getByText("F:\\ColdShelf\\steam\\wwe-2k25")).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /^Change$/i }));
     });
@@ -708,5 +716,93 @@ describe("ArchiveWizard redesigned UX", () => {
     expect(screen.getByText(/Generating recovery parity shards/i)).toBeInTheDocument();
     expect(screen.getByText(/RS 16\+2/)).toBeInTheDocument();
     expect(screen.getByText(/44%/)).toBeInTheDocument();
+  });
+
+  it("separates archive paths by store and adopts backend collision suggestions across copies", async () => {
+    expect(joinArchiveSubdir("E:\\", "10 Second Ninja X", "steam")).toBe(
+      "E:\\ColdShelf\\steam\\10-second-ninja-x",
+    );
+    expect(joinArchiveSubdir("E:\\", "10 Second Ninja X", "amazon")).toBe(
+      "E:\\ColdShelf\\amazon\\10-second-ninja-x",
+    );
+    expect(joinArchiveSubdir("C:\\Nextcloud\\GAMES", "10 Second Ninja X", "amazon", false)).toBe(
+      "C:\\Nextcloud\\GAMES\\amazon\\10-second-ninja-x",
+    );
+    expect(joinArchiveSubdir("E:\\ColdShelf", "10 Second Ninja X", "steam", true)).toBe(
+      "E:\\ColdShelf\\steam\\10-second-ninja-x",
+    );
+
+    const amazonCopy: GameEntry = {
+      ...SAMPLE_GAME,
+      title: "10 Second Ninja X",
+      store: "amazon",
+      storeAppId: "amzn1.adg.product.a8748d85",
+      installPath: "C:\\Amazon\\10 Second Ninja X",
+      installDirName: "10 Second Ninja X",
+      sizeBytes: 405 * MIB,
+    };
+    const steamCopy: GameEntry = {
+      ...SAMPLE_GAME,
+      title: "10 Second Ninja X",
+      store: "steam",
+      storeAppId: "435790",
+      installPath: "C:\\Steam\\10 Second Ninja X",
+      installDirName: "10 Second Ninja X",
+      sizeBytes: 405 * MIB,
+    };
+
+    mockInvoke.mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd === "recommend_best_fit_cmd") return makeBestFit(350 * MIB, 200 * GIB);
+      if (cmd === "plan_vault_bundles_cmd") {
+        return {
+          targetMountPath: "F:\\",
+          targetLabel: "Ventoy",
+          availableFreeBytes: 200 * GIB,
+          anchorGameKey: null,
+          scenarios: [],
+          allFittingCandidates: [],
+        };
+      }
+      if (cmd === "suggest_archive_output_dir_cmd") {
+        const req = args as { store: string; storeAppId: string } | undefined;
+        if (req?.store === "steam") {
+          return `F:\\ColdShelf\\steam\\10-second-ninja-x-${req.storeAppId}`;
+        }
+        return "F:\\ColdShelf\\amazon\\10-second-ninja-x";
+      }
+      return null;
+    });
+
+    const { rerender } = render(
+      <ArchiveWizard
+        games={[steamCopy, amazonCopy]}
+        devices={[makeDevice("F:\\", "Ventoy", 200 * GIB, 256 * GIB)]}
+        selectedGame={steamCopy}
+        defaultCompressionLevel={6}
+        onSelectGame={() => {}}
+        onBackToLibrary={() => {}}
+        onArchivedSuccess={() => {}}
+      />,
+    );
+
+    expect(
+      await screen.findByText("F:\\ColdShelf\\steam\\10-second-ninja-x-435790"),
+    ).toBeInTheDocument();
+
+    rerender(
+      <ArchiveWizard
+        games={[steamCopy, amazonCopy]}
+        devices={[makeDevice("F:\\", "Ventoy", 200 * GIB, 256 * GIB)]}
+        selectedGame={amazonCopy}
+        defaultCompressionLevel={6}
+        onSelectGame={() => {}}
+        onBackToLibrary={() => {}}
+        onArchivedSuccess={() => {}}
+      />,
+    );
+
+    expect(
+      await screen.findByText("F:\\ColdShelf\\amazon\\10-second-ninja-x"),
+    ).toBeInTheDocument();
   });
 });

@@ -1,15 +1,131 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
 import i18n from "../i18n";
+import { GameDetailModal } from "../components/GameDetailModal";
+import { GameRecoverabilityOverview } from "../components/GameRecoverabilityOverview";
 import { RecoverabilityOverview } from "../components/RecoverabilityOverview";
-import { discoverSiblingVolumes, findArchiveCopies, getOfflinePlayAttestation, setOfflinePlayAttestation, lastArchiveVerification, listSaveSets, type SaveSetSummary, type ArchiveCopySearchResult } from "../types/ipc";
+import {
+  analyzeArchiveMetadataCompleteness,
+  analyzeGameMetadataCompleteness,
+  clearSessionVerification,
+  getSessionVerification,
+  recordSessionVerification,
+  resetSessionVerifications,
+} from "../utils/recoverability";
+import {
+  discoverSiblingVolumes,
+  findArchiveCopies,
+  getOfflinePlayAttestation,
+  inspectColdShelfMedia,
+  lastArchiveVerification,
+  listSaveBackups,
+  listSaveSets,
+  listVerifiedSaveLocations,
+  setOfflinePlayAttestation,
+  type ArchiveCopySearchResult,
+  type ArchiveManifest,
+  type SaveSetSummary,
+  type UnifiedGameEntry,
+} from "../types/ipc";
 
-vi.mock("../types/ipc", () => ({ discoverSiblingVolumes: vi.fn(), findArchiveCopies: vi.fn(), listSaveSets: vi.fn(), lastArchiveVerification: vi.fn(), getOfflinePlayAttestation: vi.fn(), setOfflinePlayAttestation: vi.fn() }));
+vi.mock("../types/ipc", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../types/ipc")>();
+  return {
+    ...actual,
+    discoverSiblingVolumes: vi.fn(),
+    findArchiveCopies: vi.fn(),
+    listSaveSets: vi.fn(),
+    lastArchiveVerification: vi.fn(),
+    getOfflinePlayAttestation: vi.fn(),
+    setOfflinePlayAttestation: vi.fn(),
+    inspectColdShelfMedia: vi.fn(),
+    listSaveBackups: vi.fn(),
+    listVerifiedSaveLocations: vi.fn(),
+  };
+});
+
+function makeManifest(overrides: Partial<ArchiveManifest> = {}): ArchiveManifest {
+  return {
+    spec_version: "1.0",
+    archive_id: "archive-1",
+    created_at: "2026-12-08T10:00:00Z",
+    created_by: "coldshelf-core/0.61.0",
+    game: {
+      title: "Sample Game",
+      store: "steam",
+      store_app_id: "620",
+      build_version: "100",
+      executable_rel_path: "game.exe",
+      original_install_dir: "Sample Game",
+      platform: "windows",
+    },
+    archive: {
+      original_size_bytes: 1000,
+      compressed_size_bytes: 500,
+      file_count: 10,
+      compression_algo: "zstd",
+      compression_level: 6,
+      checksum_algo: "blake3",
+      stream_blake3: "a".repeat(64),
+      read_only: false,
+    },
+    volume: {
+      index: 1,
+      total: 1,
+      media_preset: "single_drive",
+      chunks: [],
+    },
+    store_manifest: {
+      format: "steam_acf",
+      snapshot_files: ["appmanifest_620.acf"],
+      metadata: {},
+    },
+    ...overrides,
+  };
+}
+
+function makeUnifiedGame(overrides: Partial<UnifiedGameEntry> = {}): UnifiedGameEntry {
+  return {
+    title: "Sample Game",
+    store: "steam",
+    storeAppId: "620",
+    buildVersion: "100",
+    installPath: "C:\\Games\\Sample",
+    installDirName: "Sample",
+    executableRelPath: "game.exe",
+    sizeBytes: 1000,
+    platform: "windows",
+    status: { installed: true, archivedOnShelf: false, ownedCloudOnly: false },
+    shelfArchives: [],
+    installedGame: null,
+    metadata: {
+      gameKey: "steam:620",
+      title: "Sample Game",
+      description: null,
+      developer: null,
+      publisher: null,
+      releaseYear: null,
+      genres: [],
+      coverPath: null,
+      heroPath: null,
+      logoPath: null,
+      iconPath: null,
+      galleryAssets: [],
+      source: "steam",
+      matchConfidence: 0.99,
+      userLocked: true,
+      schemaVersion: 3,
+      updatedAt: "2026-12-08T10:00:00Z",
+    },
+    ...overrides,
+  };
+}
 
 describe("archive recoverability", () => {
   beforeEach(async () => {
     vi.resetAllMocks();
+    resetSessionVerifications();
     vi.mocked(lastArchiveVerification).mockResolvedValue(null);
     vi.mocked(getOfflinePlayAttestation).mockResolvedValue(null);
     await i18n.changeLanguage("en");
@@ -176,5 +292,464 @@ describe("archive recoverability", () => {
     resolveSearch({ copies: [{ path: "old-copy", lastVerifiedAt: null }], errors: [] });
     await waitFor(() => expect(screen.queryByText("old-copy")).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: "Find archive locations" })).toBeEnabled();
+  });
+
+  it("identifies incomplete archive and game metadata fields", () => {
+    expect(
+      analyzeArchiveMetadataCompleteness({
+        archive_id: "partial-1",
+        game: {
+          title: "",
+          store: "steam",
+          store_app_id: "",
+          build_version: "unknown",
+          original_install_dir: "",
+          platform: "windows",
+        },
+        archive: {
+          original_size_bytes: 100,
+          compressed_size_bytes: 50,
+          file_count: 1,
+          compression_algo: "zstd",
+          compression_level: 1,
+          checksum_algo: "blake3",
+          stream_blake3: "",
+          read_only: false,
+        },
+        store_manifest: {
+          format: "steam_acf",
+          snapshot_files: [],
+          metadata: {},
+        },
+      }),
+    ).toEqual([
+      "missingTitle",
+      "missingStoreAppId",
+      "missingBuildVersion",
+      "missingInstallDir",
+      "missingStoreSnapshot",
+      "missingStreamChecksum",
+    ]);
+
+    expect(
+      analyzeArchiveMetadataCompleteness(
+        makeManifest({
+          game: {
+            title: "Manual Tool",
+            store: "manual",
+            store_app_id: "manual-1",
+            build_version: "1.0",
+            executable_rel_path: undefined,
+            original_install_dir: "Manual Tool",
+            platform: "windows",
+          },
+          store_manifest: { format: "manual_none", snapshot_files: [], metadata: {} },
+        }),
+      ),
+    ).toEqual(["missingManualExecutable"]);
+
+    expect(
+      analyzeGameMetadataCompleteness(
+        makeUnifiedGame({
+          store: "manual",
+          storeAppId: "",
+          buildVersion: "",
+          executableRelPath: null,
+          metadata: {
+            gameKey: "manual:1",
+            title: "Sample",
+            description: null,
+            developer: null,
+            publisher: null,
+            releaseYear: null,
+            genres: [],
+            coverPath: null,
+            heroPath: null,
+            logoPath: null,
+            iconPath: null,
+            galleryAssets: [],
+            source: "search",
+            matchConfidence: 0.72,
+            userLocked: false,
+            schemaVersion: 3,
+            updatedAt: "2026-12-08T10:00:00Z",
+          },
+        }),
+      ),
+    ).toEqual(["missingBuildVersion", "missingManualExecutable", "unconfirmedMetadataMatch"]);
+
+    expect(
+      analyzeGameMetadataCompleteness(
+        makeUnifiedGame({ store: "epic", storeAppId: "", buildVersion: "unknown", metadata: null }),
+      ),
+    ).toEqual(["missingStoreAppId", "missingBuildVersion", "missingRichMetadata"]);
+  });
+
+  it("renders 5 distinct archive recoverability sections, incomplete metadata notes, and offline badge state", async () => {
+    vi.mocked(listSaveSets).mockResolvedValue([
+      { source: "C:\\Saves\\Profile1", isDirectory: true, fileCount: 3 },
+    ]);
+    vi.mocked(setOfflinePlayAttestation)
+      .mockResolvedValueOnce("2026-12-08T12:00:00Z")
+      .mockResolvedValueOnce(null);
+
+    const incompleteManifest = makeManifest({
+      game: {
+        title: "Incomplete Steam Game",
+        store: "steam",
+        store_app_id: "620",
+        build_version: "unknown",
+        executable_rel_path: undefined,
+        original_install_dir: "",
+        platform: "windows",
+      },
+      volume: { index: 1, total: 3, media_preset: "dvd5", chunks: [] },
+      store_manifest: { format: "steam_acf", snapshot_files: [], metadata: {} },
+    });
+
+    const { container } = render(
+      <RecoverabilityOverview
+        path="E:\\ColdShelf\\incomplete"
+        archiveId="archive-1"
+        store="steam"
+        verified={false}
+        manifest={incompleteManifest}
+      />,
+    );
+
+    const sections = container.querySelectorAll("[data-recoverability-section]");
+    expect(Array.from(sections).map((el) => el.getAttribute("data-recoverability-section"))).toEqual([
+      "integrity",
+      "saves",
+      "dependencies",
+      "restore-steps",
+      "offline-play",
+    ]);
+
+    expect(await screen.findByText(/Total saved files in listed sets: 3/)).toBeInTheDocument();
+    expect(screen.getByText(/C:\\Saves\\Profile1 \(3 file\(s\)\)/)).toBeInTheDocument();
+
+    const note = screen.getByRole("note");
+    expect(note).toHaveTextContent("Incomplete or unconfirmed metadata detected:");
+    expect(note).toHaveTextContent(/Build\/version metadata is missing or unknown/);
+    expect(note).toHaveTextContent(/Original install directory name is missing/);
+    expect(note).toHaveTextContent(/Store manifest snapshot files are absent/);
+    expect(screen.getByText(/This archive spans 3 volumes/)).toBeInTheDocument();
+    expect(screen.getByText(/Because store snapshot files are missing/)).toBeInTheDocument();
+
+    const offlineSection = container.querySelector('[data-recoverability-section="offline-play"]') as HTMLElement;
+    expect(within(offlineSection).getByText("Not verified")).toBeInTheDocument();
+
+    fireEvent.click(within(offlineSection).getByRole("checkbox"));
+    fireEvent.click(within(offlineSection).getByRole("button", { name: "Record my offline test" }));
+    expect(await within(offlineSection).findByText("User-reported (unverified)")).toBeInTheDocument();
+
+    fireEvent.click(within(offlineSection).getByRole("button", { name: "Remove my report" }));
+    expect(await within(offlineSection).findByText("Not verified")).toBeInTheDocument();
+  });
+
+  it("stays collapsed without firing IPC calls until expanded, and distinguishes copies and archives", async () => {
+    vi.mocked(listSaveBackups).mockResolvedValue([
+      {
+        backupId: "bkp-1",
+        backupPath: "C:\\Backups\\bkp-1",
+        gameKey: "steam:620",
+        gameTitle: "Portal 2",
+        store: "steam",
+        storeAppId: "620",
+        createdAt: "2026-12-08T09:00:00Z",
+        label: "Pre-mod",
+        saveSets: [{ source: "C:\\Saves\\Portal2", isDirectory: true, fileCount: 2 }],
+        totalFiles: 2,
+        totalBytes: 2048,
+      },
+    ]);
+    vi.mocked(listVerifiedSaveLocations).mockResolvedValue([
+      {
+        gameKey: "steam:620",
+        path: "C:\\Saves\\Portal2",
+        verifiedAt: "2026-12-08T08:00:00Z",
+        exists: true,
+        isDirectory: true,
+        fileCount: 2,
+        sizeBytes: 2048,
+      },
+    ]);
+
+    const steamCopy = makeUnifiedGame({
+      title: "Portal 2",
+      store: "steam",
+      storeAppId: "620",
+      shelfArchives: [],
+    });
+
+    const gogCopy = makeUnifiedGame({
+      title: "Portal 2",
+      store: "gog",
+      storeAppId: "1455200",
+      buildVersion: "unknown",
+      status: { installed: false, archivedOnShelf: true, ownedCloudOnly: false },
+      metadata: null,
+      shelfArchives: [
+        {
+          archiveId: "arch-good",
+          store: "gog",
+          storeAppId: "1455200",
+          title: "Portal 2",
+          buildVersion: "1.0",
+          mediaLabel: "USB_32GB",
+          shelfId: "S-1",
+          volumeCount: 2,
+          originalSizeBytes: 1000,
+          compressedSizeBytes: 500,
+          archivePath: "F:\\ColdShelf\\portal2-good",
+          archivedAt: "2026-12-01T10:00:00Z",
+        },
+        {
+          archiveId: "arch-offline",
+          store: "gog",
+          storeAppId: "1455200",
+          title: "Portal 2",
+          buildVersion: "1.0",
+          mediaLabel: "BD_25",
+          shelfId: "S-2",
+          volumeCount: 1,
+          originalSizeBytes: 1000,
+          compressedSizeBytes: 500,
+          archivePath: "Z:\\ColdShelf\\portal2-missing",
+          archivedAt: "2026-11-20T10:00:00Z",
+        },
+        {
+          archiveId: "arch-mismatch",
+          store: "gog",
+          storeAppId: "1455200",
+          title: "Portal 2",
+          buildVersion: "1.0",
+          mediaLabel: "USB_64GB",
+          shelfId: "S-3",
+          volumeCount: 1,
+          originalSizeBytes: 1000,
+          compressedSizeBytes: 500,
+          archivePath: "G:\\ColdShelf\\portal2-swapped",
+          archivedAt: "2026-11-10T10:00:00Z",
+        },
+      ],
+    });
+
+    vi.mocked(inspectColdShelfMedia).mockImplementation(async (path: string) => {
+      if (path === "F:\\ColdShelf\\portal2-good") {
+        return makeManifest({
+          archive_id: "arch-good",
+          game: {
+            title: "Portal 2",
+            store: "gog",
+            store_app_id: "1455200",
+            build_version: "1.0",
+            executable_rel_path: undefined,
+            original_install_dir: "Portal 2",
+            platform: "windows",
+          },
+          volume: { index: 1, total: 2, media_preset: "dvd5", chunks: [] },
+        });
+      }
+      if (path === "Z:\\ColdShelf\\portal2-missing") {
+        throw new Error("Drive disconnected");
+      }
+      return makeManifest({ archive_id: "different-archive-id" });
+    });
+    vi.mocked(lastArchiveVerification).mockResolvedValue("2026-12-08T10:00:00Z");
+    vi.mocked(listSaveSets).mockResolvedValue([
+      { source: "C:\\Saves\\GOG", isDirectory: true, fileCount: 4 },
+    ]);
+    vi.mocked(getOfflinePlayAttestation).mockResolvedValue("2026-12-08T11:00:00Z");
+
+    const onInspectArchivePath = vi.fn();
+    const { rerender } = render(
+      <GameRecoverabilityOverview
+        game={steamCopy}
+        copiesCount={2}
+        otherCopiesHaveArchives
+        onInspectArchivePath={onInspectArchivePath}
+      />,
+    );
+
+    expect(inspectColdShelfMedia).not.toHaveBeenCalled();
+    expect(listSaveBackups).not.toHaveBeenCalled();
+    expect(listVerifiedSaveLocations).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show recoverability details" }));
+
+    expect(await screen.findByText("No cataloged ColdShelf archive exists for this copy yet.")).toBeInTheDocument();
+    expect(screen.getByText(/another store copy of this game has one/)).toBeInTheDocument();
+    expect(screen.getByText("Standalone versioned save backups for this copy: 1.")).toBeInTheDocument();
+    expect(screen.getByText("User-verified save locations for this copy: 1.")).toBeInTheDocument();
+
+    vi.mocked(listSaveBackups).mockResolvedValue([]);
+    vi.mocked(listVerifiedSaveLocations).mockResolvedValue([]);
+    rerender(
+      <GameRecoverabilityOverview
+        game={gogCopy}
+        copiesCount={2}
+        otherCopiesHaveArchives={false}
+        onInspectArchivePath={onInspectArchivePath}
+      />,
+    );
+
+    expect(await screen.findByText(/Total saved files in listed sets: 4/)).toBeInTheDocument();
+    expect(screen.getByText(/This historical result does not guarantee current integrity/)).toBeInTheDocument();
+    expect(screen.getByText(/You reported a successful offline-play test/)).toBeInTheDocument();
+    expect(screen.getByText(/This archive spans 2 volumes/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open in Storage & Media to verify" }));
+    expect(onInspectArchivePath).toHaveBeenCalledWith("F:\\ColdShelf\\portal2-good");
+
+    const archiveSelect = screen.getByRole("combobox", { name: "Archive location to inspect" });
+    fireEvent.change(archiveSelect, { target: { value: "arch-offline" } });
+    expect(
+      await screen.findByText(/Archive unavailable at Z:\\ColdShelf\\portal2-missing.*Drive disconnected/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Archive save sets could not be read/)).toBeInTheDocument();
+
+    fireEvent.change(archiveSelect, { target: { value: "arch-mismatch" } });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Archive identity mismatch: expected arch-mismatch, found different-archive-id.",
+    );
+    expect(screen.queryByText(/Total saved files in listed sets: 4/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/You reported a successful offline-play test/)).not.toBeInTheDocument();
+  });
+
+  it("ignores stale copy responses and shows GameRecoverabilityOverview inside GameDetailModal", async () => {
+    let resolveSlowBackups!: (value: never[]) => void;
+    vi.mocked(listSaveBackups)
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveSlowBackups = resolve as (value: never[]) => void; }))
+      .mockResolvedValueOnce([]);
+    vi.mocked(listVerifiedSaveLocations).mockResolvedValue([]);
+
+    const steamCopy = makeUnifiedGame({
+      title: "Multi Store Game",
+      store: "steam",
+      storeAppId: "100",
+      archivalBlockedReason: null,
+      gamePassCatalog: false,
+    });
+    const xboxCopy = makeUnifiedGame({
+      title: "Multi Store Game",
+      store: "xbox",
+      storeAppId: "9XYZ",
+      archivalBlockedReason: "protected_xbox_package",
+      gamePassCatalog: true,
+      status: { installed: true, archivedOnShelf: false, ownedCloudOnly: false },
+    });
+
+    const { rerender } = render(
+      <GameDetailModal
+        group={{
+          groupId: "multi-store",
+          primary: steamCopy,
+          copies: [steamCopy, xboxCopy],
+          storeBadges: [],
+          hasInstalledCopy: true,
+          hasArchivedCopy: false,
+        }}
+        onClose={vi.fn()}
+        onArchiveGame={vi.fn()}
+        onRestoreArchivePath={vi.fn()}
+        onPrintBoxArt={vi.fn()}
+        onFixMatch={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Show recoverability details" }));
+    fireEvent.click(screen.getByRole("tab", { name: /Xbox/i }));
+
+    expect(await screen.findByText(/protected WindowsApps or encrypted container/)).toBeInTheDocument();
+    expect(screen.getByText(/Game Pass catalog metadata/)).toBeInTheDocument();
+
+    resolveSlowBackups([]);
+    await waitFor(() => {
+      expect(screen.getByText("No standalone versioned save backups recorded for this copy.")).toBeInTheDocument();
+    });
+
+    const psGame = makeUnifiedGame({
+      title: "Console Catalog Game",
+      store: "playstation",
+      storeAppId: "PPSA001",
+      status: { installed: false, archivedOnShelf: false, ownedCloudOnly: true },
+    });
+    rerender(
+      <GameRecoverabilityOverview game={psGame} defaultExpanded />,
+    );
+    expect(await screen.findByText(/PlayStation entries are console catalog records only/)).toBeInTheDocument();
+    expect(screen.getByText(/ColdShelf archival and restoration are not supported for this entry/)).toBeInTheDocument();
+  });
+
+  it("retains Verified this session state across components in the same session and clears on invalidation", async () => {
+    recordSessionVerification("F:\\ColdShelf\\20xx", {
+      archiveId: "arch-20xx",
+      gameTitle: "20XX",
+      volumeCount: 1,
+      verifiedChunks: 1,
+      verifiedFiles: 120,
+      streamBlake3Valid: true,
+    });
+    expect(getSessionVerification("F:\\ColdShelf\\20xx\\", "arch-20xx")?.report.verifiedFiles).toBe(120);
+
+    const game = makeUnifiedGame({
+      title: "20XX",
+      store: "epic",
+      storeAppId: "94476",
+      shelfArchives: [
+        {
+          archiveId: "arch-20xx",
+          store: "epic",
+          storeAppId: "94476",
+          title: "20XX",
+          buildVersion: "1.42",
+          mediaLabel: "USB_32GB",
+          shelfId: null,
+          volumeCount: 1,
+          originalSizeBytes: 1_550_000_000,
+          compressedSizeBytes: 679_000_000,
+          archivePath: "F:\\ColdShelf\\20xx",
+          archivedAt: "2026-12-11T10:00:00Z",
+          vaultId: null,
+          vaultLabel: null,
+        },
+      ],
+    });
+    vi.mocked(inspectColdShelfMedia).mockResolvedValue(
+      makeManifest({
+        archive_id: "arch-20xx",
+        game: {
+          title: "20XX",
+          store: "epic",
+          store_app_id: "94476",
+          build_version: "1.42",
+          original_install_dir: "20XX",
+          platform: "windows",
+        },
+      }),
+    );
+    vi.mocked(lastArchiveVerification).mockResolvedValue("2026-12-11T15:27:42Z");
+    vi.mocked(listSaveSets).mockResolvedValue([]);
+    vi.mocked(listSaveBackups).mockResolvedValue([]);
+    vi.mocked(listVerifiedSaveLocations).mockResolvedValue([]);
+
+    render(<GameRecoverabilityOverview game={game} />);
+
+    // Collapsed badge immediately reflects current-session verification
+    expect(screen.getByText("Verified this session")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show recoverability details" }));
+    const integritySection = document.querySelector('[data-recoverability-section="integrity"]') as HTMLElement;
+    await waitFor(() => {
+      expect(within(integritySection).getByText("Verified this session")).toBeInTheDocument();
+      expect(
+        within(integritySection).getByText(/game payload was verified during this session/i),
+      ).toBeInTheDocument();
+    });
+
+    clearSessionVerification("F:\\ColdShelf\\20xx", "arch-20xx");
+    expect(getSessionVerification("F:\\ColdShelf\\20xx", "arch-20xx")).toBeNull();
   });
 });

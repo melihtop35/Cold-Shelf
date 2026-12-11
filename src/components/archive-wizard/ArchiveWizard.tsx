@@ -14,8 +14,10 @@ import {
   startArchiveJob,
   startVaultArchiveJob,
   subscribeEvent,
+  suggestArchiveOutputDir,
   type BestFitRecommendation,
   type BundleScenario,
+  type GameEntry,
   type JobErrorPayload,
   type JobFinishedPayload,
   type JobProgressEvent,
@@ -102,6 +104,38 @@ export function ArchiveWizard({
   const [temporaryFolders, setTemporaryFolders] = useState<StorageDeviceDto[]>([]);
   const [singleFolder, setSingleFolder] = useState<StorageDeviceDto | null>(null);
   const manuallySelectedTarget = useRef(false);
+  const targetSuggestionGenRef = useRef(0);
+  const prevSelectedGameKeyRef = useRef<string | null>(null);
+  const singleFolderRef = useRef<StorageDeviceDto | null>(null);
+  singleFolderRef.current = singleFolder;
+
+  function applySuggestedOutputDir(
+    baseDir: string,
+    game: GameEntry,
+    underColdShelfSubdir: boolean,
+    isManualSelection: boolean,
+  ) {
+    const gen = ++targetSuggestionGenRef.current;
+    setOutputDir(joinArchiveSubdir(baseDir, game.title, game.store, underColdShelfSubdir));
+    void suggestArchiveOutputDir(
+      baseDir,
+      game.store,
+      game.title,
+      game.storeAppId,
+      underColdShelfSubdir,
+    )
+      .then((resolved) => {
+        if (
+          gen === targetSuggestionGenRef.current &&
+          typeof resolved === "string" &&
+          resolved.trim().length > 0 &&
+          (isManualSelection || !manuallySelectedTarget.current)
+        ) {
+          setOutputDir(resolved);
+        }
+      })
+      .catch(() => {});
+  }
 
   useEffect(() => {
     let active = true;
@@ -210,6 +244,24 @@ export function ArchiveWizard({
     setEmitIso(false);
     setPreset("single_drive");
     setShowAdvancedOptical(false);
+
+    const nextKey = selectedGame ? gameKeyStr(selectedGame) : null;
+    const prevKey = prevSelectedGameKeyRef.current;
+    prevSelectedGameKeyRef.current = nextKey;
+    if (prevKey !== nextKey) {
+      targetSuggestionGenRef.current += 1;
+      if (!selectedGame) {
+        setSingleFolder(null);
+        manuallySelectedTarget.current = false;
+      } else if (prevKey !== null) {
+        if (singleFolderRef.current) {
+          applySuggestedOutputDir(singleFolderRef.current.mountPath, selectedGame, false, true);
+        } else {
+          manuallySelectedTarget.current = false;
+        }
+      }
+    }
+
     if (!selectedGame) {
       setBestFit(null);
       setAdvising(false);
@@ -229,14 +281,14 @@ export function ArchiveWizard({
       setParityAutoReason(decision.reason);
       const recMount = rec.recommendedMountPath;
       if (recMount && !manuallySelectedTarget.current) {
-        setOutputDir(joinArchiveSubdir(recMount, selectedGame.title));
+        applySuggestedOutputDir(recMount, selectedGame, true, false);
         setVaultDriveMount(recMount);
       } else if (!manuallySelectedTarget.current) {
         const firstEligible = rec.candidates.find(
           (c) => c.volume.eligibility === "eligible_removable",
         );
         if (firstEligible) {
-          setOutputDir(joinArchiveSubdir(firstEligible.volume.mountPath, selectedGame.title));
+          applySuggestedOutputDir(firstEligible.volume.mountPath, selectedGame, true, false);
         }
       }
     };
@@ -485,7 +537,7 @@ export function ArchiveWizard({
         return merged;
       });
       if (selectedGame && !emitIso && !outputDir.trim() && nextRecMount) {
-        setOutputDir(joinArchiveSubdir(nextRecMount, selectedGame.title));
+        applySuggestedOutputDir(nextRecMount, selectedGame, true, false);
       }
       if (!vaultDriveMount) {
         const firstEligible = freshDevices.find((d) => d.eligibility === "eligible_removable");
@@ -524,7 +576,7 @@ export function ArchiveWizard({
       );
       setBestFit(rec);
       if (rec.recommendedMountPath && !emitIso && !manuallySelectedTarget.current) {
-        setOutputDir(joinArchiveSubdir(rec.recommendedMountPath, selectedGame.title));
+        applySuggestedOutputDir(rec.recommendedMountPath, selectedGame, true, false);
       }
       activePlannerCache.invalidateVaultPlans();
       setDriveRefreshTick((n) => n + 1);
@@ -573,6 +625,7 @@ export function ArchiveWizard({
     try {
       const picked = await pickArchiveOutputDir(outputDir.trim() || null);
       if (picked) {
+        targetSuggestionGenRef.current += 1;
         if (!emitIso) {
           const folder = await inspectArchiveFolder(picked);
           manuallySelectedTarget.current = true;
@@ -917,7 +970,12 @@ export function ArchiveWizard({
                   manuallySelectedTarget.current = true;
                   setSingleFolder(folder);
                   setEmitIso(false);
-                  setOutputDir(folder.mountPath);
+                  if (selectedGame) {
+                    applySuggestedOutputDir(folder.mountPath, selectedGame, false, true);
+                  } else {
+                    targetSuggestionGenRef.current += 1;
+                    setOutputDir(folder.mountPath);
+                  }
                 }}
                 className="mr-2 mb-1 inline-flex cursor-pointer items-center gap-2 rounded-sm border border-white/15 bg-[#181B22] px-3 py-2 text-xs text-zinc-200 transition-all duration-150 hover:-translate-y-0.5 hover:border-amber-400 hover:bg-amber-500/10 hover:text-white hover:shadow-lg hover:shadow-amber-500/10 active:translate-y-0 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400">
                 <FolderOpen className="h-4 w-4 text-amber-400" aria-hidden="true" />
@@ -944,9 +1002,17 @@ export function ArchiveWizard({
           outputDir={outputDir}
           selectedFolder={singleFolder}
           setOutputDir={(path) => {
+            targetSuggestionGenRef.current += 1;
             manuallySelectedTarget.current = true;
             setSingleFolder(null);
             setOutputDir(path);
+          }}
+          onSelectDriveTarget={(mountPath) => {
+            manuallySelectedTarget.current = true;
+            setSingleFolder(null);
+            if (selectedGame) {
+              applySuggestedOutputDir(mountPath, selectedGame, true, true);
+            }
           }}
           onBrowseOutputDir={handleBrowseOutputDir}
           enableParity={enableParity}

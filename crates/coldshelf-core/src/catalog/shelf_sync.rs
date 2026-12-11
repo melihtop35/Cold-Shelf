@@ -3,7 +3,7 @@
 use crate::catalog::ColdShelfCatalog;
 use crate::error::{ColdShelfError, Result};
 use crate::manifest::ArchiveManifest;
-use crate::model::ShelfArchiveRecord;
+use crate::model::{ProgressReporter, ShelfArchiveRecord};
 use crate::restore::inspect_volume;
 use crate::storage::{
     find_owning_volume, probe_all_coldshelf_manifests, probe_all_coldshelf_vaults,
@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use walkdir::WalkDir;
 
 /// Summary returned after removing a game from the Physical Shelf and/or storage medium.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,18 +91,101 @@ fn iso_sibling_path(first_iso: &Path, vol_index: u32) -> Option<PathBuf> {
     Some(first_iso.with_file_name(format!("{prefix}{replacement}")))
 }
 
-fn remove_volume_root_coldshelf_artifacts(root: &Path, deleted_paths: &mut Vec<String>) -> Result<()> {
-    let toml = root.join("coldshelf.toml");
-    if toml.is_file() {
-        fs::remove_file(&toml)?;
-        deleted_paths.push(toml.to_string_lossy().into_owned());
+fn collect_dir_entries_bottom_up(
+    dir: &Path,
+    progress: Option<&dyn ProgressReporter>,
+    scanned: &mut u64,
+) -> Result<(Vec<(PathBuf, bool)>, u64)> {
+    let mut entries = Vec::new();
+    let mut file_count = 0u64;
+    for entry in WalkDir::new(dir).follow_links(false).contents_first(true) {
+        let entry = entry?;
+        let is_dir = entry.file_type().is_dir();
+        entries.push((entry.into_path(), is_dir));
+        if !is_dir {
+            *scanned += 1;
+            file_count += 1;
+            if let Some(cb) = progress {
+                cb.on_progress("scanning_files", *scanned, 0, "");
+            }
+        }
     }
+    Ok((entries, file_count))
+}
+
+fn remove_collected_entries(
+    entries: &[(PathBuf, bool)],
+    progress: Option<&dyn ProgressReporter>,
+    deleted: &mut u64,
+    total: u64,
+) -> Result<()> {
+    for (path, is_dir) in entries {
+        if *is_dir {
+            fs::remove_dir(path)?;
+        } else {
+            if let Err(err) = fs::remove_file(path) {
+                if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+                    fs::remove_dir(path)?;
+                } else {
+                    return Err(err.into());
+                }
+            }
+            *deleted += 1;
+            if let Some(cb) = progress {
+                let name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or_default();
+                cb.on_progress("deleting_files", *deleted, total, name);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn remove_volume_root_coldshelf_artifacts(
+    root: &Path,
+    deleted_paths: &mut Vec<String>,
+    progress: Option<&dyn ProgressReporter>,
+) -> Result<()> {
+    let toml = root.join("coldshelf.toml");
+    let has_toml = toml.is_file();
+    let mut scanned = u64::from(has_toml);
+    let mut total_files = u64::from(has_toml);
+    if has_toml {
+        if let Some(cb) = progress {
+            cb.on_progress("scanning_files", scanned, 0, "");
+        }
+    }
+
+    let mut subdir_batches: Vec<(PathBuf, Vec<(PathBuf, bool)>)> = Vec::new();
     for subdir in ["payload", ".coldshelf", "extras", "parity", "artwork"] {
         let dir = root.join(subdir);
         if dir.is_dir() {
-            fs::remove_dir_all(&dir)?;
-            deleted_paths.push(dir.to_string_lossy().into_owned());
+            let (entries, count) = collect_dir_entries_bottom_up(&dir, progress, &mut scanned)?;
+            total_files = total_files.saturating_add(count);
+            subdir_batches.push((dir, entries));
         }
+    }
+
+    if total_files > 0 {
+        if let Some(cb) = progress {
+            cb.on_progress("deleting_files", 0, total_files, "");
+        }
+    }
+
+    let mut deleted = 0u64;
+    if has_toml {
+        fs::remove_file(&toml)?;
+        deleted_paths.push(toml.to_string_lossy().into_owned());
+        deleted += 1;
+        if let Some(cb) = progress {
+            cb.on_progress("deleting_files", deleted, total_files, "coldshelf.toml");
+        }
+    }
+    for (dir, entries) in subdir_batches {
+        remove_collected_entries(&entries, progress, &mut deleted, total_files)?;
+        deleted_paths.push(dir.to_string_lossy().into_owned());
     }
     Ok(())
 }
@@ -115,6 +199,7 @@ fn delete_archive_files_on_disk(
     archive_id: Option<&str>,
     volume_count: u32,
     volumes: &[ClassifiedStorageVolume],
+    progress: Option<&dyn ProgressReporter>,
 ) -> Result<(bool, bool, Vec<String>, bool)> {
     let inferred_archive_id: Option<String> = archive_id.map(str::to_owned).or_else(|| {
         if archive_path.join("coldshelf.toml").is_file() || archive_path.is_file() {
@@ -135,19 +220,33 @@ fn delete_archive_files_on_disk(
         .ends_with(".iso");
 
     if is_iso && archive_path.is_file() {
-        fs::remove_file(archive_path)?;
-        deleted_paths.push(archive_path.to_string_lossy().into_owned());
-        deleted_from_storage = true;
+        let mut iso_paths = vec![archive_path.to_path_buf()];
         if volume_count > 1 {
             for idx in 2..=volume_count {
                 if let Some(sib) = iso_sibling_path(archive_path, idx) {
                     if sib.is_file() {
-                        fs::remove_file(&sib)?;
-                        deleted_paths.push(sib.to_string_lossy().into_owned());
+                        iso_paths.push(sib);
                     }
                 }
             }
         }
+        let total = iso_paths.len() as u64;
+        if let Some(cb) = progress {
+            cb.on_progress("deleting_files", 0, total, "");
+        }
+        for (idx, iso_file) in iso_paths.into_iter().enumerate() {
+            fs::remove_file(&iso_file)?;
+            let name = iso_file
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or_default()
+                .to_owned();
+            deleted_paths.push(iso_file.to_string_lossy().into_owned());
+            if let Some(cb) = progress {
+                cb.on_progress("deleting_files", (idx + 1) as u64, total, &name);
+            }
+        }
+        deleted_from_storage = true;
     } else if archive_path.is_dir() {
         let has_manifest = archive_path.join("coldshelf.toml").is_file();
         let vault_root_nearby = find_vault_root_for_archive(archive_path);
@@ -159,24 +258,47 @@ fn delete_archive_files_on_disk(
         }
 
         if is_volume_root(archive_path, volumes) {
-            remove_volume_root_coldshelf_artifacts(archive_path, &mut deleted_paths)?;
+            remove_volume_root_coldshelf_artifacts(archive_path, &mut deleted_paths, progress)?;
             deleted_from_storage = !deleted_paths.is_empty();
         } else {
-            fs::remove_dir_all(archive_path)?;
-            deleted_paths.push(archive_path.to_string_lossy().into_owned());
-            deleted_from_storage = true;
-
-            if archive_path.file_name().and_then(|s| s.to_str()) == Some("vol_001")
-                && volume_count > 1
-            {
+            let mut target_roots = vec![archive_path.to_path_buf()];
+            let is_multi_vol_root = archive_path.file_name().and_then(|s| s.to_str())
+                == Some("vol_001")
+                && volume_count > 1;
+            if is_multi_vol_root {
                 if let Some(parent) = archive_path.parent() {
                     for idx in 2..=volume_count {
                         let sib = parent.join(format!("vol_{idx:03}"));
                         if sib.is_dir() && sib.join("coldshelf.toml").is_file() {
-                            fs::remove_dir_all(&sib)?;
-                            deleted_paths.push(sib.to_string_lossy().into_owned());
+                            target_roots.push(sib);
                         }
                     }
+                }
+            }
+
+            let mut scanned = 0u64;
+            let mut total_files = 0u64;
+            let mut batches = Vec::with_capacity(target_roots.len());
+            for root in target_roots {
+                let (entries, count) =
+                    collect_dir_entries_bottom_up(&root, progress, &mut scanned)?;
+                total_files = total_files.saturating_add(count);
+                batches.push((root, entries));
+            }
+            if total_files > 0 {
+                if let Some(cb) = progress {
+                    cb.on_progress("deleting_files", 0, total_files, "");
+                }
+            }
+            let mut deleted = 0u64;
+            for (root, entries) in batches {
+                remove_collected_entries(&entries, progress, &mut deleted, total_files)?;
+                deleted_paths.push(root.to_string_lossy().into_owned());
+            }
+            deleted_from_storage = true;
+
+            if is_multi_vol_root {
+                if let Some(parent) = archive_path.parent() {
                     if !is_volume_root(parent, volumes) {
                         let _ = fs::remove_dir(parent);
                     }
@@ -193,6 +315,9 @@ fn delete_archive_files_on_disk(
     if !storage_was_offline {
         if let Some(vault_root) = find_vault_root_for_archive(archive_path) {
             if let Some(aid) = inferred_archive_id.as_deref() {
+                if let Some(cb) = progress {
+                    cb.on_progress("updating_catalog", 0, 0, "");
+                }
                 match remove_game_from_vault(&vault_root, aid) {
                     Ok(true) => updated_vault = true,
                     Ok(false) => {}
@@ -218,6 +343,17 @@ pub fn delete_shelf_archive_with_volumes(
     delete_files_on_storage: bool,
     volumes: &[ClassifiedStorageVolume],
 ) -> Result<DeleteShelfArchiveResult> {
+    delete_shelf_archive_with_progress(catalog, archive_id, delete_files_on_storage, volumes, None)
+}
+
+/// Progress-reporting variant of [`delete_shelf_archive_with_volumes`].
+pub fn delete_shelf_archive_with_progress(
+    catalog: &ColdShelfCatalog,
+    archive_id: &str,
+    delete_files_on_storage: bool,
+    volumes: &[ClassifiedStorageVolume],
+    progress: Option<&dyn ProgressReporter>,
+) -> Result<DeleteShelfArchiveResult> {
     let Some(rec) = catalog.get_shelf_archive(archive_id)? else {
         return Ok(DeleteShelfArchiveResult {
             archive_id: archive_id.to_owned(),
@@ -236,11 +372,15 @@ pub fn delete_shelf_archive_with_volumes(
                 Some(&rec.archive_id),
                 rec.volume_count,
                 volumes,
+                progress,
             )?
         } else {
             (false, false, Vec::new(), false)
         };
 
+    if let Some(cb) = progress {
+        cb.on_progress("updating_catalog", 0, 0, "");
+    }
     let removed_from_catalog = catalog.delete_shelf_archive(archive_id)?;
     Ok(DeleteShelfArchiveResult {
         archive_id: archive_id.to_owned(),
@@ -259,6 +399,17 @@ pub fn delete_archive_from_storage_with_volumes(
     archive_path: &Path,
     archive_id: Option<&str>,
     volumes: &[ClassifiedStorageVolume],
+) -> Result<DeleteShelfArchiveResult> {
+    delete_archive_from_storage_with_progress(catalog, archive_path, archive_id, volumes, None)
+}
+
+/// Progress-reporting variant of [`delete_archive_from_storage_with_volumes`].
+pub fn delete_archive_from_storage_with_progress(
+    catalog: &ColdShelfCatalog,
+    archive_path: &Path,
+    archive_id: Option<&str>,
+    volumes: &[ClassifiedStorageVolume],
+    progress: Option<&dyn ProgressReporter>,
 ) -> Result<DeleteShelfArchiveResult> {
     let target_norm = normalize_path_cmp(archive_path);
     let catalog_records = catalog.list_shelf_archives()?;
@@ -283,8 +434,17 @@ pub fn delete_archive_from_storage_with_volumes(
         .unwrap_or(1);
 
     let (deleted_from_storage, storage_was_offline, deleted_paths, updated_vault) =
-        delete_archive_files_on_disk(archive_path, resolved_id.as_deref(), volume_count, volumes)?;
+        delete_archive_files_on_disk(
+            archive_path,
+            resolved_id.as_deref(),
+            volume_count,
+            volumes,
+            progress,
+        )?;
 
+    if let Some(cb) = progress {
+        cb.on_progress("updating_catalog", 0, 0, "");
+    }
     let mut removed_from_catalog = false;
     if let Some(aid) = resolved_id.as_deref() {
         if catalog.delete_shelf_archive(aid)? {
@@ -726,6 +886,7 @@ mod tests {
             },
             eligibility_reason: "test fixture".to_owned(),
             manifest: None,
+            manifests: Vec::new(),
             vault,
         }
     }
@@ -1304,5 +1465,127 @@ format = "manual_none"
         assert_eq!(PathBuf::from(&rec2.archive_path), new_vault_game);
         assert_eq!(rec2.shelf_id.as_deref(), Some("SHELF-T1"));
         assert_eq!(rec2.vault_label.as_deref(), Some("Co-Op Vault"));
+    }
+
+    #[test]
+    fn legacy_and_store_grouped_archives_coexist_reconcile_and_delete_cleanly() {
+        let tmp = tempdir().unwrap();
+        let cat = ColdShelfCatalog::open(&tmp.path().join("coexist.sqlite")).unwrap();
+
+        let usb = tmp.path().join("DriveE");
+        let legacy_dir = usb.join("ColdShelf").join("10-second-ninja-x");
+        let steam_dir = usb.join("ColdShelf").join("steam").join("10-second-ninja-x");
+        let amazon_dir = usb.join("ColdShelf").join("amazon").join("10-second-ninja-x");
+
+        write_minimal_manifest(&legacy_dir, "arch-legacy", "10 Second Ninja X");
+        write_minimal_manifest(&steam_dir, "arch-steam", "10 Second Ninja X");
+        write_minimal_manifest(&amazon_dir, "arch-amazon", "10 Second Ninja X");
+
+        let found = crate::storage::probe_all_coldshelf_manifests(&usb);
+        let found_ids: HashSet<String> = found
+            .iter()
+            .map(|(_, manifest)| manifest.archive_id.clone())
+            .collect();
+        assert_eq!(
+            found_ids,
+            HashSet::from([
+                "arch-legacy".to_owned(),
+                "arch-steam".to_owned(),
+                "arch-amazon".to_owned()
+            ])
+        );
+
+        let vol = make_volume(&usb, "DRIVE_E", OsDriveType::Removable, true, None);
+        let res = reconcile_shelf_with_mounted_volumes(&cat, std::slice::from_ref(&vol)).unwrap();
+        assert_eq!(res.imported_archive_ids.len(), 3);
+        assert_eq!(cat.list_shelf_archives().unwrap().len(), 3);
+
+        // Registered archive folder scan & ID lookup see both legacy and store-grouped copies.
+        let folder_canon = fs::canonicalize(&usb).unwrap();
+        assert_eq!(
+            crate::storage::find_archive_locations(&usb, "arch-legacy").unwrap(),
+            vec![folder_canon.join("ColdShelf").join("10-second-ninja-x")]
+        );
+        assert_eq!(
+            crate::storage::find_archive_locations(&usb, "arch-amazon").unwrap(),
+            vec![folder_canon
+                .join("ColdShelf")
+                .join("amazon")
+                .join("10-second-ninja-x")]
+        );
+
+        // Deleting one store-grouped archive leaves both legacy and sibling store archives intact.
+        let del = delete_shelf_archive_with_volumes(&cat, "arch-amazon", true, &[vol]).unwrap();
+        assert!(del.removed_from_catalog);
+        assert!(del.deleted_from_storage);
+        assert!(!amazon_dir.exists());
+        assert!(legacy_dir.join("coldshelf.toml").is_file());
+        assert!(steam_dir.join("coldshelf.toml").is_file());
+        assert_eq!(cat.list_shelf_archives().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn delete_shelf_archive_with_progress_emits_deleting_files_and_updating_catalog_stages() {
+        use std::sync::Mutex;
+
+        #[derive(Default)]
+        struct RecordingProgress {
+            events: Mutex<Vec<(String, u64, u64, String)>>,
+        }
+
+        impl ProgressReporter for RecordingProgress {
+            fn on_progress(&self, stage: &str, current: u64, total: u64, current_item: &str) {
+                self.events.lock().unwrap().push((
+                    stage.to_owned(),
+                    current,
+                    total,
+                    current_item.to_owned(),
+                ));
+            }
+        }
+
+        let tmp = tempdir().unwrap();
+        let cat = ColdShelfCatalog::open(&tmp.path().join("prog.sqlite")).unwrap();
+        let usb = tmp.path().join("DriveProg");
+        let arch = usb.join("ColdShelf").join("steam").join("portal-2");
+        write_minimal_manifest(&arch, "arch-prog", "Portal 2");
+        fs::write(arch.join("payload").join("data.tar.zst.001"), b"chunk1").unwrap();
+        fs::write(arch.join("payload").join("data.tar.zst.002"), b"chunk2").unwrap();
+        fs::write(arch.join(".coldshelf").join("checksums.b3"), b"sums").unwrap();
+
+        cat.upsert_shelf_archive(&make_record(
+            "arch-prog",
+            "Portal 2",
+            "DRIVE_PROG",
+            &arch,
+            1,
+            None,
+        ))
+        .unwrap();
+
+        let vol = make_volume(&usb, "DRIVE_PROG", OsDriveType::Removable, true, None);
+        let recorder = RecordingProgress::default();
+        let res =
+            delete_shelf_archive_with_progress(&cat, "arch-prog", true, &[vol], Some(&recorder))
+                .unwrap();
+
+        assert!(res.removed_from_catalog);
+        assert!(res.deleted_from_storage);
+        assert!(!arch.exists());
+        assert!(cat.list_shelf_archives().unwrap().is_empty());
+
+        let events = recorder.events.lock().unwrap();
+        assert!(events.iter().any(|(stage, _, _, _)| stage == "scanning_files"));
+        let deleting_events: Vec<_> = events
+            .iter()
+            .filter(|(stage, _, _, _)| stage == "deleting_files")
+            .collect();
+        assert!(
+            deleting_events
+                .iter()
+                .any(|(_, current, total, _)| *total >= 4 && *current == *total),
+            "expected deleting_files to reach current == total >= 4, got {deleting_events:?}"
+        );
+        assert!(events.iter().any(|(stage, _, _, _)| stage == "updating_catalog"));
     }
 }

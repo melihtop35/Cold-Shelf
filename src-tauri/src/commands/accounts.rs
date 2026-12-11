@@ -1,12 +1,72 @@
 use super::scan_config_from_settings;
 use crate::auth_webview;
 use crate::commands::library::trigger_background_metadata_enrichment;
+use crate::diagnostics::append_log;
 use crate::state::AppState;
 use coldshelf_core::accounts;
 use coldshelf_core::{
     AccountSyncProgress, ColdShelfCatalog, LinkedAccountInfo, OAuthConfigUrls, StoreKind,
 };
+use std::time::Instant;
 use tauri::{AppHandle, Emitter, Manager, State};
+
+fn log_store_activity_outcome(
+    store: StoreKind,
+    app_id: &str,
+    auth_mode: Option<&str>,
+    elapsed_ms: u128,
+    result: &Result<accounts::StoreGameActivity, String>,
+    log: impl Fn(&str, &str, &str),
+) {
+    let auth = auth_mode.unwrap_or("none");
+    match result {
+        Err(error) => log(
+            "WARN",
+            "store_activity",
+            &format!(
+                "store={} app_id={} auth_mode={} elapsed_ms={} status=failed error={error:?}",
+                store.as_str(),
+                app_id,
+                auth,
+                elapsed_ms
+            ),
+        ),
+        Ok(activity)
+            if activity.playtime_error.is_some()
+                || activity.last_played_error.is_some()
+                || activity.achievements_error.is_some() =>
+        {
+            log(
+                "WARN",
+                "store_activity",
+                &format!(
+                    "store={} app_id={} auth_mode={} elapsed_ms={} status=partial_error playtime_error={:?} last_played_error={:?} achievements_error={:?}",
+                    store.as_str(),
+                    app_id,
+                    auth,
+                    elapsed_ms,
+                    activity.playtime_error,
+                    activity.last_played_error,
+                    activity.achievements_error
+                ),
+            )
+        }
+        Ok(activity) => log(
+            "INFO",
+            "store_activity",
+            &format!(
+                "store={} app_id={} auth_mode={} elapsed_ms={} status=ok playtime={:?} last_played={:?} achievements={:?}",
+                store.as_str(),
+                app_id,
+                auth,
+                elapsed_ms,
+                activity.playtime_minutes,
+                activity.last_played,
+                activity.achievements.as_ref().map(Vec::len)
+            ),
+        ),
+    }
+}
 
 #[tauri::command]
 pub fn get_linked_accounts(state: State<'_, AppState>) -> Result<Vec<LinkedAccountInfo>, String> {
@@ -28,7 +88,8 @@ pub async fn get_steam_game_activity_cmd(
     app_id: String,
     language: String,
 ) -> Result<accounts::StoreGameActivity, String> {
-    let info = state
+    let start = Instant::now();
+    let info = match state
         .settings
         .lock()
         .map_err(|e| e.to_string())?
@@ -36,7 +97,23 @@ pub async fn get_steam_game_activity_cmd(
         .iter()
         .find(|a| a.store == StoreKind::Steam && a.linked)
         .cloned()
-        .ok_or("Steam account is not linked")?;
+        .ok_or_else(|| "Steam account is not linked".to_owned())
+    {
+        Ok(info) => info,
+        Err(err) => {
+            let result = Err(err);
+            log_store_activity_outcome(
+                StoreKind::Steam,
+                &app_id,
+                None,
+                start.elapsed().as_millis(),
+                &result,
+                append_log,
+            );
+            return result;
+        }
+    };
+    let auth_mode = info.auth_mode.clone();
     let language = match language.split('-').next().unwrap_or("") {
         "tr" => "turkish",
         "de" => "german",
@@ -50,11 +127,22 @@ pub async fn get_steam_game_activity_cmd(
         _ => "english",
     }
     .to_owned();
-    tauri::async_runtime::spawn_blocking(move || {
+    let app_id_for_log = app_id.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
         accounts::fetch_steam_game_activity(&info, &app_id, &language).map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+    .and_then(|res| res);
+    log_store_activity_outcome(
+        StoreKind::Steam,
+        &app_id_for_log,
+        auth_mode.as_deref(),
+        start.elapsed().as_millis(),
+        &result,
+        append_log,
+    );
+    result
 }
 
 #[tauri::command]
@@ -64,6 +152,7 @@ pub async fn get_store_game_activity_cmd(
     app_id: String,
     language: String,
 ) -> Result<accounts::StoreGameActivity, String> {
+    let start = Instant::now();
     if store == StoreKind::Gog {
         let language = match language.split('-').next().unwrap_or("") {
             "tr" => "tr-TR", "de" => "de-DE", "fr" => "fr-FR", "es" => "es-ES",
@@ -71,11 +160,21 @@ pub async fn get_store_game_activity_cmd(
             "ar" => "ar-SA", _ => "en-US",
         }.to_owned();
         let generation = auth_webview::gog_generation();
-        let info = state.settings.lock().map_err(|e| e.to_string())?
+        let info = match state.settings.lock().map_err(|e| e.to_string())?
             .linked_accounts.iter().find(|a| a.store == store && a.linked)
-            .cloned().ok_or("Store account is not linked")?;
+            .cloned().ok_or_else(|| "Store account is not linked".to_owned())
+        {
+            Ok(info) => info,
+            Err(err) => {
+                let result = Err(err);
+                log_store_activity_outcome(store, &app_id, None, start.elapsed().as_millis(), &result, append_log);
+                return result;
+            }
+        };
+        let auth_mode = info.auth_mode.clone();
         let catalog_path = state.catalog_path.clone();
-        return tauri::async_runtime::spawn_blocking(move || {
+        let app_id_for_log = app_id.clone();
+        let result = tauri::async_runtime::spawn_blocking(move || {
             let _guard = auth_webview::GOG_OPERATION_LOCK.lock().map_err(|_| "GOG operation lock failed".to_owned())?;
             if generation != auth_webview::gog_generation() {
                 return Err("The account operation was cancelled by sign-out.".into());
@@ -86,7 +185,9 @@ pub async fn get_store_game_activity_cmd(
                 return Err("The account operation was cancelled by sign-out.".into());
             }
             result
-        }).await.map_err(|e| e.to_string())?;
+        }).await.map_err(|e| e.to_string()).and_then(|res| res);
+        log_store_activity_outcome(store, &app_id_for_log, auth_mode.as_deref(), start.elapsed().as_millis(), &result, append_log);
+        return result;
     }
     if !matches!(store, StoreKind::Playstation | StoreKind::Xbox | StoreKind::Epic | StoreKind::Ea | StoreKind::Ubisoft) {
         return Err("Activity is not supported for this store".into());
@@ -97,22 +198,33 @@ pub async fn get_store_game_activity_cmd(
     if operations.generation() != generation {
         return Err("The account operation was cancelled by sign-out.".into());
     }
-    let info = state.settings.lock().map_err(|e| e.to_string())?
+    let info = match state.settings.lock().map_err(|e| e.to_string())?
         .linked_accounts.iter().find(|a| a.store == store && a.linked)
-        .cloned().ok_or("Store account is not linked")?;
+        .cloned().ok_or_else(|| "Store account is not linked".to_owned())
+    {
+        Ok(info) => info,
+        Err(err) => {
+            let result = Err(err);
+            log_store_activity_outcome(store, &app_id, None, start.elapsed().as_millis(), &result, append_log);
+            return result;
+        }
+    };
+    let auth_mode = info.auth_mode.clone();
     let language = match language.split('-').next().unwrap_or("") {
         "tr" => "tr-TR", "de" => "de-DE", "fr" => "fr-FR", "es" => "es-ES",
         "pt" => "pt-BR", "ru" => "ru-RU", "ja" => "ja-JP", "zh" => "zh-CN",
         "ar" => "ar-SA", _ => "en-US",
     }.to_owned();
     let catalog_path = state.catalog_path.clone();
+    let app_id_for_log = app_id.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
         accounts::fetch_store_game_activity(&catalog, &info, &app_id, &language).map_err(|e| e.to_string())
-    }).await.map_err(|e| e.to_string())?;
+    }).await.map_err(|e| e.to_string()).and_then(|res| res);
     if operations.generation() != generation {
         return Err("The account operation was cancelled by sign-out.".into());
     }
+    log_store_activity_outcome(store, &app_id_for_log, auth_mode.as_deref(), start.elapsed().as_millis(), &result, append_log);
     result
 }
 
@@ -458,5 +570,67 @@ mod tests {
         }));
         assert_eq!(*seen.lock().unwrap(), vec![StoreKind::Epic, StoreKind::Playstation]);
         assert_eq!(skipped, vec![StoreKind::Epic]);
+    }
+
+    #[test]
+    fn store_activity_diagnostics_log_partial_and_failed_outcomes() {
+        let entries = std::cell::RefCell::new(Vec::new());
+        let log = |level: &str, source: &str, message: &str| {
+            entries
+                .borrow_mut()
+                .push((level.to_owned(), source.to_owned(), message.to_owned()));
+        };
+
+        log_store_activity_outcome(
+            StoreKind::Steam,
+            "435790",
+            Some("webview_session"),
+            12,
+            &Err("Steam Web API credential unavailable".to_owned()),
+            log,
+        );
+        log_store_activity_outcome(
+            StoreKind::Steam,
+            "435790",
+            Some("webview_session"),
+            25,
+            &Ok(accounts::StoreGameActivity {
+                playtime_minutes: None,
+                last_played: None,
+                last_played_error: Some("Steam returned HTTP 401".to_owned()),
+                playtime_error: Some("Steam returned HTTP 401".to_owned()),
+                achievements: None,
+                achievements_error: Some("Steam returned HTTP 403".to_owned()),
+            }),
+            log,
+        );
+        log_store_activity_outcome(
+            StoreKind::Steam,
+            "435790",
+            Some("api_key"),
+            18,
+            &Ok(accounts::StoreGameActivity {
+                playtime_minutes: Some(90),
+                last_played: Some(1_700_000_000),
+                last_played_error: None,
+                playtime_error: None,
+                achievements: Some(Vec::new()),
+                achievements_error: None,
+            }),
+            log,
+        );
+
+        let entries = entries.borrow();
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0].0, "WARN");
+        assert_eq!(entries[0].1, "store_activity");
+        assert!(entries[0].2.contains("status=failed"));
+        assert!(entries[0].2.contains("435790"));
+        assert_eq!(entries[1].0, "WARN");
+        assert!(entries[1].2.contains("status=partial_error"));
+        assert!(entries[1].2.contains("Steam returned HTTP 401"));
+        assert_eq!(entries[2].0, "INFO");
+        assert!(entries[2].2.contains("status=ok"));
+        assert!(entries[2].2.contains("achievements=Some(0)"));
     }
 }

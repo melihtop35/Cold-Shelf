@@ -66,6 +66,7 @@ export function LibraryView({
   onOpenArchiveDrawer,
   onFocusGame,
   onRestoreArchivePath,
+  onInspectMediaPath,
   onPrintBoxArt,
   onMetadataMatched,
   onSplitDuplicateCopy,
@@ -881,6 +882,7 @@ export function LibraryView({
           onClose={() => setDetailState(null)}
           onArchiveGame={onArchiveGame}
           onRestoreArchivePath={onRestoreArchivePath}
+          onInspectArchivePath={onInspectMediaPath}
           onPrintBoxArt={onPrintBoxArt}
           onFixMatch={(g) => setFixMatchGame(g)}
           onSplitCopy={onSplitDuplicateCopy}

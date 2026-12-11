@@ -591,6 +591,7 @@
     "previewButton": "Konsolenritual-Vorschau",
     "vaultDetected": "Mehrspiel-Tresor erkannt",
     "vaultGameCount": "{{count}} Spiele in diesem Tresor",
+    "collectionArchiveCount": "{{count}} Archive",
     "restoreSelectedCta": "Ausgewähltes Spiel wiederherstellen",
     "verifyVaultCta": "Tresor in Medienansicht prüfen"
   },
@@ -688,6 +689,7 @@
       "deleteConfirmBody": "„{{title}}“ ({{path}}) aus deinem Katalog des physischen Regals entfernen?",
       "deleteFilesOption": "Archivdateien auf dem Speichermedium ebenfalls dauerhaft löschen",
       "deleteConfirmButton": "Entfernen bestätigen",
+      "deletingButton": "Wird entfernt...",
       "deleteCancelButton": "Abbrechen",
       "deleteSuccessCatalogOnly": "„{{title}}“ wurde aus dem Katalog des physischen Regals entfernt (Dateien auf dem Speicher beibehalten).",
       "deleteSuccessWithStorage": "„{{title}}“ wurde aus dem physischen Regal entfernt und die Archivdateien wurden vom Speicher gelöscht.",
@@ -793,7 +795,8 @@
       "deleteConfirmPrompt": "ColdShelf-Archivdateien für „{{title}}“ unter {{path}} dauerhaft löschen? Dadurch wird das Spiel auch aus dem physischen Regal entfernt.",
       "deleteConfirmButton": "Dauerhaft löschen",
       "deleteCancelButton": "Abbrechen",
-      "deletedFromStorageAndShelf": "„{{title}}“ wurde vom Speicher gelöscht und aus dem physischen Regal entfernt."
+      "deletedFromStorageAndShelf": "„{{title}}“ wurde vom Speicher gelöscht und aus dem physischen Regal entfernt.",
+      "inspectArchiveAction": "Prüfen"
     },
     "archive": {
       "title": "Archivierungsassistent",
@@ -1618,7 +1621,10 @@
       "backing_up_saves": "Spielstände werden gesichert",
       "restoring_saves": "Spielstände werden wiederhergestellt",
       "packing_app_backup": "Anwendungssicherung wird erstellt",
-      "inspecting_app_backup": "Anwendungssicherung wird geprüft"
+      "inspecting_app_backup": "Anwendungssicherung wird geprüft",
+      "checking_storage": "Speicherlaufwerke werden geprüft",
+      "deleting_files": "Archivdateien werden gelöscht",
+      "updating_catalog": "Katalog des physischen Regals wird aktualisiert"
     },
     "actions": {
       "advisingMedia": "Spieldateien und bestgeeignete Medien werden analysiert...",
@@ -1631,6 +1637,7 @@
       "previewingSync": "Update-Unterschiede werden analysiert...",
       "applyingSync": "Änderungen werden ins Archiv zurücksynchronisiert...",
       "deletingArchive": "Archivdateien werden vom Speicher entfernt...",
+      "removingFromShelf": "Wird aus dem physischen Regal entfernt...",
       "loadingArchiveInfo": "Archivinformationen und Zielvorschläge werden geladen...",
       "resolvingRestoreTarget": "Zielbibliotheksordner wird erkannt...",
       "searchingMetadata": "Metadatenanbieter werden durchsucht...",
@@ -1865,6 +1872,96 @@
       "ludusavi_cloud_known": "Datenbank verzeichnet Cloud-Speicherunterstützung für diesen Titel.",
       "steam_userdata_path_hint": "Ziel entspricht dem Steam-userdata-remote-Layout dieses Spiels.",
       "store_client_running": "Ein Store- oder Sync-Client läuft derzeit lokal."
+    }
+  },
+  "recoverability": {
+    "panelTitle": "Wiederherstellbarkeits-Übersicht",
+    "panelSummary": "{{store}}-Kopie · {{archives}} katalogisierte Archive",
+    "expand": "Wiederherstellungsdetails anzeigen",
+    "collapse": "Details ausblenden",
+    "scopeMultiCopy": "Zeigt die Wiederherstellbarkeit nur für die ausgewählte {{store}}-Kopie (#{{appId}}). Andere Kopien haben eigene Archive und Abhängigkeiten.",
+    "otherCopyHasArchives": "Diese Kopie hat kein katalogisiertes Archiv, aber eine andere Store-Kopie dieses Spiels besitzt eines.",
+    "selectArchive": "Zu prüfender Archivspeicherort",
+    "noArchivesForCopy": "Für diese Kopie existiert noch kein katalogisiertes ColdShelf-Archiv.",
+    "checkingArchive": "Archiv-Manifest am katalogisierten Speicherort wird geprüft…",
+    "archiveUnavailable": "Archiv unter {{path}} nicht verfügbar",
+    "archiveMismatch": "Archiv-ID stimmt nicht überein: {{expected}} erwartet, {{found}} gefunden. Speicherstände und Offline-Berichte werden nicht angezeigt.",
+    "openInMediaButton": "Zum Verifizieren in Speicher & Medien öffnen",
+    "sections": {
+      "integrity": "1. Archivintegrität",
+      "saves": "2. Enthaltenen Spielstände",
+      "dependencies": "3. Launcher- & Lizenzabhängigkeiten",
+      "restoreSteps": "4. Bekannte Wiederherstellungsschritte",
+      "offlinePlay": "5. Offline-Spiel-Prüfung"
+    },
+    "badges": {
+      "verifiedSession": "In dieser Sitzung verifiziert",
+      "historicalOnly": "Zuvor geprüft",
+      "notVerified": "Nicht verifiziert",
+      "unavailable": "Nicht verfügbar",
+      "mismatch": "ID-Abweichung",
+      "loading": "Wird geprüft…",
+      "noArchive": "Kein Archiv",
+      "archiveCataloged": "Archiv katalogisiert",
+      "savesListed": "Spielstände gelistet",
+      "noSavesListed": "Keine Spielstände gelistet",
+      "saveError": "Lesefehler bei Spielständen",
+      "catalogOnly": "Nur Katalog",
+      "incompleteMetadata": "Unvollständige Metadaten",
+      "unverifiedDependencies": "Abhängigkeiten ungeprüft",
+      "notSupported": "Nicht unterstützt",
+      "multiVolume": "Mehrteilig",
+      "guidance": "Manuelle Schritte",
+      "userReported": "Vom Benutzer gemeldet (ungeprüft)"
+    },
+    "saves": {
+      "noArchiveSets": "Keine im Archiv eingebetteten Spielstände, da diese Kopie kein katalogisiertes Archiv hat.",
+      "archiveSetsUnavailable": "Archiv-Spielstände konnten nicht gelesen werden, da das Archiv nicht verfügbar oder geändert ist.",
+      "fileCount": "Gesamtzahl der Dateien in gelisteten Spielstand-Sätzen: {{files}}.",
+      "setItem": "{{source}} ({{files}} Datei(en))",
+      "loadingStandalone": "Eigenständige Spielstand-Backups und bestätigte Orte werden geprüft…",
+      "standaloneBackups": "Eigenständige versionierte Spielstand-Backups für diese Kopie: {{count}}.",
+      "noStandaloneBackups": "Keine eigenständigen versionierten Spielstand-Backups für diese Kopie erfasst.",
+      "standaloneError": "Eigenständige Spielstand-Backups konnten nicht geladen werden",
+      "verifiedLocations": "Vom Benutzer bestätigte Spielstand-Orte für diese Kopie: {{count}}.",
+      "noVerifiedLocations": "Keine bestätigten Spielstand-Orte für diese Kopie gespeichert.",
+      "verifiedError": "Bestätigte Spielstand-Orte konnten nicht gelesen werden",
+      "coverageNote": "Spielstand-Backups erfassen nur ausdrücklich einbezogene Orte; fehlende oder unbestätigte Ordner sind nicht garantiert gesichert."
+    },
+    "dependencies": {
+      "steam": "Steam-Installationen hängen meist von der Erkennung durch den Steam-Client, dem Kontobesitz und eventuellem DRM oder Drittanbieter-Launchern ab.",
+      "epic": "Epic-Games-Installationen können eine Anmeldung im Epic Games Launcher, Online-Berechtigungsprüfungen oder Launcher-Updates erfordern.",
+      "gog": "GOG-Archive sind oft DRM-frei, optionale GOG-GALAXY-Funktionen, Mehrspieler oder Laufzeitkomponenten können jedoch den Client erfordern.",
+      "amazon": "Amazon-Games-Installationen erfordern möglicherweise den Amazon-Games-Client, eine aktive Anmeldung oder Neuinstallation über den Client.",
+      "ea": "EA-app-Titel erfordern in der Regel den EA-app-Client, Anmeldung und Online-Lizenzprüfung.",
+      "ubisoft": "Ubisoft-Connect-Titel erfordern meist eine Anmeldung bei Ubisoft Connect, Client-/Registry-Aktivierung und DRM-Prüfungen.",
+      "xbox": "Xbox-PC-/Microsoft-Store-Titel hängen von Xbox-App-Paketen, Gaming Services und Windows-/Microsoft-Kontolizenzen ab.",
+      "playstation": "PlayStation-Einträge sind reine Konsolen-Katalogeinträge; ColdShelf kann keine PlayStation-Spiele archivieren oder wiederherstellen.",
+      "manual": "Manuelle / DRM-freie Ordner haben keine Store-Integration; der Start hängt von ausführbaren Dateien, OS-Runtimes und eventuellem DRM ab.",
+      "protectedXbox": "Dieses Xbox-Paket liegt in einem geschützten WindowsApps- oder verschlüsselten Container und kann nicht von ColdShelf archiviert werden.",
+      "gamePass": "Dieser Eintrag stammt aus Game-Pass-Katalogmetadaten; Abo-Verfügbarkeit und Lizenz sind nicht verifiziert."
+    },
+    "metadata": {
+      "incompleteTitle": "Unvollständige oder unbestätigte Metadaten erkannt:",
+      "missingTitle": "Im Archiv-Manifest fehlt der Spieltitel.",
+      "missingStoreAppId": "Store-App-ID fehlt; automatische Store-Verknüpfung kann fehlschlagen.",
+      "missingBuildVersion": "Build-/Versionsmetadaten fehlen oder sind unbekannt; der Updatestatus lässt sich nicht zuverlässig vergleichen.",
+      "missingInstallDir": "Ursprünglicher Installationsordnername fehlt; wählen Sie das Zielverzeichnis bei der Wiederherstellung manuell.",
+      "missingManualExecutable": "Für dieses manuelle Spiel ist kein relativer Pfad zur ausführbaren Datei gespeichert.",
+      "missingStoreSnapshot": "Store-Snapshot-Dateien fehlen; der Client muss den wiederhergestellten Ordner eventuell manuell prüfen.",
+      "missingStreamChecksum": "Im Archiv-Manifest fehlt die Stream-BLAKE3-Prüfsumme.",
+      "missingRichMetadata": "Für diesen Eintrag wurden noch keine erweiterten Store-Metadaten aufgelöst oder zwischengespeichert.",
+      "unconfirmedMetadataMatch": "Die Metadaten-Zuordnung hat geringe Sicherheit und wurde vom Benutzer nicht gesperrt."
+    },
+    "restoreSteps": {
+      "notSupported": "ColdShelf unterstützt Archivierung und Wiederherstellung für diesen Eintrag nicht.",
+      "noArchiveYet": "Archivieren Sie zuerst diese installierte Kopie, um eine prüfbare ColdShelf-Kopie und einen Store-Snapshot zu erstellen.",
+      "multiVolume": "Dieses Archiv umfasst {{total}} Volumes; halten Sie alle Volumes bereit und folgen Sie den Datenträgerwechsel-Hinweisen.",
+      "missingSnapshot": "Da Store-Snapshot-Dateien fehlen, ordnen oder prüfen Sie den Ordner nach dem Entpacken manuell im Store-Client."
+    },
+    "offlinePlay": {
+      "requiresArchive": "Offline-Spielberichte werden je katalogisiertem Archivspeicherort gespeichert.",
+      "unavailable": "Offline-Spielbericht kann nicht geladen werden, solange das Archiv nicht verfügbar oder inkonsistent ist."
     }
   }
 }

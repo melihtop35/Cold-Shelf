@@ -260,6 +260,7 @@ describe("Physical Shelf Studio integration, ArchivePath ritual, and Background 
         compressedSizeBytes: 40_000_000_000,
         archivePath: "Z:\\ColdShelf\\nested-usb-game",
       },
+      manifests: [],
       vault: null,
     };
 

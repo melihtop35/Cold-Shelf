@@ -591,6 +591,7 @@
     "previewButton": "主机仪式预览",
     "vaultDetected": "检测到多游戏保险库",
     "vaultGameCount": "此保险库内有 {{count}} 款游戏",
+    "collectionArchiveCount": "{{count}} 个归档",
     "restoreSelectedCta": "恢复所选游戏",
     "verifyVaultCta": "在介质视图中校验保险库"
   },
@@ -688,6 +689,7 @@
       "deleteConfirmBody": "要从实体书架目录中移除“{{title}}”（{{path}}）吗？",
       "deleteFilesOption": "同时永久删除存储设备上的归档文件",
       "deleteConfirmButton": "确认移除",
+      "deletingButton": "正在移除...",
       "deleteCancelButton": "取消",
       "deleteSuccessCatalogOnly": "已从实体书架目录中移除“{{title}}”（文件仍保留在存储设备上）。",
       "deleteSuccessWithStorage": "已从实体书架中移除“{{title}}”，并删除其在存储设备上的归档文件。",
@@ -793,7 +795,8 @@
       "deleteConfirmPrompt": "要永久删除位于 {{path}} 的“{{title}}”ColdShelf 归档文件吗？该操作还会将游戏从实体书架中移除。",
       "deleteConfirmButton": "永久删除",
       "deleteCancelButton": "取消",
-      "deletedFromStorageAndShelf": "已从存储设备删除“{{title}}”，并将其从实体书架中移除。"
+      "deletedFromStorageAndShelf": "已从存储设备删除“{{title}}”，并将其从实体书架中移除。",
+      "inspectArchiveAction": "检查"
     },
     "archive": {
       "title": "归档向导",
@@ -1618,7 +1621,10 @@
       "backing_up_saves": "正在备份存档文件",
       "restoring_saves": "正在恢复存档文件",
       "packing_app_backup": "正在创建应用备份",
-      "inspecting_app_backup": "正在检查应用备份"
+      "inspecting_app_backup": "正在检查应用备份",
+      "checking_storage": "正在检查存储驱动器",
+      "deleting_files": "正在删除归档文件",
+      "updating_catalog": "正在更新实体书架目录"
     },
     "actions": {
       "advisingMedia": "正在分析游戏文件与最佳匹配介质...",
@@ -1631,6 +1637,7 @@
       "previewingSync": "正在分析更新差异...",
       "applyingSync": "正在将更改同步回归档...",
       "deletingArchive": "正在从存储设备移除归档文件...",
+      "removingFromShelf": "正在从实体书架移除...",
       "loadingArchiveInfo": "正在加载归档信息和目标建议...",
       "resolvingRestoreTarget": "正在检测目标游戏库文件夹...",
       "searchingMetadata": "正在搜索元数据来源...",
@@ -1865,6 +1872,96 @@
       "ludusavi_cloud_known": "数据库记录此游戏支持云存档。",
       "steam_userdata_path_hint": "目标符合此游戏的 Steam userdata remote 目录结构。",
       "store_client_running": "商店或同步客户端当前正在本地运行。"
+    }
+  },
+  "recoverability": {
+    "panelTitle": "可恢复性概览",
+    "panelSummary": "{{store}} 副本 · {{archives}} 个已编目归档",
+    "expand": "显示可恢复性详情",
+    "collapse": "隐藏详情",
+    "scopeMultiCopy": "仅显示所选 {{store}} 副本（#{{appId}}）的可恢复性。其他副本具有独立的归档和依赖关系。",
+    "otherCopyHasArchives": "此副本没有已编目归档，但该游戏的另一个商店副本拥有归档。",
+    "selectArchive": "要检查的归档位置",
+    "noArchivesForCopy": "此副本尚无已编目的 ColdShelf 归档。",
+    "checkingArchive": "正在检查已编目位置的归档清单…",
+    "archiveUnavailable": "{{path}} 处的归档不可用",
+    "archiveMismatch": "归档标识不匹配：预期 {{expected}}，实际找到 {{found}}。不显示错误归档的存档集和离线报告。",
+    "openInMediaButton": "在存储与媒体中打开以验证",
+    "sections": {
+      "integrity": "1. 归档完整性",
+      "saves": "2. 存档包含情况",
+      "dependencies": "3. 启动器与许可依赖",
+      "restoreSteps": "4. 已知恢复步骤",
+      "offlinePlay": "5. 离线游玩验证"
+    },
+    "badges": {
+      "verifiedSession": "本次会话已验证",
+      "historicalOnly": "此前已验证",
+      "notVerified": "未验证",
+      "unavailable": "不可用",
+      "mismatch": "标识不匹配",
+      "loading": "检查中…",
+      "noArchive": "无归档",
+      "archiveCataloged": "已编目归档",
+      "savesListed": "已列出存档",
+      "noSavesListed": "未列出存档",
+      "saveError": "存档读取错误",
+      "catalogOnly": "仅目录",
+      "incompleteMetadata": "元数据不完整",
+      "unverifiedDependencies": "依赖未验证",
+      "notSupported": "不支持",
+      "multiVolume": "多卷",
+      "guidance": "手动步骤",
+      "userReported": "用户自行报告（未验证）"
+    },
+    "saves": {
+      "noArchiveSets": "由于此副本没有已编目归档，因此没有内嵌归档存档集。",
+      "archiveSetsUnavailable": "由于归档不可用或标识已更改，无法读取归档存档集。",
+      "fileCount": "所列存档集中的总文件数：{{files}}。",
+      "setItem": "{{source}}（{{files}} 个文件）",
+      "loadingStandalone": "正在检查独立存档备份和已验证的存档位置…",
+      "standaloneBackups": "此副本的独立版本化存档备份：{{count}}。",
+      "noStandaloneBackups": "此副本没有记录独立版本化存档备份。",
+      "standaloneError": "无法列出独立存档备份",
+      "verifiedLocations": "用户为此副本验证的存档位置：{{count}}。",
+      "noVerifiedLocations": "未为此副本保存已验证的存档位置。",
+      "verifiedError": "无法读取已验证的存档位置",
+      "coverageNote": "存档备份仅涵盖明确包含的位置；不保证未包含或未确认的文件夹已被备份。"
+    },
+    "dependencies": {
+      "steam": "Steam 安装通常依赖 Steam 客户端识别、账户所有权以及游戏自身的 DRM 或第三方启动器。",
+      "epic": "Epic Games 安装可能需要 Epic Games Launcher 登录认证、在线权限检查或启动器更新。",
+      "gog": "GOG 归档通常无 DRM，但可选的 GOG GALAXY 功能、联机或运行库可能仍需要客户端。",
+      "amazon": "Amazon Games 安装可能需要 Amazon Games 客户端、账户登录或通过客户端重新安装。",
+      "ea": "EA app 游戏通常需要 EA app 客户端、账户登录和在线许可验证。",
+      "ubisoft": "Ubisoft Connect 游戏通常需要 Ubisoft Connect 登录、客户端/注册表激活以及 DRM 检查。",
+      "xbox": "Xbox PC / Microsoft Store 游戏依赖 Xbox 应用封装、Gaming Services 以及 Windows/Microsoft 账户许可。",
+      "playstation": "PlayStation 条目仅为主机目录记录；ColdShelf 无法归档或恢复 PlayStation 游戏。",
+      "manual": "手动 / 无 DRM 文件夹没有商店客户端集成；能否运行取决于可执行文件、系统运行库和内嵌 DRM。",
+      "protectedXbox": "此 Xbox 软件包位于受保护的 WindowsApps 或加密容器中，ColdShelf 无法归档。",
+      "gamePass": "此条目通过 Game Pass 目录元数据展示；订阅可用性和许可未经过验证。"
+    },
+    "metadata": {
+      "incompleteTitle": "检测到不完整或未确认的元数据：",
+      "missingTitle": "归档清单缺少游戏标题。",
+      "missingStoreAppId": "缺少商店应用 ID；恢复后自动重新关联商店可能会失败。",
+      "missingBuildVersion": "构建/版本元数据缺失或未知；无法可靠对比更新状态。",
+      "missingInstallDir": "缺少原始安装目录名称；恢复时请手动选择目标文件夹。",
+      "missingManualExecutable": "此手动游戏未记录可执行文件相对路径。",
+      "missingStoreSnapshot": "缺少商店清单快照文件；提取后可能需要在商店客户端中手动定位或验证。",
+      "missingStreamChecksum": "归档清单缺少流 BLAKE3 校验和。",
+      "missingRichMetadata": "尚未为此条目解析或缓存完整的商店元数据。",
+      "unconfirmedMetadataMatch": "匹配的商店元数据置信度较低且尚未由用户锁定。"
+    },
+    "restoreSteps": {
+      "notSupported": "ColdShelf 不支持对此条目进行归档和恢复。",
+      "noArchiveYet": "请先归档此已安装副本，以创建可验证的 ColdShelf 副本和商店快照。",
+      "multiVolume": "此归档跨越 {{total}} 个分卷；恢复时请保持所有分卷可用并按提示更换分卷。",
+      "missingSnapshot": "由于缺少商店快照文件，提取后请在商店客户端中手动定位或验证文件夹。"
+    },
+    "offlinePlay": {
+      "requiresArchive": "离线游玩测试报告按每个已编目归档位置单独记录。",
+      "unavailable": "归档不可用或标识不匹配时，无法加载离线游玩报告。"
     }
   }
 }

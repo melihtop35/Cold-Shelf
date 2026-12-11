@@ -291,12 +291,14 @@
   - [x] Verified across Windows, Linux Docker (`restore_recovery`, `roundtrip`, `save_backups`, `restore_journal`), and Vitest (`restoreOperations.test.tsx`, `studio.and.restore.test.tsx`, `saveProtection.test.tsx`, `restorePermissions.test.tsx`), including real OS child-process crash mid-install, read-only conflicting files, Steam `.acf` rollback, mid-rollback interruption, insufficient space, unsupported filesystems, tampered-stage/missing-backup recovery failures, and a disposable Windows CLI host check.
 
 ### Phase 2.19 — Game Recoverability Overview
-- [ ] Present archive integrity, save inclusion, launcher and license dependencies, known restore steps and offline-play verification separately for each game or archive.
+- [x] Present archive integrity, save inclusion, launcher and license dependencies, known restore steps and offline-play verification separately for each game or archive.
   - [x] Show session-only game-payload verification, structured save-set count, source-specific guidance and unverified launch/activation limitations during archive inspection.
   - [x] Allow users to record or remove their own dated offline-play report for an archive location; ColdShelf does not run or independently verify that test.
+  - [x] Organized `RecoverabilityOverview` (`MediaView`), `GameRecoverabilityOverview` (`GameDetailModal` & `ShelfView` Case Inspector), and `src/utils/recoverability.ts` into 5 distinct sections (`Archive integrity`, `Save inclusion`, `Launcher & license dependencies`, `Known restore steps`, `Offline-play verification`) with honest status badges, standalone save-backup + verified-location counts, incomplete-metadata callouts, and one-click archive inspection across mounted devices and Vault entries.
 - [x] Distinguish verified facts from unknown or unavailable information; do not imply that file integrity guarantees activation, server availability or offline play.
-- [ ] Test incomplete metadata, multiple copies and archives, and the distinction between unverified and confirmed states.
+- [x] Test incomplete metadata, multiple copies and archives, and the distinction between unverified and confirmed states.
   - [x] Test that changing archive identity at the same path reloads save information and that mismatched archive identities are reported instead of displaying another archive's save sets.
+  - [x] Verified across isolated frontend (`src/__tests__/recoverability.test.tsx`: 21 tests) and Rust (`crates/coldshelf-core/src/manifest.rs`, `src-tauri/src/commands/restore.rs`) test suites covering incomplete manifests/game metadata, multi-copy & multi-archive switching, unavailable media, archive identity mismatches, copy-isolated offline-play attestations, and unverified vs historical vs session-verified vs user-reported states (real-drive/disconnected-media checks remain user-side per `MANUAL_TESTING.md`).
 
 ### Phase 2.20 — Store Integration Reliability
 - [ ] Validate supported account integrations with real accounts on applicable Windows and Linux environments: sign-in, repeat and bulk sync, expiration, partial results and sign-out during in-flight work.

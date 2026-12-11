@@ -33,6 +33,7 @@ import { PrintStudioView } from "../components/print-studio/PrintStudioView";
 import { SavedDesignsGallery } from "../components/print-studio/SavedDesignsGallery";
 import { MediaGalleryControls } from "../components/print-studio/inspector/ArtworkFramingControls";
 import { buildAutoDesign, pickBestBackTextureCandidate } from "../components/print-studio/templates";
+import { resetSessionVerifications } from "../utils/recoverability";
 import type { BoxArtDesign, BoxArtTemplate, SavedPrintDesign, StorageDeviceDto, UnifiedGameEntry } from "../types/ipc";
 
 const SAMPLE_GAMES: UnifiedGameEntry[] = [
@@ -114,6 +115,7 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
     eventHandlers.clear();
     mockInvoke.mockReset();
     mockListen.mockClear();
+    resetSessionVerifications();
   });
 
   afterEach(() => {
@@ -698,6 +700,108 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
     ).toBeTruthy();
   });
 
+  it("ShelfView displays an inline progress bar and live file progress while deleting from shelf", async () => {
+    let finishDelete!: (value: unknown) => void;
+    mockInvoke.mockImplementation((cmd: string) => {
+      if (cmd === "list_saved_print_designs_cmd") return Promise.resolve([]);
+      if (cmd === "delete_shelf_archive_cmd") {
+        return new Promise((resolve) => {
+          finishDelete = resolve;
+        });
+      }
+      return Promise.resolve(null);
+    });
+
+    const archivedGame: UnifiedGameEntry = {
+      ...SAMPLE_GAMES[0],
+      status: { installed: true, archivedOnShelf: true, ownedCloudOnly: false },
+      shelfArchives: [
+        {
+          archiveId: "arch-hl2-prog",
+          store: "steam",
+          storeAppId: "220",
+          title: "Half-Life 2",
+          buildVersion: "8942100",
+          mediaLabel: "USB_32GB",
+          shelfId: "SHELF-A1",
+          volumeCount: 1,
+          originalSizeBytes: 7_500_000_000,
+          compressedSizeBytes: 4_100_000_000,
+          archivePath: "E:\\ColdShelf\\steam\\hl2",
+          archivedAt: "2026-11-26T12:00:00Z",
+          vaultId: null,
+          vaultLabel: null,
+        },
+      ],
+    };
+
+    render(
+      <ShelfView
+        games={[archivedGame]}
+        soundEnabled={false}
+        dynamicAmbientLighting={false}
+        onFocusGame={vi.fn()}
+        onRestoreArchivePath={vi.fn()}
+        onPrintBoxArt={vi.fn()}
+        onInspectMediaPath={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Half-Life 2" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Remove from Shelf/i }));
+
+    const checkbox = await screen.findByLabelText(
+      /Also permanently delete archive files on the storage device/i,
+    );
+    fireEvent.click(checkbox);
+    fireEvent.click(screen.getByRole("button", { name: /Confirm Remove/i }));
+
+    const progressBox = await screen.findByTestId("shelf-delete-progress");
+    expect(within(progressBox).getByRole("progressbar")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Removing\.\.\./i })).toBeDisabled();
+    expect(checkbox).toBeDisabled();
+
+    await waitFor(() => {
+      expect(eventHandlers.has("coldshelf://task-progress")).toBe(true);
+    });
+
+    act(() => {
+      eventHandlers.get("coldshelf://task-progress")?.({
+        payload: {
+          task: "delete_archive",
+          stage: "deleting_files",
+          currentItem: "data.tar.zst.001",
+          current: 2,
+          total: 4,
+          done: false,
+        },
+      });
+    });
+
+    const bar = within(progressBox).getByRole("progressbar");
+    expect(bar).toHaveAttribute("aria-valuenow", "50");
+    expect(within(progressBox).getByText(/Deleting archive files/i)).toBeInTheDocument();
+    expect(within(progressBox).getByText(/50% \(2\/4\) · data\.tar\.zst\.001/i)).toBeInTheDocument();
+
+    await act(async () => {
+      finishDelete({
+        archiveId: "arch-hl2-prog",
+        removedFromCatalog: true,
+        deletedFromStorage: true,
+        storageWasOffline: false,
+        deletedPaths: ["E:\\ColdShelf\\steam\\hl2"],
+        updatedVault: false,
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("shelf-delete-progress")).not.toBeInTheDocument();
+    });
+    expect(
+      await screen.findByText(/Removed 'Half-Life 2' from the Physical Shelf and deleted its archive files from storage/i),
+    ).toBeTruthy();
+  });
+
   it("uses the chosen archive for inspection, restore and deletion", async () => {
     mockInvoke.mockImplementation(async (cmd: string) => {
       if (cmd === "list_saved_print_designs_cmd") return [];
@@ -798,6 +902,7 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
         eligibility: "eligible_removable",
         eligibilityReason: "Eligible external removable storage (Usb)",
         manifest: null,
+        manifests: [],
         vault: {
           vaultId: "v-1",
           vaultLabel: "Valve Classics",
@@ -1798,5 +1903,138 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
         restoreDest: "C:\\Users\\Melih\\Epic Games\\TwentyXX",
       });
     });
+  });
+
+  it("lists all standalone archives on a MediaView device card and persists verified-this-session across re-inspects", async () => {
+    mockInvoke.mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd === "inspect_coldshelf_media") {
+        const path = (args as { path: string }).path;
+        if (path.includes("20xx")) {
+          return {
+            spec_version: "1.0",
+            archive_id: "arch-20xx",
+            created_at: "2026-12-01T10:00:00Z",
+            created_by: "coldshelf-core/0.63.0",
+            game: {
+              title: "20XX",
+              store: "epic",
+              store_app_id: "94476",
+              build_version: "1.42",
+              original_install_dir: "20XX",
+              platform: "windows",
+            },
+            archive: {
+              original_size_bytes: 1_550_000_000,
+              compressed_size_bytes: 679_000_000,
+              file_count: 100,
+              compression_algo: "zstd",
+              compression_level: 1,
+              checksum_algo: "blake3",
+              stream_blake3: "abc",
+              read_only: true,
+            },
+            volume: { index: 1, total: 1, media_preset: "single_drive", chunks: [] },
+            store_manifest: { format: "epic_item", snapshot_files: [], metadata: {} },
+          };
+        }
+      }
+      if (cmd === "list_save_sets_cmd") return [];
+      if (cmd === "last_archive_verification_cmd") return "2026-12-11T15:27:42Z";
+      if (cmd === "get_offline_play_attestation_cmd") return null;
+      if (cmd === "verify_archive_cmd") {
+        return {
+          archiveId: "arch-20xx",
+          gameTitle: "20XX",
+          volumeCount: 1,
+          verifiedChunks: 1,
+          verifiedFiles: 100,
+          streamBlake3Valid: true,
+        };
+      }
+      return null;
+    });
+
+    const multiDevice: StorageDeviceDto = {
+      mountPath: "E:\\",
+      label: "USB_32GB",
+      fileSystem: "exFAT",
+      busType: "usb",
+      osDriveType: "removable",
+      isRemovableMedia: true,
+      partitionClass: "standard_data",
+      freeBytes: 20_000_000_000,
+      totalBytes: 32_000_000_000,
+      eligibility: "eligible_removable",
+      eligibilityReason: "Eligible",
+      manifest: {
+        archiveId: "arch-20xx",
+        gameTitle: "20XX",
+        store: "epic",
+        buildVersion: "1.42",
+        volumeIndex: 1,
+        totalVolumes: 1,
+        originalSizeBytes: 1_550_000_000,
+        compressedSizeBytes: 679_000_000,
+        archivePath: "E:\\ColdShelf\\20xx",
+      },
+      manifests: [
+        {
+          archiveId: "arch-20xx",
+          gameTitle: "20XX",
+          store: "epic",
+          buildVersion: "1.42",
+          volumeIndex: 1,
+          totalVolumes: 1,
+          originalSizeBytes: 1_550_000_000,
+          compressedSizeBytes: 679_000_000,
+          archivePath: "E:\\ColdShelf\\20xx",
+        },
+        {
+          archiveId: "arch-ninja-amazon",
+          gameTitle: "10 Second Ninja X",
+          store: "amazon",
+          buildVersion: "1.0",
+          volumeIndex: 1,
+          totalVolumes: 1,
+          originalSizeBytes: 425_000_000,
+          compressedSizeBytes: 340_000_000,
+          archivePath: "E:\\ColdShelf\\amazon\\10-second-ninja-x",
+        },
+        {
+          archiveId: "arch-ninja-steam",
+          gameTitle: "10 Second Ninja X",
+          store: "steam",
+          buildVersion: "1.0",
+          volumeIndex: 1,
+          totalVolumes: 1,
+          originalSizeBytes: 322_000_000,
+          compressedSizeBytes: 239_000_000,
+          archivePath: "E:\\ColdShelf\\steam\\10-second-ninja-x",
+        },
+      ],
+      vault: null,
+    };
+
+    render(
+      <MediaView
+        devices={[multiDevice]}
+        installedGames={[]}
+        defaultCompressionLevel={6}
+        onRefresh={vi.fn()}
+        onRestorePath={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("3 archives")).toBeInTheDocument();
+    expect(screen.getAllByText("10 Second Ninja X")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Inspect 20XX (Epic Games)" }));
+    await screen.findByText("Previously verified");
+
+    fireEvent.click(screen.getByRole("button", { name: "Verify BLAKE3" }));
+    expect(await screen.findByText("Verified this session")).toBeInTheDocument();
+
+    // Re-inspecting the same archive keeps the Verified this session status
+    fireEvent.click(screen.getByRole("button", { name: "Inspect" }));
+    expect(await screen.findByText("Verified this session")).toBeInTheDocument();
   });
 });

@@ -159,4 +159,48 @@ mod tests {
         let err = ArchiveManifest::from_toml_str(&serialized).unwrap_err();
         assert!(matches!(err, ColdShelfError::UnsupportedSpecVersion(v) if v == "99.0"));
     }
+
+    #[test]
+    fn parses_manifest_with_incomplete_optional_metadata() {
+        let manifest = ArchiveManifest::new(
+            Some("incomplete-manifest-1".to_owned()),
+            GameMetadata {
+                title: "Incomplete Entry".to_owned(),
+                store: StoreKind::Manual,
+                store_app_id: String::new(),
+                build_version: String::new(),
+                executable_rel_path: None,
+                original_install_dir: String::new(),
+                platform: Platform::Windows,
+            },
+            ArchiveSummary {
+                original_size_bytes: 128,
+                compressed_size_bytes: 64,
+                file_count: 1,
+                compression_algo: "zstd".to_owned(),
+                compression_level: 1,
+                checksum_algo: "blake3".to_owned(),
+                stream_blake3: String::new(),
+                read_only: false,
+            },
+            VolumeInfo {
+                index: 1,
+                total: 1,
+                media_preset: MediaPreset::SingleDrive,
+                chunks: Vec::new(),
+            },
+            StoreManifestRef {
+                format: StoreManifestFormat::ManualNone,
+                snapshot_files: Vec::new(),
+                metadata: BTreeMap::new(),
+            },
+        );
+        let serialized = manifest.to_toml_string().expect("serialize incomplete manifest");
+        let parsed = ArchiveManifest::from_toml_str(&serialized).expect("parse incomplete manifest");
+        assert_eq!(parsed, manifest);
+        assert!(parsed.game.store_app_id.is_empty());
+        assert!(parsed.game.build_version.is_empty());
+        assert!(parsed.game.executable_rel_path.is_none());
+        assert!(parsed.store_manifest.snapshot_files.is_empty());
+    }
 }

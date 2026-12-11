@@ -262,7 +262,7 @@ describe("Background archive & restore job visibility", () => {
     );
 
     const drawer = await screen.findByRole("dialog", { name: /Archive Wizard/i });
-    await within(drawer).findByText(/E:\\ColdShelf\\portal-2/i);
+    await within(drawer).findByText(/E:\\ColdShelf\\steam\\portal-2/i);
 
     // Start archiving
     fireEvent.click(

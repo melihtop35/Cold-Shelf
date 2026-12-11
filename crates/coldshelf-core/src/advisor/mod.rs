@@ -581,6 +581,7 @@ mod tests {
             eligibility,
             eligibility_reason: "test".to_owned(),
             manifest: None,
+            manifests: Vec::new(),
             vault: None,
         }
     }

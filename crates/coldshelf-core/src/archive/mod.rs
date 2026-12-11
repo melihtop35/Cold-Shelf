@@ -827,6 +827,90 @@ fn copy_store_snapshot(game: &GameEntry, snapshot_files: &[String], dest_dir: &P
 }
 
 /// Packs an installed game directory into a self-contained ColdShelf archive (or split ISO set).
+fn short_store_app_id(store_app_id: &str) -> Option<String> {
+    let trimmed = store_app_id.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.chars().any(|c| c.is_ascii_alphanumeric()) {
+        let sanitized = iso::sanitize_slug(trimmed);
+        if sanitized.len() <= 12 {
+            return Some(sanitized);
+        }
+    }
+    let hash = blake3::hash(trimmed.to_ascii_lowercase().as_bytes())
+        .to_hex()
+        .to_string();
+    Some(hash[..8].to_owned())
+}
+
+fn is_archive_dir_available(path: &Path) -> bool {
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => true,
+        Ok(meta) if meta.is_dir() => fs::read_dir(path)
+            .map(|mut it| it.next().is_none())
+            .unwrap_or(false),
+        _ => false,
+    }
+}
+
+/// Suggests a store-grouped single-game archive destination directory:
+/// `<root>/<store>/<slug>`, falling back to `-<short_id>` and `-<counter>` if occupied.
+pub fn suggest_archive_output_dir(
+    base_dir: &Path,
+    store: StoreKind,
+    title: &str,
+    store_app_id: &str,
+    under_coldshelf_subdir: bool,
+) -> PathBuf {
+    let base_matches = |target: &Path, expected: &str| -> bool {
+        target
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.eq_ignore_ascii_case(expected))
+    };
+
+    let root = if under_coldshelf_subdir && !base_matches(base_dir, "ColdShelf") {
+        base_dir.join("ColdShelf")
+    } else {
+        base_dir.to_path_buf()
+    };
+
+    let store_slug = store.as_str();
+    let store_dir = if base_matches(&root, store_slug) {
+        root
+    } else {
+        root.join(store_slug)
+    };
+
+    let slug = iso::sanitize_slug(title);
+    let primary = store_dir.join(&slug);
+    if is_archive_dir_available(&primary) {
+        return primary;
+    }
+
+    let short_id = short_store_app_id(store_app_id).filter(|sid| !sid.eq_ignore_ascii_case(&slug));
+    if let Some(ref sid) = short_id {
+        let with_id = store_dir.join(format!("{slug}-{sid}"));
+        if is_archive_dir_available(&with_id) {
+            return with_id;
+        }
+    }
+
+    for idx in 2..=9999 {
+        let candidate = match &short_id {
+            Some(sid) => store_dir.join(format!("{slug}-{sid}-{idx}")),
+            None => store_dir.join(format!("{slug}-{idx}")),
+        };
+        if is_archive_dir_available(&candidate) {
+            return candidate;
+        }
+    }
+
+    let suffix = Uuid::new_v4().simple().to_string();
+    store_dir.join(format!("{slug}-{}", &suffix[..8]))
+}
+
 pub fn pack_archive(
     game: &GameEntry,
     options: &ArchiveJobOptions,
@@ -992,17 +1076,20 @@ pub fn pack_archive_with_saves(
         }
     }
 
-    // Stage into `<output_dir>` directly when `output_dir` already ends with `slug`,
-    // otherwise `<output_dir>/<slug>`, or a temporary staging dir for ISO mode.
+    // Stage into `<output_dir>` directly when `output_dir` already ends with `slug`
+    // (or a collision-suffixed `<slug>-...`), otherwise `<output_dir>/<slug>`, or a
+    // temporary staging dir for ISO mode.
     let output_matches_slug = options
         .output_dir
         .file_name()
         .and_then(|n| n.to_str())
         .is_some_and(|name| {
+            let prefix = format!("{slug}-");
             if cfg!(target_os = "windows") {
-                name.eq_ignore_ascii_case(&slug)
+                let lower = name.to_ascii_lowercase();
+                lower == slug || lower.starts_with(&prefix)
             } else {
-                name == slug
+                name == slug || name.starts_with(&prefix)
             }
         });
     let staging_root = if options.emit_iso {
@@ -1998,5 +2085,161 @@ mod tests {
         fs::write(occupied.join("personal.txt"), b"keep").unwrap();
         assert!(pack_archive(&game, &options, None, None).is_err());
         assert_eq!(fs::read(occupied.join("personal.txt")).unwrap(), b"keep");
+    }
+
+    #[test]
+    fn suggest_archive_output_dir_separates_stores_and_resolves_collisions() {
+        let tmp = tempdir().unwrap();
+        let mount = tmp.path().join("DriveE");
+        fs::create_dir_all(&mount).unwrap();
+
+        // Legacy store-less folder on disk must NOT block store-grouped paths.
+        let legacy = mount.join("ColdShelf").join("10-second-ninja-x");
+        fs::create_dir_all(&legacy).unwrap();
+        fs::write(legacy.join("coldshelf.toml"), b"legacy").unwrap();
+
+        let steam_first = suggest_archive_output_dir(
+            &mount,
+            StoreKind::Steam,
+            "10 Second Ninja X",
+            "435790",
+            true,
+        );
+        assert_eq!(
+            steam_first,
+            mount.join("ColdShelf").join("steam").join("10-second-ninja-x")
+        );
+
+        let amazon_first = suggest_archive_output_dir(
+            &mount,
+            StoreKind::Amazon,
+            "10 Second Ninja X",
+            "amzn1.adg.product.a8748d85-1234-5678-9abc-def012345678",
+            true,
+        );
+        assert_eq!(
+            amazon_first,
+            mount.join("ColdShelf").join("amazon").join("10-second-ninja-x")
+        );
+
+        // Occupy Steam primary folder -> short numeric ID suffix is appended.
+        fs::create_dir_all(&steam_first).unwrap();
+        fs::write(steam_first.join("coldshelf.toml"), b"occupied").unwrap();
+        let steam_second = suggest_archive_output_dir(
+            &mount,
+            StoreKind::Steam,
+            "10 Second Ninja X",
+            "435790",
+            true,
+        );
+        assert_eq!(
+            steam_second,
+            mount
+                .join("ColdShelf")
+                .join("steam")
+                .join("10-second-ninja-x-435790")
+        );
+
+        // Occupy Steam ID-suffixed folder too -> counter fallback -2 is appended.
+        fs::create_dir_all(&steam_second).unwrap();
+        fs::write(steam_second.join("coldshelf.toml"), b"occupied-2").unwrap();
+        let steam_third = suggest_archive_output_dir(
+            &mount,
+            StoreKind::Steam,
+            "10 Second Ninja X",
+            "435790",
+            true,
+        );
+        assert_eq!(
+            steam_third,
+            mount
+                .join("ColdShelf")
+                .join("steam")
+                .join("10-second-ninja-x-435790-2")
+        );
+
+        // Occupy Amazon primary folder -> long Amazon ID is shortened to 8 hex chars.
+        fs::create_dir_all(&amazon_first).unwrap();
+        fs::write(amazon_first.join("coldshelf.toml"), b"occupied-amazon").unwrap();
+        let amazon_second = suggest_archive_output_dir(
+            &mount,
+            StoreKind::Amazon,
+            "10 Second Ninja X",
+            "amzn1.adg.product.a8748d85-1234-5678-9abc-def012345678",
+            true,
+        );
+        let amazon_name = amazon_second.file_name().unwrap().to_str().unwrap();
+        let suffix = amazon_name.strip_prefix("10-second-ninja-x-").unwrap();
+        assert_eq!(suffix.len(), 8);
+        assert!(suffix.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')));
+
+        // Existing empty directory is safe to reuse directly.
+        let gog_empty = mount.join("ColdShelf").join("gog").join("10-second-ninja-x");
+        fs::create_dir_all(&gog_empty).unwrap();
+        assert_eq!(
+            suggest_archive_output_dir(&mount, StoreKind::Gog, "10 Second Ninja X", "12345", true),
+            gog_empty
+        );
+
+        // Registered local folder mode places `<store>/<slug>` directly inside the folder.
+        let local_folder = tmp.path().join("NextcloudGames");
+        assert_eq!(
+            suggest_archive_output_dir(
+                &local_folder,
+                StoreKind::Steam,
+                "10 Second Ninja X",
+                "435790",
+                false
+            ),
+            local_folder.join("steam").join("10-second-ninja-x")
+        );
+    }
+
+    #[test]
+    fn pack_archive_avoids_double_nested_slug_when_output_dir_has_collision_suffix() {
+        let tmp = tempdir().unwrap();
+        let src = tmp.path().join("GameSrc");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("data.bin"), b"0123456789").unwrap();
+
+        let out = tmp
+            .path()
+            .join("ColdShelf")
+            .join("steam")
+            .join("nested-avoid-test-435790");
+        let game = GameEntry {
+            title: "Nested Avoid Test".to_owned(),
+            store: StoreKind::Steam,
+            store_app_id: "435790".to_owned(),
+            build_version: "1.0".to_owned(),
+            install_path: src.clone(),
+            install_dir_name: "GameSrc".to_owned(),
+            executable_rel_path: None,
+            size_bytes: 10,
+            platform: Platform::current(),
+        };
+
+        let res = pack_archive(
+            &game,
+            &ArchiveJobOptions {
+                source_dir: src,
+                output_dir: out.clone(),
+                media_preset: MediaPreset::SingleDrive,
+                custom_volume_bytes: None,
+                max_chunk_bytes: None,
+                compression_level: 1,
+                emit_iso: false,
+                parity_redundancy_pct: None,
+                extra_files: Vec::new(),
+                extra_notes: Default::default(),
+            },
+            None,
+            None,
+        )
+        .unwrap();
+
+        assert_eq!(res.output_paths, vec![out.clone()]);
+        assert!(out.join("coldshelf.toml").is_file());
+        assert!(!out.join("nested-avoid-test").exists());
     }
 }

@@ -591,6 +591,7 @@
     "previewButton": "コンソールリチュアルのプレビュー",
     "vaultDetected": "複数ゲーム保管庫を検出しました",
     "vaultGameCount": "この保管庫には {{count}} 本のゲームがあります",
+    "collectionArchiveCount": "{{count}} 件のアーカイブ",
     "restoreSelectedCta": "選択したゲームを復元",
     "verifyVaultCta": "メディアビューで保管庫を検証"
   },
@@ -688,6 +689,7 @@
       "deleteConfirmBody": "「{{title}}」（{{path}}）を物理シェルフのカタログから削除しますか？",
       "deleteFilesOption": "ストレージデバイス上のアーカイブファイルも完全に削除する",
       "deleteConfirmButton": "削除を確定",
+      "deletingButton": "削除中...",
       "deleteCancelButton": "キャンセル",
       "deleteSuccessCatalogOnly": "「{{title}}」を物理シェルフのカタログから削除しました（ファイルはストレージに保持）。",
       "deleteSuccessWithStorage": "「{{title}}」を物理シェルフから削除し、アーカイブファイルもストレージから削除しました。",
@@ -793,7 +795,8 @@
       "deleteConfirmPrompt": "{{path}} にある「{{title}}」の ColdShelf アーカイブファイルを完全に削除しますか？この操作でゲームは物理シェルフからも削除されます。",
       "deleteConfirmButton": "完全に削除",
       "deleteCancelButton": "キャンセル",
-      "deletedFromStorageAndShelf": "「{{title}}」をストレージから削除し、物理シェルフから除外しました。"
+      "deletedFromStorageAndShelf": "「{{title}}」をストレージから削除し、物理シェルフから除外しました。",
+      "inspectArchiveAction": "検査"
     },
     "archive": {
       "title": "アーカイブウィザード",
@@ -1618,7 +1621,10 @@
       "backing_up_saves": "セーブファイルをバックアップ中",
       "restoring_saves": "セーブファイルを復元中",
       "packing_app_backup": "アプリバックアップを作成中",
-      "inspecting_app_backup": "アプリバックアップを確認中"
+      "inspecting_app_backup": "アプリバックアップを確認中",
+      "checking_storage": "ストレージドライブを確認中",
+      "deleting_files": "アーカイブファイルを削除中",
+      "updating_catalog": "物理シェルフカタログを更新中"
     },
     "actions": {
       "advisingMedia": "ゲームファイルと最適なメディアを解析中...",
@@ -1631,6 +1637,7 @@
       "previewingSync": "更新の差分を解析中...",
       "applyingSync": "変更をアーカイブへ同期中...",
       "deletingArchive": "ストレージからアーカイブファイルを削除中...",
+      "removingFromShelf": "物理シェルフから削除中...",
       "loadingArchiveInfo": "アーカイブ情報と出力先候補を読み込み中...",
       "resolvingRestoreTarget": "出力先のライブラリフォルダーを検出中...",
       "searchingMetadata": "メタデータプロバイダーを検索中...",
@@ -1865,6 +1872,96 @@
       "ludusavi_cloud_known": "データベースにこのタイトルのクラウドセーブ対応記録があります。",
       "steam_userdata_path_hint": "復元先はこのゲームの Steam userdata remote 構成と一致します。",
       "store_client_running": "ストアまたは同期クライアントがローカルで起動中です。"
+    }
+  },
+  "recoverability": {
+    "panelTitle": "復元性の概要",
+    "panelSummary": "{{store}} 版 · カタログ済みアーカイブ {{archives}} 件",
+    "expand": "復元性の詳細を表示",
+    "collapse": "詳細を隠す",
+    "scopeMultiCopy": "選択した {{store}} 版（#{{appId}}）の復元性のみを表示しています。他のコピーには別のアーカイブと依存関係があります。",
+    "otherCopyHasArchives": "このコピーにはカタログ済みアーカイブがありませんが、別のストア版にはアーカイブがあります。",
+    "selectArchive": "検査するアーカイブの場所",
+    "noArchivesForCopy": "このコピー用のカタログ済み ColdShelf アーカイブはまだありません。",
+    "checkingArchive": "カタログ済みの場所でアーカイブマニフェストを確認しています…",
+    "archiveUnavailable": "{{path}} のアーカイブにアクセスできません",
+    "archiveMismatch": "アーカイブ ID の不一致: 期待 {{expected}}、検出 {{found}}。一致しないアーカイブのセーブデータやオフライン報告は表示されません。",
+    "openInMediaButton": "ストレージとメディアで開いて検証",
+    "sections": {
+      "integrity": "1. アーカイブの整合性",
+      "saves": "2. セーブデータの包含",
+      "dependencies": "3. ランチャーとライセンス依存",
+      "restoreSteps": "4. 既知の復元手順",
+      "offlinePlay": "5. オフラインプレイ確認"
+    },
+    "badges": {
+      "verifiedSession": "このセッションで検証済み",
+      "historicalOnly": "以前検証済み",
+      "notVerified": "未検証",
+      "unavailable": "利用不可",
+      "mismatch": "ID 不一致",
+      "loading": "確認中…",
+      "noArchive": "アーカイブなし",
+      "archiveCataloged": "アーカイブ登録済み",
+      "savesListed": "セーブ一覧あり",
+      "noSavesListed": "セーブ一覧なし",
+      "saveError": "セーブ読込エラー",
+      "catalogOnly": "カタログのみ",
+      "incompleteMetadata": "メタデータ不完全",
+      "unverifiedDependencies": "依存関係未検証",
+      "notSupported": "非対応",
+      "multiVolume": "マルチボリューム",
+      "guidance": "手動手順",
+      "userReported": "ユーザー報告（未検証）"
+    },
+    "saves": {
+      "noArchiveSets": "このコピーにはカタログ済みアーカイブがないため、アーカイブ内セーブセットはありません。",
+      "archiveSetsUnavailable": "アーカイブが利用できないか ID が変更されたため、アーカイブ内のセーブセットを読み取れませんでした。",
+      "fileCount": "一覧にあるセーブセット内の合計ファイル数: {{files}}。",
+      "setItem": "{{source}}（{{files}} ファイル）",
+      "loadingStandalone": "独立したセーブバックアップと検証済みセーブ場所を確認しています…",
+      "standaloneBackups": "このコピーの独立バージョン管理セーブバックアップ: {{count}} 件。",
+      "noStandaloneBackups": "このコピーに記録された独立バージョン管理セーブバックアップはありません。",
+      "standaloneError": "独立セーブバックアップを一覧表示できませんでした",
+      "verifiedLocations": "ユーザー確認済みのセーブ場所（このコピー）: {{count}} 件。",
+      "noVerifiedLocations": "このコピーに保存された確認済みセーブ場所はありません。",
+      "verifiedError": "確認済みセーブ場所を読み取れませんでした",
+      "coverageNote": "セーブバックアップは明示的に含めた場所のみを対象とします。未指定・未確認のフォルダーが保存されている保証はありません。"
+    },
+    "dependencies": {
+      "steam": "Steam 版の起動は通常、Steam クライアントの認識、アカウント所有権、およびゲーム固有の DRM やサードパーティ製ランチャーに依存します。",
+      "epic": "Epic Games 版では Epic Games Launcher の認証、オンライン権利確認、またはランチャー管理の更新が必要になる場合があります。",
+      "gog": "GOG アーカイブは多くの場合 DRM フリーですが、GOG GALAXY の任意機能、マルチプレイ、ランタイムにクライアントが必要な場合があります。",
+      "amazon": "Amazon Games 版では Amazon Games クライアント、アカウントサインイン、またはクライアント経由の再インストールが必要な場合があります。",
+      "ea": "EA app タイトルは通常、EA app クライアント、アカウントサインイン、オンラインライセンス認証を必要とします。",
+      "ubisoft": "Ubisoft Connect タイトルは通常、Ubisoft Connect へのサインイン、クライアント/レジストリ有効化、DRM チェックを必要とします。",
+      "xbox": "Xbox PC / Microsoft Store タイトルは Xbox アプリのパッケージ化、Gaming Services、Windows/Microsoft アカウントライセンスに依存します。",
+      "playstation": "PlayStation エントリはコンソール用カタログ記録のみです。ColdShelf は PlayStation ゲームをアーカイブ・復元できません。",
+      "manual": "手動 / DRM フリーフォルダーにはストア連携がありません。起動は実行ファイル、OS ランタイム、組み込み DRM に依存します。",
+      "protectedXbox": "この Xbox パッケージは保護された WindowsApps または暗号化コンテナ内にあり、ColdShelf でアーカイブできません。",
+      "gamePass": "この項目は Game Pass カタログのメタデータから表示されています。サブスクリプションの有効性やライセンスは未確認です。"
+    },
+    "metadata": {
+      "incompleteTitle": "不完全または未確認のメタデータを検出しました:",
+      "missingTitle": "アーカイブマニフェストにゲームタイトルがありません。",
+      "missingStoreAppId": "ストアアプリ ID が不足しているため、復元後の自動再連携に失敗する可能性があります。",
+      "missingBuildVersion": "ビルド/バージョン情報が不足または不明なため、更新状態を確実に比較できません。",
+      "missingInstallDir": "元のインストールフォルダー名がありません。復元時に手動で保存先を選択してください。",
+      "missingManualExecutable": "この手動ゲームには実行ファイルの相対パスが記録されていません。",
+      "missingStoreSnapshot": "ストアスナップショットファイルがありません。展開後にストアクライアントで手動確認が必要になる場合があります。",
+      "missingStreamChecksum": "アーカイブマニフェストにストリーム BLAKE3 チェックサムがありません。",
+      "missingRichMetadata": "このエントリの詳細ストアメタデータはまだ取得またはキャッシュされていません。",
+      "unconfirmedMetadataMatch": "一致したストアメタデータの信頼度が低く、ユーザーによってロックされていません。"
+    },
+    "restoreSteps": {
+      "notSupported": "このエントリでは ColdShelf のアーカイブおよび復元はサポートされていません。",
+      "noArchiveYet": "検証可能な ColdShelf コピーとストアスナップショットを作成するには、まずこのインストール済みコピーをアーカイブしてください。",
+      "multiVolume": "このアーカイブは {{total}} ボリュームに分割されています。すべてのボリュームを用意し、復元時の交換指示に従ってください。",
+      "missingSnapshot": "ストアスナップショットファイルがないため、展開後にストアクライアントでフォルダーを手動指定または確認してください。"
+    },
+    "offlinePlay": {
+      "requiresArchive": "オフラインプレイテストの報告は、カタログされたアーカイブ場所ごとに記録されます。",
+      "unavailable": "アーカイブが利用できないか ID が一致しない場合、オフラインプレイ報告は読み込めません。"
     }
   }
 }

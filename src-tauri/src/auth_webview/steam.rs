@@ -255,6 +255,44 @@ pub(crate) fn steam_init_script() -> &'static str {
         }
       } catch (_) {}
     }
+    var ssrEl = document.getElementById('valve-ssr-data');
+    if (ssrEl && ssrEl.textContent) {
+      try {
+        var ssr = JSON.parse(ssrEl.textContent);
+        if (ssr && ssr.UserConfig && ssr.UserConfig.logged_in) {
+          if (!steamId && ssr.UserConfig.steamid && /^\d{16,20}$/.test(String(ssr.UserConfig.steamid))) {
+            steamId = String(ssr.UserConfig.steamid);
+          } else if (!steamId && ssr.UserConfig.accountid) {
+            steamId = accountIdToSteamId64(ssr.UserConfig.accountid);
+          }
+          if (!persona) {
+            persona = String(ssr.UserConfig.persona_name || ssr.UserConfig.account_name || '');
+          }
+        }
+        if (!gamesJson && ssr && ssr.renderContext && ssr.renderContext.queryData) {
+          var qd = typeof ssr.renderContext.queryData === 'string'
+            ? JSON.parse(ssr.renderContext.queryData)
+            : ssr.renderContext.queryData;
+          if (qd && Array.isArray(qd.queries)) {
+            for (var qi = 0; qi < qd.queries.length; qi++) {
+              var q = qd.queries[qi];
+              if (q && Array.isArray(q.queryKey) && q.queryKey[0] === 'OwnedGames' && q.state && q.state.status === 'success') {
+                var rows = Array.isArray(q.state.data)
+                  ? q.state.data
+                  : (q.state.data && (q.state.data.games || q.state.data.rgGames));
+                if (Array.isArray(rows)) {
+                  gamesJson = JSON.stringify(
+                    rows.slice(0, 2500).map(function (g) { return { appid: g.appid, name: g.name }; })
+                  );
+                  break;
+                }
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
     if (!gamesJson && Array.isArray(window.rgGames)) {
       try {
         gamesJson = JSON.stringify(
@@ -393,6 +431,7 @@ mod tests {
         let script = steam_init_script();
         assert!(script.contains("decodeSteamIdFromJwt"));
         assert!(script.contains("payload.sub"));
+        assert!(script.contains("valve-ssr-data"));
         assert!(script.contains("gamesJson.length <= 45000"));
         assert!(script.contains("lastCfgAttemptMs"));
         assert!(!script.contains("d.token"));

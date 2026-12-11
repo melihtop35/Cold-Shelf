@@ -132,19 +132,118 @@ fn parse_achievements(body: &str) -> Result<Vec<StoreAchievement>> {
         .collect()
 }
 
-fn community_queries(html: &str, steam_id: &str) -> Result<serde_json::Value> {
-    let invalid = || ColdShelfError::AccountError("Steam Community data is unavailable or incomplete".into());
+fn extract_valve_ssr_json(html: &str) -> Option<Result<serde_json::Value>> {
+    let invalid = || {
+        ColdShelfError::AccountError("Steam Community data is unavailable or incomplete".into())
+    };
     let mut payload = None;
     for part in html.split("<script").skip(1) {
-        let Some((tag, body)) = part.split_once('>') else { continue };
+        let Some((tag, body)) = part.split_once('>') else {
+            continue;
+        };
         let compact: String = tag.chars().filter(|c| !c.is_whitespace()).collect();
         if !compact.contains("id=\"valve-ssr-data\"") && !compact.contains("id='valve-ssr-data'") {
             continue;
         }
-        if payload.is_some() { return Err(invalid()); }
-        payload = Some(body.split_once("</script>").ok_or_else(invalid)?.0);
+        if payload.is_some() {
+            return Some(Err(invalid()));
+        }
+        payload = Some(match body.split_once("</script>") {
+            Some((content, _)) => content,
+            None => return Some(Err(invalid())),
+        });
     }
-    let root: serde_json::Value = serde_json::from_str(payload.ok_or_else(invalid)?)?;
+    let raw = payload?;
+    Some(serde_json::from_str(raw).map_err(Into::into))
+}
+
+fn parse_ssr_owned_games(
+    html: &str,
+    expected_steam_id: Option<&str>,
+) -> Option<Result<Vec<OwnedCloudGame>>> {
+    let root = match extract_valve_ssr_json(html)? {
+        Ok(val) => val,
+        Err(err) => return Some(Err(err)),
+    };
+    if root.pointer("/UserConfig/logged_in").and_then(|v| v.as_bool()) != Some(true) {
+        let msg = match extract_html_title(html) {
+            Some(title) => format!(
+                "Steam community session is not authenticated for this profile (page title: '{title}')"
+            ),
+            None => "Steam community session is not authenticated for this profile".to_owned(),
+        };
+        return Some(Err(ColdShelfError::AccountError(msg)));
+    }
+    let viewer_id = root.pointer("/UserConfig/steamid").and_then(|v| v.as_str());
+    if let Some(expected) = expected_steam_id {
+        if viewer_id != Some(expected) {
+            return Some(Err(ColdShelfError::AccountError(
+                "Steam Community session does not match the linked account".into(),
+            )));
+        }
+    }
+    let Some(cache_val) = root.pointer("/renderContext/queryData") else {
+        return Some(Err(ColdShelfError::AccountError(
+            "Steam community SSR page did not include OwnedGames data".into(),
+        )));
+    };
+    let cache: serde_json::Value = match cache_val.as_str() {
+        Some(raw) => match serde_json::from_str(raw) {
+            Ok(parsed) => parsed,
+            Err(err) => return Some(Err(err.into())),
+        },
+        None => cache_val.clone(),
+    };
+    let Some(queries) = cache.get("queries").and_then(|v| v.as_array()) else {
+        return Some(Err(ColdShelfError::AccountError(
+            "Steam community SSR page did not include OwnedGames data".into(),
+        )));
+    };
+    let target_id = expected_steam_id.or(viewer_id);
+    let matched = queries.iter().find(|query| {
+        let Some(key) = query.get("queryKey").and_then(|v| v.as_array()) else {
+            return false;
+        };
+        if key.len() < 2 || key[0].as_str() != Some("OwnedGames") {
+            return false;
+        }
+        if let Some(id) = target_id {
+            if key[1].as_str() != Some(id) {
+                return false;
+            }
+        }
+        query
+            .pointer("/state/status")
+            .and_then(|v| v.as_str())
+            == Some("success")
+    });
+    let Some(query) = matched else {
+        return Some(Err(ColdShelfError::AccountError(
+            "Steam community SSR page did not include OwnedGames data".into(),
+        )));
+    };
+    let data = query.pointer("/state/data");
+    let rows_val = data.and_then(|d| {
+        if d.is_array() {
+            Some(d)
+        } else {
+            d.get("games").or_else(|| d.get("rgGames"))
+        }
+    });
+    let Some(rows_val) = rows_val else {
+        return Some(Err(ColdShelfError::AccountError(
+            "Steam community SSR page did not include OwnedGames data".into(),
+        )));
+    };
+    match serde_json::from_value::<Vec<SteamOwnedGameRow>>(rows_val.clone()) {
+        Ok(rows) => Some(Ok(map_steam_rows(rows))),
+        Err(err) => Some(Err(err.into())),
+    }
+}
+
+fn community_queries(html: &str, steam_id: &str) -> Result<serde_json::Value> {
+    let invalid = || ColdShelfError::AccountError("Steam Community data is unavailable or incomplete".into());
+    let root = extract_valve_ssr_json(html).ok_or_else(invalid)??;
     if root.pointer("/UserConfig/logged_in").and_then(|v| v.as_bool()) != Some(true) {
         return Err(ColdShelfError::AccountError("Steam Community session expired; reconnect Steam".into()));
     }
@@ -282,6 +381,31 @@ fn parse_community_achievements(html: &str, steam_id: &str, app_id: u32) -> Resu
     Ok(result)
 }
 
+fn build_activity_result(
+    activity: Result<(Option<u64>, Option<u64>)>,
+    achievements: Result<Vec<StoreAchievement>>,
+) -> StoreGameActivity {
+    let (playtime_minutes, last_played, playtime_error, last_played_error) = match activity {
+        Ok((playtime, last)) => (playtime, last, None, None),
+        Err(error) => {
+            let msg = error.to_string();
+            (None, None, Some(msg.clone()), Some(msg))
+        }
+    };
+    let (achievements, achievements_error) = match achievements {
+        Ok(items) => (Some(items), None),
+        Err(error) => (None, Some(error.to_string())),
+    };
+    StoreGameActivity {
+        playtime_minutes,
+        last_played,
+        last_played_error,
+        playtime_error,
+        achievements,
+        achievements_error,
+    }
+}
+
 pub fn fetch_game_activity(
     steam_id: &str,
     credential_name: &str,
@@ -362,7 +486,11 @@ pub fn fetch_game_activity(
     .or_else(|api_error| {
         if cookie.is_none() { return Err(api_error); }
         let url = format!("https://steamcommunity.com/profiles/{steam_id}/games/?tab=all");
-        community_page(&url).and_then(|body| parse_community_activity(&body, steam_id, app_id))
+        community_page(&url)
+            .and_then(|body| parse_community_activity(&body, steam_id, app_id))
+            .map_err(|fallback_error| {
+                ColdShelfError::AccountError(format!("{fallback_error} (API: {api_error})"))
+            })
     });
     let achievements = request(
         "https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v1/",
@@ -372,24 +500,13 @@ pub fn fetch_game_activity(
     .or_else(|api_error| {
         if cookie.is_none() { return Err(api_error); }
         let url = format!("https://steamcommunity.com/profiles/{steam_id}/achievements/{app_id}");
-        community_page(&url).and_then(|body| parse_community_achievements(&body, steam_id, app_id))
+        community_page(&url)
+            .and_then(|body| parse_community_achievements(&body, steam_id, app_id))
+            .map_err(|fallback_error| {
+                ColdShelfError::AccountError(format!("{fallback_error} (API: {api_error})"))
+            })
     });
-    let (playtime_minutes, last_played, playtime_error) = match activity {
-        Ok((playtime, last)) => (playtime, last, None),
-        Err(error) => (None, None, Some(error.to_string())),
-    };
-    let (achievements, achievements_error) = match achievements {
-        Ok(items) => (Some(items), None),
-        Err(error) => (None, Some(error.to_string())),
-    };
-    Ok(StoreGameActivity {
-        playtime_minutes,
-        last_played,
-        last_played_error: None,
-        playtime_error,
-        achievements,
-        achievements_error,
-    })
+    Ok(build_activity_result(activity, achievements))
 }
 
 #[derive(Debug, Deserialize)]
@@ -703,9 +820,15 @@ fn extract_html_title(html: &str) -> Option<String> {
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
-/// Parses a Steam community `games/?tab=all` page only after verifying that the HTML
-/// came from an authenticated session (contains game list payload markers rather than a login gate).
-pub fn parse_authenticated_steam_games_page_html(html: &str) -> Result<Vec<OwnedCloudGame>> {
+/// Parses a Steam community `games/?tab=all` page (modern `valve-ssr-data` or legacy
+/// `gameslist_config`/`rgGames`) after verifying the HTML came from an authenticated session.
+pub fn parse_authenticated_steam_games_page_html_for_user(
+    html: &str,
+    expected_steam_id: Option<&str>,
+) -> Result<Vec<OwnedCloudGame>> {
+    if let Some(ssr_result) = parse_ssr_owned_games(html, expected_steam_id) {
+        return ssr_result;
+    }
     let has_games_marker = html.contains("gameslist_config")
         || html.contains("data-profile-gameslist")
         || html.contains("rgGames");
@@ -719,6 +842,12 @@ pub fn parse_authenticated_steam_games_page_html(html: &str) -> Result<Vec<Owned
         return Err(ColdShelfError::AccountError(msg));
     }
     parse_steam_games_page_html(html)
+}
+
+/// Parses a Steam community `games/?tab=all` page only after verifying that the HTML
+/// came from an authenticated session (contains game list payload markers rather than a login gate).
+pub fn parse_authenticated_steam_games_page_html(html: &str) -> Result<Vec<OwnedCloudGame>> {
+    parse_authenticated_steam_games_page_html_for_user(html, None)
 }
 
 /// Fallback: fetches owned games from `steamcommunity.com/profiles/{steam_id64}/games/?tab=all`
@@ -771,7 +900,7 @@ pub fn fetch_owned_games_from_community_page_progress(
     let html = resp
         .text()
         .map_err(|e| ColdShelfError::Http(e.without_url().to_string()))?;
-    let games = parse_authenticated_steam_games_page_html(&html)?;
+    let games = parse_authenticated_steam_games_page_html_for_user(&html, Some(steam_id64))?;
     emit_progress(
         progress,
         StoreKind::Steam,
@@ -1046,5 +1175,86 @@ mod tests {
         assert_eq!(games.len(), 1);
         assert_eq!(games[0].store_app_id, "570");
         assert_eq!(games[0].title, "Dota 'Test'");
+    }
+
+    #[test]
+    fn build_activity_result_marks_last_played_error_when_activity_fails() {
+        let failed = build_activity_result(
+            Err(ColdShelfError::AccountError("Steam returned HTTP 401".into())),
+            Err(ColdShelfError::AccountError("Steam returned HTTP 403".into())),
+        );
+        assert_eq!(failed.playtime_minutes, None);
+        assert_eq!(failed.last_played, None);
+        assert_eq!(
+            failed.playtime_error.as_deref(),
+            Some("account error: Steam returned HTTP 401")
+        );
+        assert_eq!(
+            failed.last_played_error.as_deref(),
+            Some("account error: Steam returned HTTP 401")
+        );
+        assert_eq!(
+            failed.achievements_error.as_deref(),
+            Some("account error: Steam returned HTTP 403")
+        );
+
+        let ok_never_played = build_activity_result(Ok((Some(0), None)), Ok(Vec::new()));
+        assert_eq!(ok_never_played.playtime_minutes, Some(0));
+        assert_eq!(ok_never_played.last_played, None);
+        assert_eq!(ok_never_played.playtime_error, None);
+        assert_eq!(ok_never_played.last_played_error, None);
+        assert_eq!(ok_never_played.achievements_error, None);
+    }
+
+    #[test]
+    fn parse_authenticated_steam_games_page_html_supports_valve_ssr_data() {
+        let id = "76561198000000001";
+        let ssr_page = |logged_in: bool, viewer: &str, rows: serde_json::Value| -> String {
+            let query_data = serde_json::json!({
+                "queries": [{
+                    "queryKey": ["OwnedGames", id, 0],
+                    "state": {
+                        "status": "success",
+                        "data": rows
+                    }
+                }]
+            })
+            .to_string();
+            format!(
+                "<html><head><title>Steam Topluluğu :: TestUser :: Oyunlar</title></head><script type=\"application/json\" id=\"valve-ssr-data\">{}</script></html>",
+                serde_json::json!({
+                    "UserConfig": { "logged_in": logged_in, "steamid": viewer },
+                    "renderContext": { "queryData": query_data }
+                })
+            )
+        };
+
+        let valid = ssr_page(
+            true,
+            id,
+            serde_json::json!([
+                {"appid": 435790, "name": "10 SECOND NINJA X"},
+                {"appid": 620, "name": "Portal 2"}
+            ]),
+        );
+        let parsed = parse_authenticated_steam_games_page_html_for_user(&valid, Some(id)).unwrap();
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].title, "10 SECOND NINJA X");
+        assert_eq!(parsed[1].title, "Portal 2");
+
+        let unauthed = ssr_page(false, id, serde_json::json!([]));
+        let unauthed_err =
+            parse_authenticated_steam_games_page_html_for_user(&unauthed, Some(id)).unwrap_err();
+        assert!(unauthed_err.to_string().contains("not authenticated"));
+
+        let mismatch_err =
+            parse_authenticated_steam_games_page_html_for_user(&valid, Some("76561198000000002"))
+                .unwrap_err();
+        assert!(mismatch_err.to_string().contains("does not match"));
+
+        let empty_ok =
+            parse_authenticated_steam_games_page_html_for_user(&ssr_page(true, id, serde_json::json!([])), Some(id))
+                .unwrap();
+        assert!(empty_ok.is_empty());
     }
 }

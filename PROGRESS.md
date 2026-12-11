@@ -843,3 +843,88 @@ Chronological log of architectural decisions, implementation milestones, verific
   - `cargo test -p coldshelf-core -j 4` (326 unit [+4 ignored], 11 `restore_recovery`, 9 `roundtrip`, 7 `save_backups`), `cargo test -p coldshelf-app --lib -j 4` (88 passed, 2 ignored), `cargo test -p coldshelf-app --test ipc_contract -j 4` (4 passed), and `cargo clippy --workspace --all-targets -j 4 -- -D warnings` (0 warnings) passed.
   - `npm run typecheck`, `npm test` (11 script checks + 46 Vitest files / 302 tests), and `npm run build` passed.
   - Post-bump `npm run typecheck` and `cargo test -p coldshelf-app --test ipc_contract -j 4` (4 passed) verified on `0.61.0`.
+
+## 2026-12-10 — v0.62.0 Phase 2.19 Game Recoverability Overview
+
+- Added `src/utils/recoverability.ts` with pure, defensive helpers (`analyzeArchiveMetadataCompleteness`, `analyzeGameMetadataCompleteness`, `getStoreRestoreGuideKey`, `getStoreDependencyKey`, `storeExpectsSnapshot`, `recoverabilityBadgeClasses`, `OfflineReportUiState`) to classify missing/unconfirmed archive and library metadata and map store dependency/restore guidance keys.
+- Upgraded `src/components/OfflinePlayReport.tsx` (`onStatusChange`) and `src/components/RecoverabilityOverview.tsx` into 5 clearly separated sections (`1. Archive integrity`, `2. Save inclusion`, `3. Launcher & license dependencies`, `4. Known restore steps`, `5. Offline-play verification`) with honest status badges (`Verified this session` vs `Historical check only` vs `Not verified` vs `User-reported (unverified)` vs `Unavailable`), save-set file counts/source list, incomplete-manifest `role="note"` callouts, and multi-volume/missing-snapshot guidance.
+- Added `src/components/GameRecoverabilityOverview.tsx` (collapsed by default with zero IPC calls until expanded, multi-copy isolation notice, multi-archive selector, monotonic async generation guard, archive identity mismatch protection, standalone save-backup + verified-location counts, store/GamePass/protected-Xbox dependency notes, and `Open in Storage & Media to verify` navigation) and wired it into `src/components/GameDetailModal.tsx`, `src/components/ShelfView.tsx`, `src/components/library/LibraryView.tsx`, `src/components/library/types.ts`, and `src/App.tsx`; also passed `manifest` to `RecoverabilityOverview` and added one-click **Inspect** buttons on mounted device and Vault rows in `src/components/MediaView.tsx`.
+- Added `views.media.inspectArchiveAction` and `recoverability.*` translations across all 10 locale files (`ar`, `de`, `en`, `es`, `fr`, `ja`, `pt`, `ru`, `tr`, `zh`).
+- Expanded isolated test coverage in `src/__tests__/recoverability.test.tsx` (21 tests), `crates/coldshelf-core/src/manifest.rs` (`parses_manifest_with_incomplete_optional_metadata`), and `src-tauri/src/commands/restore.rs` (`save_sets_and_offline_reports_enforce_archive_identity_and_copy_isolation`), and updated `ROADMAP.md` (marking Phase 2.19 `[x]`), `README.md`, and `MANUAL_TESTING.md`.
+- Bumped workspace version `0.61.0 -> 0.62.0` (`minor`).
+- Validation:
+  - `npm run typecheck`, `npm test` (11 script checks + 46 Vitest files / 306 tests, including `i18n.parity.test.ts` and `recoverability.test.tsx`), and `npm run build` passed.
+  - `cargo test --workspace -j 4` (`coldshelf-core`: 327 unit [+4 ignored], 11 `restore_recovery`, 9 `roundtrip`, 7 `save_backups`; `coldshelf-app`: 89 unit [+2 ignored], 4 `ipc_contract`; `coldshelf-cli`: 1 `export_stl_cli`), `cargo test -p coldshelf-app --test ipc_contract -j 4` (4 passed), and `cargo clippy --workspace --all-targets -j 4 -- -D warnings` (0 warnings) passed.
+  - `docker info` failed (Docker unavailable), so the Linux Docker Rust check was not run.
+  - Post-bump `npm run typecheck`, `npx vitest run src/__tests__/i18n.parity.test.ts src/__tests__/recoverability.test.tsx`, and `cargo test -p coldshelf-app --test ipc_contract -j 4` verified on `0.62.0`.
+
+## 2026-12-11 — v0.62.1 Steam Activity Error Reporting & Safe Activity Diagnostics
+
+- Fixed `build_activity_result` in `crates/coldshelf-core/src/accounts/steam.rs` so failed Steam activity fetches populate `last_played_error` alongside `playtime_error` instead of leaving `last_played_error` as `None` (which previously displayed "No last-played date is available" on error), and preserved both sanitized API and Community fallback error messages when both paths fail.
+- Added secret-free `[store_activity]` diagnostic logging (`log_store_activity_outcome`) to `get_steam_game_activity_cmd` and `get_store_game_activity_cmd` in `src-tauri/src/commands/accounts.rs` so failed or partial store-activity requests record sanitized field errors, store, `app_id`, `auth_mode`, and timing in `coldshelf.log` without logging tokens, cookies, API keys, SteamIDs, or URLs.
+- Bumped workspace version `0.62.0 -> 0.62.1` (`patch`).
+- Validation:
+  - `cargo test -p coldshelf-core --lib accounts::steam -j 4` (11 passed [321 filtered]), `cargo test -p coldshelf-app --lib commands::accounts -j 4` (3 passed [89 filtered]), `cargo test -p coldshelf-app --test ipc_contract -j 4` (4 passed), and `cargo clippy --workspace --all-targets -j 4 -- -D warnings` (0 warnings) passed.
+  - `npm run typecheck` and `npx vitest run src/__tests__/gameLauncher.test.tsx` (34 passed) passed.
+  - Post-bump `npm run typecheck` and `cargo test -p coldshelf-app --test ipc_contract -j 4` (4 passed) verified on `0.62.1`.
+
+## 2026-12-11 — v0.62.2 Steam Community `valve-ssr-data` Login & Sync Fix
+
+- Added `extract_valve_ssr_json`, `parse_ssr_owned_games`, and `parse_authenticated_steam_games_page_html_for_user` in `crates/coldshelf-core/src/accounts/steam.rs` so Steam Community `/games/?tab=all` HTML pages migrated to React SSR (`#valve-ssr-data` with `UserConfig` + `renderContext.queryData` `OwnedGames`) parse cleanly alongside legacy `gameslist_config`/`rgGames` pages while still verifying `logged_in == true` and matching `steamid`.
+- Added `steamLoginSecure` JWT token fallback in `link_steam_session_with_progress` and `sync_account` (`crates/coldshelf-core/src/accounts/mod.rs`) when Steam Community HTML sync fails and no separate `webapi_token` is cached.
+- Updated `steam_init_script()` in `src-tauri/src/auth_webview/steam.rs` to extract `UserConfig` identity and `OwnedGames` rows from `#valve-ssr-data` inside the Steam login WebView.
+- Added unit tests `parse_authenticated_steam_games_page_html_supports_valve_ssr_data` and `#valve-ssr-data` assertions in `steam_init_script_decodes_jwt_sub_and_avoids_url_bloat`.
+- Bumped workspace version `0.62.1 -> 0.62.2` (`patch`).
+- Validation:
+  - `cargo test -p coldshelf-core --lib accounts::steam -j 4` (12 passed [321 filtered]), `cargo test -p coldshelf-app --lib auth_webview::steam -j 4` (4 passed [88 filtered]), `cargo test -p coldshelf-app --test ipc_contract -j 4` (4 passed), and `cargo clippy --workspace --all-targets -j 4 -- -D warnings` (0 warnings) passed.
+  - Post-bump `npm run typecheck` and `cargo test -p coldshelf-app --test ipc_contract -j 4` (4 passed) verified on `0.62.2`.
+
+## 2026-12-11 — v0.62.3 Store-Grouped Single-Game Archive Paths & Collision Fallback
+
+- Added `suggest_archive_output_dir` (and `short_store_app_id` / `is_archive_dir_available`) in `crates/coldshelf-core/src/archive/mod.rs` (re-exported from `coldshelf-core` and exposed via Tauri command `suggest_archive_output_dir_cmd` in `src-tauri/src/commands/archive.rs` & `src-tauri/src/lib.rs`) to organize single-game archive destinations by store subfolder (`<mount>/ColdShelf/<store>/<slug>` or `<savedFolder>/<store>/<slug>`), automatically appending `-<short_id>` (short store app ID or 8-hex-char BLAKE3 digest for long IDs) and `-2`, `-3`, ... counters when the primary target directory already exists and is non-empty on disk.
+- Updated `pack_archive_with_saves` (`output_matches_slug` in `crates/coldshelf-core/src/archive/mod.rs`) so collision-suffixed target directories (`<slug>-*`) stage directly without double-nesting `<slug>`, and raised bounded manifest discovery caps in `crates/coldshelf-core/src/storage/mod.rs` (`MAX_DIRS_SCANNED = 512`, inner children cap = `128`/`64`) while preserving depth-3 scanning for both legacy store-less archives (`ColdShelf/<slug>`) and new store-grouped layouts (`ColdShelf/<store>/<slug>`).
+- Updated `joinArchiveSubdir` (`src/components/archive-wizard/types.ts`), `suggestArchiveOutputDir` (`src/types/ipc.ts`), `DriveAndIsoSelector.tsx`, and `ArchiveWizard.tsx` (with generation-guarded async target resolution `targetSuggestionGenRef` that respects manual path edits/browse picks and refreshes targets across store copy switches and saved archive folder clicks).
+- Added isolated Rust and frontend tests covering multi-store separation, legacy store-less archive coexistence/reconciliation/selective deletion, anti-double-nesting on collision suffixes, and copy switching across `crates/coldshelf-core/src/archive/mod.rs`, `crates/coldshelf-core/src/catalog/shelf_sync.rs`, `src/__tests__/archiveWizard.test.tsx`, and `src/__tests__/backgroundJobs.test.tsx`.
+- Bumped workspace version `0.62.2 -> 0.62.3` (`patch`).
+- Validation:
+  - `npm run typecheck`, `npm test` (11 script checks + 46 Vitest files / 307 tests), and `npm run build` passed.
+  - `cargo test -p coldshelf-core -j 4` (332 unit passed, 4 ignored pre-existing host-OS tests; 11 `restore_recovery`; 9 `roundtrip`; 7 `save_backups`), `cargo test -p coldshelf-app --test ipc_contract -j 4` (4 passed), and `cargo clippy --workspace --all-targets -j 4 -- -D warnings` (0 warnings) passed.
+  - Post-bump `npm run typecheck` and `cargo test -p coldshelf-app --test ipc_contract -j 4` (4 passed) verified on `0.62.3`.
+
+## 2026-12-11 — v0.62.4 Live Archive Deletion Progress Bar
+
+- Added symlink/junction-safe bottom-up directory scanning and file-by-file deletion progress reporting (`collect_dir_entries_bottom_up`, `remove_collected_entries`, `delete_shelf_archive_with_progress`, `delete_archive_from_storage_with_progress`) in `crates/coldshelf-core/src/catalog/shelf_sync.rs` (re-exported via `crates/coldshelf-core/src/catalog/mod.rs` and `crates/coldshelf-core/src/lib.rs`) emitting `scanning_files`, `deleting_files`, and `updating_catalog` stages.
+- Wired `TauriTaskProgressReporter::new(app, "delete_archive")` (including `checking_storage` when removing files on disk) into `delete_shelf_archive_cmd` and `delete_archive_from_storage_cmd` in `src-tauri/src/commands/storage.rs`.
+- Added `"rose"` tone styling to `src/components/MiniProgressBar.tsx`, added an inline `MiniProgressBar` (`useTaskProgress("delete_archive", deleting)`), loading spinner (`Loader2`), disabled controls, and Escape/cancel protection during deletion inside the "Remove from Shelf" confirmation panel in `src/components/ShelfView.tsx`, and wired `activeOp === "delete"` to `"delete_archive"` with an inline progress bar in `src/components/MediaView.tsx`.
+- Added localized deletion stage and action strings (`views.shelf.deletingButton`, `progress.stages.{checking_storage,deleting_files,updating_catalog}`, `progress.actions.removingFromShelf`) across all 10 locale files (`ar`, `de`, `en`, `es`, `fr`, `ja`, `pt`, `ru`, `tr`, `zh`).
+- Added unit and UI progress tests (`delete_shelf_archive_with_progress_emits_deleting_files_and_updating_catalog_stages` in `crates/coldshelf-core/src/catalog/shelf_sync.rs` and live `coldshelf://task-progress` bar assertions in `src/__tests__/studio.and.restore.test.tsx`).
+- Bumped workspace version `0.62.3 -> 0.62.4` (`patch`).
+- Validation:
+  - `npm run typecheck`, `npm test` (11 script checks + 46 Vitest files / 308 tests, including `i18n.parity.test.ts` and `studio.and.restore.test.tsx`), and `npm run build` passed.
+  - `cargo test -p coldshelf-core --lib catalog::shelf_sync -j 4` (11 passed [326 filtered]), `cargo test -p coldshelf-app --test ipc_contract -j 4` (4 passed), and `cargo clippy --workspace --all-targets -j 4 -- -D warnings` (0 warnings) passed.
+  - Post-bump `npm run typecheck` and `cargo test -p coldshelf-app --test ipc_contract -j 4` (4 passed) verified on `0.62.4`.
+
+## 2026-12-11 — v0.63.0 Multi-Archive Media Discovery, Combined Cover Collage & Session Verification Persistence
+
+- Added in-memory current-session BLAKE3 verification tracking (`recordSessionVerification`, `getSessionVerification`, `clearSessionVerification`, `resetSessionVerifications`) in `src/utils/recoverability.ts` and wired it into `src/components/MediaView.tsx` and `src/components/GameRecoverabilityOverview.tsx` so verified archives retain their green `Verified this session` status across re-inspects, tab switches, and shelf/library details during the same session, and refined `recoverability.badges.historicalOnly` across all 10 locales (e.g. `Previously verified` / `Önceki oturumda doğrulandı`).
+- Extended `ClassifiedStorageVolume` (`crates/coldshelf-core/src/storage/{mod,windows,linux}.rs`, `src/types/generated/ipc-types.ts`, and `src-tauri/src/watcher.rs`) with `manifests: Vec<ArchiveManifestSummary>` populated via `probe_all_coldshelf_manifest_summaries`, returning every standalone archive on removable volumes sorted deterministically while keeping `manifest` set to the first entry for compatibility.
+- Updated `src/components/MediaView.tsx` device cards to list every standalone archive individually with per-archive Inspect, Verify, Restore, and Delete controls, and added `ritual.collectionArchiveCount` across all 10 locales so non-Vault multi-archive drives display archive counts rather than Vault labels.
+- Updated `src/App.tsx` and `src/components/MediaRitualOverlay.tsx` so multi-archive drives (and mixed standalone + Vault drives) render a combined unique-game cover collage grid (`ritual-vault-collage`, deduplicating identical covers across store copies while highlighting the active tile for either copy) alongside a selectable list of every archive.
+- Added isolated Rust and frontend tests in `crates/coldshelf-core/src/storage/mod.rs` (`probe_all_coldshelf_manifest_summaries_returns_all_legacy_and_store_grouped_archives`), `src/__tests__/mediaRitualArtwork.test.tsx`, `src/__tests__/recoverability.test.tsx`, and `src/__tests__/studio.and.restore.test.tsx`.
+- Bumped workspace version `0.62.4 -> 0.63.0` (`minor`).
+- Validation:
+  - `npm run typecheck`, `npm test` (11 script checks + 46 Vitest files / 311 tests), and `npm run build` passed.
+  - `cargo test -p coldshelf-core --lib storage -j 4` (6 passed [332 filtered]), `cargo test -p coldshelf-app --test ipc_contract -j 4` (4 passed), and `cargo clippy --workspace --all-targets -j 4 -- -D warnings` (0 warnings) passed.
+  - Post-bump `npm run typecheck` and `cargo test -p coldshelf-app --test ipc_contract -j 4` (4 passed) verified on `0.63.0`.
+
+## 2026-12-11 — v0.63.1 Live Byte-Level Parity Check Progress Bar
+
+- Added `stream_hash_file_with_progress` in `crates/coldshelf-core/src/parity/mod.rs` and upgraded `scan_shelf_health_with_progress` so all three scan phases (`verifying_payload`, `scanning_shards`, `verifying_parity`) emit smooth clamped byte-level progress (`current` / `total`) as payload chunks, data stripes, and `.rs` parity shards are streamed.
+- Wired `useTaskProgress("scan_health", parityBusy !== null)` and inline `MiniProgressBar` indicators (`data-testid="dashboard-parity-progress"` with byte formatting and `data-testid="dashboard-scan-progress"` during location scanning) plus loading spinners (`Loader2`) into `src/components/ArchiveHealthDashboard.tsx`.
+- Enabled byte formatting for `scan_health` and `repair` in `src/components/MediaView.tsx` and added an inline `data-testid="media-inspect-progress"` bar inside the inspected archive card during parity health scanning and repair alongside a button spinner.
+- Added unit and UI progress tests (`scan_shelf_health_with_progress_emits_byte_progress_for_all_stages` in `crates/coldshelf-core/src/parity/mod.rs` and live `coldshelf://task-progress` byte-progress assertions in `src/__tests__/archiveHealthDashboard.test.tsx`).
+- Bumped workspace version `0.63.0 -> 0.63.1` (`patch`).
+- Validation:
+  - `npm run typecheck`, `npm test` (11 script checks + 46 Vitest files / 312 tests, including `archiveHealthDashboard.test.tsx`), and `npm run build` passed.
+  - `cargo test -p coldshelf-core --lib parity -j 4` (12 passed [327 filtered]), `cargo test -p coldshelf-app --test ipc_contract -j 4` (4 passed), and `cargo clippy --workspace --all-targets -j 4 -- -D warnings` (0 warnings) passed.
+  - Post-bump `npm run typecheck` and `cargo test -p coldshelf-app --test ipc_contract -j 4` (4 passed) verified on `0.63.1`.

@@ -17,6 +17,7 @@ import {
   matchManifestGame,
   matchVaultDesign,
   matchVaultGame,
+  normalizeTitle,
   parseSavedPrintDesigns,
   resolveCoverArtPath,
   resolveLogoArtPath,
@@ -31,6 +32,18 @@ interface MediaRitualOverlayProps {
   onRestore: (mountPath: string) => void;
   onVerifyHealth: (mountPath: string) => void;
   onDismiss: () => void;
+}
+
+interface RitualCollectionEntry {
+  key: string;
+  archiveId: string;
+  title: string;
+  store: string;
+  compressedSizeBytes: number;
+  originalSizeBytes: number;
+  fullPath: string;
+  coverPath: string | null;
+  hasCustomCover: boolean;
 }
 
 function designFontClass(fontFamily?: string): string {
@@ -55,16 +68,29 @@ export function MediaRitualOverlay({
   const { t } = useTranslation();
   useScrollLock(true);
   const restoreBtnRef = useRef<HTMLButtonElement | null>(null);
-  const [vaultGameIndex, setVaultGameIndex] = useState(0);
+  const [selectedIndex, setSelectedIndex] = useState(0);
   const [savedDesigns, setSavedDesigns] = useState<ParsedSavedDesign[]>([]);
 
-  const manifest = device.manifest;
+  const standaloneArchives = useMemo(
+    () =>
+      device.manifests && device.manifests.length > 0
+        ? device.manifests
+        : device.manifest
+          ? [device.manifest]
+          : [],
+    [device.manifests, device.manifest],
+  );
   const vault = device.vault;
-  const isVault = Boolean(vault && vault.games.length > 0 && !manifest);
-  const selectedVaultGame = isVault ? vault!.games[vaultGameIndex] ?? vault!.games[0] : null;
+  const hasVaultGames = Boolean(vault && vault.games.length > 0);
+  const isPureVault = hasVaultGames && standaloneArchives.length === 0;
+  const isMultiCollection =
+    isPureVault ||
+    standaloneArchives.length > 1 ||
+    (hasVaultGames && standaloneArchives.length > 0);
+  const singleManifest = !isMultiCollection ? (standaloneArchives[0] ?? null) : null;
 
   useEffect(() => {
-    setVaultGameIndex(0);
+    setSelectedIndex(0);
     playMediaLockInSound(soundEnabled);
     restoreBtnRef.current?.focus();
   }, [device.mountPath, soundEnabled]);
@@ -88,78 +114,139 @@ export function MediaRitualOverlay({
   }, [device.mountPath]);
 
   const singleResolution = useMemo(() => {
-    if (isVault || !manifest) return null;
-    const matchedGame = matchManifestGame(manifest, games);
-    const matchedSaved = matchManifestDesign(manifest, matchedGame, savedDesigns);
+    if (isMultiCollection || !singleManifest) return null;
+    const matchedGame = matchManifestGame(singleManifest, games);
+    const matchedSaved = matchManifestDesign(singleManifest, matchedGame, savedDesigns);
     const customDesign = matchedSaved?.design ?? null;
     return {
       customDesign,
       coverPath: resolveCoverArtPath(customDesign, matchedGame, matchedSaved?.saved ?? null),
       logoPath: resolveLogoArtPath(customDesign, matchedGame),
     };
-  }, [isVault, manifest, games, savedDesigns]);
+  }, [isMultiCollection, singleManifest, games, savedDesigns]);
 
   const singleCoverUrl = useCachedImageDataUrl(singleResolution?.coverPath ?? null);
   const singleLogoUrl = useCachedImageDataUrl(singleResolution?.logoPath ?? null);
 
-  const vaultEntries = useMemo(() => {
-    if (!isVault || !vault) return [];
-    return vault.games.map((g) => {
-      const matchedGame = matchVaultGame(g, games);
-      const matchedSaved = matchVaultDesign(g, matchedGame, savedDesigns);
-      const coverPath = resolveCoverArtPath(
-        matchedSaved?.design ?? null,
-        matchedGame,
-        matchedSaved?.saved ?? null,
-      );
-      return { game: g, coverPath };
-    });
-  }, [isVault, vault, games, savedDesigns]);
+  const collectionEntries = useMemo<RitualCollectionEntry[]>(() => {
+    if (!isMultiCollection) return [];
+    const entries: RitualCollectionEntry[] = [];
+    const seenArchiveIds = new Set<string>();
 
-  const vaultCoverPaths = useMemo(
-    () => vaultEntries.map((entry) => entry.coverPath),
-    [vaultEntries],
+    for (const arch of standaloneArchives) {
+      seenArchiveIds.add(arch.archiveId);
+      const matchedGame = matchManifestGame(arch, games);
+      const matchedSaved = matchManifestDesign(arch, matchedGame, savedDesigns);
+      const customDesign = matchedSaved?.design ?? null;
+      const coverPath = resolveCoverArtPath(customDesign, matchedGame, matchedSaved?.saved ?? null);
+      const fullPath = arch.archivePath ?? device.mountPath;
+      entries.push({
+        key: `manifest-${arch.archiveId}-${fullPath}`,
+        archiveId: arch.archiveId,
+        title: arch.gameTitle,
+        store: arch.store,
+        compressedSizeBytes: arch.compressedSizeBytes,
+        originalSizeBytes: arch.originalSizeBytes,
+        fullPath,
+        coverPath,
+        hasCustomCover: Boolean(customDesign?.coverImagePath || customDesign?.heroImagePath),
+      });
+    }
+
+    if (vault) {
+      for (const g of vault.games) {
+        if (seenArchiveIds.has(g.archiveId)) continue;
+        seenArchiveIds.add(g.archiveId);
+        const matchedGame = matchVaultGame(g, games);
+        const matchedSaved = matchVaultDesign(g, matchedGame, savedDesigns);
+        const customDesign = matchedSaved?.design ?? null;
+        const coverPath = resolveCoverArtPath(customDesign, matchedGame, matchedSaved?.saved ?? null);
+        entries.push({
+          key: `${g.archiveId}-${g.relDir}`,
+          archiveId: g.archiveId,
+          title: g.title,
+          store: g.store,
+          compressedSizeBytes: g.compressedSizeBytes,
+          originalSizeBytes: g.originalSizeBytes,
+          fullPath: g.fullPath,
+          coverPath,
+          hasCustomCover: Boolean(customDesign?.coverImagePath || customDesign?.heroImagePath),
+        });
+      }
+    }
+
+    return entries;
+  }, [isMultiCollection, standaloneArchives, vault, games, savedDesigns, device.mountPath]);
+
+  const clampedSelectedIndex =
+    collectionEntries.length > 0 ? Math.min(selectedIndex, collectionEntries.length - 1) : 0;
+  const selectedCollectionEntry = isMultiCollection
+    ? (collectionEntries[clampedSelectedIndex] ?? collectionEntries[0] ?? null)
+    : null;
+
+  const collectionCoverPaths = useMemo(
+    () => collectionEntries.map((entry) => entry.coverPath),
+    [collectionEntries],
   );
-  const vaultCoverUrls = useCachedImageDataUrls(vaultCoverPaths);
+  const collectionCoverUrls = useCachedImageDataUrls(collectionCoverPaths);
 
-  const vaultCollageTiles = useMemo(() => {
-    const tiles: Array<{ key: string; title: string; url: string; gameIndex: number }> = [];
-    vaultEntries.forEach((entry, idx) => {
-      const url = vaultCoverUrls[idx];
-      if (url) {
+  const collageTiles = useMemo(() => {
+    const tiles: Array<{
+      key: string;
+      title: string;
+      url: string;
+      gameIndices: number[];
+    }> = [];
+    const seenTileByKey = new Map<string, number>();
+
+    collectionEntries.forEach((entry, idx) => {
+      const url = collectionCoverUrls[idx];
+      if (!url) return;
+      const dedupeKey = entry.hasCustomCover
+        ? `custom:${url}`
+        : `game:${normalizeTitle(entry.title) || url}`;
+      const existingIdx = seenTileByKey.get(dedupeKey);
+      if (existingIdx !== undefined) {
+        tiles[existingIdx].gameIndices.push(idx);
+      } else {
+        seenTileByKey.set(dedupeKey, tiles.length);
         tiles.push({
-          key: `${entry.game.archiveId}-${entry.game.relDir}-${idx}`,
-          title: entry.game.title,
+          key: `${entry.key}-${idx}`,
+          title: entry.title,
           url,
-          gameIndex: idx,
+          gameIndices: [idx],
         });
       }
     });
     return tiles;
-  }, [vaultEntries, vaultCoverUrls]);
+  }, [collectionEntries, collectionCoverUrls]);
 
   const collageLayout = useMemo(
-    () => computeVaultCollageLayout(vaultCollageTiles.length),
-    [vaultCollageTiles.length],
+    () => computeVaultCollageLayout(collageTiles.length),
+    [collageTiles.length],
   );
 
   useGamepad(
     (action) => {
-      if (isVault && vault && vault.games.length > 0) {
+      if (isMultiCollection && collectionEntries.length > 0) {
         if (action === "left" || action === "up") {
-          setVaultGameIndex((idx) => (idx - 1 + vault.games.length) % vault.games.length);
+          setSelectedIndex(
+            (idx) => (idx - 1 + collectionEntries.length) % collectionEntries.length,
+          );
           playConsoleSelectSound(soundEnabled);
           return true;
         }
         if (action === "right" || action === "down") {
-          setVaultGameIndex((idx) => (idx + 1) % vault.games.length);
+          setSelectedIndex((idx) => (idx + 1) % collectionEntries.length);
           playConsoleSelectSound(soundEnabled);
           return true;
         }
       }
 
       if (action === "confirm") {
-        onRestore(selectedVaultGame?.fullPath ?? manifest?.archivePath ?? device.mountPath);
+        onRestore(
+          selectedCollectionEntry?.fullPath ?? singleManifest?.archivePath ?? device.mountPath,
+        );
         return true;
       }
       if (action === "cancel") {
@@ -176,29 +263,38 @@ export function MediaRitualOverlay({
       if (e.key === "Escape") {
         e.preventDefault();
         onDismiss();
-      } else if (isVault && vault && vault.games.length > 0) {
+      } else if (isMultiCollection && collectionEntries.length > 0) {
         if (e.key === "ArrowDown" || e.key === "ArrowRight") {
           e.preventDefault();
-          setVaultGameIndex((idx) => (idx + 1) % vault.games.length);
+          setSelectedIndex((idx) => (idx + 1) % collectionEntries.length);
           playConsoleSelectSound(soundEnabled);
         } else if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
           e.preventDefault();
-          setVaultGameIndex((idx) => (idx - 1 + vault.games.length) % vault.games.length);
+          setSelectedIndex(
+            (idx) => (idx - 1 + collectionEntries.length) % collectionEntries.length,
+          );
           playConsoleSelectSound(soundEnabled);
         }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onDismiss, isVault, vault, soundEnabled]);
+  }, [onDismiss, isMultiCollection, collectionEntries.length, soundEnabled]);
 
-  if (!manifest && !isVault) return null;
+  if (!singleManifest && !isMultiCollection) return null;
 
-  const restoreTargetPath = selectedVaultGame?.fullPath ?? manifest?.archivePath ?? device.mountPath;
+  const restoreTargetPath =
+    selectedCollectionEntry?.fullPath ?? singleManifest?.archivePath ?? device.mountPath;
+  const collectionLabel = isPureVault && vault ? vault.vaultLabel : device.label;
+  const collectionCount = isPureVault && vault ? vault.gameCount : collectionEntries.length;
+  const collectionTotalBytes =
+    isPureVault && vault
+      ? vault.totalCompressedBytes
+      : collectionEntries.reduce((sum, entry) => sum + entry.compressedSizeBytes, 0);
 
   const customDesign = singleResolution?.customDesign ?? null;
   const hasSingleShelfVisual = Boolean(
-    !isVault && manifest && (customDesign || singleCoverUrl || singleLogoUrl),
+    !isMultiCollection && singleManifest && (customDesign || singleCoverUrl || singleLogoUrl),
   );
   const frontAccent = customDesign?.palette.accent ?? "#F59E0B";
   const frontSurface = customDesign?.palette.surface ?? "#090A0D";
@@ -206,7 +302,7 @@ export function MediaRitualOverlay({
   const badgeBg = customDesign?.palette.badgeBg ?? frontAccent;
   const badgeText = customDesign?.palette.badgeText ?? "#090A0D";
   const overlayOpacity = customDesign?.frontOverlayOpacity ?? 0.55;
-  const displaySingleTitle = customDesign?.title || manifest?.gameTitle || "";
+  const displaySingleTitle = customDesign?.title || singleManifest?.gameTitle || "";
   const showSingleStoreBadge = customDesign ? customDesign.showStoreBadge : true;
   const showSingleLogo = (customDesign?.showLogo ?? true) && Boolean(singleLogoUrl);
 
@@ -225,7 +321,7 @@ export function MediaRitualOverlay({
       <div className="relative z-10 grid w-full max-w-4xl items-center gap-8 rounded-md border border-amber-500/45 bg-[#111318] p-8 shadow-2xl md:grid-cols-[260px_1fr]">
         {/* Static Elevated Case Card */}
         <div className="mx-auto w-60">
-          {isVault && vault && vaultCollageTiles.length > 0 ? (
+          {isMultiCollection && collageTiles.length > 0 ? (
             <div className="flex h-80 overflow-hidden rounded-md border-2 border-amber-500/60 bg-[#090A0D] shadow-[0_24px_48px_-12px_rgb(var(--ambient-glow)/0.45)]">
               {/* Molded Plastic Left Hinge Edge */}
               <div
@@ -247,8 +343,8 @@ export function MediaRitualOverlay({
                     gridTemplateRows: `repeat(${collageLayout.rows}, minmax(0, 1fr))`,
                   }}
                 >
-                  {vaultCollageTiles.map((tile, tileIdx) => {
-                    const isTileSelected = tile.gameIndex === vaultGameIndex;
+                  {collageTiles.map((tile, tileIdx) => {
+                    const isTileSelected = tile.gameIndices.includes(clampedSelectedIndex);
                     const tileStyle: CSSProperties = {};
                     if (tileIdx === 0 && collageLayout.firstColSpan > 1) {
                       tileStyle.gridColumn = `span ${collageLayout.firstColSpan} / span ${collageLayout.firstColSpan}`;
@@ -297,23 +393,27 @@ export function MediaRitualOverlay({
                 {/* Lower-Middle Label Band keeping top ~65% clear for combined covers */}
                 <div className="relative z-10 mt-auto space-y-1.5 px-3 pb-2.5 pt-10 text-center">
                   <div className="rounded-sm bg-black/75 px-2.5 py-1.5 backdrop-blur-[2px]">
-                    <p className="truncate text-sm font-extrabold text-white">{vault.vaultLabel}</p>
+                    <p className="truncate text-sm font-extrabold text-white">{collectionLabel}</p>
                     <span className="mt-1 inline-block rounded-sm border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-amber-200">
-                      {t("ritual.vaultGameCount", { count: vault.gameCount })}
+                      {t(isPureVault ? "ritual.vaultGameCount" : "ritual.collectionArchiveCount", {
+                        count: collectionCount,
+                      })}
                     </span>
                   </div>
                 </div>
 
                 {/* Footer */}
                 <div className="relative z-10 flex items-center justify-between gap-2 border-t border-white/15 bg-[#090A0D]/90 px-3 py-2 font-mono text-[11px] text-zinc-200">
-                  <span className="truncate">{selectedVaultGame?.title ?? vault.vaultLabel}</span>
+                  <span className="truncate">
+                    {selectedCollectionEntry?.title ?? collectionLabel}
+                  </span>
                   <span className="shrink-0 text-amber-300">
-                    {formatBytes(vault.totalCompressedBytes)}
+                    {formatBytes(collectionTotalBytes)}
                   </span>
                 </div>
               </div>
             </div>
-          ) : hasSingleShelfVisual && manifest ? (
+          ) : hasSingleShelfVisual && singleManifest ? (
             <div
               className="flex h-80 overflow-hidden rounded-md border-2 shadow-[0_24px_48px_-12px_rgb(var(--ambient-glow)/0.45)]"
               style={{
@@ -418,7 +518,7 @@ export function MediaRitualOverlay({
                         color: frontAccent,
                       }}
                     >
-                      {t(`stores.${manifest.store}`, { defaultValue: manifest.store })}
+                      {t(`stores.${singleManifest.store}`, { defaultValue: singleManifest.store })}
                     </span>
                   )}
                 </div>
@@ -434,12 +534,12 @@ export function MediaRitualOverlay({
                 >
                   <span className="truncate">
                     {t("ritual.volumeLabel", {
-                      index: manifest.volumeIndex,
-                      total: manifest.totalVolumes,
+                      index: singleManifest.volumeIndex,
+                      total: singleManifest.totalVolumes,
                     })}
                   </span>
                   <span className="shrink-0" style={{ color: frontAccent }}>
-                    {formatBytes(manifest.compressedSizeBytes)}
+                    {formatBytes(singleManifest.compressedSizeBytes)}
                   </span>
                 </div>
               </div>
@@ -452,7 +552,7 @@ export function MediaRitualOverlay({
               </div>
 
               <div className="my-auto space-y-3 text-center">
-                {isVault ? (
+                {isMultiCollection ? (
                   <Layers
                     className="mx-auto h-16 w-16 text-amber-400"
                     aria-hidden="true"
@@ -464,27 +564,33 @@ export function MediaRitualOverlay({
                   />
                 )}
                 <p className="text-base font-extrabold text-white">
-                  {isVault ? vault!.vaultLabel : manifest!.gameTitle}
+                  {isMultiCollection ? collectionLabel : singleManifest!.gameTitle}
                 </p>
                 <span className="inline-block rounded-sm border border-amber-500/40 bg-amber-500/15 px-3 py-0.5 font-mono text-[11px] font-semibold uppercase text-amber-200">
-                  {isVault
-                    ? t("ritual.vaultGameCount", { count: vault!.gameCount })
-                    : t(`stores.${manifest!.store}`, { defaultValue: manifest!.store })}
+                  {isMultiCollection
+                    ? t(isPureVault ? "ritual.vaultGameCount" : "ritual.collectionArchiveCount", {
+                        count: collectionCount,
+                      })
+                    : t(`stores.${singleManifest!.store}`, {
+                        defaultValue: singleManifest!.store,
+                      })}
                 </span>
               </div>
 
               <div className="flex items-center justify-between border-t border-white/10 pt-2 font-mono text-[11px] text-zinc-300">
                 <span>
-                  {isVault
-                    ? selectedVaultGame?.title ?? vault!.vaultLabel
+                  {isMultiCollection
+                    ? selectedCollectionEntry?.title ?? collectionLabel
                     : t("ritual.volumeLabel", {
-                        index: manifest!.volumeIndex,
-                        total: manifest!.totalVolumes,
+                        index: singleManifest!.volumeIndex,
+                        total: singleManifest!.totalVolumes,
                       })}
                 </span>
                 <span>
                   {formatBytes(
-                    isVault ? vault!.totalCompressedBytes : manifest!.compressedSizeBytes,
+                    isMultiCollection
+                      ? collectionTotalBytes
+                      : singleManifest!.compressedSizeBytes,
                   )}
                 </span>
               </div>
@@ -497,10 +603,10 @@ export function MediaRitualOverlay({
           <div className="flex items-start justify-between gap-4">
             <div>
               <p className="font-mono text-xs font-bold uppercase tracking-widest text-amber-400">
-                {isVault ? t("ritual.vaultDetected") : t("ritual.mediaDetected")}
+                {isPureVault ? t("ritual.vaultDetected") : t("ritual.mediaDetected")}
               </p>
               <h2 id="ritual-title" className="mt-1 text-3xl font-black text-white">
-                {isVault ? vault!.vaultLabel : manifest!.gameTitle}
+                {isMultiCollection ? collectionLabel : singleManifest!.gameTitle}
               </h2>
               <p className="mt-1 font-mono text-xs text-zinc-400">
                 {device.mountPath} · {device.label} · {localizeBusType(t, device.busType)}
@@ -516,17 +622,17 @@ export function MediaRitualOverlay({
             </button>
           </div>
 
-          {isVault && vault ? (
+          {isMultiCollection ? (
             <div className="max-h-48 space-y-1.5 overflow-y-auto overscroll-contain pr-1">
-              {vault.games.map((g, idx) => {
-                const selected = idx === vaultGameIndex;
-                const thumbUrl = vaultCoverUrls[idx];
+              {collectionEntries.map((entry, idx) => {
+                const selected = idx === clampedSelectedIndex;
+                const thumbUrl = collectionCoverUrls[idx];
                 return (
                   <button
-                    key={`${g.archiveId}-${g.relDir}`}
+                    key={entry.key}
                     type="button"
                     onClick={() => {
-                      setVaultGameIndex(idx);
+                      setSelectedIndex(idx);
                       playConsoleSelectSound(soundEnabled);
                     }}
                     className={`flex w-full items-center justify-between gap-2 rounded-sm border px-3 py-2 text-left text-xs transition-colors ${
@@ -544,22 +650,23 @@ export function MediaRitualOverlay({
                           className="h-7 w-5 shrink-0 rounded-[2px] object-cover"
                         />
                       )}
-                      <span className="truncate font-semibold">{g.title}</span>
+                      <span className="truncate font-semibold">{entry.title}</span>
                     </span>
                     <span className="shrink-0 font-mono text-[11px] text-zinc-400">
-                      {t(`stores.${g.store}`)} · {formatBytes(g.compressedSizeBytes)}
+                      {t(`stores.${entry.store}`, { defaultValue: entry.store })} ·{" "}
+                      {formatBytes(entry.compressedSizeBytes)}
                     </span>
                   </button>
                 );
               })}
             </div>
           ) : (
-            manifest && (
+            singleManifest && (
               <div className="flex flex-wrap gap-2 font-mono text-xs">
                 <span className="rounded-sm border border-amber-500/40 bg-amber-500/10 px-3 py-1 font-semibold text-amber-200">
                   {t("ritual.volumeLabel", {
-                    index: manifest.volumeIndex,
-                    total: manifest.totalVolumes,
+                    index: singleManifest.volumeIndex,
+                    total: singleManifest.totalVolumes,
                   })}
                 </span>
                 <span className="rounded-sm border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 font-semibold text-emerald-300">
@@ -567,8 +674,8 @@ export function MediaRitualOverlay({
                 </span>
                 <span className="rounded-sm border border-white/15 bg-[#090A0D] px-3 py-1 text-zinc-300">
                   {t("ritual.sizeSummary", {
-                    raw: formatBytes(manifest.originalSizeBytes),
-                    compressed: formatBytes(manifest.compressedSizeBytes),
+                    raw: formatBytes(singleManifest.originalSizeBytes),
+                    compressed: formatBytes(singleManifest.compressedSizeBytes),
                   })}
                 </span>
               </div>
@@ -583,7 +690,7 @@ export function MediaRitualOverlay({
               className="inline-flex items-center gap-2 rounded-sm bg-amber-500 px-6 py-3 text-sm font-bold uppercase tracking-wider text-zinc-950 transition-colors hover:bg-amber-400"
             >
               <HardDriveDownload className="h-4 w-4" aria-hidden="true" />
-              {isVault ? t("ritual.restoreSelectedCta") : t("ritual.restoreCta")}
+              {isMultiCollection ? t("ritual.restoreSelectedCta") : t("ritual.restoreCta")}
             </button>
             <button
               type="button"
@@ -591,7 +698,7 @@ export function MediaRitualOverlay({
               className="inline-flex items-center gap-2 rounded-sm border border-white/15 bg-[#090A0D] px-4 py-3 text-xs font-semibold text-zinc-200 hover:border-emerald-400"
             >
               <ShieldCheck className="h-4 w-4 text-emerald-400" aria-hidden="true" />
-              {isVault ? t("ritual.verifyVaultCta") : t("ritual.verifyHealthCta")}
+              {isPureVault ? t("ritual.verifyVaultCta") : t("ritual.verifyHealthCta")}
             </button>
             <button
               type="button"

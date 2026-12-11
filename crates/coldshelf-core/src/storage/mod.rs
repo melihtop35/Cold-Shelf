@@ -117,6 +117,8 @@ pub struct ClassifiedStorageVolume {
     pub eligibility_reason: String,
     pub manifest: Option<ArchiveManifestSummary>,
     #[serde(default)]
+    pub manifests: Vec<ArchiveManifestSummary>,
+    #[serde(default)]
     pub vault: Option<VaultSummary>,
 }
 
@@ -284,7 +286,7 @@ pub(crate) fn probe_coldshelf_manifest(mount_root: &Path) -> Option<ArchiveManif
                 })
                 .collect();
             children.sort();
-            for child in children.into_iter().take(32) {
+            for child in children.into_iter().take(64) {
                 queue.push_back((child, remaining_depth - 1));
             }
         }
@@ -379,7 +381,7 @@ pub(crate) fn probe_all_coldshelf_manifests(mount_root: &Path) -> Vec<(PathBuf, 
         return found;
     }
 
-    const MAX_DIRS_SCANNED: usize = 256;
+    const MAX_DIRS_SCANNED: usize = 512;
     let mut visited: usize = 0;
     let mut queue: VecDeque<(PathBuf, u8)> = VecDeque::new();
 
@@ -447,13 +449,43 @@ pub(crate) fn probe_all_coldshelf_manifests(mount_root: &Path) -> Vec<(PathBuf, 
                 })
                 .collect();
             children.sort();
-            for child in children.into_iter().take(32) {
+            for child in children.into_iter().take(128) {
                 queue.push_back((child, remaining_depth - 1));
             }
         }
     }
 
     found
+}
+
+/// Discovers all standalone archive summaries on a mounted volume, sorted deterministically
+/// by title, store, and archive path. Falls back to `probe_coldshelf_manifest` when only
+/// non-Volume-1 media (or root manifests) are present.
+pub(crate) fn probe_all_coldshelf_manifest_summaries(
+    mount_root: &Path,
+) -> Vec<ArchiveManifestSummary> {
+    let mut seen_ids = HashSet::new();
+    let mut summaries = Vec::new();
+    for (dir, manifest) in probe_all_coldshelf_manifests(mount_root) {
+        if seen_ids.insert(manifest.archive_id.clone()) {
+            let mut summary = ArchiveManifestSummary::from(&manifest);
+            summary.archive_path = Some(dir);
+            summaries.push(summary);
+        }
+    }
+    summaries.sort_by(|a, b| {
+        a.game_title
+            .to_ascii_lowercase()
+            .cmp(&b.game_title.to_ascii_lowercase())
+            .then_with(|| a.store.cmp(&b.store))
+            .then_with(|| a.archive_path.cmp(&b.archive_path))
+    });
+    if summaries.is_empty() {
+        if let Some(single) = probe_coldshelf_manifest(mount_root) {
+            summaries.push(single);
+        }
+    }
+    summaries
 }
 
 pub(crate) type ScannedArchiveFolder = (Vec<(PathBuf, ArchiveManifest)>, Vec<VaultSummary>);
@@ -698,6 +730,7 @@ mod tests {
             eligibility: StorageEligibility::BlockedInternalFixed,
             eligibility_reason: "fixed".to_owned(),
             manifest: None,
+            manifests: Vec::new(),
             vault: None,
         };
         assert!(assert_archive_target_with_volumes(&root, std::slice::from_ref(&volume)).is_err());
@@ -904,5 +937,92 @@ mod tests {
         let found_vault = probe_coldshelf_vault(&mount_vault).expect("vault under ColdShelfVaults");
         assert_eq!(found_vault.vault_id, "v-1");
         assert_eq!(found_vault.vault_label, "Weekend Vault");
+    }
+
+    #[test]
+    fn probe_all_coldshelf_manifest_summaries_returns_all_legacy_and_store_grouped_archives() {
+        use crate::archive::{pack_archive, ArchiveJobOptions};
+        use crate::model::{GameEntry, MediaPreset, Platform, StoreKind};
+        use tempfile::tempdir;
+
+        let tmp = tempdir().unwrap();
+        let src = tmp.path().join("SrcGame");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("bin.dat"), b"hello-multi").unwrap();
+
+        let mount = tmp.path().join("UsbMulti");
+        let entries = [
+            (
+                "20XX",
+                StoreKind::Epic,
+                "94476",
+                mount.join("ColdShelf").join("20xx"),
+            ),
+            (
+                "10 Second Ninja X",
+                StoreKind::Steam,
+                "435790",
+                mount
+                    .join("ColdShelf")
+                    .join("steam")
+                    .join("10-second-ninja-x"),
+            ),
+            (
+                "10 Second Ninja X",
+                StoreKind::Amazon,
+                "amzn1.adg.product.a8748d85",
+                mount
+                    .join("ColdShelf")
+                    .join("amazon")
+                    .join("10-second-ninja-x"),
+            ),
+        ];
+
+        for (title, store, app_id, out_dir) in &entries {
+            fs::create_dir_all(out_dir).unwrap();
+            let game = GameEntry {
+                title: (*title).to_owned(),
+                store: *store,
+                store_app_id: (*app_id).to_owned(),
+                build_version: "1.0".to_owned(),
+                install_path: src.clone(),
+                install_dir_name: "SrcGame".to_owned(),
+                executable_rel_path: None,
+                size_bytes: 11,
+                platform: Platform::current(),
+            };
+            pack_archive(
+                &game,
+                &ArchiveJobOptions {
+                    source_dir: src.clone(),
+                    output_dir: out_dir.clone(),
+                    media_preset: MediaPreset::SingleDrive,
+                    custom_volume_bytes: None,
+                    max_chunk_bytes: None,
+                    compression_level: 1,
+                    emit_iso: false,
+                    parity_redundancy_pct: None,
+                    extra_files: Vec::new(),
+                    extra_notes: Default::default(),
+                },
+                None,
+                None,
+            )
+            .unwrap();
+        }
+
+        let summaries = probe_all_coldshelf_manifest_summaries(&mount);
+        assert_eq!(summaries.len(), 3);
+        let summary_keys: HashSet<(String, String, PathBuf)> = summaries
+            .into_iter()
+            .map(|s| (s.store, s.game_title, s.archive_path.unwrap()))
+            .collect();
+        for (title, store, _, out_dir) in entries {
+            assert!(summary_keys.contains(&(
+                store.as_str().to_owned(),
+                title.to_owned(),
+                out_dir
+            )));
+        }
     }
 }

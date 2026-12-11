@@ -1,15 +1,23 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
 import i18n from "../i18n";
 import { ArchiveHealthDashboard } from "../components/ArchiveHealthDashboard";
-import { discoverSiblingVolumes, lastArchiveVerification, scanShelfHealth, type ShelfArchiveRecord } from "../types/ipc";
+import { discoverSiblingVolumes, lastArchiveVerification, scanShelfHealth, subscribeEvent, type ShelfArchiveRecord } from "../types/ipc";
 
-vi.mock("../types/ipc", () => ({
-  discoverSiblingVolumes: vi.fn(),
-  lastArchiveVerification: vi.fn(),
-  scanShelfHealth: vi.fn(),
-}));
+const taskProgressHandlers = new Set<(payload: unknown) => void>();
+
+vi.mock("../types/ipc", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../types/ipc")>();
+  return {
+    IPC_EVENTS: actual.IPC_EVENTS,
+    formatBytes: actual.formatBytes,
+    subscribeEvent: vi.fn(),
+    discoverSiblingVolumes: vi.fn(),
+    lastArchiveVerification: vi.fn(),
+    scanShelfHealth: vi.fn(),
+  };
+});
 
 const archive: ShelfArchiveRecord = {
   archiveId: "one", store: "steam", storeAppId: "123", title: "Game", buildVersion: "1",
@@ -18,7 +26,20 @@ const archive: ShelfArchiveRecord = {
 };
 
 describe("archive health overview", () => {
-  beforeEach(async () => { vi.resetAllMocks(); await i18n.changeLanguage("en"); });
+  beforeEach(async () => {
+    vi.resetAllMocks();
+    taskProgressHandlers.clear();
+    vi.mocked(subscribeEvent).mockImplementation(async (event, cb) => {
+      if (event === "coldshelf://task-progress") {
+        taskProgressHandlers.add(cb as (payload: unknown) => void);
+        return () => {
+          taskProgressHandlers.delete(cb as (payload: unknown) => void);
+        };
+      }
+      return () => {};
+    });
+    await i18n.changeLanguage("en");
+  });
 
   it("reports history, missing volumes and on-demand parity without implying full health", async () => {
     vi.mocked(lastArchiveVerification).mockResolvedValue("2026-12-08T10:00:00Z");
@@ -92,5 +113,58 @@ describe("archive health overview", () => {
     finish(null);
     await waitFor(() => expect(discoverSiblingVolumes).not.toHaveBeenCalled());
     expect(screen.queryByText("Game")).not.toBeInTheDocument();
+  });
+
+  it("renders a live byte-level progress bar while checking parity and clears on completion", async () => {
+    let finishParity!: (value: unknown) => void;
+    vi.mocked(lastArchiveVerification).mockResolvedValue(null);
+    vi.mocked(discoverSiblingVolumes).mockResolvedValue({
+      archiveId: "one", total: 1, notDiscovered: [], issues: [],
+    });
+    vi.mocked(scanShelfHealth).mockImplementation(
+      () => new Promise((resolve) => { finishParity = resolve as (value: unknown) => void; }),
+    );
+
+    render(<ArchiveHealthDashboard archives={[archive]} onInspect={vi.fn()} />);
+    fireEvent.click(screen.getByText("Archive health overview"));
+    fireEvent.click(screen.getByRole("button", { name: "Check archive locations" }));
+    const parityBtn = await screen.findByRole("button", { name: "Check this volume's parity" });
+    fireEvent.click(parityBtn);
+
+    const progressBox = await screen.findByTestId("dashboard-parity-progress");
+    expect(within(progressBox).getByRole("progressbar")).toBeInTheDocument();
+    expect(within(progressBox).getByText(/Scanning bit-rot parity health/i)).toBeInTheDocument();
+
+    await waitFor(() => expect(taskProgressHandlers.size).toBeGreaterThan(0));
+    act(() => {
+      for (const handler of taskProgressHandlers) {
+        handler({
+          task: "scan_health",
+          stage: "verifying_payload",
+          currentItem: "payload/data.tar.zst",
+          current: 52_428_800,
+          total: 104_857_600,
+          done: false,
+        });
+      }
+    });
+
+    const bar = within(progressBox).getByRole("progressbar");
+    expect(bar).toHaveAttribute("aria-valuenow", "50");
+    expect(within(progressBox).getByText(/Verifying payload files \(BLAKE3\)/i)).toBeInTheDocument();
+    expect(within(progressBox).getByText(/50% · 50\.00 MiB \/ 100 MiB · payload\/data\.tar\.zst/i)).toBeInTheDocument();
+
+    await act(async () => {
+      finishParity({
+        volumeDir: "archive", status: "healthy", redundancyPct: 10,
+        totalDataShards: 16, totalParityShards: 2,
+        damagedDataShards: [], damagedParityShards: [], damagedFiles: [], message: "ok",
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("dashboard-parity-progress")).not.toBeInTheDocument();
+    });
+    expect(await screen.findByText(/Selected volume parity: healthy/i)).toBeInTheDocument();
   });
 });

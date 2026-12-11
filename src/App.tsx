@@ -784,7 +784,12 @@ export function App() {
       void refreshDevices().then(() => {
         setPlannerCacheVersion((v) => v + 1);
       });
-      if (dev && (dev.manifest || (dev.vault && dev.vault.games.length > 0))) {
+      if (
+        dev &&
+        (dev.manifest ||
+          (dev.manifests && dev.manifests.length > 0) ||
+          (dev.vault && dev.vault.games.length > 0))
+      ) {
         triggerFeedback("media_lock_in", { skipSound: true });
         setRitualDevice(dev);
       }
@@ -1262,6 +1267,10 @@ export function App() {
                   onOpenArchiveDrawer={handleOpenArchiveDrawer}
                   onFocusGame={handleFocusGame}
                   onRestoreArchivePath={handleRestoreArchivePath}
+                  onInspectMediaPath={(path) => {
+                    setInitialInspectPath(path);
+                    navigateToSection("media");
+                  }}
                   onPrintBoxArt={handlePrintBoxArt}
                   onMetadataMatched={handleMetadataUpdated}
                   onPersonalDataSaved={(copies) => setGroupedGames((previous) => patchGroupedPersonalData(previous, copies))}

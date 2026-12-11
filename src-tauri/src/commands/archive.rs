@@ -7,8 +7,8 @@ use crate::state::AppState;
 use chrono::Utc;
 use coldshelf_core::{
     apply_sync_back, assert_eligible_archive_target, compute_sync_diff, pack_archive_with_saves,
-    ArchiveJobOptions, ColdShelfCatalog, GameEntry, MediaPreset, ShelfArchiveRecord, SyncBackPlan,
-    SyncBackResult,
+    suggest_archive_output_dir, ArchiveJobOptions, ColdShelfCatalog, GameEntry, MediaPreset,
+    ShelfArchiveRecord, StoreKind, SyncBackPlan, SyncBackResult,
 };
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -115,6 +115,28 @@ fn resolve_existing_initial_dir(initial_dir: Option<PathBuf>) -> Option<PathBuf>
             return None;
         }
     }
+}
+
+#[tauri::command]
+pub async fn suggest_archive_output_dir_cmd(
+    base_dir: PathBuf,
+    store: StoreKind,
+    title: String,
+    store_app_id: String,
+    under_coldshelf_subdir: bool,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let suggested = suggest_archive_output_dir(
+            &base_dir,
+            store,
+            &title,
+            &store_app_id,
+            under_coldshelf_subdir,
+        );
+        Ok(suggested.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

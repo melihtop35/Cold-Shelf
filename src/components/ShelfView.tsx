@@ -5,6 +5,7 @@ import {
   HardDrive,
   LayoutGrid,
   Library,
+  Loader2,
   Paintbrush,
   RotateCcw,
   ShieldCheck,
@@ -24,6 +25,8 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useGamepad } from "../hooks/useGamepad";
+import { useTaskProgress } from "../hooks/useTaskProgress";
+import { formatTaskProgressText, MiniProgressBar } from "./MiniProgressBar";
 import {
   archiveAvailable,
   deleteShelfArchive,
@@ -52,6 +55,7 @@ import {
 } from "../utils/gamepadSpatialNav";
 import { BoxArt3DViewer } from "./print-studio/BoxArt3DViewer";
 import { ArchiveHealthDashboard } from "./ArchiveHealthDashboard";
+import { GameRecoverabilityOverview } from "./GameRecoverabilityOverview";
 import { buildAutoDesign, normalizeBoxArtDesign } from "./print-studio/templates";
 
 interface ShelfViewProps {
@@ -463,6 +467,7 @@ export function ShelfView({
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleteFilesFromDisk, setDeleteFilesFromDisk] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const deleteProgress = useTaskProgress("delete_archive", deleting);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
 
@@ -727,7 +732,9 @@ export function ShelfView({
       }
       if (deleteConfirmOpen) {
         if (action === "cancel") {
-          setDeleteConfirmOpen(false);
+          if (!deleting) {
+            setDeleteConfirmOpen(false);
+          }
           return true;
         }
         if (action === "up" || action === "down" || action === "left" || action === "right") {
@@ -802,13 +809,13 @@ export function ShelfView({
       } else if (e.key === "Enter" && !inspectorOpen) {
         setFlipped(false);
         setInspectorOpen(true);
-      } else if (e.key === "Escape" && inspectorOpen) {
+      } else if (e.key === "Escape" && inspectorOpen && !deleting) {
         setInspectorOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [shelfGames.length, selectedIndex, inspectorOpen, selectAndFocus]);
+  }, [shelfGames.length, selectedIndex, inspectorOpen, deleting, selectAndFocus]);
 
   if (shelfGames.length === 0) {
     return (
@@ -1334,6 +1341,12 @@ export function ShelfView({
               </div>
             )}
 
+            <GameRecoverabilityOverview
+              game={selectedGame}
+              selectedArchiveId={activeArchive.archiveId}
+              onInspectArchivePath={onInspectMediaPath}
+            />
+
             <div className="flex flex-wrap gap-2.5">
               <button
                 type="button"
@@ -1380,12 +1393,13 @@ export function ShelfView({
               </button>
               <button
                 type="button"
+                disabled={deleting}
                 onClick={() => {
                   setDeleteConfirmOpen((v) => !v);
                   setDeleteFilesFromDisk(false);
                   setErrorNotice(null);
                 }}
-                className="inline-flex items-center gap-2 rounded-sm border border-rose-500/35 bg-rose-500/10 px-4 py-2 text-xs font-medium text-rose-300 hover:border-rose-400 hover:bg-rose-500/20"
+                className="inline-flex items-center gap-2 rounded-sm border border-rose-500/35 bg-rose-500/10 px-4 py-2 text-xs font-medium text-rose-300 hover:border-rose-400 hover:bg-rose-500/20 disabled:opacity-50"
               >
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
                 {t("views.shelf.deleteAction")}
@@ -1409,12 +1423,33 @@ export function ShelfView({
                 <label className="flex cursor-pointer items-center gap-2 rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 text-zinc-200">
                   <input
                     type="checkbox"
+                    disabled={deleting}
                     checked={deleteFilesFromDisk}
                     onChange={(e) => setDeleteFilesFromDisk(e.target.checked)}
-                    className="h-4 w-4 accent-rose-500"
+                    className="h-4 w-4 accent-rose-500 disabled:opacity-50"
                   />
                   <span>{t("views.shelf.deleteFilesOption")}</span>
                 </label>
+                {deleting && (
+                  <div
+                    data-testid="shelf-delete-progress"
+                    className="rounded-sm border border-rose-500/35 bg-[#090A0D] p-2.5"
+                  >
+                    <MiniProgressBar
+                      {...formatTaskProgressText(
+                        t,
+                        deleteProgress,
+                        t(
+                          deleteFilesFromDisk
+                            ? "progress.actions.deletingArchive"
+                            : "progress.actions.removingFromShelf",
+                        ),
+                      )}
+                      tone="rose"
+                      size="sm"
+                    />
+                  </div>
+                )}
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
@@ -1422,8 +1457,12 @@ export function ShelfView({
                     onClick={() => void handleConfirmDelete()}
                     className="inline-flex items-center gap-1.5 rounded-sm bg-rose-600 px-3.5 py-1.5 font-bold text-white hover:bg-rose-500 disabled:opacity-50"
                   >
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    {t("views.shelf.deleteConfirmButton")}
+                    {deleting ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    {t(deleting ? "views.shelf.deletingButton" : "views.shelf.deleteConfirmButton")}
                   </button>
                   <button
                     type="button"

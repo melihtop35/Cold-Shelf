@@ -100,6 +100,11 @@ pub(crate) fn next_poll_interval(visible: bool, consecutive_idle: u32) -> Durati
 
 fn volume_changed(prev: &ClassifiedStorageVolume, dev: &ClassifiedStorageVolume) -> bool {
     prev.manifest.as_ref().map(|m| &m.archive_id) != dev.manifest.as_ref().map(|m| &m.archive_id)
+        || prev
+            .manifests
+            .iter()
+            .map(|m| m.archive_id.as_str())
+            .ne(dev.manifests.iter().map(|m| m.archive_id.as_str()))
         || prev.vault.as_ref().map(|v| (&v.vault_id, v.game_count))
             != dev.vault.as_ref().map(|v| (&v.vault_id, v.game_count))
 }
@@ -149,6 +154,9 @@ pub(crate) fn fast_mount_signature() -> Option<u64> {
 }
 
 fn detected_archive_label(dev: &ClassifiedStorageVolume) -> Option<String> {
+    if dev.manifests.len() > 1 {
+        return Some(format!("{} ({} archives)", dev.label, dev.manifests.len()));
+    }
     if let Some(m) = &dev.manifest {
         return Some(m.game_title.clone());
     }

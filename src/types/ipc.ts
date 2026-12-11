@@ -535,6 +535,26 @@ export async function pickArchiveOutputDir(initialDir?: string | null): Promise<
   );
 }
 
+export async function suggestArchiveOutputDir(
+  baseDir: string,
+  store: StoreKind,
+  title: string,
+  storeAppId: string,
+  underColdShelfSubdir = true,
+): Promise<string | null> {
+  return invokeOrDevMock<string | null>(
+    "suggest_archive_output_dir_cmd",
+    {
+      baseDir,
+      store,
+      title,
+      storeAppId,
+      underColdshelfSubdir: underColdShelfSubdir,
+    },
+    () => null,
+  );
+}
+
 export async function pickArchiveExtraFiles(): Promise<StagedExtraItemDto[]> {
   return invokeOrDevMock("pick_archive_extra_files_cmd", undefined, (m) =>
     m.pickArchiveExtraFiles(),

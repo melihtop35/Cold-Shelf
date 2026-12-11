@@ -472,6 +472,7 @@ fn serde_json_contract_round_trip_matches_camel_case_and_manifest_schemas() {
         eligibility: StorageEligibility::EligibleRemovable,
         eligibility_reason: "OK".to_owned(),
         manifest: None,
+        manifests: Vec::new(),
         vault: None,
     };
     let vol_json = serde_json::to_value(&volume).unwrap();
@@ -488,6 +489,7 @@ fn serde_json_contract_round_trip_matches_camel_case_and_manifest_schemas() {
         "eligibility",
         "eligibilityReason",
         "manifest",
+        "manifests",
         "vault",
     ] {
         assert!(

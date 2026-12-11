@@ -399,6 +399,7 @@ pub fn run() {
             commands::archive::preview_sync_back_cmd,
             commands::archive::run_sync_back_cmd,
             commands::archive::pick_archive_output_dir_cmd,
+            commands::archive::suggest_archive_output_dir_cmd,
             commands::archive::pick_archive_extra_files_cmd,
             commands::archive::pick_archive_extra_folder_cmd,
             commands::archive::inspect_archive_extra_paths_cmd,

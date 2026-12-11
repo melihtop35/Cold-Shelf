@@ -43,6 +43,7 @@ import { personalGameCover, personalGameDescription, personalGameHero, personalG
 import { getStoreButtonTheme, StoreIcon } from "./StoreIcon";
 import { ExtrasViewer } from "./ExtrasViewer";
 import { GameActivity } from "./GameActivity";
+import { GameRecoverabilityOverview } from "./GameRecoverabilityOverview";
 import { GameSaveBackups } from "./GameSaveBackups";
 import { LocalActivity } from "./LocalActivity";
 import { PersonalGameEditor } from "./PersonalGameEditor";
@@ -93,6 +94,7 @@ interface GameDetailModalProps {
   onClose: () => void;
   onArchiveGame: (game: NonNullable<UnifiedGameEntry["installedGame"]>) => void;
   onRestoreArchivePath: (path: string) => void;
+  onInspectArchivePath?: (path: string) => void;
   onPrintBoxArt: (game: UnifiedGameEntry) => void;
   onFixMatch: (game: UnifiedGameEntry) => void;
   onSplitCopy?: (gameKey: string) => Promise<void> | void;
@@ -110,6 +112,7 @@ export function GameDetailModal({
   onClose,
   onArchiveGame,
   onRestoreArchivePath,
+  onInspectArchivePath,
   onPrintBoxArt,
   onFixMatch,
   onSplitCopy,
@@ -543,6 +546,22 @@ export function GameDetailModal({
           <PersonalGameEditor key={JSON.stringify(group.copies.map(makeCopyKey).sort())} keys={group.copies.map(makeCopyKey)} onSaved={onPersonalDataSaved} />
 
           <GameSaveBackups game={game} />
+
+          <GameRecoverabilityOverview
+            game={game}
+            copiesCount={group.copies.length}
+            otherCopiesHaveArchives={group.copies.some(
+              (copy) => makeCopyKey(copy) !== makeCopyKey(game) && copy.shelfArchives.length > 0,
+            )}
+            onInspectArchivePath={
+              onInspectArchivePath
+                ? (path) => {
+                    onClose();
+                    onInspectArchivePath(path);
+                  }
+                : undefined
+            }
+          />
 
           {group.copies.some((copy) => copy.gamePassCatalog) && (
             <p className="text-xs text-emerald-200">{t("views.library.gamePassNotice")}</p>

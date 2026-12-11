@@ -5,6 +5,7 @@ import {
   type MediaPreset,
   type PackResult,
   type StorageDeviceDto,
+  type StoreKind,
   type VaultPackResult,
 } from "../../types/ipc";
 
@@ -42,14 +43,27 @@ export const OPTICAL_PRESET_ORDER: MediaPreset[] = [
   "custom",
 ];
 
-export function joinArchiveSubdir(mountPath: string, title: string): string {
+export function joinArchiveSubdir(
+  mountPath: string,
+  title: string,
+  store?: StoreKind,
+  underColdShelfSubdir = true,
+): string {
   const slug = title
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
   const sep = mountPath.includes("\\") ? "\\" : "/";
+  const trimmed = mountPath.replace(/[\\/]+$/, "");
+  const lastSegment = trimmed.split(/[\\/]/).pop()?.toLowerCase() ?? "";
   const base = mountPath.endsWith(sep) ? mountPath : `${mountPath}${sep}`;
-  return `${base}ColdShelf${sep}${slug || "archive"}`;
+  const coldShelfPrefix =
+    underColdShelfSubdir && lastSegment !== "coldshelf" ? `ColdShelf${sep}` : "";
+  const storePrefix =
+    store && (coldShelfPrefix !== "" || lastSegment !== store.toLowerCase())
+      ? `${store}${sep}`
+      : "";
+  return `${base}${coldShelfPrefix}${storePrefix}${slug || "archive"}`;
 }
 
 export function joinVaultRoot(mountPath: string, label: string): string {

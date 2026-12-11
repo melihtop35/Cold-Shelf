@@ -67,6 +67,7 @@ interface DriveAndIsoSelectorProps {
   outputDir: string;
   selectedFolder: StorageDeviceDto | null;
   setOutputDir: (value: string) => void;
+  onSelectDriveTarget?: (mountPath: string) => void;
   onBrowseOutputDir: () => Promise<void>;
   enableParity: boolean;
   onToggleParity: (enabled: boolean) => void;
@@ -143,6 +144,7 @@ export function DriveAndIsoSelector({
   outputDir,
   selectedFolder,
   setOutputDir,
+  onSelectDriveTarget,
   onBrowseOutputDir,
   enableParity,
   onToggleParity,
@@ -481,9 +483,13 @@ export function DriveAndIsoSelector({
                         type="button"
                         onClick={() => {
                           onChangeOutputMode(false);
-                          setOutputDir(
-                            joinArchiveSubdir(cand.volume.mountPath, selectedGame.title),
-                          );
+                          if (onSelectDriveTarget) {
+                            onSelectDriveTarget(cand.volume.mountPath);
+                          } else {
+                            setOutputDir(
+                              joinArchiveSubdir(cand.volume.mountPath, selectedGame.title, selectedGame.store),
+                            );
+                          }
                         }}
                         className="shrink-0 rounded-sm border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-300 hover:bg-amber-500 hover:text-zinc-950"
                       >

@@ -54,6 +54,7 @@ const SAMPLE_DEVICE: StorageDeviceDto = {
   eligibility: "eligible_removable",
   eligibilityReason: "Eligible removable USB",
   manifest: null,
+  manifests: [],
   vault: null,
 };
 

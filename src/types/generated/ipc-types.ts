@@ -185,7 +185,7 @@ export type VaultArchiveJobRequest = { vaultRoot: string, targetBase?: string, p
 
 export type VaultPackResult = { vaultId: string, vaultLabel: string, vaultRoot: string, packedGames: Array<VaultGameSummary>, totalOriginalBytes: number, totalCompressedBytes: number, totalGamesInVault: number, };
 
-export type ClassifiedStorageVolume = { mountPath: string, label: string, fileSystem: string, busType: StorageBusType, osDriveType: OsDriveType, isRemovableMedia: boolean, partitionClass: PartitionClass, freeBytes: number, totalBytes: number, eligibility: StorageEligibility, eligibilityReason: string, manifest: ArchiveManifestSummary | null, vault: VaultSummary | null, };
+export type ClassifiedStorageVolume = { mountPath: string, label: string, fileSystem: string, busType: StorageBusType, osDriveType: OsDriveType, isRemovableMedia: boolean, partitionClass: PartitionClass, freeBytes: number, totalBytes: number, eligibility: StorageEligibility, eligibilityReason: string, manifest: ArchiveManifestSummary | null, manifests: Array<ArchiveManifestSummary>, vault: VaultSummary | null, };
 
 export type DeviceCandidateEvaluation = { volume: ClassifiedStorageVolume, fitsSingleMedium: boolean, isRecommendedBestFit: boolean, remainingAfterArchiveBytes: number | null, };
 

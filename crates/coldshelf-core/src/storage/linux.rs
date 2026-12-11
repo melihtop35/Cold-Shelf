@@ -1,5 +1,5 @@
 use super::{
-    classify_volume_policy, probe_coldshelf_manifest, probe_coldshelf_vault,
+    classify_volume_policy, probe_all_coldshelf_manifest_summaries, probe_coldshelf_vault,
     ClassifiedStorageVolume, OsDriveType, PartitionClass, StorageBusType,
 };
 use std::collections::HashMap;
@@ -121,6 +121,9 @@ pub fn enumerate_volumes() -> Vec<ClassifiedStorageVolume> {
             disk.total_space(),
         );
 
+        let manifests = probe_all_coldshelf_manifest_summaries(&mount);
+        let manifest = manifests.first().cloned();
+
         volumes.push(ClassifiedStorageVolume {
             mount_path,
             label,
@@ -133,7 +136,8 @@ pub fn enumerate_volumes() -> Vec<ClassifiedStorageVolume> {
             total_bytes: disk.total_space(),
             eligibility,
             eligibility_reason,
-            manifest: probe_coldshelf_manifest(&mount),
+            manifest,
+            manifests,
             vault: probe_coldshelf_vault(&mount),
         });
     }

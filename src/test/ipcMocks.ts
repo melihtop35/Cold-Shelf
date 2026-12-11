@@ -465,6 +465,7 @@ export const mockIpc = {
         eligibilityReason:
           "Internal fixed drive (Nvme) — cannot be used for Cold Storage",
         manifest: null,
+        manifests: [],
         vault: null,
       },
       {
@@ -480,6 +481,7 @@ export const mockIpc = {
         eligibility: "eligible_removable",
         eligibilityReason: "Eligible external removable storage (Usb)",
         manifest: null,
+        manifests: [],
         vault: null,
       },
     ];

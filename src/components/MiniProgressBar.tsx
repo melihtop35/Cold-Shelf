@@ -6,7 +6,7 @@ interface MiniProgressBarProps {
   detail?: string | null;
   current?: number;
   total?: number;
-  tone?: "amber" | "emerald" | "sky";
+  tone?: "amber" | "emerald" | "sky" | "rose";
   size?: "xs" | "sm";
   formatAsBytes?: boolean;
   className?: string;
@@ -16,12 +16,14 @@ const TONE_FILL: Record<NonNullable<MiniProgressBarProps["tone"]>, string> = {
   amber: "bg-amber-500",
   emerald: "bg-emerald-500",
   sky: "bg-sky-400",
+  rose: "bg-rose-500",
 };
 
 const TONE_TEXT: Record<NonNullable<MiniProgressBarProps["tone"]>, string> = {
   amber: "text-amber-300",
   emerald: "text-emerald-300",
   sky: "text-sky-200",
+  rose: "text-rose-200",
 };
 
 export function MiniProgressBar({

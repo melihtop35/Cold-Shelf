@@ -591,6 +591,7 @@
     "previewButton": "Console Ritual Preview",
     "vaultDetected": "Multi-Game Vault Detected",
     "vaultGameCount": "{{count}} games inside this Vault",
+    "collectionArchiveCount": "{{count}} archives",
     "restoreSelectedCta": "Restore Selected Game",
     "verifyVaultCta": "Verify Vault in Media View"
   },
@@ -688,6 +689,7 @@
       "deleteConfirmBody": "Remove '{{title}}' ({{path}}) from your Physical Shelf catalog?",
       "deleteFilesOption": "Also permanently delete archive files on the storage device",
       "deleteConfirmButton": "Confirm Remove",
+      "deletingButton": "Removing...",
       "deleteCancelButton": "Cancel",
       "deleteSuccessCatalogOnly": "Removed '{{title}}' from the Physical Shelf catalog (files kept on storage).",
       "deleteSuccessWithStorage": "Removed '{{title}}' from the Physical Shelf and deleted its archive files from storage.",
@@ -793,7 +795,8 @@
       "deleteConfirmPrompt": "Permanently delete ColdShelf archive files for '{{title}}' at {{path}}? This will also remove the game from your Physical Shelf.",
       "deleteConfirmButton": "Delete Permanently",
       "deleteCancelButton": "Cancel",
-      "deletedFromStorageAndShelf": "Deleted '{{title}}' from storage and removed it from the Physical Shelf."
+      "deletedFromStorageAndShelf": "Deleted '{{title}}' from storage and removed it from the Physical Shelf.",
+      "inspectArchiveAction": "Inspect"
     },
     "archive": {
       "title": "Archive Wizard",
@@ -1618,7 +1621,10 @@
       "backing_up_saves": "Backing up save files",
       "restoring_saves": "Restoring save files",
       "packing_app_backup": "Creating application backup",
-      "inspecting_app_backup": "Inspecting application backup"
+      "inspecting_app_backup": "Inspecting application backup",
+      "checking_storage": "Checking storage drives",
+      "deleting_files": "Deleting archive files",
+      "updating_catalog": "Updating Physical Shelf catalog"
     },
     "actions": {
       "advisingMedia": "Analyzing game files and best-fit media...",
@@ -1631,6 +1637,7 @@
       "previewingSync": "Analyzing update differences...",
       "applyingSync": "Syncing changes back to archive...",
       "deletingArchive": "Removing archive files from storage...",
+      "removingFromShelf": "Removing from Physical Shelf...",
       "loadingArchiveInfo": "Loading archive info and target suggestions...",
       "resolvingRestoreTarget": "Detecting destination library folder...",
       "searchingMetadata": "Searching metadata providers...",
@@ -1865,6 +1872,96 @@
       "ludusavi_cloud_known": "Database records cloud save support for this title.",
       "steam_userdata_path_hint": "Destination matches this game's Steam userdata remote layout.",
       "store_client_running": "Store or sync client process is currently running locally."
+    }
+  },
+  "recoverability": {
+    "panelTitle": "Recoverability overview",
+    "panelSummary": "{{store}} copy · {{archives}} cataloged archive(s)",
+    "expand": "Show recoverability details",
+    "collapse": "Hide details",
+    "scopeMultiCopy": "Showing recoverability for the selected {{store}} copy (#{{appId}}) only. Other copies have separate archives and dependencies.",
+    "otherCopyHasArchives": "This copy has no cataloged archive, though another store copy of this game has one.",
+    "selectArchive": "Archive location to inspect",
+    "noArchivesForCopy": "No cataloged ColdShelf archive exists for this copy yet.",
+    "checkingArchive": "Checking archive manifest at the cataloged location…",
+    "archiveUnavailable": "Archive unavailable at {{path}}",
+    "archiveMismatch": "Archive identity mismatch: expected {{expected}}, found {{found}}. Save sets and offline reports from the mismatched archive are not shown.",
+    "openInMediaButton": "Open in Storage & Media to verify",
+    "sections": {
+      "integrity": "1. Archive integrity",
+      "saves": "2. Save inclusion",
+      "dependencies": "3. Launcher & license dependencies",
+      "restoreSteps": "4. Known restore steps",
+      "offlinePlay": "5. Offline-play verification"
+    },
+    "badges": {
+      "verifiedSession": "Verified this session",
+      "historicalOnly": "Previously verified",
+      "notVerified": "Not verified",
+      "unavailable": "Unavailable",
+      "mismatch": "Identity mismatch",
+      "loading": "Checking…",
+      "noArchive": "No archive",
+      "archiveCataloged": "Archive cataloged",
+      "savesListed": "Saves listed",
+      "noSavesListed": "No saves listed",
+      "saveError": "Save read error",
+      "catalogOnly": "Catalog only",
+      "incompleteMetadata": "Incomplete metadata",
+      "unverifiedDependencies": "Dependencies unverified",
+      "notSupported": "Not supported",
+      "multiVolume": "Multi-volume",
+      "guidance": "Manual steps",
+      "userReported": "User-reported (unverified)"
+    },
+    "saves": {
+      "noArchiveSets": "No archive-embedded save sets because this copy has no cataloged archive.",
+      "archiveSetsUnavailable": "Archive save sets could not be read because the archive is unavailable or its identity changed.",
+      "fileCount": "Total saved files in listed sets: {{files}}.",
+      "setItem": "{{source}} ({{files}} file(s))",
+      "loadingStandalone": "Checking standalone save backups and verified save locations…",
+      "standaloneBackups": "Standalone versioned save backups for this copy: {{count}}.",
+      "noStandaloneBackups": "No standalone versioned save backups recorded for this copy.",
+      "standaloneError": "Could not list standalone save backups",
+      "verifiedLocations": "User-verified save locations for this copy: {{count}}.",
+      "noVerifiedLocations": "No user-verified save locations saved for this copy.",
+      "verifiedError": "Could not read user-verified save locations",
+      "coverageNote": "Save backups only cover explicitly included locations; missing or unconfirmed save folders are not guaranteed to be backed up."
+    },
+    "dependencies": {
+      "steam": "Steam installs usually rely on Steam client recognition, account ownership, and any game-specific DRM or third-party launchers.",
+      "epic": "Epic Games installs may require Epic client authentication, online entitlement checks, or launcher-managed updates.",
+      "gog": "GOG installers/archives are often DRM-free, though optional Galaxy features, multiplayer, or bonus runtimes may still require the client.",
+      "amazon": "Amazon Games installs may require the Amazon Games client, active account sign-in, or client-managed reinstallation.",
+      "ea": "EA app titles typically require the EA app client, account sign-in, and online license validation.",
+      "ubisoft": "Ubisoft Connect titles typically require Ubisoft Connect sign-in, registry/client activation, and game-specific DRM checks.",
+      "xbox": "Xbox PC / Microsoft Store titles depend on Xbox app packaging, Gaming Services, and Windows/Microsoft account licensing.",
+      "playstation": "PlayStation entries are console catalog records only; ColdShelf cannot archive or restore PlayStation games.",
+      "manual": "Manual / DRM-free folders have no store client integration; launchability still depends on executables, OS runtimes, and any embedded DRM.",
+      "protectedXbox": "This Xbox package is inside a protected WindowsApps or encrypted container and cannot be archived by ColdShelf.",
+      "gamePass": "This entry appears via Game Pass catalog metadata; subscription availability and licensing are not verified."
+    },
+    "metadata": {
+      "incompleteTitle": "Incomplete or unconfirmed metadata detected:",
+      "missingTitle": "Archive manifest is missing a game title.",
+      "missingStoreAppId": "Store application ID is missing; automatic store re-linking may fail.",
+      "missingBuildVersion": "Build/version metadata is missing or unknown; update state cannot be compared reliably.",
+      "missingInstallDir": "Original install directory name is missing; choose the destination folder manually during restore.",
+      "missingManualExecutable": "No executable relative path is recorded for this manual game.",
+      "missingStoreSnapshot": "Store manifest snapshot files are absent; post-restore launcher recognition may require manual verification in the client.",
+      "missingStreamChecksum": "Archive manifest is missing the stream BLAKE3 checksum.",
+      "missingRichMetadata": "Rich store metadata has not been resolved or cached for this entry yet.",
+      "unconfirmedMetadataMatch": "Matched store metadata has low confidence and has not been locked by the user."
+    },
+    "restoreSteps": {
+      "notSupported": "ColdShelf archival and restoration are not supported for this entry.",
+      "noArchiveYet": "Archive this installed copy first to create a verifiable ColdShelf copy and store snapshot.",
+      "multiVolume": "This archive spans {{total}} volumes; keep all volumes available and follow volume-swap prompts during restore.",
+      "missingSnapshot": "Because store snapshot files are missing, re-locate or verify the restored folder inside the store client after extraction."
+    },
+    "offlinePlay": {
+      "requiresArchive": "Offline-play test reports are recorded per cataloged archive location.",
+      "unavailable": "Offline-play report cannot be loaded while the archive is unavailable or mismatched."
     }
   }
 }

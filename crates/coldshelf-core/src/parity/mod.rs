@@ -230,6 +230,18 @@ fn stream_hash_file(
     buf: &mut [u8],
     cancel: Option<&AtomicBool>,
 ) -> Result<(u64, String)> {
+    stream_hash_file_with_progress(path, buf, cancel, |_| {})
+}
+
+fn stream_hash_file_with_progress<F>(
+    path: &Path,
+    buf: &mut [u8],
+    cancel: Option<&AtomicBool>,
+    mut on_chunk: F,
+) -> Result<(u64, String)>
+where
+    F: FnMut(u64),
+{
     let mut file = File::open(path)?;
     let mut hasher = blake3::Hasher::new();
     let mut total = 0u64;
@@ -243,6 +255,7 @@ fn stream_hash_file(
         }
         hasher.update(&buf[..n]);
         total += n as u64;
+        on_chunk(n as u64);
     }
     Ok((total, hasher.finalize().to_hex().to_string()))
 }
@@ -848,44 +861,90 @@ pub fn scan_shelf_health_with_progress(
 
     let mut io_buf = vec![0u8; IO_BUF_BYTES];
     let mut damaged_files = Vec::new();
-    let payload_file_total = meta.payload_files.len() as u64;
-    for (idx, pf) in meta.payload_files.iter().enumerate() {
+    let payload_total_bytes: u64 = meta.payload_files.iter().map(|pf| pf.size_bytes).sum();
+    if payload_total_bytes > 0 {
         if let Some(cb) = progress {
-            cb.on_progress(
-                "verifying_payload",
-                idx as u64,
-                payload_file_total,
-                &pf.relative_path,
-            );
+            let first_rel = meta
+                .payload_files
+                .first()
+                .map(|pf| pf.relative_path.as_str())
+                .unwrap_or("");
+            cb.on_progress("verifying_payload", 0, payload_total_bytes, first_rel);
         }
+    }
+    let mut payload_bytes_done = 0u64;
+    for pf in &meta.payload_files {
         let path = volume_dir.join(&pf.relative_path);
-        let ok = stream_hash_file(&path, &mut io_buf, None)
-            .map(|(sz, hash)| sz == pf.size_bytes && hash == pf.blake3)
-            .unwrap_or(false);
+        let expected_end = payload_bytes_done.saturating_add(pf.size_bytes);
+        let ok = stream_hash_file_with_progress(&path, &mut io_buf, None, |n| {
+            payload_bytes_done = payload_bytes_done.saturating_add(n);
+            if let Some(cb) = progress {
+                cb.on_progress(
+                    "verifying_payload",
+                    payload_bytes_done.min(payload_total_bytes),
+                    payload_total_bytes,
+                    &pf.relative_path,
+                );
+            }
+        })
+        .map(|(sz, hash)| sz == pf.size_bytes && hash == pf.blake3)
+        .unwrap_or(false);
+        if payload_bytes_done < expected_end {
+            payload_bytes_done = expected_end;
+            if let Some(cb) = progress {
+                cb.on_progress(
+                    "verifying_payload",
+                    payload_bytes_done.min(payload_total_bytes),
+                    payload_total_bytes,
+                    &pf.relative_path,
+                );
+            }
+        }
         if !ok {
             damaged_files.push(pf.relative_path.clone());
+        }
+    }
+    if payload_total_bytes > 0 {
+        if let Some(cb) = progress {
+            cb.on_progress("verifying_payload", payload_total_bytes, payload_total_bytes, "");
         }
     }
 
     let k = meta.data_shards;
     let shard_size = meta.shard_size_bytes;
+    let total_data_bytes = meta.total_data_bytes;
     let stripe_bytes = choose_stripe_bytes(k, meta.parity_shards).min(shard_size.max(1));
     let mut payload_reader =
-        LogicalPayloadReader::open(volume_dir, &meta.payload_files, meta.total_data_bytes);
+        LogicalPayloadReader::open(volume_dir, &meta.payload_files, total_data_bytes);
     let mut data_stripes: Vec<Vec<u8>> = (0..k).map(|_| vec![0u8; stripe_bytes]).collect();
     let mut data_hashers: Vec<blake3::Hasher> = (0..k).map(|_| blake3::Hasher::new()).collect();
 
+    if total_data_bytes > 0 {
+        if let Some(cb) = progress {
+            cb.on_progress("scanning_shards", 0, total_data_bytes, "");
+        }
+    }
+    let mut scanned_bytes = 0u64;
     let mut offset = 0usize;
     while offset < shard_size {
         let len = (shard_size - offset).min(stripe_bytes);
-        if let Some(cb) = progress {
-            cb.on_progress("scanning_shards", offset as u64, shard_size as u64, "");
-        }
         for (idx, stripe) in data_stripes.iter_mut().enumerate() {
             let global_off = (idx as u64)
                 .saturating_mul(shard_size as u64)
                 .saturating_add(offset as u64);
             payload_reader.read_range(global_off, &mut stripe[..len])?;
+            let valid_in_shard = total_data_bytes.saturating_sub(global_off).min(len as u64);
+            scanned_bytes = scanned_bytes.saturating_add(valid_in_shard);
+            if total_data_bytes > 0 {
+                if let Some(cb) = progress {
+                    cb.on_progress(
+                        "scanning_shards",
+                        scanned_bytes.min(total_data_bytes),
+                        total_data_bytes,
+                        &format!("shard {}/{k}", idx + 1),
+                    );
+                }
+            }
         }
         data_hashers
             .par_iter_mut()
@@ -894,6 +953,11 @@ pub fn scan_shelf_health_with_progress(
                 hasher.update(&buf[..len]);
             });
         offset += len;
+    }
+    if total_data_bytes > 0 {
+        if let Some(cb) = progress {
+            cb.on_progress("scanning_shards", total_data_bytes, total_data_bytes, "");
+        }
     }
 
     let mut damaged_data_shards = Vec::new();
@@ -908,22 +972,53 @@ pub fn scan_shelf_health_with_progress(
     }
 
     let mut damaged_parity_shards = Vec::new();
-    let parity_total = meta.parity_block_hashes.len() as u64;
-    for (idx, expected_hash) in meta.parity_block_hashes.iter().enumerate() {
+    let parity_total_bytes =
+        (meta.parity_block_hashes.len() as u64).saturating_mul(shard_size as u64);
+    if parity_total_bytes > 0 {
         if let Some(cb) = progress {
-            cb.on_progress(
-                "verifying_parity",
-                (idx + 1) as u64,
-                parity_total,
-                &format!("shard_p{idx:03}.rs"),
-            );
+            cb.on_progress("verifying_parity", 0, parity_total_bytes, "");
         }
+    }
+    let mut parity_bytes_done = 0u64;
+    for (idx, expected_hash) in meta.parity_block_hashes.iter().enumerate() {
+        let shard_name = format!("shard_p{idx:03}.rs");
         let p_path = parity_shard_path(volume_dir, idx);
-        let ok = stream_hash_file(&p_path, &mut io_buf, None)
-            .map(|(sz, hash)| sz == shard_size as u64 && hash == *expected_hash)
-            .unwrap_or(false);
+        let expected_end = parity_bytes_done.saturating_add(shard_size as u64);
+        let ok = stream_hash_file_with_progress(&p_path, &mut io_buf, None, |n| {
+            parity_bytes_done = parity_bytes_done.saturating_add(n);
+            if parity_total_bytes > 0 {
+                if let Some(cb) = progress {
+                    cb.on_progress(
+                        "verifying_parity",
+                        parity_bytes_done.min(parity_total_bytes),
+                        parity_total_bytes,
+                        &shard_name,
+                    );
+                }
+            }
+        })
+        .map(|(sz, hash)| sz == shard_size as u64 && hash == *expected_hash)
+        .unwrap_or(false);
+        if parity_bytes_done < expected_end {
+            parity_bytes_done = expected_end;
+            if parity_total_bytes > 0 {
+                if let Some(cb) = progress {
+                    cb.on_progress(
+                        "verifying_parity",
+                        parity_bytes_done.min(parity_total_bytes),
+                        parity_total_bytes,
+                        &shard_name,
+                    );
+                }
+            }
+        }
         if !ok {
             damaged_parity_shards.push(idx);
+        }
+    }
+    if parity_total_bytes > 0 {
+        if let Some(cb) = progress {
+            cb.on_progress("verifying_parity", parity_total_bytes, parity_total_bytes, "");
         }
     }
 
@@ -1411,6 +1506,54 @@ mod tests {
             assert!(
                 total_buf_bytes <= 360 * 1024 * 1024,
                 "m={m} exceeded 360 MiB buffer cap: {total_buf_bytes}"
+            );
+        }
+    }
+
+    #[test]
+    fn scan_shelf_health_with_progress_emits_byte_progress_for_all_stages() {
+        use std::sync::Mutex;
+
+        struct RecordingProgress {
+            events: Mutex<Vec<(String, u64, u64, String)>>,
+        }
+        impl ProgressReporter for RecordingProgress {
+            fn on_progress(&self, phase: &str, current: u64, total: u64, item: &str) {
+                self.events.lock().unwrap().push((
+                    phase.to_owned(),
+                    current,
+                    total,
+                    item.to_owned(),
+                ));
+            }
+        }
+
+        let tmp = tempdir().unwrap();
+        let vol = tmp.path().join("VolScanProg");
+        fs::create_dir_all(vol.join("payload")).unwrap();
+        let data: Vec<u8> = (0..128_000).map(|i| ((i * 29 + 7) % 251) as u8).collect();
+        fs::write(vol.join("payload/data.tar.zst"), &data).unwrap();
+        generate_volume_parity(&vol, 10).unwrap();
+
+        let recorder = RecordingProgress {
+            events: Mutex::new(Vec::new()),
+        };
+        let report = scan_shelf_health_with_progress(&vol, Some(&recorder)).unwrap();
+        assert_eq!(report.status, ShelfHealthStatus::Healthy);
+
+        let events = recorder.events.lock().unwrap();
+        for stage in ["verifying_payload", "scanning_shards", "verifying_parity"] {
+            let stage_events: Vec<_> = events
+                .iter()
+                .filter(|(s, _, _, _)| s == stage)
+                .collect();
+            assert!(!stage_events.is_empty(), "missing stage {stage}");
+            let total = stage_events.first().unwrap().2;
+            assert!(total > 0, "expected positive byte total for {stage}");
+            assert_eq!(
+                stage_events.last().unwrap().1,
+                total,
+                "expected final progress == total for {stage}"
             );
         }
     }

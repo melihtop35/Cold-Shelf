@@ -70,6 +70,7 @@ const USB_DEVICE: StorageDeviceDto = {
   eligibility: "eligible_removable",
   eligibilityReason: "Eligible external removable storage (Usb)",
   manifest: null,
+  manifests: [],
   vault: null,
 };
 

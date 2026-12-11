@@ -2,8 +2,19 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { getOfflinePlayAttestation, setOfflinePlayAttestation } from "../types/ipc";
 import { formatLocaleDateTime } from "../utils/i18nFormat";
+import type { OfflineReportUiState } from "../utils/recoverability";
 
-export function OfflinePlayReport({ path, archiveId, disabled }: { path: string; archiveId: string; disabled: boolean }) {
+export function OfflinePlayReport({
+  path,
+  archiveId,
+  disabled,
+  onStatusChange,
+}: {
+  path: string;
+  archiveId: string;
+  disabled: boolean;
+  onStatusChange?: (status: OfflineReportUiState) => void;
+}) {
   const { t, i18n } = useTranslation();
   const [reportedAt, setReportedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -12,6 +23,8 @@ export function OfflinePlayReport({ path, archiveId, disabled }: { path: string;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
+  const onStatusChangeRef = useRef(onStatusChange);
+  onStatusChangeRef.current = onStatusChange;
 
   useEffect(() => {
     const request = ++generation.current;
@@ -19,9 +32,24 @@ export function OfflinePlayReport({ path, archiveId, disabled }: { path: string;
     setLoaded(false);
     setConfirmed(false);
     setError(null);
+    onStatusChangeRef.current?.({ state: "loading" });
     void getOfflinePlayAttestation(path, archiveId).then(
-      (value) => { if (request === generation.current) { setReportedAt(value); setLoaded(true); setLoading(false); } },
-      (reason: unknown) => { if (request === generation.current) { setError(String(reason)); setLoading(false); } },
+      (value) => {
+        if (request === generation.current) {
+          setReportedAt(value);
+          setLoaded(true);
+          setLoading(false);
+          onStatusChangeRef.current?.({ state: "loaded", reportedAt: value });
+        }
+      },
+      (reason: unknown) => {
+        if (request === generation.current) {
+          const message = String(reason);
+          setError(message);
+          setLoading(false);
+          onStatusChangeRef.current?.({ state: "error", message });
+        }
+      },
     );
     return () => { generation.current += 1; };
   }, [path, archiveId]);
@@ -33,9 +61,17 @@ export function OfflinePlayReport({ path, archiveId, disabled }: { path: string;
     try {
       const value = await setOfflinePlayAttestation(path, archiveId, reported);
       if (reported !== (value !== null)) throw new Error(t("offlineReport.changed"));
-      if (request === generation.current) { setReportedAt(value); setConfirmed(false); }
+      if (request === generation.current) {
+        setReportedAt(value);
+        setConfirmed(false);
+        onStatusChangeRef.current?.({ state: "loaded", reportedAt: value });
+      }
     } catch (reason) {
-      if (request === generation.current) setError(String(reason));
+      if (request === generation.current) {
+        const message = String(reason);
+        setError(message);
+        onStatusChangeRef.current?.({ state: "error", message });
+      }
     } finally {
       if (request === generation.current) setBusy(false);
     }

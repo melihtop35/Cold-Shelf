@@ -57,6 +57,7 @@ function makeBaseDevice(overrides: Partial<StorageDeviceDto>): StorageDeviceDto 
     eligibility: "eligible_removable",
     eligibilityReason: "Eligible external removable storage (Usb)",
     manifest: null,
+    manifests: [],
     vault: null,
     ...overrides,
   };
@@ -585,5 +586,190 @@ describe("MediaRitualOverlay Physical Shelf cover & bundle collage rendering", (
       expect(screen.queryByTestId("ritual-vault-collage")).toBeNull();
     });
     expect(screen.getAllByText("No Art Bundle").length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("renders combined unique-cover collage grid and selectable store copies for multi-archive standalone media", async () => {
+    const epic20xx = makeUnifiedGame({
+      title: "20XX",
+      store: "epic",
+      storeAppId: "94476",
+      metadata: {
+        gameKey: "epic:94476",
+        title: "20XX",
+        description: null,
+        releaseYear: "2017",
+        developer: null,
+        publisher: null,
+        genres: [],
+        coverPath: "C:\\cache\\20xx_cover.jpg",
+        heroPath: null,
+        logoPath: null,
+        iconPath: null,
+        galleryAssets: [],
+        source: "steam",
+        matchConfidence: 1,
+        userLocked: false,
+        schemaVersion: 3,
+        updatedAt: "2026-12-01T00:00:00Z",
+      },
+      shelfArchives: [
+        {
+          archiveId: "arch-20xx",
+          store: "epic",
+          storeAppId: "94476",
+          title: "20XX",
+          buildVersion: "1.42",
+          mediaLabel: "USB_32GB",
+          shelfId: null,
+          volumeCount: 1,
+          originalSizeBytes: 1_550_000_000,
+          compressedSizeBytes: 679_000_000,
+          archivePath: "E:\\ColdShelf\\20xx",
+          archivedAt: "2026-12-01T10:00:00Z",
+          vaultId: null,
+          vaultLabel: null,
+        },
+      ],
+    });
+
+    const steamNinja = makeUnifiedGame({
+      title: "10 Second Ninja X",
+      store: "steam",
+      storeAppId: "435790",
+      metadata: {
+        ...epic20xx.metadata!,
+        title: "10 Second Ninja X",
+        coverPath: "C:\\cache\\ninja_cover.jpg",
+      },
+      shelfArchives: [
+        {
+          archiveId: "arch-ninja-steam",
+          store: "steam",
+          storeAppId: "435790",
+          title: "10 Second Ninja X",
+          buildVersion: "1.0",
+          mediaLabel: "USB_32GB",
+          shelfId: null,
+          volumeCount: 1,
+          originalSizeBytes: 322_000_000,
+          compressedSizeBytes: 239_000_000,
+          archivePath: "E:\\ColdShelf\\steam\\10-second-ninja-x",
+          archivedAt: "2026-12-11T10:00:00Z",
+          vaultId: null,
+          vaultLabel: null,
+        },
+      ],
+    });
+
+    const amazonNinja = makeUnifiedGame({
+      title: "10 Second Ninja X",
+      store: "amazon",
+      storeAppId: "amzn1.adg.product.a8748d85",
+      metadata: {
+        ...steamNinja.metadata!,
+      },
+      shelfArchives: [
+        {
+          archiveId: "arch-ninja-amazon",
+          store: "amazon",
+          storeAppId: "amzn1.adg.product.a8748d85",
+          title: "10 Second Ninja X",
+          buildVersion: "1.0",
+          mediaLabel: "USB_32GB",
+          shelfId: null,
+          volumeCount: 1,
+          originalSizeBytes: 425_000_000,
+          compressedSizeBytes: 340_000_000,
+          archivePath: "E:\\ColdShelf\\amazon\\10-second-ninja-x",
+          archivedAt: "2026-12-11T11:00:00Z",
+          vaultId: null,
+          vaultLabel: null,
+        },
+      ],
+    });
+
+    mockInvoke.mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd === "list_saved_print_designs_cmd") return [];
+      if (cmd === "read_local_image_data_url_cmd") {
+        const p = (args as { path: string }).path;
+        if (p.includes("20xx")) return "data:image/png;base64,MjBYWA==";
+        if (p.includes("ninja")) return "data:image/png;base64,TklOSkE=";
+      }
+      return null;
+    });
+
+    const multiDevice = makeBaseDevice({
+      mountPath: "E:\\",
+      label: "USB_32GB",
+      manifest: {
+        archiveId: "arch-20xx",
+        gameTitle: "20XX",
+        store: "epic",
+        buildVersion: "1.42",
+        volumeIndex: 1,
+        totalVolumes: 1,
+        originalSizeBytes: 1_550_000_000,
+        compressedSizeBytes: 679_000_000,
+        archivePath: "E:\\ColdShelf\\20xx",
+      },
+      manifests: [
+        {
+          archiveId: "arch-20xx",
+          gameTitle: "20XX",
+          store: "epic",
+          buildVersion: "1.42",
+          volumeIndex: 1,
+          totalVolumes: 1,
+          originalSizeBytes: 1_550_000_000,
+          compressedSizeBytes: 679_000_000,
+          archivePath: "E:\\ColdShelf\\20xx",
+        },
+        {
+          archiveId: "arch-ninja-amazon",
+          gameTitle: "10 Second Ninja X",
+          store: "amazon",
+          buildVersion: "1.0",
+          volumeIndex: 1,
+          totalVolumes: 1,
+          originalSizeBytes: 425_000_000,
+          compressedSizeBytes: 340_000_000,
+          archivePath: "E:\\ColdShelf\\amazon\\10-second-ninja-x",
+        },
+        {
+          archiveId: "arch-ninja-steam",
+          gameTitle: "10 Second Ninja X",
+          store: "steam",
+          buildVersion: "1.0",
+          volumeIndex: 1,
+          totalVolumes: 1,
+          originalSizeBytes: 322_000_000,
+          compressedSizeBytes: 239_000_000,
+          archivePath: "E:\\ColdShelf\\steam\\10-second-ninja-x",
+        },
+      ],
+    });
+
+    const onRestore = vi.fn();
+    render(
+      <MediaRitualOverlay
+        device={multiDevice}
+        games={[epic20xx, amazonNinja, steamNinja]}
+        soundEnabled={false}
+        onRestore={onRestore}
+        onVerifyHealth={vi.fn()}
+        onDismiss={vi.fn()}
+      />,
+    );
+
+    const collage = await screen.findByTestId("ritual-vault-collage");
+    const imgs = within(collage).getAllByRole("img") as HTMLImageElement[];
+    expect(imgs).toHaveLength(2);
+    expect(imgs.map((img) => img.alt)).toEqual(["20XX", "10 Second Ninja X"]);
+
+    // Switching to Steam copy highlights the 10 Second Ninja X tile and targets the Steam archive path
+    fireEvent.click(screen.getByRole("button", { name: /10 Second Ninja X.*Steam/i }));
+    expect(imgs[1].parentElement?.getAttribute("data-selected")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: /Restore Selected Game/i }));
+    expect(onRestore).toHaveBeenCalledWith("E:\\ColdShelf\\steam\\10-second-ninja-x");
   });
 });
