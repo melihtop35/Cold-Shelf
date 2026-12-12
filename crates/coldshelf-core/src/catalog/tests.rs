@@ -99,6 +99,72 @@ fn verification_history_fallback_matches_verbatim_and_stored_paths_for_same_arch
     );
 }
 
+#[cfg(windows)]
+#[test]
+fn verification_history_fallback_resolves_windows_junction_for_online_and_offline_archives() {
+    let dir = tempdir().unwrap();
+    let real = dir.path().join("real");
+    let alias = dir.path().join("alias");
+    std::fs::create_dir(&real).unwrap();
+    let output = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(&alias)
+        .arg(&real)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "mklink failed: {output:?}");
+
+    let archive = alias.join("archive");
+    std::fs::create_dir(&archive).unwrap();
+    let canonical = std::fs::canonicalize(&archive).unwrap();
+    let catalog = ColdShelfCatalog::open(&dir.path().join("catalog.sqlite")).unwrap();
+    let older = chrono::DateTime::from_timestamp(1_700_000_100, 0).unwrap();
+    let newer = chrono::DateTime::from_timestamp(1_700_000_200, 0).unwrap();
+    let archive_path = archive.to_str().unwrap();
+    catalog.record_archive_verification(canonical.to_str().unwrap(), "archive", newer).unwrap();
+
+    assert_eq!(
+        catalog.last_archive_verification_fallback(archive_path, "archive").unwrap(),
+        Some(newer.to_rfc3339())
+    );
+    std::fs::rename(&archive, alias.join("removed")).unwrap();
+    assert_eq!(
+        catalog.last_archive_verification_fallback(archive_path, "archive").unwrap(),
+        Some(newer.to_rfc3339())
+    );
+    catalog.record_archive_verification(archive_path, "archive", older).unwrap();
+    assert_eq!(
+        catalog.last_archive_verification_fallback(archive_path, "archive").unwrap(),
+        Some(newer.to_rfc3339())
+    );
+    assert_eq!(
+        catalog.last_archive_verification_fallback(alias.join("other").to_str().unwrap(), "archive").unwrap(),
+        None
+    );
+    assert_eq!(
+        catalog.last_archive_verification_fallback(archive_path, "different").unwrap(),
+        None
+    );
+}
+
+#[test]
+fn verification_history_fallback_matches_verbatim_unc_without_matching_other_locations() {
+    let dir = tempdir().unwrap();
+    let catalog = ColdShelfCatalog::open(&dir.path().join("catalog.sqlite")).unwrap();
+    let ts = chrono::DateTime::from_timestamp(1_700_000_200, 0).unwrap();
+    catalog
+        .record_archive_verification(r"\\?\UNC\server\share\archive", "archive", ts)
+        .unwrap();
+    assert_eq!(
+        catalog.last_archive_verification_fallback(r"\\server\share\archive", "archive").unwrap(),
+        Some(ts.to_rfc3339())
+    );
+    assert_eq!(
+        catalog.last_archive_verification_fallback(r"server\share\archive", "archive").unwrap(),
+        None
+    );
+}
+
 #[test]
 fn xbox_identity_provenance_is_replaced_and_catalog_ids_are_not_guessed() {
     use crate::accounts::xbox::XboxPackageIdentity;

@@ -1078,3 +1078,11 @@ Chronological log of architectural decisions, implementation milestones, verific
 - Documented candidate portable fields (title/store identity, platform, emulator/ROM relationships, launch metadata, user-owned tags/notes/status and local artwork), re-resolved machine-local paths, unsupported/internal fields (`.dll` plugins, scripts, themes, database IDs, dynamic expressions, account tokens and plugin schemas), and per-copy conflict rules.
 - Recorded the security decision to reject Playnite plugin/theme/script execution and arbitrary extension permissions, keep ecosystem compatibility demand under review, preserve existing metadata/personal/`Fix Match` invariants, and leave the Phase 3 Playnite / Decky Loader bridge unauthorized.
 - Updated `ROADMAP.md`, `SPEC.md` (Section 17), `ARCHITECTURE.md`, `README.md`, and `MANUAL_TESTING.md` (Section 2.27). No application code or archive format changed.
+
+## 2026-12-12 — v0.70.2 Windows Periodic Verification Path Fix
+
+- Investigated GitHub Actions run 48965082340: the Windows workspace test failed in the disconnected-media and periodic-rotation tests; the Linux and frontend jobs passed.
+- Fixed verification-history lookup to resolve Windows local path aliases through the nearest existing ancestor, retain UNC path identity, and select the newest matching verification across equivalent path representations. This preserves archive-ID and location isolation and allows missing archive paths to retain their prior verification timestamp.
+- Added Windows junction regression coverage for available and disconnected archives, multiple history timestamps, and unrelated paths/IDs; added UNC path matching and isolation coverage.
+- Validation: `cargo test --workspace -j 1`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo build --workspace` passed on Windows. The five `periodic_verification::tests` also passed with a junction-aliased temporary directory. `docker compose run --rm --no-deps dev cargo test -p coldshelf-core --lib verification_history_fallback -j 1` passed on Linux (2 tests).
+- Applied `npm run version:patch`: `0.70.1 -> 0.70.2`. The GitHub Actions workflow was not rerun; these are local validation results.

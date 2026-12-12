@@ -69,19 +69,38 @@ impl ColdShelfCatalog {
         stored_path: &str,
         archive_id: &str,
     ) -> Result<Option<String>> {
-        if let Some(exact) = self.last_archive_verification(stored_path, archive_id)? {
-            return Ok(Some(exact));
+        fn history_path_key(path: &Path) -> String {
+            #[cfg(windows)]
+            let resolved = {
+                use std::path::{Component, Prefix};
+
+                let local_absolute = matches!(
+                    path.components().next(),
+                    Some(Component::Prefix(prefix))
+                        if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+                ) && path.has_root();
+                if local_absolute {
+                    path.ancestors().find_map(|ancestor| {
+                        let canonical = std::fs::canonicalize(ancestor).ok()?;
+                        let remainder = path.strip_prefix(ancestor).ok()?;
+                        Some(canonical.join(remainder))
+                    })
+                } else {
+                    None
+                }
+            };
+            #[cfg(not(windows))]
+            let resolved: Option<std::path::PathBuf> = None;
+
+            let normalized = shelf_sync::normalize_path_cmp(resolved.as_deref().unwrap_or(path));
+            if normalized.get(..8).is_some_and(|prefix| prefix.eq_ignore_ascii_case("//?/unc/")) {
+                format!("//{}", &normalized[8..])
+            } else {
+                normalized.strip_prefix("//?/").unwrap_or(&normalized).to_owned()
+            }
         }
 
-        fn strip_verbatim(normalized: &str) -> &str {
-            normalized
-                .strip_prefix("//?/unc/")
-                .or_else(|| normalized.strip_prefix("//?/"))
-                .unwrap_or(normalized)
-        }
-
-        let target_norm = shelf_sync::normalize_path_cmp(Path::new(stored_path));
-        let target = strip_verbatim(&target_norm);
+        let target = history_path_key(Path::new(stored_path));
 
         let mut stmt = self.conn.prepare(
             "SELECT archive_path, verified_at
@@ -94,8 +113,7 @@ impl ColdShelfCatalog {
         })?;
         for row in rows {
             let (candidate_path, verified_at) = row?;
-            let cand_norm = shelf_sync::normalize_path_cmp(Path::new(&candidate_path));
-            if strip_verbatim(&cand_norm) == target {
+            if history_path_key(Path::new(&candidate_path)) == target {
                 return Ok(Some(verified_at));
             }
         }

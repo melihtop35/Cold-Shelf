@@ -383,6 +383,8 @@
 - [ ] Validate keyboard and screen-reader access, high-DPI layouts and supported gamepads; document limitations rather than assuming accessibility.
 - [ ] Validate real removable media and Steam Deck workflows where available, keeping automated CI coverage distinct from physical-device evidence.
 
+Preliminary evidence (2026-12-12): Windows 11 preview on a Ryzen 5 5600X / 31.9 GiB system used only two sample games; at 800×600, a browser check observed the initial keyboard focus sequence and semantic landmarks. Targeted synthetic keyboard/gamepad tests passed (4 files / 11 tests, plus `consoleMode.test.tsx`: 1 file / 10 tests). This is not large-library, low-end hardware, or screen-reader evidence. No removable drive or physical controller was available; high-DPI and Steam Deck checks remain unrun. The detailed protocol and local results are in the workspace-local, Git-ignored `MANUAL_TESTING.md`; this phase stays open.
+
 ### Phase 2.29 — Open-Source Theme & UI Ecosystem Evaluation
 - [ ] Evaluate whether Playnite's open-source desktop and console theme concepts can be adapted legally and safely to ColdShelf without importing theme code or third-party assets.
   - Inventory representative open-source Playnite themes and theme architecture only for research; record source repository, license, asset dependencies, target Playnite version and maintained/unmaintained status.
