@@ -118,6 +118,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   eaPaths: [],
   ubisoftPaths: [],
   manualGames: [],
+  emulatorProfiles: [],
   tempDir: "",
   archiveFolders: [],
   defaultCompressionLevel: 6,

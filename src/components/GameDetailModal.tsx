@@ -32,6 +32,7 @@ import {
   type GroupedGameEntry,
   type PersonalGameCopy,
   openPathInOs,
+  revealPathInFolder,
   openGameInStore,
   type StoreHandoff,
   type StoreKind,
@@ -39,10 +40,20 @@ import {
 } from "../types/ipc";
 import { useCachedImageDataUrl } from "../utils/artworkCache";
 import { localizeBuildVersion, localizeMediaLabel } from "../utils/i18nFormat";
-import { personalGameCover, personalGameDescription, personalGameHero, personalGameTitle } from "../utils/personalFilters";
+import {
+  personalGameCover,
+  personalGameDescription,
+  personalGameEdition,
+  personalGameHero,
+  personalGamePlatform,
+  personalGameRating,
+  personalGameTitle,
+} from "../utils/personalFilters";
 import { getStoreButtonTheme, StoreIcon } from "./StoreIcon";
 import { ExtrasViewer } from "./ExtrasViewer";
+import { EmulatorLaunchConfigPanel } from "./EmulatorLaunchConfigPanel";
 import { GameActivity } from "./GameActivity";
+import { GameLaunchActionsPanel } from "./GameLaunchActionsPanel";
 import { GameRecoverabilityOverview } from "./GameRecoverabilityOverview";
 import { GameSaveBackups } from "./GameSaveBackups";
 import { LocalActivity } from "./LocalActivity";
@@ -61,6 +72,7 @@ const STORE_NOTICE_KEYS: Record<Exclude<StoreHandoff, "requested">, string> = {
   ubisoftLaunch: "gameDetail.ubisoftLaunchNotice",
   ubisoftInstall: "gameDetail.ubisoftInstallNotice",
   manualLaunch: "gameDetail.manualLaunchNotice",
+  emulatorLaunch: "gameDetail.emulatorLaunchNotice",
   storeWebFallback: "gameDetail.storeWebFallbackNotice",
 };
 
@@ -254,7 +266,11 @@ export function GameDetailModal({
     if (!game.installPath) return;
     setFolderError(null);
     try {
-      await openPathInOs(game.installPath);
+      if (game.emulatorGame?.isSingleFileRom) {
+        await revealPathInFolder(game.installPath);
+      } else {
+        await openPathInOs(game.installPath);
+      }
     } catch (err) {
       setFolderError(err instanceof Error ? err.message : String(err));
     }
@@ -434,6 +450,11 @@ export function GameDetailModal({
                     {t("views.settings.accounts.betaBadge")}
                   </span>
                 )}
+                {game.emulatorGame && (
+                  <span className="rounded-sm border border-amber-400/45 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                    {game.emulatorGame.profileName} · {game.emulatorGame.platformLabel}
+                  </span>
+                )}
                 {displayMeta?.releaseYear && (
                   <span className="text-zinc-300">{displayMeta.releaseYear}</span>
                 )}
@@ -540,9 +561,15 @@ export function GameDetailModal({
               {game.store !== "manual" && (
                 <GameActivity key={makeCopyKey(game)} appId={game.storeAppId} store={game.store} />
               )}
-              <LocalActivity key={`local:${makeCopyKey(game)}`} gameKey={makeCopyKey(game)} installed={game.status.installed && Boolean(game.installPath)} />
+              <LocalActivity
+                key={`local:${makeCopyKey(game)}`}
+                gameKey={makeCopyKey(game)}
+                installed={game.status.installed && Boolean(game.installPath) && !game.emulatorGame?.isSingleFileRom}
+              />
             </div>
           </div>
+          {game.emulatorGame && <EmulatorLaunchConfigPanel game={game} />}
+          <GameLaunchActionsPanel key={`actions:${makeCopyKey(game)}`} game={game} />
           <PersonalGameEditor key={JSON.stringify(group.copies.map(makeCopyKey).sort())} keys={group.copies.map(makeCopyKey)} onSaved={onPersonalDataSaved} />
 
           <GameSaveBackups game={game} />
@@ -613,6 +640,30 @@ export function GameDetailModal({
               </span>
               <span className="text-zinc-200">{localizeBuildVersion(t, game.buildVersion)}</span>
             </div>
+            <div>
+              <span className="block text-[10px] uppercase tracking-wider text-zinc-500">
+                {t("personalGame.platformLabel")}
+              </span>
+              <span className="text-zinc-200">{personalGamePlatform(group, game)}</span>
+            </div>
+            {personalGameEdition(group) && (
+              <div>
+                <span className="block text-[10px] uppercase tracking-wider text-zinc-500">
+                  {t("personalGame.edition")}
+                </span>
+                <span className="text-zinc-200">{personalGameEdition(group)}</span>
+              </div>
+            )}
+            {personalGameRating(group) != null && (
+              <div>
+                <span className="block text-[10px] uppercase tracking-wider text-zinc-500">
+                  {t("personalGame.rating")}
+                </span>
+                <span className="text-amber-300">
+                  {t("personalGame.ratingStars", { count: personalGameRating(group) ?? 0 })}
+                </span>
+              </div>
+            )}
             {firstShelf && (
               <div>
                 <span className="block text-[10px] uppercase tracking-wider text-zinc-500">
@@ -685,6 +736,16 @@ export function GameDetailModal({
             </div>
           )}
 
+          {game.archivalBlockedReason === "single_file_rom" && (
+            <div
+              role="note"
+              className="flex items-center gap-2 rounded-sm border border-amber-400/30 bg-amber-500/10 p-3 text-xs text-amber-200"
+            >
+              <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{t("views.library.singleFileRomArchiveHint")}</span>
+            </div>
+          )}
+
           {folderError && (
             <p className="text-xs text-rose-400">
               {t("common.errorPrefix")}: {folderError}
@@ -711,7 +772,9 @@ export function GameDetailModal({
               <Play className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>{openingStore
                 ? t("gameDetail.openingStore")
-                : t(getStoreActionLabelKey(game.store, game.status.installed))}</span>
+                : game.emulatorGame
+                  ? t("gameDetail.playEmulator", { emulator: game.emulatorGame.profileName })
+                  : t(getStoreActionLabelKey(game.store, game.status.installed))}</span>
             </button>
           )}
           {game.installedGame && isGameArchivable(game) && (

@@ -149,6 +149,14 @@ export const LibraryHeroBanner = memo(function LibraryHeroBanner({
             >
               {t("views.library.protectedXboxPackageHint")}
             </button>
+          ) : focusedGame.archivalBlockedReason === "single_file_rom" ? (
+            <button
+              type="button"
+              disabled
+              className="rounded-sm border border-amber-400/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200/85"
+            >
+              {t("views.library.singleFileRomArchiveHint")}
+            </button>
           ) : focusedGame.installedGame ? (
             <button
               type="button"

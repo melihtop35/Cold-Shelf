@@ -249,6 +249,7 @@ describe("RestoreWizard Windows permission recovery & elevated relaunch", () => 
             eaPaths: [],
             ubisoftPaths: [],
             manualGames: [],
+            emulatorProfiles: [],
             tempDir: "C:\\Temp\\coldshelf",
             defaultCompressionLevel: 6,
             linkedAccounts: [],

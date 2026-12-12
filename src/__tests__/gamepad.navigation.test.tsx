@@ -158,6 +158,7 @@ describe("Gamepad engine, XInput bridge, and full-app spatial navigation", () =>
             eaPaths: [],
             ubisoftPaths: [],
             manualGames: [],
+            emulatorProfiles: [],
             tempDir: "C:\\Temp\\coldshelf",
             defaultCompressionLevel: 6,
             linkedAccounts: [],

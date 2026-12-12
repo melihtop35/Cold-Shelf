@@ -32,6 +32,7 @@ function unifiedCopyChanged(prev: UnifiedGameEntry, next: UnifiedGameEntry): boo
     prev.sizeBytes !== next.sizeBytes ||
     prev.gamePassCatalog !== next.gamePassCatalog ||
     prev.archivalBlockedReason !== next.archivalBlockedReason ||
+    JSON.stringify(prev.emulatorGame ?? null) !== JSON.stringify(next.emulatorGame ?? null) ||
     prev.status.installed !== next.status.installed ||
     prev.status.archivedOnShelf !== next.status.archivedOnShelf ||
     prev.status.ownedCloudOnly !== next.status.ownedCloudOnly ||

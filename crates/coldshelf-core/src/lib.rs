@@ -11,7 +11,9 @@ pub mod catalog;
 pub mod cloud_conflict;
 pub mod dedup;
 pub mod diag;
+pub mod emulators;
 pub mod error;
+pub mod game_actions;
 pub mod iso;
 pub mod manifest;
 pub mod metadata;
@@ -95,8 +97,11 @@ pub use catalog::{
     delete_archive_from_storage_with_progress, delete_archive_from_storage_with_volumes,
     delete_shelf_archive_with_progress, delete_shelf_archive_with_volumes,
     reconcile_shelf_with_archive_folders, reconcile_shelf_with_mounted_volumes,
-    CatalogRehearsalSummary, ColdShelfCatalog, DeleteShelfArchiveResult, ReconcileShelfResult,
-    VerifiedSaveLocation,
+    validate_and_normalize_tracking_config, CatalogRehearsalSummary, ColdShelfCatalog,
+    DeleteShelfArchiveResult, LocalActivityTrackingConfig, LocalActivityTrackingStatus,
+    ProcessTrackingMode, ReconcileShelfResult, VerifiedSaveLocation,
+    DEFAULT_ACTIVITY_MAX_GAP_SECONDS, DEFAULT_ACTIVITY_POLL_SECONDS, MAX_ADDITIONAL_EXECUTABLES,
+    MAX_IGNORED_EXECUTABLES,
 };
 pub use cloud_conflict::{
     CloudConflictContext, CloudConflictReport, CloudConflictSignal, CloudConflictSignalKind,
@@ -105,7 +110,21 @@ pub use cloud_conflict::{
 pub use dedup::{
     default_store_priority_order, group_library_entries, normalize_store_priority_order, DedupConfig,
 };
+pub use emulators::{
+    build_emulator_command, clean_rom_title, emulator_preset, is_valid_emulator_executable,
+    list_emulator_presets, preview_emulator_profile_scan, resolve_emulator_launch,
+    scan_emulator_profile, scan_emulator_profiles, spawn_emulator_launch,
+    validate_emulator_profiles, DiscoveredEmulatorGame, EmulatorFolderScanStatus,
+    EmulatorGameInfo, EmulatorGameLaunchOverride, EmulatorPreset, EmulatorPresetId,
+    EmulatorProfile, EmulatorProfileScanPreview, EmulatorSupportTier, ResolvedEmulatorLaunch,
+};
 pub use error::{ColdShelfError, Result};
+pub use game_actions::{
+    build_game_action_command, resolve_game_launch_action, spawn_game_launch_action,
+    validate_game_launch_action, GameActionLaunchResult, GameLaunchAction,
+    ResolvedGameLaunchAction, MAX_ACTION_ARGS, MAX_ACTION_ARG_LEN, MAX_ACTION_ID_LEN,
+    MAX_ACTION_LABEL_LEN, MAX_GAME_LAUNCH_ACTIONS,
+};
 pub use manifest::{ArchiveManifest, ManifestExtensions, SPEC_VERSION};
 pub use model::{
     ArchiveManifestSummary, ArchiveSummary, CatalogStats, ChunkEntry, CoverAspect, ExtraFileEntry,
@@ -117,13 +136,14 @@ pub use model::{
     CURRENT_METADATA_SCHEMA_VERSION, MAX_CHUNK_BYTES,
 };
 pub use metadata::{
-    apply_metadata_candidate, build_artwork_http_client, cache_remote_media_asset,
-    cache_remote_media_asset_with_client, generate_fuzzy_fallback_queries,
-    harvest_game_media_gallery, harvest_game_media_gallery_for_kind, lookup_cached_artwork_url,
-    metadata_game_key, normalize_title_for_search, parse_gog_catalog_json,
-    parse_steam_appdetails_json, parse_steam_storesearch_appid, record_cached_artwork_url,
-    resolve_game_metadata, save_uploaded_media_asset, search_metadata_candidates, GogCatalogMatch,
-    MetadataResolveInput, SteamAppDetails,
+    apply_field_level_candidates, apply_metadata_candidate, build_artwork_http_client,
+    cache_remote_media_asset, cache_remote_media_asset_with_client,
+    generate_fuzzy_fallback_queries, harvest_game_media_gallery,
+    harvest_game_media_gallery_for_kind, lookup_cached_artwork_url, metadata_game_key,
+    normalize_title_for_search, parse_gog_catalog_json, parse_steam_appdetails_json,
+    parse_steam_storesearch_appid, record_cached_artwork_url, resolve_game_metadata,
+    resolve_game_metadata_with_policy, save_uploaded_media_asset, search_metadata_candidates,
+    GogCatalogMatch, MetadataFieldSources, MetadataResolveInput, MetadataSourceId, SteamAppDetails,
 };
 pub use metadata::providers::inspect_image_dimensions_path;
 pub use restore::{

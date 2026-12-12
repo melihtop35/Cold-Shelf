@@ -44,6 +44,10 @@ const LIBRARY_FILTER_CHIPS = [
   { prefix: "#store:", hintKey: "searchFilters.items.store" },
   { prefix: "#dev:", hintKey: "searchFilters.items.dev" },
   { prefix: "#pub:", hintKey: "searchFilters.items.pub" },
+  { prefix: "#platform:", hintKey: "searchFilters.items.platform" },
+  { prefix: "#edition:", hintKey: "searchFilters.items.edition" },
+  { prefix: "#rating:", hintKey: "searchFilters.items.rating" },
+  { prefix: "#missing:", hintKey: "searchFilters.items.missing" },
   { prefix: "#id:", hintKey: "searchFilters.items.id" },
 ] as const;
 
@@ -179,6 +183,7 @@ export const LibraryFilterBar = memo(function LibraryFilterBar({
           >
             {sortBy === "title" ? t("views.library.sortByTitle")
               : sortBy === "size" ? t("views.library.sortBySize")
+              : sortBy === "rating" ? t("personalGame.sortByRating")
               : t(`localActivity.sort.${sortBy}`)}
           </button>
           {onChangeViewMode && (

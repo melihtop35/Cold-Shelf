@@ -121,6 +121,7 @@ describe("Play-First Console Mode", () => {
       eaPaths: [],
       ubisoftPaths: [],
       manualGames: [],
+      emulatorProfiles: [],
       tempDir: "C:\\Temp",
       defaultCompressionLevel: 6,
       linkedAccounts: [],

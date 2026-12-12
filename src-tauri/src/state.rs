@@ -159,6 +159,8 @@ pub struct AppSettings {
     #[serde(default)]
     pub ubisoft_paths: Vec<PathBuf>,
     pub manual_games: Vec<ManualGameSpec>,
+    #[serde(default)]
+    pub emulator_profiles: Vec<coldshelf_core::EmulatorProfile>,
     pub temp_dir: PathBuf,
     #[serde(default)]
     pub archive_folders: Vec<PathBuf>,
@@ -208,6 +210,16 @@ pub struct AppSettings {
     pub ui_sound_volume: f32,
     #[serde(default)]
     pub controller_glyph_style: ControllerGlyphStyle,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub metadata_field_sources: Option<coldshelf_core::MetadataFieldSources>,
+}
+
+impl AppSettings {
+    /// Returns configured per-field metadata source preferences or defaults.
+    pub fn effective_metadata_field_sources(&self) -> coldshelf_core::MetadataFieldSources {
+        self.metadata_field_sources.clone().unwrap_or_default()
+    }
 }
 
 impl Default for AppSettings {
@@ -221,6 +233,7 @@ impl Default for AppSettings {
             ea_paths: Vec::new(),
             ubisoft_paths: Vec::new(),
             manual_games: Vec::new(),
+            emulator_profiles: Vec::new(),
             temp_dir: std::env::temp_dir().join("coldshelf"),
             archive_folders: Vec::new(),
             default_compression_level: 6,
@@ -246,6 +259,7 @@ impl Default for AppSettings {
             haptic_intensity: HapticIntensity::Balanced,
             ui_sound_volume: default_ui_sound_volume(),
             controller_glyph_style: ControllerGlyphStyle::Auto,
+            metadata_field_sources: None,
         }
     }
 }
@@ -459,6 +473,7 @@ impl AppState {
         }
         updated.scheduled_backup_retention.validate()?;
         updated.periodic_verification.validate()?;
+        coldshelf_core::validate_emulator_profiles(&updated.emulator_profiles)?;
         let mut guard = self.settings.lock().map_err(|e| e.to_string())?;
         updated.linked_accounts = guard.linked_accounts.clone();
         self.write_settings(&updated)?;
@@ -615,6 +630,54 @@ mod tests {
         assert_eq!(parsed.periodic_verification.interval_days, 30);
         assert_eq!(parsed.periodic_verification.max_archives_per_run, 3);
         assert!(!parsed.periodic_verification.include_parity_scan);
+        assert!(parsed.emulator_profiles.is_empty());
+    }
+
+    #[test]
+    fn invalid_emulator_profiles_are_rejected_by_persist_settings() {
+        let dir = std::env::temp_dir().join(format!(
+            "coldshelf-emu-settings-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let state = AppState {
+            settings: Mutex::new(AppSettings::default()),
+            settings_path: dir.join("settings.json"),
+            catalog_path: dir.join("catalog.sqlite"),
+            cache_dir: dir.join("cache"),
+            cancel_tokens: Mutex::new(HashMap::new()),
+            metadata_enrichment_running: Arc::new(AtomicBool::new(false)),
+            metadata_enrichment_generation: Arc::new(AtomicU64::new(0)),
+            installed_scan_cache: Mutex::new(None),
+            watcher_control: Arc::new(WatcherControl::default()),
+            quitting: Arc::new(AtomicBool::new(false)),
+            launch_restore_intent: Mutex::new(None),
+            activity_tracking_error: Arc::new(Mutex::new(None)),
+            scheduled_backup_error: Arc::new(Mutex::new(None)),
+            periodic_verification_running: Arc::new(AtomicBool::new(false)),
+            periodic_verification_error: Arc::new(Mutex::new(None)),
+        };
+
+        let invalid = AppSettings {
+            emulator_profiles: vec![coldshelf_core::EmulatorProfile {
+                id: "bad id!".to_owned(),
+                name: "Dolphin".to_owned(),
+                preset: coldshelf_core::EmulatorPresetId::Dolphin,
+                platform_label: "GameCube".to_owned(),
+                executable_path: dir.join("dolphin.exe"),
+                core_path: None,
+                working_dir: None,
+                rom_folders: vec![],
+                file_extensions: vec!["rvz".to_owned()],
+                launch_args: vec!["-e".to_owned(), "{rom}".to_owned()],
+                recursive_scan: true,
+                enabled: true,
+            }],
+            ..AppSettings::default()
+        };
+        assert!(state.persist_settings(invalid).is_err());
+
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

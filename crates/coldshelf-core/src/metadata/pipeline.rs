@@ -21,8 +21,12 @@ use super::providers::steam::{
     parse_steam_storesearch_candidates,
 };
 use super::providers::xbox::{fetch_microsoft_store_by_id, search_microsoft_store_scored};
+use super::source_policy::{
+    apply_field_level_candidates, source_matches_provider, MetadataFieldSources, MetadataSourceId,
+};
 use super::steam_local::{
-    collect_local_store_gallery_with_roots, enrich_steam_appid_exact, push_steam_cdn_gallery,
+    collect_local_store_gallery_with_roots, enrich_steam_appid_exact,
+    enrich_steam_appid_exact_with_artwork, push_steam_cdn_gallery,
     resolve_local_store_cache_with_roots,
 };
 use super::types::{
@@ -154,10 +158,93 @@ pub(crate) fn apply_candidate_fields(
     }
 }
 
+pub(super) fn apply_policy_candidate(
+    meta: &mut GameRichMetadata,
+    candidate: &MetadataSearchCandidate,
+    client: Option<&reqwest::blocking::Client>,
+    asset_dir: &Path,
+    banner_fallback: &mut Option<DownloadedCoverCandidate>,
+    (policy, native_store): (&MetadataFieldSources, StoreKind),
+) {
+    apply_field_level_candidates(meta, std::slice::from_ref(candidate), native_store, policy);
+    apply_policy_artwork(meta, candidate, client, asset_dir, banner_fallback, (policy, native_store));
+}
+
+fn apply_policy_artwork(
+    meta: &mut GameRichMetadata,
+    candidate: &MetadataSearchCandidate,
+    client: Option<&reqwest::blocking::Client>,
+    asset_dir: &Path,
+    banner_fallback: &mut Option<DownloadedCoverCandidate>,
+    (policy, native_store): (&MetadataFieldSources, StoreKind),
+) {
+    if !source_matches_provider(policy.artwork, &candidate.provider, native_store) {
+        return;
+    }
+    // The legacy artwork helper also fills text; strip it so disabled sources stay disabled.
+    let mut artwork = candidate.clone();
+    artwork.description = None;
+    artwork.developer = None;
+    artwork.publisher = None;
+    artwork.release_year = None;
+    artwork.genres.clear();
+    if (meta.user_locked || policy.preserve_existing_fields_on_refresh) && meta.cover_path.is_some() {
+        artwork.cover_url = None;
+    }
+    apply_candidate_fields(meta, &artwork, client, asset_dir, banner_fallback, false);
+}
+
+fn enrich_steam_with_policy(
+    client: &reqwest::blocking::Client,
+    appid: &str,
+    meta: &mut GameRichMetadata,
+    asset_dir: &Path,
+    banner_fallback: &mut Option<DownloadedCoverCandidate>,
+    (policy, native_store): (&MetadataFieldSources, StoreKind),
+) -> Option<String> {
+    let mut resolved = meta.clone();
+    resolved.description = None;
+    resolved.developer = None;
+    resolved.publisher = None;
+    resolved.release_year = None;
+    resolved.genres.clear();
+    let title = enrich_steam_appid_exact_with_artwork(
+        client, appid, &mut resolved, asset_dir, banner_fallback,
+        source_matches_provider(policy.artwork, "steam", native_store),
+        meta.user_locked || policy.preserve_existing_fields_on_refresh,
+    );
+    let candidate = MetadataSearchCandidate {
+        provider: "steam".into(),
+        provider_id: appid.into(),
+        title: title.clone().unwrap_or_else(|| meta.title.clone()),
+        description: resolved.description.clone(),
+        developer: resolved.developer.clone(),
+        publisher: resolved.publisher.clone(),
+        release_year: resolved.release_year.clone(),
+        genres: resolved.genres.clone(),
+        cover_url: None,
+        preview_url: None,
+        hero_url: None,
+        logo_url: None,
+        extra_assets: vec![],
+        confidence: 1.0,
+    };
+    resolved.description = meta.description.clone();
+    resolved.developer = meta.developer.clone();
+    resolved.publisher = meta.publisher.clone();
+    resolved.release_year = meta.release_year.clone();
+    resolved.genres = meta.genres.clone();
+    apply_field_level_candidates(&mut resolved, &[candidate], native_store, policy);
+    *meta = resolved;
+    title
+}
+
 fn repair_user_locked_metadata(
     prev: &GameRichMetadata,
     asset_dir: &Path,
     notes: &mut Vec<String>,
+    native_store: StoreKind,
+    policy: &MetadataFieldSources,
 ) -> Result<GameRichMetadata> {
     fs::create_dir_all(asset_dir)?;
     let mut meta = prev.clone();
@@ -178,33 +265,34 @@ fn repair_user_locked_metadata(
 
         if let Some(canon) = meta.canonical_id.clone() {
             if let Some(steam_id) = canon.strip_prefix("steam:") {
-                enrich_steam_appid_exact(
+                enrich_steam_with_policy(
                     &client,
                     steam_id,
                     &mut meta,
                     asset_dir,
                     &mut banner_fallback,
+                    (policy, native_store),
                 );
             } else if let Some(gog_id) = canon.strip_prefix("gog:") {
                 if let Some(gog_cand) = fetch_gog_product_by_id(&client, gog_id) {
-                    apply_candidate_fields(
+                    apply_policy_candidate(
                         &mut meta,
                         &gog_cand,
                         Some(&client),
                         asset_dir,
                         &mut banner_fallback,
-                        false,
+                        (policy, native_store),
                     );
                 }
             } else if let Some(ms_id) = canon.strip_prefix("microsoft_store:") {
                 if let Some(ms_cand) = fetch_microsoft_store_by_id(&client, ms_id) {
-                    apply_candidate_fields(
+                    apply_policy_candidate(
                         &mut meta,
                         &ms_cand,
                         Some(&client),
                         asset_dir,
                         &mut banner_fallback,
-                        false,
+                        (policy, native_store),
                     );
                 }
             }
@@ -212,27 +300,27 @@ fn repair_user_locked_metadata(
 
         if !is_metadata_complete(&meta) {
             let locked_title = meta.title.clone();
-            let _ = enrich_missing_fields_cross_library(
-                &client,
-                &locked_title,
-                0.85,
-                true,
-                &mut meta,
-                asset_dir,
-                &mut banner_fallback,
-                notes,
-            );
+            let ctx = CrossLibraryEnrichCtx {
+                client: &client,
+                raw_title: &locked_title,
+                min_confidence: 0.85,
+                include_steam: true,
+                native_store,
+                policy,
+            };
+            let _ = enrich_missing_fields_cross_library(&ctx, &mut meta, asset_dir, &mut banner_fallback, notes);
         }
 
-        if meta.cover_aspect != Some(CoverAspect::Portrait)
-            || meta.hero_path.is_none()
-            || meta.logo_path.is_none()
+        if policy.artwork == MetadataSourceId::Auto
+            && (meta.cover_aspect != Some(CoverAspect::Portrait)
+                || meta.hero_path.is_none()
+                || meta.logo_path.is_none())
         {
             if let Ok(Some(api_key)) = load_steamgriddb_api_key() {
                 if let Some(sgdb) =
                     fetch_steamgriddb_assets(&client, &api_key, &meta.title, asset_dir, notes)
                 {
-                    if meta.cover_aspect != Some(CoverAspect::Portrait) {
+                    if meta.cover_path.is_none() {
                         if let Some(sg_cover) = sgdb.cover_path {
                             meta.cover_path = Some(sg_cover);
                             update_cover_aspect_from_path(&mut meta);
@@ -261,6 +349,7 @@ fn resolve_via_unified_pipeline(
     input: &MetadataResolveInput,
     asset_dir: &Path,
     existing: Option<&GameRichMetadata>,
+    policy: &MetadataFieldSources,
     notes: &mut Vec<String>,
 ) -> Result<GameRichMetadata> {
     if let Some(prev) = existing {
@@ -270,7 +359,7 @@ fn resolve_via_unified_pipeline(
             {
                 return Ok(prev.clone());
             }
-            return repair_user_locked_metadata(prev, asset_dir, notes);
+            return repair_user_locked_metadata(prev, asset_dir, notes, input.store, policy);
         }
     }
 
@@ -321,7 +410,11 @@ fn resolve_via_unified_pipeline(
     // Tier 1: Local offline Store caches (flat + hashed Steam librarycache + local install assets)
     let steam_roots = SteamAdapter::candidate_steam_roots();
     let (local_cover, local_hero, local_logo, local_icon) =
-        resolve_local_store_cache_with_roots(input, &steam_roots, asset_dir);
+        if source_matches_provider(policy.artwork, input.store.as_str(), input.store) {
+            resolve_local_store_cache_with_roots(input, &steam_roots, asset_dir)
+        } else {
+            (None, None, None, None)
+        };
     if meta.cover_path.is_none() {
         meta.cover_path = local_cover;
         update_cover_aspect_from_path(&mut meta);
@@ -339,8 +432,10 @@ fn resolve_via_unified_pipeline(
         meta.source = "local_steam_cache".to_owned();
         meta.match_confidence = Some(1.0);
     }
-    for local_opt in collect_local_store_gallery_with_roots(input, &steam_roots) {
-        merge_gallery_asset(&mut meta.gallery_assets, local_opt);
+    if source_matches_provider(policy.artwork, input.store.as_str(), input.store) {
+        for local_opt in collect_local_store_gallery_with_roots(input, &steam_roots) {
+            merge_gallery_asset(&mut meta.gallery_assets, local_opt);
+        }
     }
 
     // Amazon local ProductDetails.sqlite metadata check
@@ -350,39 +445,42 @@ fn resolve_via_unified_pipeline(
             if let Some(t) = amz.title {
                 effective_title = t;
             }
-            if meta.description.is_none() {
+            if meta.description.is_none() && source_matches_provider(policy.description, "amazon", input.store) {
                 meta.description = amz.description;
             }
-            if meta.developer.is_none() {
+            if meta.developer.is_none() && source_matches_provider(policy.developer_publisher, "amazon", input.store) {
                 meta.developer = amz.developer;
             }
-            if meta.publisher.is_none() {
+            if meta.publisher.is_none() && source_matches_provider(policy.developer_publisher, "amazon", input.store) {
                 meta.publisher = amz.publisher;
             }
-            if let Some(client) = build_http_client(15) {
-                if meta.cover_aspect != Some(CoverAspect::Portrait) {
-                    if let Some(url) = amz.cover_url.as_deref() {
-                        if let Some(dl) = fetch_cover_candidate(&client, url, "jpg") {
-                            try_set_cover_from_candidate(
-                                &mut meta,
-                                dl,
-                                asset_dir,
-                                &mut banner_fallback,
-                                false,
-                            );
+            if source_matches_provider(policy.artwork, "amazon", input.store) {
+                if let Some(client) = build_http_client(15) {
+                    if meta.cover_aspect != Some(CoverAspect::Portrait)
+                        && (!policy.preserve_existing_fields_on_refresh || meta.cover_path.is_none()) {
+                        if let Some(url) = amz.cover_url.as_deref() {
+                            if let Some(dl) = fetch_cover_candidate(&client, url, "jpg") {
+                                try_set_cover_from_candidate(
+                                    &mut meta,
+                                    dl,
+                                    asset_dir,
+                                    &mut banner_fallback,
+                                    false,
+                                );
+                            }
                         }
                     }
-                }
-                if meta.hero_path.is_none() {
-                    if let Some(url) = amz.hero_url.as_deref() {
-                        meta.hero_path =
-                            download_image_if_valid(&client, url, asset_dir, "hero", "jpg");
+                    if meta.hero_path.is_none() {
+                        if let Some(url) = amz.hero_url.as_deref() {
+                            meta.hero_path =
+                                download_image_if_valid(&client, url, asset_dir, "hero", "jpg");
+                        }
                     }
-                }
-                if meta.icon_path.is_none() {
-                    if let Some(url) = amz.icon_url.as_deref() {
-                        meta.icon_path =
-                            download_image_if_valid(&client, url, asset_dir, "icon", "png");
+                    if meta.icon_path.is_none() {
+                        if let Some(url) = amz.icon_url.as_deref() {
+                            meta.icon_path =
+                                download_image_if_valid(&client, url, asset_dir, "icon", "png");
+                        }
                     }
                 }
             }
@@ -393,7 +491,9 @@ fn resolve_via_unified_pipeline(
         }
     }
 
-    let needs_network = !is_metadata_complete(&meta);
+    let needs_network = !is_metadata_complete(&meta)
+        || !policy.preserve_existing_fields_on_refresh
+        || *policy != MetadataFieldSources::default();
 
     if needs_network {
         if let Some(client) = build_http_client(15) {
@@ -409,26 +509,26 @@ fn resolve_via_unified_pipeline(
             if is_steam_exact {
                 let steam_id = input.store_app_id.trim();
                 meta.canonical_id = Some(format!("steam:{steam_id}"));
-                if let Some(steam_title) = enrich_steam_appid_exact(
+                if let Some(steam_title) = enrich_steam_with_policy(
                     &client,
                     steam_id,
                     &mut meta,
                     asset_dir,
                     &mut banner_fallback,
+                    (policy, input.store),
                 ) {
                     effective_title = steam_title;
                 }
-                if !is_metadata_complete(&meta) {
-                    let _ = enrich_missing_fields_cross_library(
-                        &client,
-                        &effective_title,
-                        0.88,
-                        false,
-                        &mut meta,
-                        asset_dir,
-                        &mut banner_fallback,
-                        notes,
-                    );
+                {
+                    let ctx = CrossLibraryEnrichCtx {
+                        client: &client,
+                        raw_title: &effective_title,
+                        min_confidence: 0.88,
+                        include_steam: true,
+                        native_store: input.store,
+                        policy,
+                    };
+                    let _ = enrich_missing_fields_cross_library(&ctx, &mut meta, asset_dir, &mut banner_fallback, notes);
                 }
                 commit_banner_fallback_if_needed(&mut meta, banner_fallback, asset_dir);
                 if meta.cover_path.is_some()
@@ -448,13 +548,13 @@ fn resolve_via_unified_pipeline(
             if input.store == StoreKind::Xbox {
                 if let Some(ms) = fetch_microsoft_store_by_id(&client, &input.store_app_id) {
                     effective_title = ms.title.clone();
-                    apply_candidate_fields(
+                    apply_policy_candidate(
                         &mut meta,
                         &ms,
                         Some(&client),
                         asset_dir,
                         &mut banner_fallback,
-                        false,
+                        (policy, input.store),
                     );
                     meta.source = "microsoft_displaycatalog".to_owned();
                     meta.match_confidence = Some(1.0);
@@ -498,13 +598,13 @@ fn resolve_via_unified_pipeline(
                 }
                 if let Some(best) = best_epic {
                     effective_title = best.title.clone();
-                    apply_candidate_fields(
+                    apply_policy_candidate(
                         &mut meta,
                         &best,
                         Some(&client),
                         asset_dir,
                         &mut banner_fallback,
-                        false,
+                        (policy, input.store),
                     );
                     meta.source = "epic_graphql".to_owned();
                     meta.match_confidence = Some(best.confidence);
@@ -520,13 +620,13 @@ fn resolve_via_unified_pipeline(
                 }
                 if let Some(gog_exact) = fetch_gog_product_by_id(&client, &input.store_app_id) {
                     effective_title = gog_exact.title.clone();
-                    apply_candidate_fields(
+                    apply_policy_candidate(
                         &mut meta,
                         &gog_exact,
                         Some(&client),
                         asset_dir,
                         &mut banner_fallback,
-                        false,
+                        (policy, input.store),
                     );
                     meta.source = "gog_exact_id".to_owned();
                     meta.match_confidence = Some(1.0);
@@ -535,17 +635,22 @@ fn resolve_via_unified_pipeline(
             }
 
             // Cross-Library Completeness Gap-Filling Pipeline
-            if !is_metadata_complete(&meta) {
+            {
                 let min_conf = if native_matched || input.store == StoreKind::Amazon {
                     0.80
                 } else {
                     MIN_MATCH_CONFIDENCE
                 };
+                let ctx = CrossLibraryEnrichCtx {
+                    client: &client,
+                    raw_title: &effective_title,
+                    min_confidence: min_conf,
+                    include_steam: true,
+                    native_store: input.store,
+                    policy,
+                };
                 if let Some((best_prov, best_conf)) = enrich_missing_fields_cross_library(
-                    &client,
-                    &effective_title,
-                    min_conf,
-                    true,
+                    &ctx,
                     &mut meta,
                     asset_dir,
                     &mut banner_fallback,
@@ -566,9 +671,10 @@ fn resolve_via_unified_pipeline(
             }
 
             // Optional SteamGridDB override ONLY if user configured a key
-            if meta.cover_aspect != Some(CoverAspect::Portrait)
-                || meta.hero_path.is_none()
-                || meta.logo_path.is_none()
+            if policy.artwork == MetadataSourceId::Auto
+                && (meta.cover_aspect != Some(CoverAspect::Portrait)
+                    || meta.hero_path.is_none()
+                    || meta.logo_path.is_none())
             {
                 if let Ok(Some(api_key)) = load_steamgriddb_api_key() {
                     if let Some(sgdb) = fetch_steamgriddb_assets(
@@ -578,7 +684,8 @@ fn resolve_via_unified_pipeline(
                         asset_dir,
                         notes,
                     ) {
-                        if meta.cover_aspect != Some(CoverAspect::Portrait) {
+                        if meta.cover_aspect != Some(CoverAspect::Portrait)
+                            && (!policy.preserve_existing_fields_on_refresh || meta.cover_path.is_none()) {
                             if let Some(sg_cover) = sgdb.cover_path {
                                 meta.cover_path = Some(sg_cover);
                                 update_cover_aspect_from_path(&mut meta);
@@ -996,18 +1103,30 @@ pub fn rank_candidates_for_gaps(meta: &GameRichMetadata, cands: &mut [MetadataSe
     });
 }
 
-#[allow(clippy::too_many_arguments)]
-fn enrich_missing_fields_cross_library(
-    client: &reqwest::blocking::Client,
-    raw_title: &str,
+struct CrossLibraryEnrichCtx<'a> {
+    client: &'a reqwest::blocking::Client,
+    raw_title: &'a str,
     min_confidence: f64,
     include_steam: bool,
+    native_store: StoreKind,
+    policy: &'a MetadataFieldSources,
+}
+
+fn enrich_missing_fields_cross_library(
+    ctx: &CrossLibraryEnrichCtx<'_>,
     meta: &mut GameRichMetadata,
     asset_dir: &Path,
     banner_fallback: &mut Option<DownloadedCoverCandidate>,
     notes: &mut Vec<String>,
 ) -> Option<(String, f64)> {
-    if is_metadata_complete(meta) {
+    let client = ctx.client;
+    let raw_title = ctx.raw_title;
+    let min_confidence = ctx.min_confidence;
+    let include_steam = ctx.include_steam;
+    let native_store = ctx.native_store;
+    let policy = ctx.policy;
+
+    if is_metadata_complete(meta) && *policy == MetadataFieldSources::default() {
         return None;
     }
     let queries = generate_search_queries(raw_title);
@@ -1020,7 +1139,7 @@ fn enrich_missing_fields_cross_library(
 
     let mut best_source: Option<(String, f64)> = None;
 
-    if include_steam {
+    if include_steam && *policy == MetadataFieldSources::default() {
         let mut steam_cands = Vec::new();
         for q_str in queries
             .iter()
@@ -1050,25 +1169,31 @@ fn enrich_missing_fields_cross_library(
             if meta.canonical_id.is_none() {
                 meta.canonical_id = Some(format!("steam:{}", top_steam.provider_id));
             }
-            enrich_steam_appid_exact(
+            enrich_steam_with_policy(
                 client,
                 &top_steam.provider_id,
                 meta,
                 asset_dir,
                 banner_fallback,
+                (policy, native_store),
             );
         }
     }
 
-    if !is_metadata_complete(meta) {
+    if !is_metadata_complete(meta) || *policy != MetadataFieldSources::default() {
         let mut candidates = collect_provider_candidates_with_fallback(
             client,
             score_against,
             min_confidence,
+            include_steam,
             false,
-            true,
         );
 
+        if policy.description == MetadataSourceId::Wikipedia || meta.description.is_none() {
+            if let Some(wiki) = search_wikipedia_fallback_scored(client, &primary_query, score_against) {
+                candidates.push(wiki);
+            }
+        }
         rank_candidates_for_gaps(meta, &mut candidates);
 
         if let Some(first) = candidates.first() {
@@ -1080,39 +1205,38 @@ fn enrich_missing_fields_cross_library(
             }
         }
 
+        // Apply per-field source selection rules before iterating artwork fallbacks.
+        let preferred_art = apply_field_level_candidates(meta, &candidates, native_store, policy);
+        if let Some(art_cand) = preferred_art {
+            candidates.retain(|c| {
+                !(c.provider == art_cand.provider && c.provider_id == art_cand.provider_id)
+            });
+            candidates.insert(0, art_cand);
+        }
+
         for cand in candidates.iter().take(6) {
-            if matches!(cand.provider.as_str(), "pcgamingwiki" | "lutris") {
-                if meta.canonical_id.is_none()
+            if policy.artwork == MetadataSourceId::Disabled
+                || (policy.artwork != MetadataSourceId::Auto
+                    && !source_matches_provider(policy.artwork, &cand.provider, native_store))
+            {
+                // Still merge non-artwork fields only if enabled/unlocked; skip artwork download.
+                continue;
+            }
+            if matches!(cand.provider.as_str(), "pcgamingwiki" | "lutris")
+                && meta.canonical_id.is_none()
                     && (cand.provider_id.starts_with("steam:")
                         || cand.provider_id.starts_with("gog:"))
-                {
-                    meta.canonical_id = Some(cand.provider_id.clone());
-                }
-                if let Some(steam_id) = cand.provider_id.strip_prefix("steam:") {
-                    enrich_steam_appid_exact(client, steam_id, meta, asset_dir, banner_fallback);
-                } else if let Some(gog_id) = cand.provider_id.strip_prefix("gog:") {
-                    if let Some(gog_cand) = fetch_gog_product_by_id(client, gog_id) {
-                        apply_candidate_fields(
-                            meta,
-                            &gog_cand,
-                            Some(client),
-                            asset_dir,
-                            banner_fallback,
-                            false,
-                        );
-                    }
-                }
-                apply_candidate_fields(meta, cand, Some(client), asset_dir, banner_fallback, false);
-            } else {
-                apply_candidate_fields(meta, cand, Some(client), asset_dir, banner_fallback, false);
+            {
+                meta.canonical_id = Some(cand.provider_id.clone());
             }
+            apply_policy_artwork(meta, cand, Some(client), asset_dir, banner_fallback, (policy, native_store));
             if is_metadata_complete(meta) {
                 break;
             }
         }
     }
 
-    if meta.description.is_none() {
+    if meta.description.is_none() && policy.description != MetadataSourceId::Disabled {
         let mut wiki = search_wikipedia_fallback_scored(client, &primary_query, score_against);
         if wiki.is_none() {
             for query in generate_fuzzy_fallback_queries(raw_title)
@@ -1129,7 +1253,7 @@ fn enrich_missing_fields_cross_library(
             if best_source.is_none() {
                 best_source = Some(("wikipedia".to_owned(), wiki.confidence));
             }
-            apply_candidate_fields(meta, &wiki, None, asset_dir, banner_fallback, false);
+            apply_policy_candidate(meta, &wiki, None, asset_dir, banner_fallback, (policy, native_store));
         }
     }
 
@@ -1358,16 +1482,16 @@ pub fn apply_metadata_candidate(
         }
         if !is_metadata_complete(&meta) {
             let mut notes = Vec::new();
-            let _ = enrich_missing_fields_cross_library(
-                &client,
-                &meta.title.clone(),
-                0.85,
-                candidate.provider != "steam",
-                &mut meta,
-                &asset_dir,
-                &mut banner_fallback,
-                &mut notes,
-            );
+            let default_policy = MetadataFieldSources::default();
+            let ctx = CrossLibraryEnrichCtx {
+                client: &client,
+                raw_title: &meta.title.clone(),
+                min_confidence: 0.85,
+                include_steam: candidate.provider != "steam",
+                native_store: StoreKind::Manual,
+                policy: &default_policy,
+            };
+            let _ = enrich_missing_fields_cross_library(&ctx, &mut meta, &asset_dir, &mut banner_fallback, &mut notes);
         }
         commit_banner_fallback_if_needed(&mut meta, banner_fallback, &asset_dir);
     }
@@ -1375,19 +1499,34 @@ pub fn apply_metadata_candidate(
     Ok(meta)
 }
 
-/// Resolves complete rich metadata & artwork using the identity-first multi-source pipeline.
-/// Network errors degrade gracefully so offline launches always preserve Tier 1 / partial results.
+/// Resolves complete rich metadata & artwork using default source selection rules.
 pub fn resolve_game_metadata(
     input: &MetadataResolveInput,
     cache_root: &Path,
     existing: Option<&GameRichMetadata>,
+) -> Result<GameRichMetadata> {
+    resolve_game_metadata_with_policy(
+        input,
+        cache_root,
+        existing,
+        &MetadataFieldSources::default(),
+    )
+}
+
+/// Resolves complete rich metadata & artwork using an explicit `MetadataFieldSources` policy.
+/// Network errors degrade gracefully so offline launches always preserve Tier 1 / partial results.
+pub fn resolve_game_metadata_with_policy(
+    input: &MetadataResolveInput,
+    cache_root: &Path,
+    existing: Option<&GameRichMetadata>,
+    policy: &MetadataFieldSources,
 ) -> Result<GameRichMetadata> {
     let game_key = metadata_game_key(input.store, &input.store_app_id);
     let asset_dir = cache_root
         .join("artwork_cache")
         .join(sanitize_cache_dir_name(&game_key));
     let mut notes = Vec::new();
-    resolve_via_unified_pipeline(input, &asset_dir, existing, &mut notes)
+    resolve_via_unified_pipeline(input, &asset_dir, existing, policy, &mut notes)
 }
 
 /// Unified artwork facade delegating directly to the single metadata & artwork pipeline.
@@ -1409,7 +1548,13 @@ pub fn fetch_game_artwork(
         store_app_id: app_id.to_owned(),
         install_path: None,
     };
-    let meta = resolve_via_unified_pipeline(&input, &asset_dir, None, &mut notes)?;
+    let meta = resolve_via_unified_pipeline(
+        &input,
+        &asset_dir,
+        None,
+        &MetadataFieldSources::default(),
+        &mut notes,
+    )?;
 
     Ok(ArtworkBundle {
         game_title: meta.title,

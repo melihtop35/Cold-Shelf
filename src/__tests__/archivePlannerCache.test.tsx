@@ -280,6 +280,7 @@ describe("ArchiveWizard planner cache integration inside App", () => {
             eaPaths: [],
             ubisoftPaths: [],
             manualGames: [],
+            emulatorProfiles: [],
             tempDir: "C:\\Temp",
             defaultCompressionLevel: 6,
             linkedAccounts: [],

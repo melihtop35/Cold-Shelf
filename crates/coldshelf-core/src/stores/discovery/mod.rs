@@ -1367,4 +1367,55 @@ mod tests {
             .expect("missing PS3 emulator bundle");
         assert_eq!(rpcs3_hit.entry.title, "ActionPS3");
     }
+
+    #[test]
+    fn emulator_profile_scanning_preserves_existing_bundled_emulator_discovery() {
+        let tmp = tempdir().unwrap();
+        let root = tmp.path();
+
+        // Separate ROM folder scanned via EmulatorProfile
+        let roms = root.join("DolphinRoms");
+        fs::create_dir_all(&roms).unwrap();
+        fs::write(roms.join("Super Mario Sunshine (USA).rvz"), b"RVZ-DATA").unwrap();
+
+        let dolphin_exe = root
+            .join("Emulators")
+            .join(if cfg!(windows) { "dolphin.exe" } else { "dolphin" });
+        write_dummy_exe(&dolphin_exe, &["d3d12.dll"], false, 64 * 1024);
+
+        let profile = crate::emulators::EmulatorProfile {
+            id: "dolphin-gc".to_owned(),
+            name: "Dolphin".to_owned(),
+            preset: crate::emulators::EmulatorPresetId::Dolphin,
+            platform_label: "GameCube / Wii".to_owned(),
+            executable_path: dolphin_exe,
+            core_path: None,
+            working_dir: None,
+            rom_folders: vec![roms],
+            file_extensions: vec!["rvz".to_owned()],
+            launch_args: vec!["-b".to_owned(), "-e".to_owned(), "{rom}".to_owned()],
+            recursive_scan: true,
+            enabled: true,
+        };
+
+        // Separate bundled console game (like existing discovery tests)
+        let bundled = root.join("BundledTitles").join("ActionPS3").join("rpcs3");
+        write_dummy_exe(&bundled.join("rpcs3.exe"), &["vulkan-1.dll"], false, 256 * 1024);
+        write_bytes_sized(&bundled.join("PS3_GAME/USRDIR/EBOOT.BIN"), b"SCE\0\0\0\0\0", 256 * 1024);
+
+        let emu_hits = crate::emulators::scan_emulator_profiles(&[profile]);
+        assert_eq!(emu_hits.len(), 1);
+        assert_eq!(emu_hits[0].entry.title, "Super Mario Sunshine");
+
+        let known: Vec<_> = emu_hits.into_iter().map(|d| d.entry).collect();
+        let drm_free = discover_drm_free_games(&DiscoveryConfig {
+            search_roots: vec![root.join("BundledTitles")],
+            include_os_hints: false,
+            max_depth: 8,
+            min_score: 60,
+            exclude_paths: known.iter().map(|g| g.install_path.clone()).collect(),
+        });
+        assert_eq!(drm_free.len(), 1);
+        assert_eq!(drm_free[0].entry.title, "ActionPS3");
+    }
 }

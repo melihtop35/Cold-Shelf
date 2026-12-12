@@ -145,6 +145,7 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
             eaPaths: [],
             ubisoftPaths: [],
             manualGames: [],
+            emulatorProfiles: [],
             tempDir: "C:\\Temp\\coldshelf",
             defaultCompressionLevel: 6,
             linkedAccounts: [],

@@ -391,6 +391,19 @@ pub(crate) fn enrich_steam_appid_exact(
     asset_dir: &Path,
     banner_fallback: &mut Option<DownloadedCoverCandidate>,
 ) -> Option<String> {
+    enrich_steam_appid_exact_with_artwork(client, appid, meta, asset_dir, banner_fallback, true, false)
+}
+
+pub(crate) fn enrich_steam_appid_exact_with_artwork(
+    client: &reqwest::blocking::Client,
+    appid: &str,
+    meta: &mut GameRichMetadata,
+    asset_dir: &Path,
+    banner_fallback: &mut Option<DownloadedCoverCandidate>,
+    allow_artwork: bool,
+    preserve_artwork: bool,
+) -> Option<String> {
+    let existing_gallery = if allow_artwork { None } else { Some(meta.gallery_assets.clone()) };
     let mut resolved_title = None;
     if meta.canonical_id.is_none() {
         meta.canonical_id = Some(format!("steam:{appid}"));
@@ -599,10 +612,11 @@ pub(crate) fn enrich_steam_appid_exact(
         push_steam_cdn_gallery(&mut meta.gallery_assets, appid);
     }
 
-    if meta.cover_aspect != Some(CoverAspect::Portrait) {
+    if allow_artwork && meta.cover_aspect != Some(CoverAspect::Portrait)
+        && (!preserve_artwork || meta.cover_path.is_none()) {
         try_download_cover_urls(client, &portrait_urls, meta, asset_dir, banner_fallback, false);
     }
-    if meta.hero_path.is_none() {
+    if allow_artwork && meta.hero_path.is_none() {
         for hero_url in &hero_urls {
             if let Some(p) = download_image_if_valid(client, hero_url, asset_dir, "hero", "jpg") {
                 meta.hero_path = Some(p);
@@ -610,7 +624,7 @@ pub(crate) fn enrich_steam_appid_exact(
             }
         }
     }
-    if meta.logo_path.is_none() {
+    if allow_artwork && meta.logo_path.is_none() {
         for logo_url in &logo_urls {
             if let Some(p) = download_image_if_valid(client, logo_url, asset_dir, "logo", "png") {
                 meta.logo_path = Some(p);
@@ -618,7 +632,7 @@ pub(crate) fn enrich_steam_appid_exact(
             }
         }
     }
-    if meta.icon_path.is_none() {
+    if allow_artwork && meta.icon_path.is_none() {
         for icon_url in &icon_urls {
             if let Some(p) = download_image_if_valid(client, icon_url, asset_dir, "icon", "jpg") {
                 meta.icon_path = Some(p.clone());
@@ -680,7 +694,8 @@ pub(crate) fn enrich_steam_appid_exact(
                 if meta.genres.is_empty() {
                     meta.genres = details.genres;
                 }
-                if meta.cover_aspect != Some(CoverAspect::Portrait) {
+                if allow_artwork && meta.cover_aspect != Some(CoverAspect::Portrait)
+                    && (!preserve_artwork || meta.cover_path.is_none()) {
                     let mut fallback_urls: Vec<String> = banner_urls;
                     for u in [details.header_image.clone(), details.capsule_image]
                         .into_iter()
@@ -700,7 +715,7 @@ pub(crate) fn enrich_steam_appid_exact(
                         false,
                     );
                 }
-                if meta.hero_path.is_none() {
+                if allow_artwork && meta.hero_path.is_none() {
                     if let Some(bg) = details
                         .background_raw
                         .as_deref()
@@ -772,6 +787,9 @@ pub(crate) fn enrich_steam_appid_exact(
                 }
             }
         }
+    }
+    if let Some(gallery) = existing_gallery {
+        meta.gallery_assets = gallery;
     }
     resolved_title
 }

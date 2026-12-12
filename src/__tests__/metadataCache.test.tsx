@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 import { SettingsView } from "../components/settings/SettingsView";
 import { ArchiveFoldersSettings } from "../components/settings/ArchiveFoldersSettings";
+import { MetadataSettings } from "../components/settings/MetadataSettings";
 import type { AppSettings } from "../types/ipc";
 import {
   clearArtworkCache,
@@ -25,6 +26,7 @@ const BASE_SETTINGS: AppSettings = {
   eaPaths: [],
   ubisoftPaths: [],
   manualGames: [],
+  emulatorProfiles: [],
   tempDir: "C:\\Temp",
   archiveFolders: [],
   defaultCompressionLevel: 6,
@@ -56,6 +58,33 @@ describe("artworkCache invalidation and Settings clear metadata cache", () => {
     clearArtworkCache();
     mockInvoke.mockReset();
     (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {};
+  });
+
+  it("saves field sources without replacing other settings and surfaces save failures", async () => {
+    const onSaved = vi.fn();
+    mockInvoke.mockImplementation(async (cmd: string, args?: { settings?: AppSettings }) => {
+      if (cmd === "save_settings") return args?.settings;
+      throw new Error(`Unexpected command: ${cmd}`);
+    });
+    render(<MetadataSettings settings={BASE_SETTINGS} onSettingsSaved={onSaved}
+      steamGridConfigured={false} onSteamGridConfiguredChange={vi.fn()} accountBusy={false}
+      runAccountAction={async (fn) => fn()} />);
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "wikipedia" } });
+    fireEvent.change(screen.getByLabelText("Artwork"), { target: { value: "disabled" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save source preferences" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Source preferences saved.");
+    expect(onSaved).toHaveBeenCalledWith({
+      ...BASE_SETTINGS,
+      metadataFieldSources: {
+        description: "wikipedia", developerPublisher: "auto", releaseYear: "auto",
+        genres: "auto", artwork: "disabled", preserveExistingFieldsOnRefresh: true,
+      },
+    });
+    mockInvoke.mockRejectedValueOnce(new Error("disk full"));
+    fireEvent.click(screen.getByRole("button", { name: "Save source preferences" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("disk full");
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
   it("does not cache null reads and re-fetches after invalidateArtworkPaths", async () => {

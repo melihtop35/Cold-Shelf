@@ -41,13 +41,17 @@ export type ManualGameSpec = { title: string, installPath: string, executableRel
 
 export type PersonalPlayStatus = "unspecified" | "playing" | "completed" | "planned" | "abandoned";
 
-export type PersonalGameData = { favorite: boolean, playStatus: PersonalPlayStatus, tags: Array<string>, collections: Array<string>, notes: string, titleOverride?: string, descriptionOverride?: string, coverOverride?: string, heroOverride?: string, };
+export type PersonalGameData = { favorite: boolean, playStatus: PersonalPlayStatus, tags: Array<string>, collections: Array<string>, notes: string, titleOverride?: string, descriptionOverride?: string, coverOverride?: string, heroOverride?: string, platformLabel?: string, edition?: string, rating?: number, };
 
 export type PersonalGameRevision = { id: number, gameKey: string, savedAt: number, data: PersonalGameData, };
 
-export type PersonalGamePatch = { favorite?: boolean | null, playStatus?: PersonalPlayStatus | null, tags?: Array<string> | null, collections?: Array<string> | null, };
+export type PersonalGamePatch = { favorite?: boolean | null, playStatus?: PersonalPlayStatus | null, tags?: Array<string> | null, collections?: Array<string> | null, platformLabel?: string | null, edition?: string | null, rating?: number | null, };
 
 export type PersonalGameCopy = { gameKey: string, data: PersonalGameData | null, };
+
+export type MetadataSourceId = "auto" | "native_store" | "steam" | "gog" | "epic" | "pcgamingwiki" | "lutris" | "wikipedia" | "microsoft_store" | "disabled";
+
+export type MetadataFieldSources = { description: MetadataSourceId, developerPublisher: MetadataSourceId, releaseYear: MetadataSourceId, genres: MetadataSourceId, artwork: MetadataSourceId, preserveExistingFieldsOnRefresh: boolean, };
 
 export type LocalGameActivity = { elapsedMillis: number, lastPlayed: number, };
 
@@ -157,7 +161,7 @@ export type HapticIntensity = "subtle" | "balanced" | "strong";
 
 export type ControllerGlyphStyle = "auto" | "playstation" | "xbox";
 
-export type AppSettings = { language: string, steamPaths: Array<string>, gogPaths: Array<string>, epicPaths: Array<string>, amazonPaths: Array<string>, eaPaths: Array<string>, ubisoftPaths: Array<string>, manualGames: Array<ManualGameSpec>, tempDir: string, archiveFolders: Array<string>, defaultCompressionLevel: number, linkedAccounts: Array<LinkedAccountInfo>, dynamicAmbientLighting: boolean, uiSoundEffects: boolean, printOutputDir: string | null, saveBackupsDir?: string, hideDuplicates: boolean, fuzzyDuplicateMatching: boolean, storePriorityOrder: Array<StoreKind>, includeXboxGamePass: boolean, runInBackground: boolean, localPlaytimeTracking: boolean, scheduledBackupDir: string | null, scheduledBackupRetention: ScheduledBackupRetentionPolicy, periodicVerification: PeriodicVerificationPolicy, libraryViewMode: LibraryViewMode, consoleViewMode: ConsoleViewMode, uiMode: UiMode, consoleFullscreen: boolean, hapticFeedbackEnabled: boolean, hapticIntensity: HapticIntensity, uiSoundVolume: number, controllerGlyphStyle: ControllerGlyphStyle, };
+export type AppSettings = { language: string, steamPaths: Array<string>, gogPaths: Array<string>, epicPaths: Array<string>, amazonPaths: Array<string>, eaPaths: Array<string>, ubisoftPaths: Array<string>, manualGames: Array<ManualGameSpec>, emulatorProfiles: Array<EmulatorProfile>, tempDir: string, archiveFolders: Array<string>, defaultCompressionLevel: number, linkedAccounts: Array<LinkedAccountInfo>, dynamicAmbientLighting: boolean, uiSoundEffects: boolean, printOutputDir: string | null, saveBackupsDir?: string, hideDuplicates: boolean, fuzzyDuplicateMatching: boolean, storePriorityOrder: Array<StoreKind>, includeXboxGamePass: boolean, runInBackground: boolean, localPlaytimeTracking: boolean, scheduledBackupDir: string | null, scheduledBackupRetention: ScheduledBackupRetentionPolicy, periodicVerification: PeriodicVerificationPolicy, libraryViewMode: LibraryViewMode, consoleViewMode: ConsoleViewMode, uiMode: UiMode, consoleFullscreen: boolean, hapticFeedbackEnabled: boolean, hapticIntensity: HapticIntensity, uiSoundVolume: number, controllerGlyphStyle: ControllerGlyphStyle, metadataFieldSources?: MetadataFieldSources | null, };
 
 export type ExtraFileEntry = { relativePath: string, fileName: string, sizeBytes: number, mimeType: string, blake3: string, note?: string, };
 
@@ -185,7 +189,7 @@ export type MetadataUpdatedPayload = { gameKey: string, metadata: GameRichMetada
 
 export type ClearMetadataCacheResult = { deletedRows: number, clearedFiles: number, };
 
-export type UnifiedGameEntry = { title: string, store: StoreKind, storeAppId: string, buildVersion: string, installPath: string | null, installDirName: string | null, executableRelPath: string | null, sizeBytes: number, platform: Platform, status: GameLibraryStatus, gamePassCatalog?: boolean, shelfArchives: Array<ShelfArchiveRecord>, installedGame: GameEntry | null, metadata?: GameRichMetadata | null, archivalBlockedReason?: string | null, };
+export type UnifiedGameEntry = { title: string, store: StoreKind, storeAppId: string, buildVersion: string, installPath: string | null, installDirName: string | null, executableRelPath: string | null, sizeBytes: number, platform: Platform, status: GameLibraryStatus, gamePassCatalog?: boolean, shelfArchives: Array<ShelfArchiveRecord>, installedGame: GameEntry | null, metadata?: GameRichMetadata | null, archivalBlockedReason?: string | null, emulatorGame?: EmulatorGameInfo | null, };
 
 export type StoreCopyStatus = "installed" | "archived_on_shelf" | "owned_cloud_only" | "game_pass_catalog";
 
@@ -381,7 +385,37 @@ export type TaskProgressPayload = { task: string, stage: string, currentItem: st
 
 export type MediaRemovedPayload = { mountPath: string, };
 
-export type StoreHandoff = "requested" | "epicInstall" | "epicLibrary" | "xboxApp" | "xboxProduct" | "gogGame" | "gogInstall" | "eaClient" | "amazonInstall" | "ubisoftClient" | "ubisoftLaunch" | "ubisoftInstall" | "manualLaunch" | "storeWebFallback";
+export type StoreHandoff = "requested" | "epicInstall" | "epicLibrary" | "xboxApp" | "xboxProduct" | "gogGame" | "gogInstall" | "eaClient" | "amazonInstall" | "ubisoftClient" | "ubisoftLaunch" | "ubisoftInstall" | "manualLaunch" | "emulatorLaunch" | "storeWebFallback";
+
+export type EmulatorPresetId = "dolphin" | "pcsx2" | "duckstation" | "ppsspp" | "rpcs3" | "cemu" | "xenia" | "xemu" | "retroarch" | "custom";
+
+export type EmulatorSupportTier = "supported" | "experimental" | "custom";
+
+export type EmulatorPreset = { id: EmulatorPresetId, name: string, defaultPlatformLabel: string, consolePlatforms: Array<string>, supportedHostPlatforms: Array<Platform>, defaultExtensions: Array<string>, defaultArgs: Array<string>, requiresCore: boolean, supportsFolderGames: boolean, requiresUserFirmware: boolean, supportTier: EmulatorSupportTier, };
+
+export type EmulatorProfile = { id: string, name: string, preset: EmulatorPresetId, platformLabel: string, executablePath: string, corePath?: string | null, workingDir?: string | null, romFolders: Array<string>, fileExtensions: Array<string>, launchArgs: Array<string>, recursiveScan: boolean, enabled: boolean, };
+
+export type EmulatorGameInfo = { profileId: string, profileName: string, preset: EmulatorPresetId, platformLabel: string, romPath: string, isSingleFileRom: boolean, requiresUserFirmware: boolean, hasCustomOverride: boolean, };
+
+export type EmulatorGameLaunchOverride = { gameKey: string, profileId?: string | null, customArgs?: Array<string> | null, corePathOverride?: string | null, workingDirOverride?: string | null, romPathOverride?: string | null, };
+
+export type ResolvedEmulatorLaunch = { profileId: string, profileName: string, preset: EmulatorPresetId, executable: string, args: Array<string>, workingDir: string, romPath: string, corePath?: string | null, usesOverride: boolean, };
+
+export type EmulatorFolderScanStatus = { folderPath: string, exists: boolean, discoveredCount: number, };
+
+export type EmulatorProfileScanPreview = { profileId: string, executableExists: boolean, coreRequired: boolean, coreExists: boolean, platformSupported: boolean, discoveredCount: number, sampleTitles: Array<string>, folderStatuses: Array<EmulatorFolderScanStatus>, warnings: Array<string>, };
+
+export type GameLaunchAction = { id: string, gameKey: string, label: string, executablePath: string, args: Array<string>, workingDir?: string | null, sortOrder: number, };
+
+export type ResolvedGameLaunchAction = { actionId: string, label: string, executable: string, args: Array<string>, workingDir: string, commandPreview: string, };
+
+export type GameActionLaunchResult = { actionId: string, label: string, executable: string, workingDir: string, pid: number, };
+
+export type ProcessTrackingMode = "automatic" | "direct_only" | "launcher_to_child";
+
+export type LocalActivityTrackingConfig = { gameKey: string, trackingMode: ProcessTrackingMode, primaryExecutable?: string | null, additionalExecutables: Array<string>, launcherExecutable?: string | null, ignoredExecutables: Array<string>, allowExternalChildren: boolean, };
+
+export type LocalActivityTrackingStatus = { config: LocalActivityTrackingConfig, validationWarnings: Array<string>, pollIntervalSeconds: number, maxGapSeconds: number, };
 
 export type JobProgressEvent = JobProgressPayload;
 export type VolumeSwapEvent = VolumeSwapRequiredPayload;

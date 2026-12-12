@@ -139,7 +139,7 @@ export function LibraryView({
         }
       }
 
-      if (!matchesLibraryGameFilters(group.copies, parsedSearch, personalGameTitle(group, displayCopy))) {
+      if (!matchesLibraryGameFilters(group.copies, parsedSearch, personalGameTitle(group, displayCopy), group)) {
         continue;
       }
 

@@ -23,6 +23,9 @@ fn unambiguous_group_data_survives_addition_and_split() {
         description_override: Some("My description".into()),
         cover_override: Some("personal-artwork:cover".into()),
         hero_override: Some("personal-artwork:hero".into()),
+        platform_label: Some("PlayStation 2".into()),
+        edition: Some("Deluxe".into()),
+        rating: Some(4),
         ..Default::default()
     };
     catalog.save_personal_game_group(&copies, &data).unwrap();
@@ -41,6 +44,42 @@ fn unambiguous_group_data_survives_addition_and_split() {
         .reconcile_personal_game_group(&keys(&["gog:123"]))
         .unwrap();
     assert_eq!(split[0].data.as_ref(), Some(&data));
+}
+
+#[test]
+fn personal_labels_and_rating_validate_and_bulk_clear_without_losing_other_fields() {
+    let dir = tempdir().unwrap();
+    let mut catalog = ColdShelfCatalog::open(&dir.path().join("catalog.sqlite")).unwrap();
+    let group = keys(&["steam:42"]);
+    let copies = catalog.reconcile_personal_game_group(&group).unwrap();
+    let mut data = PersonalGameData {
+        platform_label: Some(" Windows ".into()),
+        edition: Some(" Deluxe ".into()),
+        rating: Some(4),
+        notes: "Keep notes".into(),
+        collections: vec!["Weekend".into()],
+        ..Default::default()
+    };
+    catalog.save_personal_game_group(&copies, &data).unwrap();
+    let current = catalog.reconcile_personal_game_group(&group).unwrap();
+    assert_eq!(current[0].data.as_ref().unwrap().platform_label.as_deref(), Some("Windows"));
+    assert_eq!(current[0].data.as_ref().unwrap().edition.as_deref(), Some("Deluxe"));
+    data.rating = Some(6);
+    assert!(catalog.save_personal_game_group(&current, &data).is_err());
+    assert!(catalog.patch_personal_game_groups(std::slice::from_ref(&current),
+        &PersonalGamePatch { edition: Some("Bad\nlabel".into()), ..Default::default() }).is_err());
+    assert_eq!(catalog.reconcile_personal_game_group(&group).unwrap(), current);
+    let changed = catalog.patch_personal_game_groups(&[current],
+        &PersonalGamePatch { platform_label: Some("".into()), edition: Some("".into()), rating: Some(0), ..Default::default() }).unwrap();
+    let cleared = changed[0].data.as_ref().unwrap();
+    assert!(cleared.rating.is_none());
+    assert!(cleared.platform_label.is_none());
+    assert!(cleared.edition.is_none());
+    assert_eq!(cleared.notes, "Keep notes");
+    assert_eq!(cleared.collections, vec!["Weekend"]);
+    let history = catalog.personal_game_history(&group).unwrap();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].data.rating, Some(4));
 }
 
 #[test]

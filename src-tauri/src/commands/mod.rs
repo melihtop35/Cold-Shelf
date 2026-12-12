@@ -1,7 +1,9 @@
 pub mod accounts;
 pub mod archive;
-pub mod library;
+pub mod emulators;
+pub mod game_actions;
 pub mod launcher;
+pub mod library;
 pub mod media;
 pub mod restore;
 pub mod saves;
@@ -343,6 +345,7 @@ pub(crate) fn scan_config_from_settings(settings: &AppSettings) -> ScanConfig {
         ea_paths: settings.ea_paths.clone(),
         ubisoft_paths: settings.ubisoft_paths.clone(),
         manual_games: settings.manual_games.clone(),
+        emulator_profiles: settings.emulator_profiles.clone(),
         include_xbox_game_pass: settings.include_xbox_game_pass,
         discover_drm_free: true,
     }

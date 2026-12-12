@@ -24,6 +24,7 @@ pub enum StoreHandoff {
     UbisoftLaunch,
     UbisoftInstall,
     ManualLaunch,
+    EmulatorLaunch,
     StoreWebFallback,
 }
 
@@ -708,6 +709,12 @@ pub async fn open_restore_launch_uri_cmd(uri: String) -> Result<(), String> {
     .map_err(|error| error.to_string())?
 }
 
+struct LaunchContext<'a> {
+    epic_paths: &'a [std::path::PathBuf],
+    emulator_profiles: &'a [coldshelf_core::EmulatorProfile],
+    catalog_path: &'a std::path::Path,
+}
+
 #[tauri::command]
 pub async fn open_game_in_store_cmd(
     state: tauri::State<'_, crate::state::AppState>,
@@ -717,14 +724,17 @@ pub async fn open_game_in_store_cmd(
     install_path: Option<String>,
     executable_rel_path: Option<String>,
 ) -> Result<StoreHandoff, String> {
-    let epic_paths = state
-        .settings
-        .lock()
-        .map_err(|e| e.to_string())?
-        .epic_paths
-        .clone();
+    let (epic_paths, emulator_profiles) = {
+        let guard = state.settings.lock().map_err(|e| e.to_string())?;
+        (guard.epic_paths.clone(), guard.emulator_profiles.clone())
+    };
     let catalog_path = state.catalog_path.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let ctx = LaunchContext {
+            epic_paths: &epic_paths,
+            emulator_profiles: &emulator_profiles,
+            catalog_path: &catalog_path,
+        };
         #[cfg(target_os = "windows")]
         {
             open_game_in_store(
@@ -733,24 +743,74 @@ pub async fn open_game_in_store_cmd(
                 installed,
                 install_path.as_deref(),
                 executable_rel_path.as_deref(),
-                &epic_paths,
-                &catalog_path,
+                &ctx,
             )
         }
         #[cfg(not(target_os = "windows"))]
         {
-            let _ = (&epic_paths, &catalog_path);
             open_game_in_store_unix(
                 store,
                 &app_id,
                 installed,
                 install_path.as_deref(),
                 executable_rel_path.as_deref(),
+                &ctx,
             )
         }
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+fn try_launch_emulator_manual_game(
+    app_id: &str,
+    install_path: Option<&str>,
+    emulator_profiles: &[coldshelf_core::EmulatorProfile],
+    catalog_path: &std::path::Path,
+) -> Result<Option<StoreHandoff>, String> {
+    let game_key = format!("manual:{app_id}");
+    let saved_override = if !catalog_path.as_os_str().is_empty() && catalog_path.is_file() {
+        coldshelf_core::ColdShelfCatalog::open(catalog_path)
+            .map_err(|e| e.to_string())?
+            .get_emulator_game_config(&game_key)
+            .map_err(|e| e.to_string())?
+    } else {
+        None
+    };
+
+    if !app_id.starts_with("emu-") && saved_override.is_none() {
+        return Ok(None);
+    }
+
+    let discovered = coldshelf_core::scan_emulator_profiles(emulator_profiles);
+    let hit = discovered
+        .into_iter()
+        .find(|d| d.entry.store_app_id == app_id);
+    if hit.is_none() && saved_override.is_none() {
+        return Err("Emulator game entry could not be matched to an active emulator profile; refresh the library.".to_owned());
+    }
+
+    let default_profile_id = hit
+        .as_ref()
+        .map(|h| h.info.profile_id.clone())
+        .or_else(|| saved_override.as_ref().and_then(|ov| ov.profile_id.clone()))
+        .ok_or_else(|| "No emulator profile is assigned to this game.".to_owned())?;
+    let rom_path = hit
+        .as_ref()
+        .map(|h| h.info.rom_path.clone())
+        .or_else(|| install_path.map(std::path::PathBuf::from))
+        .ok_or_else(|| "ROM or game file path is unavailable; refresh the library.".to_owned())?;
+
+    let resolved = coldshelf_core::resolve_emulator_launch(
+        emulator_profiles,
+        &default_profile_id,
+        &rom_path,
+        saved_override.as_ref(),
+        coldshelf_core::Platform::current(),
+    )
+    .map_err(|e| e.to_string())?;
+    coldshelf_core::spawn_emulator_launch(&resolved).map_err(|e| e.to_string())?;
+    Ok(Some(StoreHandoff::EmulatorLaunch))
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -769,11 +829,21 @@ fn open_game_in_store_unix(
     installed: bool,
     install_path: Option<&str>,
     executable_rel_path: Option<&str>,
+    ctx: &LaunchContext<'_>,
 ) -> Result<StoreHandoff, String> {
+    let _ = ctx.epic_paths;
     match store {
         StoreKind::Manual => {
             if !installed {
                 return Err("Manual game is not installed locally.".to_owned());
+            }
+            if let Some(handoff) = try_launch_emulator_manual_game(
+                app_id,
+                install_path,
+                ctx.emulator_profiles,
+                ctx.catalog_path,
+            )? {
+                return Ok(handoff);
             }
             let path = install_path.ok_or("Manual game installation path is unavailable; refresh the library")?;
             let (executable, install_dir) =
@@ -808,12 +878,21 @@ fn open_game_in_store(
     installed: bool,
     install_path: Option<&str>,
     executable_rel_path: Option<&str>,
-    epic_paths: &[std::path::PathBuf],
-    catalog_path: &std::path::Path,
+    ctx: &LaunchContext<'_>,
 ) -> Result<StoreHandoff, String> {
+    let epic_paths = ctx.epic_paths;
+    let catalog_path = ctx.catalog_path;
     if store == StoreKind::Manual {
         if !installed {
             return Err("Manual game is not installed locally.".to_owned());
+        }
+        if let Some(handoff) = try_launch_emulator_manual_game(
+            app_id,
+            install_path,
+            ctx.emulator_profiles,
+            catalog_path,
+        )? {
+            return Ok(handoff);
         }
         let path = install_path
             .ok_or("Manual game installation path is unavailable; refresh the library")?;
@@ -1481,8 +1560,11 @@ mod tests {
             installed,
             None,
             None,
-            &[],
-            std::path::Path::new(""),
+            &LaunchContext {
+                epic_paths: &[],
+                emulator_profiles: &[],
+                catalog_path: std::path::Path::new(""),
+            },
         )
         .expect("Windows rejected the Steam handoff");
     }
@@ -1649,9 +1731,32 @@ mod tests {
             r#""manualLaunch""#
         );
         assert_eq!(
+            serde_json::to_string(&StoreHandoff::EmulatorLaunch).unwrap(),
+            r#""emulatorLaunch""#
+        );
+        assert_eq!(
             serde_json::to_string(&StoreHandoff::StoreWebFallback).unwrap(),
             r#""storeWebFallback""#
         );
+    }
+
+    #[test]
+    fn non_emulator_manual_games_and_missing_emu_profiles_route_safely() {
+        let tmp = std::env::temp_dir().join(format!("coldshelf-emu-launch-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let cat_path = tmp.join("catalog.sqlite");
+        let _ = coldshelf_core::ColdShelfCatalog::open(&cat_path).unwrap();
+
+        // Non-emulator manual app_id returns Ok(None) so bundled/manual game launch proceeds unchanged
+        assert_eq!(
+            try_launch_emulator_manual_game("manual-bundled-ps3", None, &[], &cat_path).unwrap(),
+            None
+        );
+
+        // Emulator app_id with missing profile returns an explicit error instead of falling through
+        assert!(try_launch_emulator_manual_game("emu-dolphin-1234567890ab", None, &[], &cat_path).is_err());
+
+        std::fs::remove_dir_all(&tmp).unwrap();
     }
 
     #[cfg(target_os = "windows")]
@@ -1671,8 +1776,11 @@ mod tests {
             installed,
             None,
             None,
-            &[],
-            std::path::Path::new(""),
+            &LaunchContext {
+                epic_paths: &[],
+                emulator_profiles: &[],
+                catalog_path: std::path::Path::new(""),
+            },
         )
         .expect("Amazon Games handoff failed");
         assert_eq!(result, if installed { StoreHandoff::Requested } else { StoreHandoff::AmazonInstall });

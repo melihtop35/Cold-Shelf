@@ -33,10 +33,13 @@ describe("personal game editor", () => {
     fireEvent.change(screen.getByLabelText("Notes"), { target: { value: "Hello" } });
     fireEvent.change(screen.getByLabelText("Custom title"), { target: { value: "My title" } });
     fireEvent.change(screen.getByLabelText("Custom description"), { target: { value: "My description" } });
+    fireEvent.change(screen.getByLabelText("Platform label"), { target: { value: " PlayStation 2 " } });
+    fireEvent.change(screen.getByLabelText("Edition"), { target: { value: " Deluxe " } });
+    fireEvent.change(screen.getByLabelText("Personal rating"), { target: { value: "4" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith(
       "save_personal_game_group_cmd",
-      expect.objectContaining({ data: expect.objectContaining({ favorite: true, notes: "Hello", titleOverride: "My title", descriptionOverride: "My description" }) }),
+      expect.objectContaining({ data: expect.objectContaining({ favorite: true, notes: "Hello", titleOverride: "My title", descriptionOverride: "My description", platformLabel: "PlayStation 2", edition: "Deluxe", rating: 4 }) }),
     ));
     expect(await screen.findByText("Saved")).toBeInTheDocument();
   });

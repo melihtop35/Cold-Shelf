@@ -625,6 +625,9 @@ fn clears_metadata_cache_and_force_replaces_stale_unlocked_fields() {
     let personal = crate::model::PersonalGameData {
         title_override: Some("Custom title".into()),
         description_override: Some("Custom description".into()),
+        platform_label: Some("PC".into()),
+        edition: Some("Collector's Edition".into()),
+        rating: Some(5),
         ..Default::default()
     };
     catalog.save_personal_game_group(&copies, &personal).unwrap();
@@ -692,4 +695,44 @@ fn clears_metadata_cache_and_force_replaces_stale_unlocked_fields() {
         catalog.reconcile_personal_game_group(&keys).unwrap()[0].data.as_ref(),
         Some(&personal)
     );
+}
+
+#[test]
+fn emulator_game_config_crud_and_snapshot_allowlist() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join("catalog.sqlite");
+    let snapshot_path = dir.path().join("snapshot.sqlite");
+    let catalog = ColdShelfCatalog::open(&db_path).unwrap();
+
+    let rom_override = dir.path().join("alt_disc.chd");
+    let cfg = crate::emulators::EmulatorGameLaunchOverride {
+        game_key: "manual:emu-duck-1234567890ab".to_owned(),
+        profile_id: Some("duck-ps1".to_owned()),
+        custom_args: Some(vec!["-fullscreen".to_owned(), "{rom}".to_owned()]),
+        core_path_override: None,
+        working_dir_override: None,
+        rom_path_override: Some(rom_override.clone()),
+    };
+    catalog.upsert_emulator_game_config(&cfg).unwrap();
+
+    let fetched = catalog
+        .get_emulator_game_config("manual:emu-duck-1234567890ab")
+        .unwrap()
+        .unwrap();
+    assert_eq!(fetched, cfg);
+    assert_eq!(catalog.list_emulator_game_configs().unwrap().len(), 1);
+
+    // Ensure application backup snapshot allowlist accepts emulator_game_configs
+    catalog.snapshot_to(&snapshot_path).unwrap();
+    let summary = ColdShelfCatalog::rehearse_snapshot(&snapshot_path).unwrap();
+    assert!(summary.integrity_ok);
+    let _refs = ColdShelfCatalog::snapshot_personal_artwork_references(&snapshot_path).unwrap();
+
+    assert!(catalog
+        .delete_emulator_game_config("manual:emu-duck-1234567890ab")
+        .unwrap());
+    assert!(catalog
+        .get_emulator_game_config("manual:emu-duck-1234567890ab")
+        .unwrap()
+        .is_none());
 }

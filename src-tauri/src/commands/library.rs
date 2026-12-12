@@ -2,11 +2,12 @@ use super::{scan_config_from_settings, TauriTaskProgressReporter};
 use crate::state::AppState;
 use chrono::Utc;
 use coldshelf_core::{
-    apply_metadata_candidate, group_library_entries, metadata_game_key, resolve_game_metadata,
-    scan_all_games, search_metadata_candidates, CatalogStats, ColdShelfCatalog, CoverAspect,
-    DedupConfig, GameEntry, GameRichMetadata, GroupedGameEntry, ManualAdapter, ManualGameSpec,
-    MetadataResolveInput, MetadataSearchCandidate, PersonalGameCopy, PersonalGameData, PersonalGamePatch, PersonalGameRevision, StoreKind, UnifiedGameEntry, LocalGameActivity,
-    CURRENT_METADATA_SCHEMA_VERSION,
+    apply_metadata_candidate, group_library_entries, metadata_game_key,
+    resolve_game_metadata_with_policy, scan_all_games, search_metadata_candidates, CatalogStats,
+    ColdShelfCatalog, CoverAspect, DedupConfig, GameEntry, GameRichMetadata, GroupedGameEntry,
+    LocalGameActivity, ManualAdapter, ManualGameSpec, MetadataFieldSources, MetadataResolveInput,
+    MetadataSearchCandidate, PersonalGameCopy, PersonalGameData, PersonalGamePatch,
+    PersonalGameRevision, StoreKind, UnifiedGameEntry, CURRENT_METADATA_SCHEMA_VERSION,
 };
 use serde::Serialize;
 use std::collections::{BTreeMap, VecDeque};
@@ -179,9 +180,14 @@ pub async fn get_unified_library(
         let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
         let volumes = coldshelf_core::list_classified_storage_volumes();
         let _ = coldshelf_core::reconcile_shelf_with_mounted_volumes(&catalog, &volumes);
-        catalog
+        let mut entries = catalog
             .build_unified_library_with_game_pass(&installed, settings.include_xbox_game_pass)
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        let emu_discovered = coldshelf_core::scan_emulator_profiles(&settings.emulator_profiles);
+        catalog
+            .attach_emulator_game_info(&mut entries, &emu_discovered)
+            .map_err(|e| e.to_string())?;
+        Ok(entries)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -265,8 +271,12 @@ pub async fn get_grouped_library_cmd(
         let volumes = coldshelf_core::list_classified_storage_volumes();
         let _ = coldshelf_core::reconcile_shelf_with_mounted_volumes(&catalog, &volumes);
         reporter.emit_stage("grouping_library", 3, 3, "");
-        let unified = catalog
+        let mut unified = catalog
             .build_unified_library_with_game_pass(&installed, settings.include_xbox_game_pass)
+            .map_err(|e| e.to_string())?;
+        let emu_discovered = coldshelf_core::scan_emulator_profiles(&settings.emulator_profiles);
+        catalog
+            .attach_emulator_game_info(&mut unified, &emu_discovered)
             .map_err(|e| e.to_string())?;
         let exclusions: std::collections::HashSet<String> = catalog
             .list_dedup_exclusions()
@@ -388,12 +398,16 @@ pub async fn resolve_single_game_metadata_cmd(
 ) -> Result<GameRichMetadata, String> {
     let catalog_path = state.catalog_path.clone();
     let cache_dir = state.cache_dir.clone();
+    let policy = state
+        .settings
+        .lock()
+        .map(|s| s.effective_metadata_field_sources())
+        .map_err(|e| e.to_string())?;
     tauri::async_runtime::spawn_blocking(move || {
         let key = coldshelf_core::metadata_game_key(store, &store_app_id);
-        let existing = ColdShelfCatalog::open(&catalog_path)
-            .ok()
-            .and_then(|c| c.get_game_metadata(&key).ok().flatten());
-        let resolved = resolve_game_metadata(
+        let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+        let existing = catalog.get_game_metadata(&key).map_err(|e| e.to_string())?;
+        let resolved = resolve_game_metadata_with_policy(
             &MetadataResolveInput {
                 title,
                 store,
@@ -402,12 +416,11 @@ pub async fn resolve_single_game_metadata_cmd(
             },
             &cache_dir,
             existing.as_ref(),
+            &policy,
         )
         .map_err(|e| e.to_string())?;
 
-        if let Ok(cat) = ColdShelfCatalog::open(&catalog_path) {
-            let _ = cat.upsert_game_metadata(&resolved);
-        }
+        catalog.upsert_game_metadata(&resolved).map_err(|e| e.to_string())?;
         Ok(resolved)
     })
     .await
@@ -607,7 +620,7 @@ fn prepare_enrichment_targets(
                     store_app_id: entry.store_app_id,
                     install_path: entry.install_path,
                 },
-                if force { None } else { entry.metadata },
+                entry.metadata,
             ));
         }
     }
@@ -622,16 +635,26 @@ fn prepare_enrichment_targets(
     })
 }
 
+struct EnrichmentWorkerConfig {
+    catalog_path: std::path::PathBuf,
+    cache_dir: std::path::PathBuf,
+    policy: MetadataFieldSources,
+    force: bool,
+    initial_delay_ms: u64,
+}
+
 fn spawn_enrichment_workers(
     app: AppHandle,
     guard: AtomicFlagResetGuard,
-    catalog_path: std::path::PathBuf,
-    cache_dir: std::path::PathBuf,
     targets: Vec<(MetadataResolveInput, Option<GameRichMetadata>)>,
-    force: bool,
-    initial_delay_ms: u64,
+    config: EnrichmentWorkerConfig,
 ) {
     let total = targets.len();
+    let catalog_path = config.catalog_path;
+    let cache_dir = config.cache_dir;
+    let policy = config.policy;
+    let force = config.force;
+    let initial_delay_ms = config.initial_delay_ms;
 
     thread::spawn(move || {
         // Stagger non-forced startup enrichment so UI rendering and disk scans settle first.
@@ -674,8 +697,12 @@ fn spawn_enrichment_workers(
                             break;
                         }
 
-                        let meta =
-                            match resolve_game_metadata(&input, &cache_dir, existing.as_ref()) {
+                        let meta = match resolve_game_metadata_with_policy(
+                            &input,
+                            &cache_dir,
+                            existing.as_ref(),
+                            &policy,
+                        ) {
                                 Ok(m) => {
                                     if let Some(cat) = catalog.as_ref() {
                                         let replace = force && !m.user_locked;
@@ -793,15 +820,19 @@ pub fn trigger_background_metadata_enrichment(
         return Ok(0);
     }
 
+    let policy = settings.effective_metadata_field_sources();
     let initial_delay_ms = if force { 0 } else { ENRICHMENT_STAGGER_DELAY_MS };
     spawn_enrichment_workers(
         app.clone(),
         guard,
-        catalog_path,
-        cache_dir,
         targets,
-        force,
-        initial_delay_ms,
+        EnrichmentWorkerConfig {
+            catalog_path,
+            cache_dir,
+            policy,
+            force,
+            initial_delay_ms,
+        },
     );
     Ok(total)
 }
@@ -856,15 +887,19 @@ pub async fn start_metadata_enrichment_cmd(
         return Ok(0);
     }
 
+    let policy = settings.effective_metadata_field_sources();
     let initial_delay_ms = if force { 0 } else { ENRICHMENT_STAGGER_DELAY_MS };
     spawn_enrichment_workers(
         app,
         guard,
-        catalog_path,
-        cache_dir,
         targets,
-        force,
-        initial_delay_ms,
+        EnrichmentWorkerConfig {
+            catalog_path,
+            cache_dir,
+            policy,
+            force,
+            initial_delay_ms,
+        },
     );
     Ok(total)
 }
@@ -921,6 +956,40 @@ mod tests {
     #[test]
     fn none_metadata_always_needs_enrichment() {
         assert!(metadata_needs_enrichment_at(None, Utc::now()));
+    }
+
+    #[test]
+    fn forced_enrichment_keeps_existing_fields_for_source_policy_and_personal_data() {
+        let dir = make_temp_artwork_dir();
+        let catalog_path = dir.0.join("catalog.sqlite");
+        let mut catalog = ColdShelfCatalog::open(&catalog_path).unwrap();
+        let meta = complete_meta(&dir.0, Utc::now());
+        catalog.upsert_game_metadata(&meta).unwrap();
+        let keys = vec!["steam:400".to_owned()];
+        let copies = catalog.reconcile_personal_game_group(&keys).unwrap();
+        let personal = PersonalGameData {
+            edition: Some("Deluxe".into()),
+            rating: Some(5),
+            ..Default::default()
+        };
+        catalog.save_personal_game_group(&copies, &personal).unwrap();
+        let installed = GameEntry {
+            title: "Portal".into(),
+            store: StoreKind::Steam,
+            store_app_id: "400".into(),
+            build_version: "1".into(),
+            install_path: dir.0.clone(),
+            install_dir_name: "Portal".into(),
+            executable_rel_path: None,
+            size_bytes: 0,
+            platform: coldshelf_core::Platform::Windows,
+        };
+        let prepared = prepare_enrichment_targets(
+            &coldshelf_core::ScanConfig::default(), &catalog_path, true, Some(vec![installed]),
+        ).unwrap();
+        assert_eq!(prepared.targets.len(), 1);
+        assert_eq!(prepared.targets[0].1.as_ref().unwrap().description, meta.description);
+        assert_eq!(catalog.reconcile_personal_game_group(&keys).unwrap()[0].data.as_ref(), Some(&personal));
     }
 
     #[test]

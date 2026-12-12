@@ -46,15 +46,22 @@ use coldshelf_core::{
     CalibrationRulerSpec, CaseTemplate, CatalogStats, CdJewelLayoutSpec, ChunkEntry,
     ClassifiedStorageVolume, CloudConflictReport, CloudConflictSignal, CloudConflictSignalKind,
     CloudSignalEvidence, CopyStorageKind, CopyVerificationStatus, CoverAspect, CsboxExportResult,
-    DeleteShelfArchiveResult, DeviceCandidateEvaluation, ExtraFileEntry, FrontCoverStyle,
-    GameCardSpec, GameEntry, GameLibraryStatus, GameMetadata, GameRichMetadata, GroupedGameEntry,
-    ImageSlotTransform, ImportedDesignResult, LinkedAccountInfo, LocalGameActivity, ManualGameSpec,
+    DeleteShelfArchiveResult, DeviceCandidateEvaluation, EmulatorFolderScanStatus, EmulatorGameInfo,
+    EmulatorGameLaunchOverride, EmulatorPreset, EmulatorPresetId, EmulatorProfile,
+    EmulatorProfileScanPreview, EmulatorSupportTier, ExtraFileEntry, FrontCoverStyle,
+    GameActionLaunchResult, GameCardSpec, GameEntry, GameLaunchAction, GameLibraryStatus,
+    GameMetadata, GameRichMetadata, GroupedGameEntry, ImageSlotTransform, ImportedDesignResult,
+    LinkedAccountInfo, LocalActivityTrackingConfig, LocalActivityTrackingStatus, LocalGameActivity,
+    ManualGameSpec,
     MediaAdvisorReport, MediaAssetKind, MediaAssetOption, MediaHolderKind, MediaHolderSpec,
-    MediaPreset, MediaRecommendation, MetadataSearchCandidate, OAuthConfigUrls, OsDriveType,
+    MediaPreset, MediaRecommendation, MetadataFieldSources, MetadataSearchCandidate,
+    MetadataSourceId, OAuthConfigUrls, OsDriveType,
     PackResult, PaletteMode, PartitionClass, PersonalGameCopy, PersonalGameData, PersonalGamePatch,
     PersonalGameRevision, PersonalPlayStatus, PhysicalCaseSpec, PhysicalSpecsCatalog,
     PlannedGameItem, Platform, PrintCaseRequest, PrintCaseResult, PrintableCase, PrintableCasePart,
-    QrMatrixDto, ReconcileShelfResult, RestorePostAction, RestoreResult, RestoreTargetCandidate,
+    ProcessTrackingMode, QrMatrixDto, ReconcileShelfResult, ResolvedEmulatorLaunch,
+    ResolvedGameLaunchAction, RestorePostAction, RestoreResult,
+    RestoreTargetCandidate,
     RestoreTargetSuggestion, SavedPrintDesign, SceneBuildOptions, SceneFontRole, SceneImageSlot,
     SceneInteractiveSlot, ScenePanelKind, ScenePanelRegion, ScenePrimitive, SceneRect,
     SceneTextAlign, ShareAssetRef, ShareCodeExportResult, ShelfArchiveRecord, ShelfHealthReport,
@@ -96,6 +103,8 @@ fn render_ipc_ts_file() -> String {
         PersonalGameRevision::decl(),
         PersonalGamePatch::decl(),
         PersonalGameCopy::decl(),
+        MetadataSourceId::decl(),
+        MetadataFieldSources::decl(),
         LocalGameActivity::decl(),
         LocalActivitySnapshot::decl(),
         BackupEncryptionState::decl(),
@@ -263,6 +272,21 @@ fn render_ipc_ts_file() -> String {
         TaskProgressPayload::decl(),
         MediaRemovedPayload::decl(),
         StoreHandoff::decl(),
+        EmulatorPresetId::decl(),
+        EmulatorSupportTier::decl(),
+        EmulatorPreset::decl(),
+        EmulatorProfile::decl(),
+        EmulatorGameInfo::decl(),
+        EmulatorGameLaunchOverride::decl(),
+        ResolvedEmulatorLaunch::decl(),
+        EmulatorFolderScanStatus::decl(),
+        EmulatorProfileScanPreview::decl(),
+        GameLaunchAction::decl(),
+        ResolvedGameLaunchAction::decl(),
+        GameActionLaunchResult::decl(),
+        ProcessTrackingMode::decl(),
+        LocalActivityTrackingConfig::decl(),
+        LocalActivityTrackingStatus::decl(),
     ];
 
     let mut out = String::from(
@@ -672,6 +696,7 @@ fn serde_json_contract_round_trip_matches_camel_case_and_manifest_schemas() {
             installed_game: Some(game),
             metadata: Some(meta),
             archival_blocked_reason: None,
+            emulator_game: None,
         },
         copies: vec![],
         store_badges: vec![StoreBadgeInfo {
@@ -852,4 +877,118 @@ fn serde_json_contract_round_trip_matches_camel_case_and_manifest_schemas() {
     assert_eq!(periodic_json["includeParityScan"], true);
     assert_eq!(periodic_json["healthyCount"], 1);
     assert_eq!(periodic_json["entries"][0]["outcome"], "healthy");
+
+    assert_eq!(
+        serde_json::to_value(StoreHandoff::EmulatorLaunch).unwrap(),
+        "emulatorLaunch"
+    );
+    assert_eq!(
+        serde_json::to_value(EmulatorPresetId::Retroarch).unwrap(),
+        "retroarch"
+    );
+    let emu_profile_json = serde_json::to_value(EmulatorProfile {
+        id: "dolphin-1".to_owned(),
+        name: "Dolphin".to_owned(),
+        preset: EmulatorPresetId::Dolphin,
+        platform_label: "GameCube / Wii".to_owned(),
+        executable_path: PathBuf::from("/emu/dolphin"),
+        core_path: None,
+        working_dir: None,
+        rom_folders: vec![PathBuf::from("/roms/gc")],
+        file_extensions: vec!["rvz".to_owned()],
+        launch_args: vec!["-b".to_owned(), "-e".to_owned(), "{rom}".to_owned()],
+        recursive_scan: true,
+        enabled: true,
+    })
+    .unwrap();
+    assert_eq!(emu_profile_json["platformLabel"], "GameCube / Wii");
+    assert_eq!(emu_profile_json["executablePath"], "/emu/dolphin");
+    assert_eq!(emu_profile_json["recursiveScan"], true);
+
+    let emu_override_json = serde_json::to_value(EmulatorGameLaunchOverride {
+        game_key: "manual:emu-dolphin-1234567890ab".to_owned(),
+        profile_id: Some("dolphin-1".to_owned()),
+        custom_args: Some(vec!["-e".to_owned(), "{rom}".to_owned()]),
+        core_path_override: None,
+        working_dir_override: None,
+        rom_path_override: None,
+    })
+    .unwrap();
+    assert_eq!(emu_override_json["gameKey"], "manual:emu-dolphin-1234567890ab");
+    assert_eq!(emu_override_json["profileId"], "dolphin-1");
+
+    let launch_action_json = serde_json::to_value(GameLaunchAction {
+        id: "dx12".to_owned(),
+        game_key: "steam:100".to_owned(),
+        label: "Launch DX12".to_owned(),
+        executable_path: PathBuf::from("bin/game.exe"),
+        args: vec!["-dx12".to_owned(), "--profile=test".to_owned()],
+        working_dir: Some(PathBuf::from("bin")),
+        sort_order: 1,
+    })
+    .unwrap();
+    assert_eq!(launch_action_json["gameKey"], "steam:100");
+    assert_eq!(launch_action_json["executablePath"], "bin/game.exe");
+    assert_eq!(launch_action_json["workingDir"], "bin");
+    assert_eq!(launch_action_json["sortOrder"], 1);
+
+    assert_eq!(
+        serde_json::to_value(ProcessTrackingMode::LauncherToChild).unwrap(),
+        "launcher_to_child"
+    );
+    let tracking_status_json = serde_json::to_value(LocalActivityTrackingStatus {
+        config: LocalActivityTrackingConfig {
+            game_key: "steam:100".to_owned(),
+            tracking_mode: ProcessTrackingMode::LauncherToChild,
+            primary_executable: Some("bin/game.exe".to_owned()),
+            additional_executables: vec!["bin/dx12.exe".to_owned()],
+            launcher_executable: Some("launcher.exe".to_owned()),
+            ignored_executables: vec!["crashhandler.exe".to_owned()],
+            allow_external_children: false,
+        },
+        validation_warnings: vec![],
+        poll_interval_seconds: 5,
+        max_gap_seconds: 12,
+    })
+    .unwrap();
+    assert_eq!(tracking_status_json["config"]["trackingMode"], "launcher_to_child");
+    assert_eq!(tracking_status_json["pollIntervalSeconds"], 5);
+    assert_eq!(tracking_status_json["maxGapSeconds"], 12);
+
+    assert_eq!(
+        serde_json::to_value(MetadataSourceId::PcGamingWiki).unwrap(),
+        "pcgamingwiki"
+    );
+    let policy_json = serde_json::to_value(MetadataFieldSources {
+        description: MetadataSourceId::Wikipedia,
+        developer_publisher: MetadataSourceId::PcGamingWiki,
+        release_year: MetadataSourceId::NativeStore,
+        genres: MetadataSourceId::Gog,
+        artwork: MetadataSourceId::Steam,
+        preserve_existing_fields_on_refresh: true,
+    })
+    .unwrap();
+    assert_eq!(policy_json["description"], "wikipedia");
+    assert_eq!(policy_json["developerPublisher"], "pcgamingwiki");
+    assert_eq!(policy_json["releaseYear"], "native_store");
+    assert_eq!(policy_json["preserveExistingFieldsOnRefresh"], true);
+
+    let personal_json = serde_json::to_value(PersonalGameData {
+        favorite: true,
+        play_status: PersonalPlayStatus::Completed,
+        tags: vec!["rpg".to_owned()],
+        collections: vec!["favorites".to_owned()],
+        notes: "note".to_owned(),
+        title_override: None,
+        description_override: None,
+        cover_override: None,
+        hero_override: None,
+        platform_label: Some("PC / SteamOS".to_owned()),
+        edition: Some("Director's Cut".to_owned()),
+        rating: Some(5),
+    })
+    .unwrap();
+    assert_eq!(personal_json["platformLabel"], "PC / SteamOS");
+    assert_eq!(personal_json["edition"], "Director's Cut");
+    assert_eq!(personal_json["rating"], 5);
 }

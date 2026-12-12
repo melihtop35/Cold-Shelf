@@ -34,6 +34,7 @@ function makeSettings(linkedAccounts: LinkedAccountInfo[]): AppSettings {
     eaPaths: [],
     ubisoftPaths: [],
     manualGames: [],
+    emulatorProfiles: [],
     tempDir: "C:\\Temp\\coldshelf",
     archiveFolders: [],
     defaultCompressionLevel: 6,

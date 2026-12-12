@@ -6,6 +6,49 @@ use crate::model::{PersonalGameCopy, PersonalGameData, PersonalGamePatch, Person
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 use std::collections::BTreeSet;
 
+const MAX_PERSONAL_LABEL_LEN: usize = 120;
+
+fn validate_optional_label(value: Option<&str>, field_name: &str) -> Result<Option<String>> {
+    match value {
+        None => Ok(None),
+        Some(raw) => {
+            if raw.bytes().any(|b| b == 0 || b == b'\r' || b == b'\n') {
+                return Err(ColdShelfError::InvalidInput(format!(
+                    "{field_name} contains disallowed control characters"
+                )));
+            }
+            let trimmed = raw.trim();
+            if trimmed.chars().count() > MAX_PERSONAL_LABEL_LEN {
+                return Err(ColdShelfError::InvalidInput(format!(
+                    "{field_name} cannot exceed {MAX_PERSONAL_LABEL_LEN} characters"
+                )));
+            }
+            if trimmed.is_empty() {
+                Ok(None)
+            } else {
+                Ok(Some(trimmed.to_owned()))
+            }
+        }
+    }
+}
+
+fn validate_personal_data(data: &PersonalGameData) -> Result<PersonalGameData> {
+    if let Some(rating) = data.rating {
+        if !(1..=5).contains(&rating) {
+            return Err(ColdShelfError::InvalidInput(
+                "personal rating must be between 1 and 5".into(),
+            ));
+        }
+    }
+    let mut normalized = data.clone();
+    normalized.platform_label = validate_optional_label(
+        data.platform_label.as_deref(),
+        "platform label",
+    )?;
+    normalized.edition = validate_optional_label(data.edition.as_deref(), "edition")?;
+    Ok(normalized)
+}
+
 fn validate_keys(keys: &[String]) -> Result<Vec<String>> {
     if keys.is_empty() {
         return Err(ColdShelfError::InvalidInput(
@@ -192,6 +235,7 @@ impl ColdShelfCatalog {
         expected: &[PersonalGameCopy],
         data: &PersonalGameData,
     ) -> Result<()> {
+        let data = validate_personal_data(data)?;
         let keys = validate_keys(
             &expected
                 .iter()
@@ -210,9 +254,9 @@ impl ColdShelfCatalog {
         if read_copies(&tx, &keys)? != expected {
             return Err(ColdShelfError::PersonalDataConflict);
         }
-        let json = serde_json::to_string(data)?;
+        let json = serde_json::to_string(&data)?;
         for (key, previous) in keys.into_iter().zip(&expected) {
-            preserve_previous(&tx, previous, data)?;
+            preserve_previous(&tx, previous, &data)?;
             tx.execute(
                 "INSERT INTO personal_games (game_key, data_json) VALUES (?1, ?2)
                  ON CONFLICT(game_key) DO UPDATE SET data_json = excluded.data_json",
@@ -233,12 +277,32 @@ impl ColdShelfCatalog {
             || (patch.favorite.is_none()
                 && patch.play_status.is_none()
                 && patch.tags.is_none()
-                && patch.collections.is_none())
+                && patch.collections.is_none()
+                && patch.platform_label.is_none()
+                && patch.edition.is_none()
+                && patch.rating.is_none())
         {
             return Err(ColdShelfError::InvalidInput(
                 "no groups or changes selected".into(),
             ));
         }
+        if let Some(rating) = patch.rating {
+            if rating > 5 {
+                return Err(ColdShelfError::InvalidInput(
+                    "personal rating must be between 1 and 5 (or 0 to clear)".into(),
+                ));
+            }
+        }
+        let parsed_platform = patch
+            .platform_label
+            .as_deref()
+            .map(|raw| validate_optional_label(Some(raw), "platform label"))
+            .transpose()?;
+        let parsed_edition = patch
+            .edition
+            .as_deref()
+            .map(|raw| validate_optional_label(Some(raw), "edition"))
+            .transpose()?;
         let mut all_keys = BTreeSet::new();
         let mut normalized = Vec::with_capacity(groups.len());
         for group in groups {
@@ -280,6 +344,15 @@ impl ColdShelfCatalog {
             }
             if let Some(value) = &patch.collections {
                 data.collections = value.clone();
+            }
+            if let Some(ref platform_update) = parsed_platform {
+                data.platform_label = platform_update.clone();
+            }
+            if let Some(ref edition_update) = parsed_edition {
+                data.edition = edition_update.clone();
+            }
+            if let Some(rating) = patch.rating {
+                data.rating = if rating == 0 { None } else { Some(rating) };
             }
             let json = serde_json::to_string(&data)?;
             for (key, previous) in keys.into_iter().zip(&expected) {

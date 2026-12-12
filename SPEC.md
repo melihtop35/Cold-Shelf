@@ -414,3 +414,104 @@ The Archive Health Dashboard (`ArchiveHealthDashboard.tsx`) and background perio
 - **Explicit Opt-In (`PeriodicVerificationPolicy`):** Disabled by default (`enabled: false`, `intervalDays: 30`, `maxArchivesPerRun: 3`, `includeParityScan: false`). Enabling in **Settings → General → Periodic archive verification** requires explicit confirmation and clearly discloses CPU/disk I/O impact and offline-media handling.
 - **Bounded Batching & Fair Rotation:** Each pass sorts cataloged archives oldest-verified / never-verified first (`last_archive_verification_fallback`), flags `UnavailableMedia`, `IdentityChanged`, and `MissingVolumes` without burning payload-I/O quota, and verifies at most `maxArchivesPerRun` accessible complete archives per pass (`deferredCount` tracks remaining archives).
 - **Active-Job Deferral & Restore Safety:** Automatic passes defer (`deferredReason: "active_jobs"`) whenever archive, vault, or restore jobs hold active cancellation tokens (`AppState::has_active_jobs`), hold an exclusive lock (`periodic-verification.lock`), persist state atomically (`periodic-verification-state.json`), and reset `periodicVerification.enabled = false` during application backup creation and restoration.
+
+---
+
+## 14. Emulator Profiles, Separate ROM Discovery, Launch Contracts & Legal-Use Boundaries
+
+### 14.1 Standalone Emulator Profiles (`AppSettings.emulatorProfiles`) & Supported Platforms
+
+ColdShelf allows users to configure standalone `EmulatorProfile` definitions (`coldshelf-core::emulators`) separately from installed PC storefront libraries and existing bundled-emulator discovery:
+
+| Preset ID | Display Name | Supported Host OS | Default Args Template | Core Required | Folder Games | User Firmware Required | Support Tier |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `dolphin` | Dolphin | Windows, Linux | `["-b", "-e", "{rom}"]` | No | No | No | `supported` |
+| `pcsx2` | PCSX2 | Windows, Linux | `["-batch", "--", "{rom}"]` | No | No | Yes | `supported` |
+| `duckstation` | DuckStation | Windows, Linux | `["-batch", "--", "{rom}"]` | No | No | Yes | `supported` |
+| `ppsspp` | PPSSPP | Windows, Linux | `["{rom}"]` | No | No | No | `supported` |
+| `rpcs3` | RPCS3 | Windows, Linux | `["--no-gui", "{rom}"]` | No | Yes (`PS3_GAME/USRDIR/EBOOT.BIN`) | Yes | `supported` |
+| `cemu` | Cemu | Windows, Linux | `["-g", "{rom}"]` | No | Yes (`code/*.rpx`) | No | `supported` |
+| `xenia` | Xenia | **Windows only** | `["{rom}"]` | No | Yes (`default.xex`) | No | `experimental` |
+| `xemu` | xemu | Windows, Linux | `["-dvd_path", "{rom}"]` | No | No | Yes | `supported` |
+| `retroarch` | RetroArch | Windows, Linux | `["-L", "{core}", "{rom}"]` | Yes (`{core}`) | No | No | `supported` |
+| `custom` | Custom Emulator | Windows, Linux | `["{rom}"]` | No | No | No | `custom` |
+
+### 14.2 Separate ROM / Game Discovery Rules & Bundled-Game Preservation
+
+- **Bundled-Game Preservation:** Existing console emulator-bundled PC folders detected by `coldshelf-core::stores::discovery::classifier` (`xenia*.exe` + `.xex`, `rpcs3.exe` + `EBOOT.BIN`, etc.) remain unchanged and are launched via `StoreHandoff::ManualLaunch`. Separate ROM folder scanning explicitly skips subdirectories containing standalone emulator binaries so bundled titles are never double-counted or stripped of folder archival support.
+- **No-Follow Bounded Traversal:** `scan_emulator_profile` never follows symlinks (`follow_links(false)`), limits recursion to depth `4` (`0` when `recursive_scan == false`), and skips support directories (`bios`, `firmware`, `saves`, `savestates`, `states`, `shaders`, `shader_cache`, `cache`, `textures`, `cheats`, `.coldshelf`, `.git`).
+- **Multi-Disc & Multi-Track Deduplication:** Within a scanned directory, `.m3u` playlists suppress referenced disc files and sum their byte sizes; `.cue` sheets suppress referenced `.bin`/`.img`/`.iso` track files and sum their byte sizes.
+- **Single-File ROM Archival Guard:** Single-file ROMs inside shared ROM folders (`is_single_file_rom == true`) receive deterministic `manual:emu-<slug>-<blake3_12>` keys, attach `EmulatorGameInfo` onto `UnifiedGameEntry`, and set `archivalBlockedReason = "single_file_rom"` (`GameEntry::is_archivable() == false`) so whole-folder archival cannot pack unrelated ROMs in the same directory. Unpacked folder games (`RPCS3`, `Cemu`, `Xenia`) remain directory-based.
+
+### 14.3 Shell-Free Launch & Per-Game Override Contracts (`emulator_game_configs`)
+
+- Per-game overrides (`EmulatorGameLaunchOverride`: `profileId`, `customArgs`, `corePathOverride`, `workingDirOverride`, `romPathOverride`) are stored in SQLite `emulator_game_configs` (included in `ColdShelfCatalog` backup allowlists in `snapshot.rs`).
+- All profile and override argument lists are capped at `32` entries, forbid `\0`/`\r`/`\n`, and MUST include `{rom}`. Tokens expand `{rom}`, `{core}`, `{rom_dir}`, and `{rom_name}` element-by-element into a direct `std::process::Command` argument vector with an explicit working directory (defaulting to the emulator executable's parent directory) and **zero shell interpolation**.
+- Unsupported host OS targets (such as `Xenia` on Linux), missing/non-executable emulator binaries, missing required libretro cores, or missing ROM files fail explicitly before spawning.
+
+### 14.4 Legal-Use Responsibilities & Non-Distribution Policy
+
+- ColdShelf **never** bundles, downloads, indexes, links to, or distributes copyrighted games, ROMs, disc images, BIOS/firmware images, or decryption keys.
+- Users are solely responsible for supplying lawfully obtained emulator binaries, user-owned console firmware/BIOS, and legal personal game backups/dumps.
+- Automated ColdShelf tests validate preset metadata, path/argument validation, ROM folder discovery, `.m3u`/`.cue` deduplication, bundled-game coexistence, and shell-free argument-vector construction using synthetic fixtures; live third-party emulator execution, firmware configuration, and gameplay accuracy remain user-side per [MANUAL_TESTING.md](./MANUAL_TESTING.md).
+
+---
+
+## 15. Per-Game Alternative Launch Actions & Configurable Local Process Tracking
+
+### 15.1 Alternative Launch Actions (`coldshelf-core::game_actions` & `game_launch_actions`)
+
+- **Coexistence with Primary Handoffs:** Per-game alternative launch actions (`GameLaunchAction`: `id`, `gameKey`, `label`, `executablePath`, `args`, `workingDir`, `sortOrder`) live alongside existing store URI/client handoffs, local GOG/Manual launch, and `EmulatorLaunch` without altering `GameEntry` or primary storefront launch behavior.
+- **SQLite Persistence & Backup Inclusion:** Up to `MAX_GAME_LAUNCH_ACTIONS` (`16`) actions per `(store:appId)` copy persist in SQLite `game_launch_actions` (`crates/coldshelf-core/src/catalog/game_actions_repo.rs`), ordered by `(sort_order ASC, action_id ASC)` and included in `ColdShelfCatalog` backup allowlists (`snapshot.rs`).
+- **Argument-Safe Shell-Free Execution:**
+  - Every `args` entry (capped at `32` entries, `<= 1024` bytes each, forbidding `\0`/`\r`/`\n`) is passed as a verbatim element directly to `std::process::Command::args(&resolved.args)` with an explicit canonical `working_dir` (defaulting to canonical `install_path` or executable parent directory). No shell wrapper (`cmd.exe`, `sh`) is ever invoked.
+  - Relative `executablePath` and `workingDir` values forbid `..` parent traversal and resolve against the installed game's `install_path`. `{install_dir}` placeholders expand element-by-element inside an argument without splitting whitespace or interpreting shell metacharacters.
+  - Platform binary safety guards: Windows allows direct `.exe` / `.com` executables only (explicitly rejecting `.bat`, `.cmd`, `.ps1`, `.vbs`, `.js`, `.lnk`, `.msi`); Unix verifies execute permissions (`mode & 0o111 != 0`). Missing executables, missing/non-directory working directories, and spawn errors fail explicitly and log diagnostics.
+
+### 15.2 Configurable Process Tracking (`local_activity_configs` & `activity_tracking.rs`)
+
+- **Local vs. Store Boundary & Honest Tracking Gaps:** Local PC playtime (`local_game_activity`) estimates observed runtime independently of store cloud activity (`StoreGameActivity`). Polling runs every `5s` (`DEFAULT_ACTIVITY_POLL_SECONDS`) with `QueryUnbiasedInterruptTime` awake-time gating on Windows and wall-clock discontinuity rejection above `12s` (`MAX_INTERVAL`, `|wall - elapsed| <= 3000ms`), and tracks PID + exact start-time (`ProcessIdentity`). Sleep/suspend intervals, clock jumps, and process-restart gaps between polls are skipped and never inferred.
+- **Per-Game Configurable Rules (`LocalActivityTrackingConfig`):**
+  - Stored in SQLite `local_activity_configs` (allowlisted in `snapshot.rs`), falling back to and staying synchronized with legacy `local_activity_executables` (`primaryExecutable`).
+  - **Modes (`ProcessTrackingMode`):**
+    - `automatic`: Tracks declared/selected primary and `additionalExecutables` plus non-ignored child processes inside the game's canonical install root.
+    - `direct_only`: Tracks only the configured/declared executables and ignores spawned child processes.
+    - `launcher_to_child`: Observes a configured `launcherExecutable` (allowing launcher filenames inside the install folder while still rejecting store clients) solely as a **bootstrap parent** whose own idle runtime is never counted (`0 ms`), propagates through optional sub-launcher hops inside the install tree, promotes spawned non-ignored game child processes into counted `Observation`s, and continues tracking orphaned promoted children (`promoted_children` keyed by `(Pid, start_time, executable)`) even after the launcher exits.
+  - **Exclusions & External Children:** `ignoredExecutables` (up to `16` relative paths or filenames) suppress crash handlers/helpers; `additionalExecutables` (up to `8`) cover multi-binary launches while deduplicating active playtime (`continuously_observed`) to `1x` elapsed duration per game copy. Enabling `allowExternalChildren` permits non-root child processes outside other tracked game roots while still blocking OS shells (`cmd`, `powershell`, `pwsh`, `sh`, `bash`, etc.) and store clients.
+- Automated Rust + Vitest suites cover argument preservation (including real Linux script execution), failure paths, launcher-to-child transitions, PID reuse, and gap rejection with synthetic processes/fixtures; live third-party game/launcher verification remains user-side per [MANUAL_TESTING.md](./MANUAL_TESTING.md).
+
+## 16. Metadata Sources & Personal Library Fields (Phase 2.26)
+
+- `PersonalGameData` adds optional `platformLabel`, `edition` and `rating` to per-copy `personal_games.data_json` and preserved history. Labels are trimmed, limited to 120 characters and reject NUL/CR/LF; empty labels become absent. Ratings are integers from 1 to 5; absent means unrated. These fields are user-owned, not inferred from a title or overwritten by metadata enrichment.
+- `PersonalGamePatch` accepts the same fields. Omitted fields remain unchanged; an empty label or `rating: 0` explicitly clears a selected field. Existing bulk preview, atomic transactions, stale-copy/group rejection and history preservation continue to apply. No game archive format version changes.
+- Optional `AppSettings.metadataFieldSources` uses camelCase fields: `description`, `developerPublisher`, `releaseYear`, `genres`, `artwork`, and `preserveExistingFieldsOnRefresh` (default `true`). Source IDs are `auto`, `native_store`, `steam`, `gog`, `epic`, `pcgamingwiki`, `lutris`, `wikipedia`, `microsoft_store`, `disabled`; omitted fields default to `auto`.
+- Explicit sources require a confident matching provider; unavailable or unsupported fields remain unchanged rather than silently using another provider. `disabled` stops new enrichment without clearing existing fields. Preservation protects populated fields on refresh; disabling it allows unlocked text fields to update. Fix Match canonical identities and populated locked fields remain protected. Personal overrides and collections stay separate from the metadata cache, including during cache clearing and forced refresh.
+- Library filters add platform, edition, minimum personal rating/unrated and missing cover/description/year/developer/genres/rating. Platform defaults to the emulator platform label, PlayStation store label, or the copy's Windows/Linux platform. Missing metadata uses available merged copies plus unambiguous personal cover/description/rating; conflicts are not silently interpreted as one shared personal value.
+- Search tokens include `#platform:`, `#edition:`, `#rating:` (exact, comparison or unrated) and `#missing:` (comma-separated alternatives or `any`), with quoted values and Turkish aliases. Combined platform/edition/rating filters must match one copy; they cannot combine conflicting personal values across copies.
+
+## 17. Playnite Interoperability & Ecosystem Assessment (Phase 2.27)
+
+### 17.1 Scope & Future Import Boundary
+
+- Playnite is a Windows 10/11 library and launcher ecosystem with local library data, store/emulator discovery, .NET extensions, PowerShell scripts and UI themes. This phase is an interoperability assessment only; it does not add a Playnite import, sync service, extension loader or external-launcher bridge.
+- Any future import must operate only on a user-selected Playnite backup/export or library copy. It must be read-only with respect to the source, show a field-level preview and conflict summary, require explicit confirmation, and create a single ColdShelf snapshot rather than continuously synchronizing local databases.
+- Playnite backup and library formats are implementation details with compatibility risk and must not be treated as a stable ColdShelf archive format. Future import support must version-cap the accepted source format and test it against synthetic fixtures plus real disposable backups.
+
+### 17.2 Portable, Re-Resolved & Unsupported Data
+
+| Data Class | Assessment |
+| :--- | :--- |
+| **Stable library identity** | Title, platform/store identity, store app ID where confidently known, completion/play-status metadata and user-owned tags/categories may be candidates for a reviewed import. |
+| **Portable launch metadata** | Emulator/ROM folder relationships, relative launch arguments, executable names and user-created launch actions may be imported only after absolute-path, shell metacharacter and execute-permission validation. |
+| **User-owned metadata** | Personal notes, custom title/description/artwork, edition/platform/rating and collections are user values and must never be overwritten by a Playnite provider or inferred automatically. |
+| **Available local artwork** | Locally referenced and format-valid cover/background/icon assets may be staged into ColdShelf personal/artwork storage after type, size and path safety checks. |
+| **Re-resolved local paths** | Absolute Windows install folders, drive letters, emulator binaries and media paths are machine-local hints, not portable data. They require explicit re-selection or omission on another PC. |
+| **Unsupported/internal fields** | `.NET` plugin assemblies, PowerShell scripts, themes, dynamic variable expressions, plugin-defined schemas, extension account tokens, Playnite database IDs and extension settings are out of scope. |
+
+### 17.3 Conflict & Security Decision Gates
+
+- Import conflicts are resolved per copy: title normalization and duplicate grouping must not merge conflicting platform, edition or rating values across copies. Existing `Fix Match` identities, locked metadata and ColdShelf personal overrides take precedence over imported provider values.
+- Metadata source policy remains authoritative. Imported provider values are candidates only and must not silently substitute native/provider/disabled source choices or bypass `preserveExistingFieldsOnRefresh`.
+- Playnite `.dll` extensions and scripts execute user/plugin code and are not sandboxed or permission-bounded in a way ColdShelf can safely inherit. A future ecosystem implementation must not load or execute imported code, themes or scripts, and must not expose files, process, network or account secrets beyond an explicit reviewed API.
+- Theme or extension system compatibility requires independent demand evidence, threat modeling, permission declarations, signed/versioned manifests, compatibility support and maintenance ownership. None are implied by this assessment.
+- The Phase 3 external-launcher bridge remains disabled. Existing ColdShelf store/manual/emulator launch handoffs and Phase 2.25 alternative launch actions are independent future surfaces, not a Playnite plugin contract.

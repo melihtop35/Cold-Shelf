@@ -130,6 +130,7 @@ describe("Unified Library 3 Listing Modes (grid / card / list)", () => {
       eaPaths: [],
       ubisoftPaths: [],
       manualGames: [],
+      emulatorProfiles: [],
       tempDir: "C:\\Temp",
       defaultCompressionLevel: 6,
       linkedAccounts: [],

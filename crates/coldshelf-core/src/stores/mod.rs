@@ -105,6 +105,8 @@ pub struct ScanConfig {
     #[serde(default)]
     pub manual_games: Vec<ManualGameSpec>,
     #[serde(default)]
+    pub emulator_profiles: Vec<crate::emulators::EmulatorProfile>,
+    #[serde(default)]
     pub include_xbox_game_pass: bool,
     #[serde(default = "default_true")]
     pub discover_drm_free: bool,
@@ -120,6 +122,7 @@ impl Default for ScanConfig {
             ea_paths: Vec::new(),
             ubisoft_paths: Vec::new(),
             manual_games: Vec::new(),
+            emulator_profiles: Vec::new(),
             include_xbox_game_pass: false,
             discover_drm_free: true,
         }
@@ -166,6 +169,18 @@ pub fn scan_all_games_with_progress(
             all.push(entry);
         }
     }
+    if !config.emulator_profiles.is_empty() {
+        let mut seen_paths: std::collections::BTreeSet<String> = all
+            .iter()
+            .map(|g| discovery::normalize_path_key(&g.install_path))
+            .collect();
+        for discovered in crate::emulators::scan_emulator_profiles(&config.emulator_profiles) {
+            let key = discovery::normalize_path_key(&discovered.entry.install_path);
+            if seen_paths.insert(key) {
+                all.push(discovered.entry);
+            }
+        }
+    }
     all.sort_by_key(|a| a.title.to_lowercase());
     on_store_scan(&all);
     if config.discover_drm_free {
@@ -195,6 +210,11 @@ pub fn scan_games_isolated(config: &ScanConfig) -> Vec<GameEntry> {
     for manual_spec in &config.manual_games {
         if let Ok(entry) = ManualAdapter::from_spec(manual_spec) {
             all.push(entry);
+        }
+    }
+    if !config.emulator_profiles.is_empty() {
+        for discovered in crate::emulators::scan_emulator_profiles(&config.emulator_profiles) {
+            all.push(discovered.entry);
         }
     }
     all.sort_by_key(|a| a.title.to_lowercase());

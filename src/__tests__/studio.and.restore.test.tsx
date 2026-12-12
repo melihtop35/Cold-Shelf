@@ -1011,6 +1011,7 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
             linkedAccounts: [],
             customScanPaths: [],
             manualGames: [],
+            emulatorProfiles: [],
             printOutputDir: null,
           };
         case "get_grouped_library_cmd": {
@@ -1091,6 +1092,7 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
             eaPaths: [],
             ubisoftPaths: [],
             manualGames: [],
+            emulatorProfiles: [],
             tempDir: "C:\\Temp",
             defaultCompressionLevel: 6,
             linkedAccounts: [],

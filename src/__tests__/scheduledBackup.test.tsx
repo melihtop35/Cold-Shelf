@@ -218,7 +218,7 @@ describe("scheduled backups", () => {
     render(<ScheduledBackupSettings settings={settings} onSettingsSaved={saved} />);
 
     expect(await screen.findByText("Keep all backups (automatic deletion off)")).toBeInTheDocument();
-    expect(screen.getByText(/Last recorded backup file is no longer present/)).toBeInTheDocument();
+    expect(await screen.findByText(/Last recorded backup file is no longer present/)).toBeInTheDocument();
     expect(screen.getByText(/Last backup attempt:/)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Configure retention" }));

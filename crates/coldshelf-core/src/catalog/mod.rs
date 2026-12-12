@@ -3,6 +3,8 @@
 
 mod activity;
 mod dedup_repo;
+mod emulators_repo;
+mod game_actions_repo;
 mod games;
 mod metadata_repo;
 mod personal;
@@ -16,6 +18,11 @@ mod personal_tests;
 #[cfg(test)]
 mod tests;
 
+pub use activity::{
+    validate_and_normalize_tracking_config, LocalActivityTrackingConfig,
+    LocalActivityTrackingStatus, ProcessTrackingMode, DEFAULT_ACTIVITY_MAX_GAP_SECONDS,
+    DEFAULT_ACTIVITY_POLL_SECONDS, MAX_ADDITIONAL_EXECUTABLES, MAX_IGNORED_EXECUTABLES,
+};
 pub use saves_repo::VerifiedSaveLocation;
 pub use snapshot::CatalogRehearsalSummary;
 pub use shelf_sync::{
@@ -203,6 +210,25 @@ impl ColdShelfCatalog {
                 verified_at TEXT NOT NULL,
                 PRIMARY KEY (game_key, path_key)
             );
+            CREATE TABLE IF NOT EXISTS emulator_game_configs (
+                game_key TEXT PRIMARY KEY,
+                config_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS game_launch_actions (
+                game_key TEXT NOT NULL,
+                action_id TEXT NOT NULL,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                action_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (game_key, action_id)
+            );
+            CREATE TABLE IF NOT EXISTS local_activity_configs (
+                game_key TEXT PRIMARY KEY,
+                config_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_game_launch_actions_game ON game_launch_actions(game_key, sort_order, action_id);
             CREATE INDEX IF NOT EXISTS idx_verified_save_locations_game ON verified_save_locations(game_key);
             CREATE INDEX IF NOT EXISTS idx_print_designs_updated ON print_designs(updated_at DESC);
             ",

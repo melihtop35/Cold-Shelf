@@ -115,7 +115,20 @@ function PersonalGameForm({ keys, onSaved, onEditText }: {
     setError(null);
     setSaved(false);
     const parseList = (value: string) => [...new Set(value.split(",").map((item) => item.trim()).filter(Boolean))];
-    const next = { ...data, tags: parseList(tags), collections: parseList(collections) };
+    const next: PersonalGameData = { ...data, tags: parseList(tags), collections: parseList(collections) };
+    if (next.platformLabel !== undefined) {
+      const trimmed = next.platformLabel.trim();
+      if (trimmed) next.platformLabel = trimmed;
+      else delete next.platformLabel;
+    }
+    if (next.edition !== undefined) {
+      const trimmed = next.edition.trim();
+      if (trimmed) next.edition = trimmed;
+      else delete next.edition;
+    }
+    if (next.rating === undefined || next.rating < 1 || next.rating > 5) {
+      delete next.rating;
+    }
     try {
       await savePersonalGameGroup(copies, next);
       const savedCopies = copies.map((copy) => ({ ...copy, data: next }));
@@ -226,6 +239,9 @@ function PersonalGameForm({ keys, onSaved, onEditText }: {
               <p>{t("personalGame.collections")}: {copy.data.collections.join(", ") || "—"}</p>
               <p className="whitespace-pre-wrap">{t("personalGame.notes")}: {copy.data.notes || "—"}</p>
               <p>{t("personalGame.titleOverride")}: {copy.data.titleOverride || "—"}</p>
+              <p>{t("personalGame.platformLabel")}: {copy.data.platformLabel || "—"}</p>
+              <p>{t("personalGame.edition")}: {copy.data.edition || "—"}</p>
+              <p>{t("personalGame.rating")}: {copy.data.rating ? t("personalGame.ratingStars", { count: copy.data.rating }) : t("personalGame.unrated")}</p>
               <p className="whitespace-pre-wrap">{t("personalGame.descriptionOverride")}: {copy.data.descriptionOverride || "—"}</p>
               {copy.data.coverOverride && <ArtworkPreview token={copy.data.coverOverride} label={t("personalGame.coverOverride")} />}
               {copy.data.heroOverride && <ArtworkPreview token={copy.data.heroOverride} label={t("personalGame.heroOverride")} />}
@@ -262,6 +278,69 @@ function PersonalGameForm({ keys, onSaved, onEditText }: {
           )}
           {textField(t("personalGame.tags"), tags, setTags)}
           {textField(t("personalGame.collections"), collections, setCollections)}
+          {textField(t("personalGame.platformLabel"), data.platformLabel ?? "", (value) =>
+            setData((current) => {
+              const copy = { ...current };
+              if (value) copy.platformLabel = value;
+              else delete copy.platformLabel;
+              return copy;
+            }),
+          )}
+          {textField(t("personalGame.edition"), data.edition ?? "", (value) =>
+            setData((current) => {
+              const copy = { ...current };
+              if (value) copy.edition = value;
+              else delete copy.edition;
+              return copy;
+            }),
+          )}
+          {onEditText ? (
+            <div className="space-y-1 text-xs text-zinc-300">
+              <span>{t("personalGame.rating")}</span>
+              <button
+                type="button"
+                aria-label={t("personalGame.rating")}
+                className={`${inputClass} text-left`}
+                onClick={() =>
+                  setData((current) => {
+                    const copy = { ...current };
+                    const nextRating = ((copy.rating ?? 0) + 1) % 6;
+                    if (nextRating === 0) delete copy.rating;
+                    else copy.rating = nextRating;
+                    return copy;
+                  })
+                }
+              >
+                {data.rating
+                  ? t("personalGame.ratingStars", { count: data.rating })
+                  : t("personalGame.unrated")}
+              </button>
+            </div>
+          ) : (
+            <label className="block space-y-1 text-xs text-zinc-300">
+              <span>{t("personalGame.rating")}</span>
+              <select
+                className={inputClass}
+                value={data.rating ? String(data.rating) : ""}
+                onChange={(event) => {
+                  const val = Number.parseInt(event.target.value, 10);
+                  setData((current) => {
+                    const copy = { ...current };
+                    if (val >= 1 && val <= 5) copy.rating = val;
+                    else delete copy.rating;
+                    return copy;
+                  });
+                }}
+              >
+                <option value="">{t("personalGame.unrated")}</option>
+                {[5, 4, 3, 2, 1].map((n) => (
+                  <option key={n} value={String(n)}>
+                    {t("personalGame.ratingStars", { count: n })}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {textField(t("personalGame.notes"), data.notes, (value) => setData((current) => ({ ...current, notes: value })), true)}
           {textField(t("personalGame.titleOverride"), data.titleOverride ?? "", (value) => setData((current) => ({ ...current, titleOverride: value || undefined })))}
           {textField(t("personalGame.descriptionOverride"), data.descriptionOverride ?? "", (value) => setData((current) => ({ ...current, descriptionOverride: value || undefined })), true)}
@@ -293,6 +372,9 @@ function PersonalGameForm({ keys, onSaved, onEditText }: {
                   <p>{t("personalGame.collections")}: {revision.data.collections.join(", ") || "—"}</p>
                   <p className="whitespace-pre-wrap">{t("personalGame.notes")}: {revision.data.notes || "—"}</p>
                   <p>{t("personalGame.titleOverride")}: {revision.data.titleOverride || "—"}</p>
+                  <p>{t("personalGame.platformLabel")}: {revision.data.platformLabel || "—"}</p>
+                  <p>{t("personalGame.edition")}: {revision.data.edition || "—"}</p>
+                  <p>{t("personalGame.rating")}: {revision.data.rating ? t("personalGame.ratingStars", { count: revision.data.rating }) : t("personalGame.unrated")}</p>
                   <p className="whitespace-pre-wrap">{t("personalGame.descriptionOverride")}: {revision.data.descriptionOverride || "—"}</p>
                   {revision.data.coverOverride && <ArtworkPreview token={revision.data.coverOverride} label={t("personalGame.coverOverride")} />}
                   {revision.data.heroOverride && <ArtworkPreview token={revision.data.heroOverride} label={t("personalGame.heroOverride")} />}

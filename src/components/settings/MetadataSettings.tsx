@@ -1,7 +1,46 @@
-import { Trash2 } from "lucide-react";
-import { useState } from "react";
+import { Save, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { saveSteamGridDbKey, type ClearMetadataCacheResult } from "../../types/ipc";
+import {
+  saveSettings,
+  saveSteamGridDbKey,
+  type AppSettings,
+  type ClearMetadataCacheResult,
+  type MetadataFieldSources,
+  type MetadataSourceId,
+} from "../../types/ipc";
+
+const DEFAULT_FIELD_SOURCES: MetadataFieldSources = {
+  description: "auto",
+  developerPublisher: "auto",
+  releaseYear: "auto",
+  genres: "auto",
+  artwork: "auto",
+  preserveExistingFieldsOnRefresh: true,
+};
+
+const SOURCE_OPTIONS: MetadataSourceId[] = [
+  "auto",
+  "native_store",
+  "steam",
+  "gog",
+  "epic",
+  "pcgamingwiki",
+  "lutris",
+  "wikipedia",
+  "microsoft_store",
+  "disabled",
+];
+
+type SourceFieldKey = "description" | "developerPublisher" | "releaseYear" | "genres" | "artwork";
+
+const FIELD_KEYS: SourceFieldKey[] = [
+  "description",
+  "developerPublisher",
+  "releaseYear",
+  "genres",
+  "artwork",
+];
 
 interface MetadataSettingsProps {
   steamGridConfigured: boolean;
@@ -11,6 +50,8 @@ interface MetadataSettingsProps {
   onClearMetadataCache?: (includeLocked?: boolean) => Promise<ClearMetadataCacheResult | void>;
   clearingCache?: boolean;
   onClearCacheClick?: () => void;
+  settings?: AppSettings;
+  onSettingsSaved?: (settings: AppSettings) => void;
 }
 
 export function MetadataSettings({
@@ -21,12 +62,43 @@ export function MetadataSettings({
   onClearMetadataCache,
   clearingCache = false,
   onClearCacheClick,
+  settings,
+  onSettingsSaved,
 }: MetadataSettingsProps) {
   const { t } = useTranslation();
   const [steamGridKey, setSteamGridKey] = useState("");
+  const [fieldSources, setFieldSources] = useState<MetadataFieldSources>(
+    () => settings?.metadataFieldSources ?? DEFAULT_FIELD_SOURCES,
+  );
+  const [savingPolicy, setSavingPolicy] = useState(false);
+  const [policySaved, setPolicySaved] = useState(false);
+  const [policyError, setPolicyError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFieldSources(settings?.metadataFieldSources ?? DEFAULT_FIELD_SOURCES);
+  }, [settings?.metadataFieldSources]);
+
+  async function handleSaveFieldSources() {
+    if (!settings || !onSettingsSaved) return;
+    setSavingPolicy(true);
+    setPolicySaved(false);
+    setPolicyError(null);
+    try {
+      const updated = await saveSettings({
+        ...settings,
+        metadataFieldSources: fieldSources,
+      });
+      onSettingsSaved(updated);
+      setPolicySaved(true);
+    } catch (err) {
+      setPolicyError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSavingPolicy(false);
+    }
+  }
 
   return (
-    <section className="space-y-3 rounded-md border border-white/[0.08] bg-[#111318] p-4 lg:col-span-2">
+    <section className="space-y-4 rounded-md border border-white/[0.08] bg-[#111318] p-4 lg:col-span-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-white">
           {t("views.settings.accounts.steamGridTitle")}
@@ -78,6 +150,80 @@ export function MetadataSettings({
           {t("views.settings.accounts.saveSteamGridButton")}
         </button>
       </div>
+
+      {settings && onSettingsSaved && (
+        <div className="space-y-3 border-t border-white/10 pt-4">
+          <div>
+            <h4 className="text-sm font-semibold text-white">
+              {t("metadataSources.title")}
+            </h4>
+            <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+              {t("metadataSources.hint")}
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {FIELD_KEYS.map((fieldKey) => (
+              <label key={fieldKey} className="block text-xs text-zinc-300">
+                <span>{t(`metadataSources.fields.${fieldKey}`)}</span>
+                <select
+                  value={fieldSources[fieldKey]}
+                  onChange={(e) => {
+                    const value = e.target.value as MetadataSourceId;
+                    setPolicySaved(false);
+                    setFieldSources((prev) => ({ ...prev, [fieldKey]: value }));
+                  }}
+                  className="mt-1 block w-full rounded-sm border border-white/15 bg-[#090A0D] px-2.5 py-1.5 text-xs text-white"
+                >
+                  {SOURCE_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {t(`metadataSources.sources.${opt}`)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+          <label className="flex items-start gap-2 text-xs text-zinc-300">
+            <input
+              type="checkbox"
+              checked={fieldSources.preserveExistingFieldsOnRefresh}
+              onChange={(e) => {
+                setPolicySaved(false);
+                setFieldSources((prev) => ({
+                  ...prev,
+                  preserveExistingFieldsOnRefresh: e.target.checked,
+                }));
+              }}
+              className="mt-0.5"
+            />
+            <span>{t("metadataSources.preserveExistingLabel")}</span>
+          </label>
+          <p className="text-[11px] text-zinc-400">
+            {t("metadataSources.personalProtectionNote")}
+          </p>
+          {policyError && (
+            <p role="alert" className="text-xs text-rose-300">
+              {t("common.errorPrefix")}: {policyError}
+            </p>
+          )}
+          {policySaved && (
+            <p role="status" className="text-xs text-emerald-300">
+              {t("metadataSources.savedNotice")}
+            </p>
+          )}
+          <div>
+            <button
+              type="button"
+              disabled={savingPolicy}
+              onClick={() => void handleSaveFieldSources()}
+              className="inline-flex items-center gap-1.5 rounded-sm bg-emerald-500 px-3 py-1.5 text-xs font-bold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
+            >
+              <Save className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t("metadataSources.saveButton")}</span>
+            </button>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

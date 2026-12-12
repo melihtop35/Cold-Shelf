@@ -28,13 +28,16 @@ describe("bulk personal editor", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Favorite" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Tags (comma separated)" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Tags (comma separated)" }), { target: { value: "coop, coop" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Edition" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Edition" }), { target: { value: " Deluxe " } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Personal rating" }));
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(screen.getByText(/changes will replace/)).toBeInTheDocument();
     expect(invoke).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Confirm changes" }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith(
       "patch_personal_game_groups_cmd",
-      expect.objectContaining({ patch: { favorite: true, tags: ["coop"] } }),
+      expect.objectContaining({ patch: { favorite: true, tags: ["coop"], edition: "Deluxe", rating: 0 } }),
     ));
     expect(onSaved).toHaveBeenCalledWith(changed);
     expect(onClose).toHaveBeenCalled();

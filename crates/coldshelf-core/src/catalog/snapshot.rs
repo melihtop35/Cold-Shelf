@@ -129,6 +129,9 @@ impl ColdShelfCatalog {
             "local_game_activity",
             "local_activity_executables",
             "verified_save_locations",
+            "emulator_game_configs",
+            "game_launch_actions",
+            "local_activity_configs",
             "sqlite_sequence",
         ];
         let mut schema = conn.prepare(
@@ -334,5 +337,39 @@ mod tests {
         let corrupt = dir.path().join("corrupt.sqlite");
         fs::write(&corrupt, b"not a valid sqlite database").unwrap();
         assert!(ColdShelfCatalog::rehearse_snapshot(&corrupt).is_err());
+    }
+
+    #[test]
+    fn snapshot_allows_game_launch_actions_and_local_activity_configs_tables() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("catalog.sqlite");
+        let catalog = ColdShelfCatalog::open(&path).unwrap();
+        catalog
+            .save_game_launch_action(&crate::game_actions::GameLaunchAction {
+                id: "dx12".to_owned(),
+                game_key: "steam:42".to_owned(),
+                label: "Launch DX12".to_owned(),
+                executable_path: std::path::PathBuf::from("bin/game.exe"),
+                args: vec!["-dx12".to_owned()],
+                working_dir: None,
+                sort_order: 1,
+            })
+            .unwrap();
+        catalog
+            .save_activity_tracking_config(&crate::catalog::LocalActivityTrackingConfig {
+                game_key: "steam:42".to_owned(),
+                tracking_mode: crate::catalog::ProcessTrackingMode::LauncherToChild,
+                primary_executable: Some("bin/game.exe".to_owned()),
+                additional_executables: vec![],
+                launcher_executable: Some("launcher.exe".to_owned()),
+                ignored_executables: vec!["crashhandler.exe".to_owned()],
+                allow_external_children: false,
+            })
+            .unwrap();
+
+        let snapshot = dir.path().join("snapshot.sqlite");
+        catalog.snapshot_to(&snapshot).unwrap();
+        assert!(ColdShelfCatalog::snapshot_personal_artwork_references(&snapshot).is_ok());
+        assert!(ColdShelfCatalog::rehearse_snapshot(&snapshot).unwrap().integrity_ok);
     }
 }

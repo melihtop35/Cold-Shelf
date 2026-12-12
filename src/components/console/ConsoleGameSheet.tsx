@@ -27,6 +27,7 @@ import { localizeBuildVersion, localizeMediaLabel } from "../../utils/i18nFormat
 import { personalGameCover, personalGameDescription, personalGameHero, personalGameTitle } from "../../utils/personalFilters";
 import { ExtrasViewer } from "../ExtrasViewer";
 import { GameActivity } from "../GameActivity";
+import { GameLaunchActionsPanel } from "../GameLaunchActionsPanel";
 import { PersonalGameEditor } from "../PersonalGameEditor";
 import { LocalActivity } from "../LocalActivity";
 import { getStoreButtonTheme, StoreIcon } from "../StoreIcon";
@@ -344,6 +345,7 @@ export function ConsoleGameSheet({
               )}
             </p>
           )}
+          <GameLaunchActionsPanel key={`actions:${makeCopyKey(game)}`} game={game} compact />
 
           {/* Copy Selector when multiple store copies exist */}
           {group.copies.length > 1 && (

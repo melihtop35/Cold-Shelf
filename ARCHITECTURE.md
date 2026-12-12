@@ -1,7 +1,7 @@
 # ColdShelf System Architecture (`ARCHITECTURE.md`)
 
-**Architecture Version:** `1.8`  
-**Status:** Phase 2.16 Complete  
+**Architecture Version:** `2.0`  
+**Status:** Phase 2.27 Complete
 
 ---
 
@@ -61,6 +61,9 @@ crates/coldshelf-core/src/
 ├── storage/          # Strict dynamic OS-level removable vs fixed media classifier (Phase 2.1)
 ├── catalog/
 │   ├── mod.rs        # SQLite (WAL + 5s busy_timeout) ColdShelfCatalog facade & schema migrations
+│   ├── activity.rs   # Local PC playtime tracking, `local_activity_executables` & `local_activity_configs` (Phase 2.25)
+│   ├── emulators_repo.rs # Per-game emulator launch override (`emulator_game_configs`) CRUD
+│   ├── game_actions_repo.rs # Per-game alternative launch actions (`game_launch_actions`) CRUD (Phase 2.25)
 │   ├── games.rs      # Installed, cloud-owned & shelf archive CRUD and unified library queries
 │   ├── metadata_repo.rs # Metadata cache CRUD, schema version invalidation & user_locked preservation
 │   ├── print_designs.rs # Print Studio print_designs CRUD & sequential catalog #ID allocator
@@ -68,6 +71,8 @@ crates/coldshelf-core/src/
 │   ├── shelf_sync.rs # Live storage/shelf reconciliation & cleanup helpers
 │   └── tests.rs      # Catalog integration tests inside tempfile::tempdir()
 ├── dedup/            # Multi-tier algorithmic Duplicate Hider (canonical_id / normalized title / guarded fuzzy >= 0.90 + Sequel & Variant Guard + store priority selection) (Phase 2.12)
+├── emulators/        # Standalone Emulator Profiles, separate ROM/folder scanner, .m3u/.cue dedup & shell-free argv launch resolver (Phase 2.24)
+├── game_actions/     # Per-game alternative launch action validation, {install_dir} expansion & shell-free Command execution (Phase 2.25)
 ├── accounts/         # OS-keyring credentials, Steam/EA/Ubisoft/PSN sessions, GOG/Epic/Amazon/Xbox Live OAuth/Device flows & paginated syncs
 ├── metadata/
 │   ├── mod.rs        # Public API re-exports & entrypoints
@@ -126,7 +131,7 @@ src-tauri/src/
 ├── watcher.rs        # Adaptive removable-media watcher and periodic registered-folder reconciliation
 ├── periodic_verification.rs # Opt-in bounded background archive verification worker & atomic state persistence
 ├── auth_webview/     # Modular per-store WebviewWindow OAuth/Session broker (mod.rs, window.rs, steam.rs, oauth_stores.rs)
-└── commands/         # Async spawn_blocking IPC handlers (mod.rs, library.rs, launcher.rs, archive.rs, restore.rs, vault.rs, storage.rs, accounts.rs, media.rs)
+└── commands/         # Async spawn_blocking IPC handlers (mod.rs, library.rs, launcher.rs, game_actions.rs, emulators.rs, archive.rs, restore.rs, vault.rs, storage.rs, accounts.rs, media.rs)
 ```
 
 ---
@@ -167,6 +172,7 @@ Each store adapter implements:
 - The game restore wizard previews a selected save destination immediately and blocks game restoration until listed save sets are restored or the user explicitly skips them. Save restoration remains separately confirmed, and saves inside the game destination should be restored after game extraction.
 - **Archive Verification History:** Desktop game-payload verification records successful results in the catalog by archive ID and canonical location; `last_archive_verification_cmd` retrieves the last success for that pair. Save extras are not verified by this operation. Historical results do not assert current health, and verification failures do not replace the last successful time. Catalog backups include this history.
 - **Identity-First Cross-Library Gap-Filling Metadata Engine:** Known store IDs (`Steam` numeric AppID, `Xbox` 12-char `StoreId`, `Epic` namespace/item, `GOG` product ID, `Amazon` local `ProductDetails.sqlite`) resolve natively first without cross-store drift, and any remaining missing metadata pillars (transparent `logo.png`, portrait `cover_path`, `hero_path`, `description`, `developer`, `publisher`, `release_year`, `genres`, `canonical_id`) automatically cross-fill across Steam, Epic GraphQL, GOG Catalog, PCGamingWiki Cargo, Lutris API, Microsoft DisplayCatalog, and Wikipedia (`is_metadata_complete` / `rank_candidates_for_gaps`). Downloaded covers undergo header dimension inspection via `image`, strictly preferring vertical portrait box art (`0.50..=0.88`) and storing `cover_aspect` (`portrait | landscape | square`) + pixel dimensions. `CURRENT_METADATA_SCHEMA_VERSION = 4` invalidates stale unlocked records, while **Fix Match** locks overrides (`user_locked = true`).
+- **Field-Level Source Policy (Phase 2.26):** `metadata/source_policy.rs` defines `MetadataFieldSources` / `MetadataSourceId`. Optional `AppSettings.metadataFieldSources` defaults to automatic sources and preservation of existing fields. Native exact-ID and cross-library enrichment apply the same text policy; artwork-only application cannot fill text fields from disabled or unselected sources. Explicit sources require a confident candidate from that provider and do not silently fall back. Forced worker targets retain existing metadata for preservation checks, while single-game resolution propagates catalog errors. `PersonalGameData` platform/edition/rating values remain in separate per-copy `personal_games` JSON, with existing history, optimistic conflict checks and bulk transactions. Frontend personal and token filters require a single copy to satisfy combined platform/edition/rating constraints; missing-information filters use merged metadata and unambiguous personal overrides.
 - **Store Account Syncs, Concurrency & Status Classification (Phase 2.10–2.20):** Epic (`nextCursor`), Amazon (`NextToken` + Device Registration PKCE S256), Xbox (paginated TitleHub play history plus local installs), Steam (`ajaxgetasyncconfig` `webapi_token` + `skip_unvetted_apps=0` + community fallback), EA (`ORIGIN_JS_SDK` + Juno GraphQL / consolidated entitlements), and Ubisoft (`public-ubiservices.ubi.com` with `Ubi-AppId` & `Ubi-RequestedPlatformType`) stream live `coldshelf://account-sync-progress` updates. All 8 account-capable stores serialize auth, refresh, activity, and sign-out through unified `StoreOperations` generation locks in `src-tauri/src/auth_webview/mod.rs` (preventing in-flight completions from resurrecting a signed-out account), enforce per-window callback nonces on local bridge callbacks, and sanitize URL query/fragment parameters and common token/cookie headers via `coldshelf_core::accounts::sanitize_account_error` (plus `reqwest::Error::without_url()`). `LinkedAccountInfo` persists `sync_status` (`AccountSyncStatus`: `Complete`, `Partial`, `Failed`, `Expired`, `Unknown`) and `last_sync_attempt_at` alongside `last_synced_at`, preserving complete cached catalogs and timestamps across partial/failed/expired refreshes. Xbox history is not proof of current ownership or Game Pass membership. EA requests up to 9,999 products and reports an error if that limit is reached rather than accepting a potentially incomplete catalog.
 - **Game Pass Catalog:** Xbox sync refreshes the public US PC Game Pass catalog into a separate cache. Catalog-only entries are labeled separately from ownership; a failed refresh retains the last cached catalog and reports a warning. Subscription and regional access are not verified.
 - **EA Ownership Filtering:** Juno requests resolved PC full-game purchases, redemptions, entitlement grants, and direct entitlements; known add-ons, trials, and Game Pass-only entitlements are excluded. Unresolved products fail the Juno sync rather than being counted as games. Locally installed EA titles are still merged into the catalog.
@@ -271,7 +277,12 @@ Each store adapter implements:
 | **2.15** | `open_external_url_cmd` | `{ url }` | `void` | Validates HTTPS scheme/host and opens official external attribution links (e.g. `https://meganss.com.tr`) safely via `open_target_safely`. |
 | **2.16** | `get_cached_grouped_library_cmd` | *(none)* | `GroupedGameEntry[]` | Reads SQLite cached catalog immediately with zero disk scan for instant startup rendering. |
 | **2.16** | `set_window_visibility_cmd` | `{ visible }` | `void` | Updates `WatcherControl` visibility state to throttle background polling when minimized/hidden and wake immediately on focus regain. |
-| **2.16** | `open_game_in_store_cmd` | `{ store, appId, installed, installPath?, executableRelPath? }` | `StoreHandoff` | Cross-platform (Windows/Linux) store URI/client launcher, local GOG/Manual executable runner, and graceful HTTPS `storeWebFallback` dispatcher. |
+| **2.16** | `open_game_in_store_cmd` | `{ store, appId, installed, installPath?, executableRelPath? }` | `StoreHandoff` | Cross-platform (Windows/Linux) store URI/client launcher, local GOG/Manual/Emulator executable runner, and graceful HTTPS `storeWebFallback` dispatcher. |
+| **2.24** | `list_emulator_presets_cmd`, `preview_emulator_profile_scan_cmd` | *(none)* / `{ profile }` | `EmulatorPreset[]` / `EmulatorProfileScanPreview` | Lists built-in emulator presets (OS support, firmware & core metadata) and performs read-only ROM/folder discovery diagnostics. |
+| **2.24** | `pick_emulator_executable_cmd`, `pick_emulator_core_cmd`, `pick_emulator_rom_file_cmd` | `{ initialDir? }` | `string \| null` | Native file pickers for standalone emulator executables, libretro cores (`.dll`/`.so`/`.dylib`), and alternate ROM/disc files. |
+| **2.24** | `get_emulator_game_config_cmd`, `save_emulator_game_config_cmd`, `clear_emulator_game_config_cmd`, `preview_emulator_launch_cmd` | `{ gameKey, config?, installPath?, draftOverride? }` | `EmulatorGameLaunchOverride \| null` / `bool` / `ResolvedEmulatorLaunch` | Manages per-game SQLite `emulator_game_configs` overrides and resolves exact shell-free argv + working directory previews without launching. |
+| **2.25** | `list_game_launch_actions_cmd`, `save_game_launch_action_cmd`, `delete_game_launch_action_cmd`, `preview_game_launch_action_cmd`, `run_game_launch_action_cmd`, `pick_game_action_executable_cmd`, `pick_game_action_working_dir_cmd` | `{ gameKey, action?, actionId?, installPath?, initialDir? }` | `GameLaunchAction[]` / `ResolvedGameLaunchAction` / `GameActionLaunchResult` / `string \| null` | Manages per-game SQLite `game_launch_actions`, previews resolved argv/cwd commands, and launches tools/alternate binaries directly without a shell alongside store/emulator handoffs. |
+| **2.25** | `get_activity_tracking_config_cmd`, `save_activity_tracking_config_cmd`, `clear_activity_tracking_config_cmd`, `pick_activity_relative_executable_cmd` | `{ gameKey, config?, allowLauncher? }` | `LocalActivityTrackingStatus` / `string \| null` | Reads, saves, resets, and validates per-game SQLite `local_activity_configs` rules (`Automatic`, `DirectOnly`, `LauncherToChild`, bootstrap launcher, additional/ignored executables, external children) while preserving backward-compatible `local_activity_executables` sync. |
 | **2.16** | `link_playstation_npsso_cmd` | `{ npsso }` | `LinkedAccountInfo` | Experimental PlayStation (Beta) linking via raw NPSSO token or `ssocookie` JSON fallback (`gamelist/v2` + `trophy/v1` paginated catalog-only sync). |
 | **2.16** | `update_installation_kind` / `latest_deb_update_version` / `install_deb_apt_update` | *(none)* | `string` / `string?` / `void` | Detects desktop packaging mode (`windows`, `appimage`, `deb`, `unsupported`) and checks/applies signed APT updates on Debian packages. |
 
@@ -335,3 +346,10 @@ All Phase 1 structs and traits leave clean seams for later phases without refact
 | **RFID/NFC Physical Shelf Dock** | Phase 3 | `HardwareTriggerSource` trait in `src-tauri` listening to Serial/HID tags mapped to `archive_id` -> opens Restore Wizard automatically. |
 | **Direct Optical Disc Burning** | Phase 3 | `OpticalBurner` trait consuming `Disk1.iso`, `Disk2.iso` produced by Phase 1's `iso` module (Windows IMAPI2 / Linux `xorriso`/`growisofs`). |
 | **Playnite / Decky Loader Bridges** | Phase 3 | Thin IPC/CLI wrappers over `coldshelf-cli --json` subcommands. |
+
+## 7. Phase 2.27 Playnite Interoperability Boundary
+
+- Playnite interoperability is an assessment, not an executable import/sync/extension contract. ColdShelf does not load or execute `.dll` plugins, themes or scripts and does not expose a general extension permission model.
+- Any future import is source-read-only and user-confirmed. It accepts portable library candidates as drafts, re-resolves machine-local paths explicitly, preserves ColdShelf personal metadata and Fix Match identities, and does not inherit Playnite account credentials or plugin-owned fields.
+- Absolute Windows paths, internal database IDs, dynamic expressions and plugin-specific schemas remain unsupported or re-resolvable rather than silently portable. Current store/manual/emulator and Phase 2.25 launch surfaces are not a Playnite bridge.
+- The Phase 3 Playnite / Decky Loader external-launcher bridge remains outside the implemented boundary until separately designed, security-reviewed, implemented and validated.

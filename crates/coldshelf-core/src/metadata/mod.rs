@@ -17,6 +17,7 @@ pub mod matcher;
 pub mod pipeline;
 pub mod providers;
 pub mod query_filter;
+pub mod source_policy;
 pub mod steam_local;
 pub mod types;
 
@@ -37,10 +38,14 @@ pub use pipeline::{
     filter_search_candidates_with_filters, harvest_game_media_gallery,
     harvest_game_media_gallery_for_kind, is_metadata_complete, is_metadata_complete_on_disk,
     metadata_missing_fields_count, rank_candidates_for_gaps, resolve_game_metadata,
-    search_metadata_candidates,
+    resolve_game_metadata_with_policy, search_metadata_candidates,
 };
 pub use query_filter::{
     parse_search_query, ParsedSearchQuery, ProviderMask, SearchQueryFilters, YearCondition,
+};
+pub use source_policy::{
+    apply_field_level_candidates, native_store_provider, source_matches_provider,
+    MetadataFieldSources, MetadataSourceId,
 };
 pub use providers::{
     has_steamgriddb_api_key, parse_epic_graphql_json, parse_gog_catalog_candidates,

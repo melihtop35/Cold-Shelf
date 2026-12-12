@@ -13,15 +13,31 @@ import type {
 
 export type StatusFilter = "all" | "installed" | "shelf" | "cloud";
 
+export type MissingInfoFilter =
+  | "all"
+  | "any"
+  | "cover"
+  | "description"
+  | "release_year"
+  | "developer"
+  | "genres"
+  | "rating";
+
+export type RatingFilter = "all" | "unrated" | "1" | "2" | "3" | "4" | "5";
+
 export interface LibraryFilters {
   store: "all" | StoreKind;
   status: StatusFilter;
   search: string;
-  sortBy: "title" | "size" | "lastPlayed" | "playtime";
+  sortBy: "title" | "size" | "lastPlayed" | "playtime" | "rating";
   personalFavorite?: boolean;
   personalStatus?: PersonalPlayStatus | "all";
   personalTag?: string;
   personalCollection?: string;
+  personalPlatform?: string;
+  personalEdition?: string;
+  personalMinRating?: RatingFilter;
+  missingInfo?: MissingInfoFilter;
 }
 
 export const DEFAULT_LIBRARY_FILTERS: LibraryFilters = {
@@ -33,6 +49,10 @@ export const DEFAULT_LIBRARY_FILTERS: LibraryFilters = {
   personalStatus: "all",
   personalTag: "",
   personalCollection: "",
+  personalPlatform: "",
+  personalEdition: "",
+  personalMinRating: "all",
+  missingInfo: "all",
 };
 
 export interface LibraryViewProps {

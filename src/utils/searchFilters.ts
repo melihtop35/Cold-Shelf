@@ -1,8 +1,14 @@
 import type {
+  GroupedGameEntry,
   MetadataSearchCandidate,
   StoreKind,
   UnifiedGameEntry,
 } from "../types/ipc";
+import {
+  defaultCopyPlatformLabel,
+  missingMetadataFields,
+  unambiguousPersonalData,
+} from "./personalFilters";
 
 export type SearchFilterKey =
   | "year"
@@ -11,7 +17,11 @@ export type SearchFilterKey =
   | "store"
   | "dev"
   | "pub"
-  | "id";
+  | "id"
+  | "platform"
+  | "edition"
+  | "rating"
+  | "missing";
 
 export interface ParsedFilterToken {
   key: SearchFilterKey;
@@ -79,6 +89,21 @@ function classifyFilterKey(rawKey: string): SearchFilterKey | null {
       return "pub";
     case "id":
       return "id";
+    case "platform":
+    case "plat":
+    case "system":
+      return "platform";
+    case "edition":
+    case "ed":
+    case "surum":
+      return "edition";
+    case "rating":
+    case "rate":
+    case "puan":
+      return "rating";
+    case "missing":
+    case "eksik":
+      return "missing";
     default:
       return null;
   }
@@ -395,10 +420,76 @@ export function matchesCandidateFilters(
   return true;
 }
 
+function matchesRatingExpression(rating: number | null, expr: string): boolean {
+  const clauses = expr
+    .split(",")
+    .map((p) => foldAscii(p.trim()))
+    .filter(Boolean);
+  if (clauses.length === 0) return true;
+  return clauses.some((clause) => {
+    if (clause === "unrated" || clause === "none" || clause === "0" || clause === "puansiz") {
+      return rating == null;
+    }
+    if (clause.startsWith(">=")) {
+      const target = Number.parseInt(clause.slice(2).trim(), 10);
+      return rating != null && Number.isFinite(target) && rating >= target;
+    }
+    if (clause.startsWith("<=")) {
+      const target = Number.parseInt(clause.slice(2).trim(), 10);
+      return rating != null && Number.isFinite(target) && rating <= target;
+    }
+    if (clause.startsWith(">")) {
+      const target = Number.parseInt(clause.slice(1).trim(), 10);
+      return rating != null && Number.isFinite(target) && rating > target;
+    }
+    if (clause.startsWith("<")) {
+      const target = Number.parseInt(clause.slice(1).trim(), 10);
+      return rating != null && Number.isFinite(target) && rating < target;
+    }
+    const exact = Number.parseInt(clause, 10);
+    return rating != null && Number.isFinite(exact) && rating === exact;
+  });
+}
+
+function normalizeMissingTerm(raw: string): string {
+  switch (foldAscii(raw.trim())) {
+    case "desc":
+    case "description":
+    case "aciklama":
+      return "description";
+    case "year":
+    case "release_year":
+    case "yil":
+      return "release_year";
+    case "dev":
+    case "developer":
+    case "gelistirici":
+      return "developer";
+    case "genre":
+    case "genres":
+    case "tag":
+    case "tur":
+      return "genres";
+    case "cover":
+    case "kapak":
+      return "cover";
+    case "rating":
+    case "rate":
+    case "puan":
+      return "rating";
+    case "any":
+    case "herhangi":
+      return "any";
+    default:
+      return foldAscii(raw.trim());
+  }
+}
+
 export function matchesLibraryGameFilters(
   copies: UnifiedGameEntry[],
   parsed: ParsedSearchQuery,
   personalTitle?: string,
+  group?: GroupedGameEntry,
 ): boolean {
   const q = parsed.textQuery.trim().toLowerCase();
   if (
@@ -485,6 +576,38 @@ export function matchesLibraryGameFilters(
       parseCommaTerms(idf.value).some((term) => ids.some((id) => id.includes(term))),
     );
     if (!matchesAnyId) return false;
+  }
+
+  const platformFilters = parsed.filters.filter((f) => f.key === "platform");
+  const editionFilters = parsed.filters.filter((f) => f.key === "edition");
+  const ratingFilters = parsed.filters.filter((f) => f.key === "rating");
+  if (platformFilters.length || editionFilters.length || ratingFilters.length) {
+    const shared = group ? unambiguousPersonalData(group) : undefined;
+    const personal = new Map((group?.personal ?? []).map((copy) => [copy.gameKey, copy.data]));
+    const matchesCopy = copies.some((copy) => {
+      const data = shared ?? personal.get(`${copy.store}:${copy.storeAppId}`);
+      const platform = foldAscii(data?.platformLabel?.trim() || defaultCopyPlatformLabel(copy));
+      const edition = foldAscii(data?.edition ?? "");
+      return platformFilters.every((filter) =>
+        parseCommaTerms(filter.value).some((term) => platform.includes(term)),
+      ) && editionFilters.every((filter) =>
+        parseCommaTerms(filter.value).some((term) => edition.includes(term)),
+      ) && ratingFilters.every((filter) => matchesRatingExpression(data?.rating ?? null, filter.value));
+    });
+    if (!matchesCopy) return false;
+  }
+
+  const missingFilters = parsed.filters.filter((f) => f.key === "missing");
+  if (missingFilters.length > 0) {
+    if (!group) return false;
+    const missing = missingMetadataFields(group, group.primary);
+    const matchesMissing = missingFilters.every((mf) => {
+      const terms = parseCommaTerms(mf.value).map(normalizeMissingTerm);
+      return terms.some((term) =>
+        term === "any" ? missing.length > 0 : missing.some((field) => field === term),
+      );
+    });
+    if (!matchesMissing) return false;
   }
 
   return true;

@@ -882,6 +882,7 @@ mod tests {
             }),
             metadata: None,
             archival_blocked_reason: None,
+            emulator_game: None,
         }
     }
 

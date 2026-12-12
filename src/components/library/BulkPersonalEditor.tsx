@@ -36,11 +36,22 @@ export function BulkPersonalEditor({ groups, onSaved, onClose, consoleKeyboard }
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
-  const [fields, setFields] = useState({ favorite: false, playStatus: false, tags: false, collections: false });
+  const [fields, setFields] = useState({
+    favorite: false,
+    playStatus: false,
+    tags: false,
+    collections: false,
+    platformLabel: false,
+    edition: false,
+    rating: false,
+  });
   const [favorite, setFavorite] = useState(true);
   const [status, setStatus] = useState<PersonalPlayStatus>("unspecified");
   const [tags, setTags] = useState("");
   const [collections, setCollections] = useState("");
+  const [platformLabel, setPlatformLabel] = useState("");
+  const [edition, setEdition] = useState("");
+  const [rating, setRating] = useState<number>(0);
   const [preview, setPreview] = useState<{ groups: PersonalGameCopy[][]; patch: PersonalGamePatch; titles: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -100,6 +111,9 @@ export function BulkPersonalEditor({ groups, onSaved, onClose, consoleKeyboard }
         ...(fields.playStatus ? { playStatus: status } : {}),
         ...(fields.tags ? { tags: list(tags) } : {}),
         ...(fields.collections ? { collections: list(collections) } : {}),
+        ...(fields.platformLabel ? { platformLabel: platformLabel.trim() } : {}),
+        ...(fields.edition ? { edition: edition.trim() } : {}),
+        ...(fields.rating ? { rating } : {}),
       },
     });
   }
@@ -136,6 +150,9 @@ export function BulkPersonalEditor({ groups, onSaved, onClose, consoleKeyboard }
               {preview.patch.playStatus != null && <div><dt className="inline">{t("personalGame.status")}: </dt><dd className="inline">{t(`personalGame.statuses.${preview.patch.playStatus}`)}</dd></div>}
               {preview.patch.tags != null && <div><dt className="inline">{t("personalGame.tags")}: </dt><dd className="inline">{preview.patch.tags.join(", ") || "—"}</dd></div>}
               {preview.patch.collections != null && <div><dt className="inline">{t("personalGame.collections")}: </dt><dd className="inline">{preview.patch.collections.join(", ") || "—"}</dd></div>}
+              {preview.patch.platformLabel != null && <div><dt className="inline">{t("personalGame.platformLabel")}: </dt><dd className="inline">{preview.patch.platformLabel || "—"}</dd></div>}
+              {preview.patch.edition != null && <div><dt className="inline">{t("personalGame.edition")}: </dt><dd className="inline">{preview.patch.edition || "—"}</dd></div>}
+              {preview.patch.rating != null && <div><dt className="inline">{t("personalGame.rating")}: </dt><dd className="inline">{preview.patch.rating === 0 ? t("personalGame.unrated") : t("personalGame.ratingStars", { count: preview.patch.rating })}</dd></div>}
             </dl>
             <div className="flex gap-2">
               <button type="button" className={input} disabled={busy} onClick={() => setPreview(null)}>{t("personalGame.bulk.back")}</button>
@@ -174,6 +191,25 @@ export function BulkPersonalEditor({ groups, onSaved, onClose, consoleKeyboard }
               {fields.collections && (consoleKeyboard
                 ? <button type="button" aria-label={t("personalGame.collections")} className={input} onClick={() => setKeyboardField({ label: t("personalGame.collections"), value: collections, onChange: setCollections })}>{collections || "—"}</button>
                 : <input aria-label={t("personalGame.collections")} className={input} value={collections} onChange={(event) => setCollections(event.target.value)} />)}
+              <label className="flex items-center gap-2"><input type="checkbox" checked={fields.platformLabel} onChange={(event) => setFields((v) => ({ ...v, platformLabel: event.target.checked }))} />{t("personalGame.platformLabel")}</label>
+              {fields.platformLabel && (consoleKeyboard
+                ? <button type="button" aria-label={t("personalGame.platformLabel")} className={input} onClick={() => setKeyboardField({ label: t("personalGame.platformLabel"), value: platformLabel, onChange: setPlatformLabel })}>{platformLabel || "—"}</button>
+                : <input aria-label={t("personalGame.platformLabel")} className={input} value={platformLabel} onChange={(event) => setPlatformLabel(event.target.value)} />)}
+              <label className="flex items-center gap-2"><input type="checkbox" checked={fields.edition} onChange={(event) => setFields((v) => ({ ...v, edition: event.target.checked }))} />{t("personalGame.edition")}</label>
+              {fields.edition && (consoleKeyboard
+                ? <button type="button" aria-label={t("personalGame.edition")} className={input} onClick={() => setKeyboardField({ label: t("personalGame.edition"), value: edition, onChange: setEdition })}>{edition || "—"}</button>
+                : <input aria-label={t("personalGame.edition")} className={input} value={edition} onChange={(event) => setEdition(event.target.value)} />)}
+              <label className="flex items-center gap-2"><input type="checkbox" checked={fields.rating} onChange={(event) => setFields((v) => ({ ...v, rating: event.target.checked }))} />{t("personalGame.rating")}</label>
+              {fields.rating && (consoleKeyboard
+                ? <button type="button" aria-label={t("personalGame.rating")} className={input} onClick={() => setRating((value) => (value + 1) % 6)}>{rating ? t("personalGame.ratingStars", { count: rating }) : t("personalGame.unrated")}</button>
+                : (
+                <select aria-label={t("personalGame.rating")} className={input} value={String(rating)} onChange={(event) => setRating(Number.parseInt(event.target.value, 10) || 0)}>
+                  <option value="0">{t("personalGame.unrated")}</option>
+                  {[5, 4, 3, 2, 1].map((n) => (
+                    <option key={n} value={String(n)}>{t("personalGame.ratingStars", { count: n })}</option>
+                  ))}
+                </select>
+              ))}
             </div>
             <p className="text-xs text-zinc-400">{t("personalGame.bulk.replaceHint")}</p>
             <div className="flex gap-2">

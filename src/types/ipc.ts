@@ -22,9 +22,15 @@ import type {
   ClearMetadataCacheResult,
   CsboxExportResult,
   DeleteShelfArchiveResult,
+  EmulatorGameLaunchOverride,
+  EmulatorPreset,
+  EmulatorProfile,
+  EmulatorProfileScanPreview,
   ExtraFileEntry,
   ExtraPreviewDto,
+  GameActionLaunchResult,
   GameEntry,
+  GameLaunchAction,
   GameRestorePreview,
   GamepadStatePayload,
   GameRichMetadata,
@@ -34,6 +40,8 @@ import type {
   LaunchRestoreIntent,
   LinkedAccountInfo,
   LocalActivitySnapshot,
+  LocalActivityTrackingConfig,
+  LocalActivityTrackingStatus,
   ManualGameSpec,
   MediaAssetKind,
   MediaAssetOption,
@@ -49,6 +57,8 @@ import type {
   PrintCaseRequest,
   PrintCaseResult,
   QrMatrixDto,
+  ResolvedEmulatorLaunch,
+  ResolvedGameLaunchAction,
   RestoreJobRequest,
   RestoreOperation,
   RestoreRecoveryOutcome,
@@ -1463,4 +1473,186 @@ export async function subscribeEvent<T>(
     return listen<T>(eventName, (event) => handler(event.payload));
   }
   return () => {};
+}
+
+export async function listEmulatorPresets(): Promise<EmulatorPreset[]> {
+  return invokeOrDevMock("list_emulator_presets_cmd", undefined, (mock) =>
+    mock.listEmulatorPresets(),
+  );
+}
+
+export async function previewEmulatorProfileScan(
+  profile: EmulatorProfile,
+): Promise<EmulatorProfileScanPreview> {
+  return invokeOrDevMock("preview_emulator_profile_scan_cmd", { profile }, (mock) =>
+    mock.previewEmulatorProfileScan(profile),
+  );
+}
+
+export async function pickEmulatorExecutable(
+  initialDir?: string | null,
+): Promise<string | null> {
+  return invokeOrDevMock(
+    "pick_emulator_executable_cmd",
+    { initialDir: initialDir ?? null },
+    () => null,
+  );
+}
+
+export async function pickEmulatorCore(
+  initialDir?: string | null,
+): Promise<string | null> {
+  return invokeOrDevMock(
+    "pick_emulator_core_cmd",
+    { initialDir: initialDir ?? null },
+    () => null,
+  );
+}
+
+export async function pickEmulatorRomFile(
+  initialDir?: string | null,
+): Promise<string | null> {
+  return invokeOrDevMock(
+    "pick_emulator_rom_file_cmd",
+    { initialDir: initialDir ?? null },
+    () => null,
+  );
+}
+
+export async function getEmulatorGameConfig(
+  gameKey: string,
+): Promise<EmulatorGameLaunchOverride | null> {
+  return invokeOrDevMock("get_emulator_game_config_cmd", { gameKey }, (mock) =>
+    mock.getEmulatorGameConfig(gameKey),
+  );
+}
+
+export async function saveEmulatorGameConfig(
+  config: EmulatorGameLaunchOverride,
+): Promise<EmulatorGameLaunchOverride> {
+  return invokeOrDevMock("save_emulator_game_config_cmd", { config }, (mock) =>
+    mock.saveEmulatorGameConfig(config),
+  );
+}
+
+export async function clearEmulatorGameConfig(gameKey: string): Promise<boolean> {
+  return invokeOrDevMock("clear_emulator_game_config_cmd", { gameKey }, (mock) =>
+    mock.clearEmulatorGameConfig(gameKey),
+  );
+}
+
+export async function previewEmulatorLaunch(
+  gameKey: string,
+  installPath?: string | null,
+  draftOverride?: EmulatorGameLaunchOverride | null,
+): Promise<ResolvedEmulatorLaunch> {
+  return invokeOrDevMock(
+    "preview_emulator_launch_cmd",
+    {
+      gameKey,
+      installPath: installPath ?? null,
+      draftOverride: draftOverride ?? null,
+    },
+    (mock) => mock.previewEmulatorLaunch(gameKey, installPath, draftOverride),
+  );
+}
+
+export async function listGameLaunchActions(gameKey: string): Promise<GameLaunchAction[]> {
+  return invokeOrDevMock("list_game_launch_actions_cmd", { gameKey }, (mock) =>
+    mock.listGameLaunchActions(gameKey),
+  );
+}
+
+export async function saveGameLaunchAction(action: GameLaunchAction): Promise<GameLaunchAction[]> {
+  return invokeOrDevMock("save_game_launch_action_cmd", { action }, (mock) =>
+    mock.saveGameLaunchAction(action),
+  );
+}
+
+export async function deleteGameLaunchAction(
+  gameKey: string,
+  actionId: string,
+): Promise<GameLaunchAction[]> {
+  return invokeOrDevMock("delete_game_launch_action_cmd", { gameKey, actionId }, (mock) =>
+    mock.deleteGameLaunchAction(gameKey, actionId),
+  );
+}
+
+export async function previewGameLaunchAction(
+  gameKey: string,
+  actionId: string,
+  installPath?: string | null,
+): Promise<ResolvedGameLaunchAction> {
+  return invokeOrDevMock(
+    "preview_game_launch_action_cmd",
+    { gameKey, actionId, installPath: installPath ?? null },
+    (mock) => mock.previewGameLaunchAction(gameKey, actionId, installPath),
+  );
+}
+
+export async function runGameLaunchAction(
+  gameKey: string,
+  actionId: string,
+  installPath?: string | null,
+): Promise<GameActionLaunchResult> {
+  return invokeOrDevMock(
+    "run_game_launch_action_cmd",
+    { gameKey, actionId, installPath: installPath ?? null },
+    (mock) => mock.runGameLaunchAction(gameKey, actionId, installPath),
+  );
+}
+
+export async function pickGameActionExecutable(
+  initialDir?: string | null,
+): Promise<string | null> {
+  return invokeOrDevMock(
+    "pick_game_action_executable_cmd",
+    { initialDir: initialDir ?? null },
+    () => null,
+  );
+}
+
+export async function pickGameActionWorkingDir(
+  initialDir?: string | null,
+): Promise<string | null> {
+  return invokeOrDevMock(
+    "pick_game_action_working_dir_cmd",
+    { initialDir: initialDir ?? null },
+    () => null,
+  );
+}
+
+export async function getActivityTrackingConfig(
+  gameKey: string,
+): Promise<LocalActivityTrackingStatus> {
+  return invokeOrDevMock("get_activity_tracking_config_cmd", { gameKey }, (mock) =>
+    mock.getActivityTrackingConfig(gameKey),
+  );
+}
+
+export async function saveActivityTrackingConfig(
+  config: LocalActivityTrackingConfig,
+): Promise<LocalActivityTrackingStatus> {
+  return invokeOrDevMock("save_activity_tracking_config_cmd", { config }, (mock) =>
+    mock.saveActivityTrackingConfig(config),
+  );
+}
+
+export async function clearActivityTrackingConfig(
+  gameKey: string,
+): Promise<LocalActivityTrackingStatus> {
+  return invokeOrDevMock("clear_activity_tracking_config_cmd", { gameKey }, (mock) =>
+    mock.clearActivityTrackingConfig(gameKey),
+  );
+}
+
+export async function pickActivityRelativeExecutable(
+  gameKey: string,
+  allowLauncher: boolean,
+): Promise<string | null> {
+  return invokeOrDevMock(
+    "pick_activity_relative_executable_cmd",
+    { gameKey, allowLauncher },
+    () => null,
+  );
 }

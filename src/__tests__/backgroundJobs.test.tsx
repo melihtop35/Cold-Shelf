@@ -90,6 +90,7 @@ function setupAppInvokeMock(extraImpl?: (cmd: string, args?: unknown) => unknown
           eaPaths: [],
           ubisoftPaths: [],
           manualGames: [],
+          emulatorProfiles: [],
           tempDir: "C:\\Temp",
           defaultCompressionLevel: 6,
           linkedAccounts: [],

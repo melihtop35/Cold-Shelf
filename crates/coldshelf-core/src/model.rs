@@ -207,6 +207,12 @@ impl GameEntry {
         {
             return false;
         }
+        if self.store == StoreKind::Manual
+            && self.store_app_id.starts_with("emu-")
+            && !self.install_path.is_dir()
+        {
+            return false;
+        }
         true
     }
 }
@@ -434,6 +440,15 @@ pub struct PersonalGameData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts-bindings", ts(optional))]
     pub hero_override: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    pub platform_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    pub edition: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    pub rating: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -464,6 +479,15 @@ pub struct PersonalGamePatch {
     #[serde(default)]
     #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub collections: Option<Vec<String>>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub platform_label: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub edition: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub rating: Option<u8>,
 }
 
 /// One copy's stored data, used to identify and resolve group conflicts.
@@ -513,6 +537,9 @@ pub struct UnifiedGameEntry {
     #[serde(default)]
     #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub archival_blocked_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub emulator_game: Option<crate::emulators::EmulatorGameInfo>,
 }
 
 /// Installation/ownership state for an individual store copy badge inside a grouped card.

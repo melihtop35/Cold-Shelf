@@ -529,6 +529,7 @@ impl ColdShelfCatalog {
                     } else {
                         None
                     },
+                    emulator_game: None,
                 },
             );
         }
@@ -562,6 +563,7 @@ impl ColdShelfCatalog {
                 } else {
                     None
                 },
+                emulator_game: None,
             });
             entry.status.archived_on_shelf = true;
             entry.shelf_archives.push(arch);
@@ -597,6 +599,7 @@ impl ColdShelfCatalog {
                 } else {
                     None
                 },
+                emulator_game: None,
             });
         }
 
@@ -630,6 +633,7 @@ impl ColdShelfCatalog {
                     installed_game: None,
                     metadata: None,
                     archival_blocked_reason: None,
+                    emulator_game: None,
                 });
                 entry.game_pass_catalog = Some(true);
             }
@@ -645,5 +649,40 @@ impl ColdShelfCatalog {
             .collect();
         list.sort_by_key(|e| e.title.to_lowercase());
         Ok(list)
+    }
+
+    /// Attaches discovered emulator-profile metadata and `single_file_rom` archival guards
+    /// onto matching `UnifiedGameEntry` items.
+    pub fn attach_emulator_game_info(
+        &self,
+        entries: &mut [UnifiedGameEntry],
+        discovered: &[crate::emulators::DiscoveredEmulatorGame],
+    ) -> Result<()> {
+        if discovered.is_empty() {
+            return Ok(());
+        }
+        let overrides = self.list_emulator_game_configs()?;
+        let by_id: BTreeMap<&str, &crate::emulators::DiscoveredEmulatorGame> = discovered
+            .iter()
+            .map(|d| (d.entry.store_app_id.as_str(), d))
+            .collect();
+
+        for entry in entries {
+            if entry.store != StoreKind::Manual {
+                continue;
+            }
+            if let Some(hit) = by_id.get(entry.store_app_id.as_str()) {
+                let mut info = hit.info.clone();
+                let game_key = format!("manual:{}", entry.store_app_id);
+                if overrides.contains_key(&game_key) {
+                    info.has_custom_override = true;
+                }
+                if info.is_single_file_rom && entry.archival_blocked_reason.is_none() {
+                    entry.archival_blocked_reason = Some("single_file_rom".to_owned());
+                }
+                entry.emulator_game = Some(info);
+            }
+        }
+        Ok(())
     }
 }

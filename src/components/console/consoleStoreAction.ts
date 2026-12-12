@@ -13,6 +13,7 @@ export const CONSOLE_STORE_NOTICE_KEYS: Record<Exclude<StoreHandoff, "requested"
   ubisoftLaunch: "gameDetail.ubisoftLaunchNotice",
   ubisoftInstall: "gameDetail.ubisoftInstallNotice",
   manualLaunch: "gameDetail.manualLaunchNotice",
+  emulatorLaunch: "gameDetail.emulatorLaunchNotice",
   storeWebFallback: "gameDetail.storeWebFallbackNotice",
 };
 

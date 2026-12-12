@@ -123,6 +123,7 @@ pub fn handle_scan(args: ScanArgs) -> coldshelf_core::Result<()> {
         ea_paths: args.ea_path.clone(),
         ubisoft_paths: args.ubisoft_path.clone(),
         manual_games: Vec::new(),
+        emulator_profiles: Vec::new(),
         include_xbox_game_pass: false,
         discover_drm_free: false,
     };

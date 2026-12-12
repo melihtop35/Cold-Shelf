@@ -15,14 +15,22 @@ import {
   type CachedMediaAssetDto,
   type CatalogStats,
   type DeleteShelfArchiveResult,
+  type EmulatorGameLaunchOverride,
+  type EmulatorPreset,
+  type EmulatorProfile,
+  type EmulatorProfileScanPreview,
   type ExtraPreviewDto,
+  type GameActionLaunchResult,
   type GameEntry,
+  type GameLaunchAction,
   type GamepadStatePayload,
   type GameRichMetadata,
   type GroupedGameEntry,
   type JobStartedDto,
   type LaunchRestoreIntent,
   type LinkedAccountInfo,
+  type LocalActivityTrackingConfig,
+  type LocalActivityTrackingStatus,
   type ManualGameSpec,
   type MetadataSearchCandidate,
   type OAuthConfigUrls,
@@ -34,6 +42,8 @@ import {
   type PrintCaseRequest,
   type PrintCaseResult,
   type QrMatrixDto,
+  type ResolvedEmulatorLaunch,
+  type ResolvedGameLaunchAction,
   type RestoreTargetSuggestion,
   type SavedPrintDesign,
   type SceneBuildOptions,
@@ -154,6 +164,7 @@ let mockSettings: AppSettings = {
   eaPaths: [],
   ubisoftPaths: [],
   manualGames: [],
+  emulatorProfiles: [],
   tempDir: "/tmp/coldshelf",
   archiveFolders: [],
   defaultCompressionLevel: 6,
@@ -295,6 +306,8 @@ const MOCK_UNIFIED_GAMES: UnifiedGameEntry[] = [
 const mockPersonalGames = new Map<string, PersonalGameData>();
 const mockPersonalHistory: PersonalGameRevision[] = [];
 const mockPersonalArtwork = new Map<string, string>();
+const mockGameLaunchActions = new Map<string, GameLaunchAction[]>();
+const mockTrackingConfigs = new Map<string, LocalActivityTrackingConfig>();
 
 function preserveMockPersonalGame(copy: PersonalGameCopy, next: PersonalGameData) {
   if (copy.data && JSON.stringify(copy.data) !== JSON.stringify(next)) {
@@ -370,6 +383,11 @@ export const mockIpc = {
         ...(patch.playStatus != null ? { playStatus: patch.playStatus } : {}),
         ...(patch.tags != null ? { tags: patch.tags } : {}),
         ...(patch.collections != null ? { collections: patch.collections } : {}),
+        ...(patch.platformLabel != null
+          ? { platformLabel: patch.platformLabel.trim() || undefined }
+          : {}),
+        ...(patch.edition != null ? { edition: patch.edition.trim() || undefined } : {}),
+        ...(patch.rating != null ? { rating: patch.rating === 0 ? undefined : patch.rating } : {}),
       };
       updates.push(...group.map((copy) => ({ gameKey: copy.gameKey, data })));
     }
@@ -1153,5 +1171,285 @@ export const mockIpc = {
         },
       ],
     };
+  },
+
+  listEmulatorPresets(): EmulatorPreset[] {
+    return [
+      {
+        id: "dolphin",
+        name: "Dolphin",
+        defaultPlatformLabel: "GameCube / Wii",
+        consolePlatforms: ["Nintendo GameCube", "Wii"],
+        supportedHostPlatforms: ["windows", "linux"],
+        defaultExtensions: ["rvz", "iso", "gcm", "gcz", "wbfs", "ciso", "m3u"],
+        defaultArgs: ["-b", "-e", "{rom}"],
+        requiresCore: false,
+        supportsFolderGames: false,
+        requiresUserFirmware: false,
+        supportTier: "supported",
+      },
+      {
+        id: "pcsx2",
+        name: "PCSX2",
+        defaultPlatformLabel: "PlayStation 2",
+        consolePlatforms: ["PlayStation 2"],
+        supportedHostPlatforms: ["windows", "linux"],
+        defaultExtensions: ["chd", "iso", "cso", "bin", "gz", "m3u"],
+        defaultArgs: ["-batch", "--", "{rom}"],
+        requiresCore: false,
+        supportsFolderGames: false,
+        requiresUserFirmware: true,
+        supportTier: "supported",
+      },
+      {
+        id: "duckstation",
+        name: "DuckStation",
+        defaultPlatformLabel: "PlayStation 1",
+        consolePlatforms: ["PlayStation 1"],
+        supportedHostPlatforms: ["windows", "linux"],
+        defaultExtensions: ["chd", "cue", "pbp", "iso", "m3u"],
+        defaultArgs: ["-batch", "--", "{rom}"],
+        requiresCore: false,
+        supportsFolderGames: false,
+        requiresUserFirmware: true,
+        supportTier: "supported",
+      },
+      {
+        id: "ppsspp",
+        name: "PPSSPP",
+        defaultPlatformLabel: "PSP",
+        consolePlatforms: ["PlayStation Portable"],
+        supportedHostPlatforms: ["windows", "linux"],
+        defaultExtensions: ["iso", "cso", "chd", "pbp"],
+        defaultArgs: ["{rom}"],
+        requiresCore: false,
+        supportsFolderGames: false,
+        requiresUserFirmware: false,
+        supportTier: "supported",
+      },
+      {
+        id: "rpcs3",
+        name: "RPCS3",
+        defaultPlatformLabel: "PlayStation 3",
+        consolePlatforms: ["PlayStation 3"],
+        supportedHostPlatforms: ["windows", "linux"],
+        defaultExtensions: ["iso"],
+        defaultArgs: ["--no-gui", "{rom}"],
+        requiresCore: false,
+        supportsFolderGames: true,
+        requiresUserFirmware: true,
+        supportTier: "supported",
+      },
+      {
+        id: "cemu",
+        name: "Cemu",
+        defaultPlatformLabel: "Wii U",
+        consolePlatforms: ["Wii U"],
+        supportedHostPlatforms: ["windows", "linux"],
+        defaultExtensions: ["wua", "wux", "wud", "rpx"],
+        defaultArgs: ["-g", "{rom}"],
+        requiresCore: false,
+        supportsFolderGames: true,
+        requiresUserFirmware: false,
+        supportTier: "supported",
+      },
+      {
+        id: "xenia",
+        name: "Xenia",
+        defaultPlatformLabel: "Xbox 360",
+        consolePlatforms: ["Xbox 360"],
+        supportedHostPlatforms: ["windows"],
+        defaultExtensions: ["iso", "xiso", "xex"],
+        defaultArgs: ["{rom}"],
+        requiresCore: false,
+        supportsFolderGames: true,
+        requiresUserFirmware: false,
+        supportTier: "experimental",
+      },
+      {
+        id: "xemu",
+        name: "xemu",
+        defaultPlatformLabel: "Xbox",
+        consolePlatforms: ["Original Xbox"],
+        supportedHostPlatforms: ["windows", "linux"],
+        defaultExtensions: ["xiso", "iso"],
+        defaultArgs: ["-dvd_path", "{rom}"],
+        requiresCore: false,
+        supportsFolderGames: false,
+        requiresUserFirmware: true,
+        supportTier: "supported",
+      },
+      {
+        id: "retroarch",
+        name: "RetroArch",
+        defaultPlatformLabel: "Multi-System (libretro)",
+        consolePlatforms: ["Multi-System (libretro core)"],
+        supportedHostPlatforms: ["windows", "linux"],
+        defaultExtensions: ["zip", "7z", "chd", "cue", "iso", "nes", "sfc", "gba", "n64", "nds", "md", "m3u"],
+        defaultArgs: ["-L", "{core}", "{rom}"],
+        requiresCore: true,
+        supportsFolderGames: false,
+        requiresUserFirmware: false,
+        supportTier: "supported",
+      },
+      {
+        id: "custom",
+        name: "Custom Emulator",
+        defaultPlatformLabel: "Custom Platform",
+        consolePlatforms: ["Custom"],
+        supportedHostPlatforms: ["windows", "linux"],
+        defaultExtensions: ["iso", "chd", "cue", "zip"],
+        defaultArgs: ["{rom}"],
+        requiresCore: false,
+        supportsFolderGames: false,
+        requiresUserFirmware: false,
+        supportTier: "custom",
+      },
+    ];
+  },
+
+  previewEmulatorProfileScan(profile: EmulatorProfile): EmulatorProfileScanPreview {
+    return {
+      profileId: profile.id,
+      executableExists: Boolean(profile.executablePath),
+      coreRequired: profile.preset === "retroarch",
+      coreExists: Boolean(profile.corePath),
+      platformSupported: true,
+      discoveredCount: 0,
+      sampleTitles: [],
+      folderStatuses: profile.romFolders.map((folderPath) => ({
+        folderPath,
+        exists: true,
+        discoveredCount: 0,
+      })),
+      warnings: [],
+    };
+  },
+
+  getEmulatorGameConfig(_gameKey: string): EmulatorGameLaunchOverride | null {
+    return null;
+  },
+
+  saveEmulatorGameConfig(config: EmulatorGameLaunchOverride): EmulatorGameLaunchOverride {
+    return config;
+  },
+
+  clearEmulatorGameConfig(_gameKey: string): boolean {
+    return true;
+  },
+
+  previewEmulatorLaunch(
+    _gameKey: string,
+    installPath?: string | null,
+    draftOverride?: EmulatorGameLaunchOverride | null,
+  ): ResolvedEmulatorLaunch {
+    const profile = mockSettings.emulatorProfiles[0];
+    const romPath = draftOverride?.romPathOverride ?? installPath ?? "/roms/sample.iso";
+    return {
+      profileId: draftOverride?.profileId ?? profile?.id ?? "custom",
+      profileName: profile?.name ?? "Custom Emulator",
+      preset: profile?.preset ?? "custom",
+      executable: profile?.executablePath ?? "/usr/bin/emulator",
+      args: (draftOverride?.customArgs ?? profile?.launchArgs ?? ["{rom}"]).map((a) =>
+        a
+          .replace("{rom}", romPath)
+          .replace("{core}", draftOverride?.corePathOverride ?? profile?.corePath ?? ""),
+      ),
+      workingDir: draftOverride?.workingDirOverride ?? profile?.workingDir ?? "/usr/bin",
+      romPath,
+      corePath: draftOverride?.corePathOverride ?? profile?.corePath ?? null,
+      usesOverride: Boolean(draftOverride),
+    };
+  },
+
+  listGameLaunchActions(gameKey: string): GameLaunchAction[] {
+    return structuredClone(mockGameLaunchActions.get(gameKey) ?? []);
+  },
+
+  saveGameLaunchAction(action: GameLaunchAction): GameLaunchAction[] {
+    const existing = mockGameLaunchActions.get(action.gameKey) ?? [];
+    const next = existing.filter((item) => item.id !== action.id);
+    next.push(structuredClone(action));
+    next.sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
+    mockGameLaunchActions.set(action.gameKey, next);
+    return structuredClone(next);
+  },
+
+  deleteGameLaunchAction(gameKey: string, actionId: string): GameLaunchAction[] {
+    const next = (mockGameLaunchActions.get(gameKey) ?? []).filter((item) => item.id !== actionId);
+    mockGameLaunchActions.set(gameKey, next);
+    return structuredClone(next);
+  },
+
+  previewGameLaunchAction(
+    gameKey: string,
+    actionId: string,
+    installPath?: string | null,
+  ): ResolvedGameLaunchAction {
+    const action = (mockGameLaunchActions.get(gameKey) ?? []).find((item) => item.id === actionId);
+    if (!action) {
+      throw new Error(`Alternative launch action '${actionId}' was not found.`);
+    }
+    const base = installPath || "C:\\Games\\Sample";
+    const resolvedExe = /^[a-zA-Z]:|^[/\\]/.test(action.executablePath)
+      ? action.executablePath
+      : `${base}/${action.executablePath}`;
+    const resolvedWd = action.workingDir
+      ? /^[a-zA-Z]:|^[/\\]/.test(action.workingDir)
+        ? action.workingDir
+        : `${base}/${action.workingDir}`
+      : base;
+    const args = action.args.map((arg) => arg.replaceAll("{install_dir}", base));
+    return {
+      actionId: action.id,
+      label: action.label,
+      executable: resolvedExe,
+      args,
+      workingDir: resolvedWd,
+      commandPreview: [resolvedExe, ...args].join(" "),
+    };
+  },
+
+  runGameLaunchAction(
+    gameKey: string,
+    actionId: string,
+    installPath?: string | null,
+  ): GameActionLaunchResult {
+    const resolved = mockIpc.previewGameLaunchAction(gameKey, actionId, installPath);
+    return {
+      actionId: resolved.actionId,
+      label: resolved.label,
+      executable: resolved.executable,
+      workingDir: resolved.workingDir,
+      pid: 4242,
+    };
+  },
+
+  getActivityTrackingConfig(gameKey: string): LocalActivityTrackingStatus {
+    const config = mockTrackingConfigs.get(gameKey) ?? {
+      gameKey,
+      trackingMode: "automatic",
+      primaryExecutable: null,
+      additionalExecutables: [],
+      launcherExecutable: null,
+      ignoredExecutables: [],
+      allowExternalChildren: false,
+    };
+    return {
+      config: structuredClone(config),
+      validationWarnings: [],
+      pollIntervalSeconds: 5,
+      maxGapSeconds: 12,
+    };
+  },
+
+  saveActivityTrackingConfig(config: LocalActivityTrackingConfig): LocalActivityTrackingStatus {
+    mockTrackingConfigs.set(config.gameKey, structuredClone(config));
+    return mockIpc.getActivityTrackingConfig(config.gameKey);
+  },
+
+  clearActivityTrackingConfig(gameKey: string): LocalActivityTrackingStatus {
+    mockTrackingConfigs.delete(gameKey);
+    return mockIpc.getActivityTrackingConfig(gameKey);
   },
 };
