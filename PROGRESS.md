@@ -1086,3 +1086,11 @@ Chronological log of architectural decisions, implementation milestones, verific
 - Added Windows junction regression coverage for available and disconnected archives, multiple history timestamps, and unrelated paths/IDs; added UNC path matching and isolation coverage.
 - Validation: `cargo test --workspace -j 1`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo build --workspace` passed on Windows. The five `periodic_verification::tests` also passed with a junction-aliased temporary directory. `docker compose run --rm --no-deps dev cargo test -p coldshelf-core --lib verification_history_fallback -j 1` passed on Linux (2 tests).
 - Applied `npm run version:patch`: `0.70.1 -> 0.70.2`. The GitHub Actions workflow was not rerun; these are local validation results.
+
+## 2026-12-13 — v0.70.3 Manual Game Persistence Fix (Phase 2.24–2.28 Manual QA)
+
+- During the Phase 2.24–2.28 manual pass, a manual folder game added through `add_manual_game` disappeared after later Settings saves (emulator profiles, metadata policy): the frontend's stale settings snapshot overwrote the backend-owned `manualGames` list with an empty list.
+- `save_settings` now persists through `AppState::persist_frontend_settings`, which keeps the backend's current `manual_games` under the same settings lock (mirroring the existing linked-account preservation). Internal callers such as `add_manual_game` and restore keep using `persist_settings`.
+- Added regression test `frontend_settings_save_keeps_backend_added_manual_games`.
+- Validation: `cargo test --lib state::tests` (src-tauri) passed (6 tests); `cargo clippy -p coldshelf-app --all-targets -- -D warnings` passed. Manually verified with `npm run tauri dev`: re-added manual game survived a metadata-settings save.
+- Applied `npm run version:patch`: `0.70.2 -> 0.70.3`.

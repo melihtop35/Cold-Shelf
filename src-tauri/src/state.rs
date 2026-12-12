@@ -467,7 +467,22 @@ impl AppState {
         Ok(())
     }
 
-    pub fn persist_settings(&self, mut updated: AppSettings) -> Result<AppSettings, String> {
+    pub fn persist_settings(&self, updated: AppSettings) -> Result<AppSettings, String> {
+        self.persist_settings_inner(updated, false)
+    }
+
+    /// Persists a settings snapshot coming from the frontend. Backend-owned
+    /// manual game specs are kept, since the frontend copy can be stale after
+    /// `add_manual_game` or a restore updates them.
+    pub fn persist_frontend_settings(&self, updated: AppSettings) -> Result<AppSettings, String> {
+        self.persist_settings_inner(updated, true)
+    }
+
+    fn persist_settings_inner(
+        &self,
+        mut updated: AppSettings,
+        keep_manual_games: bool,
+    ) -> Result<AppSettings, String> {
         if updated.scheduled_backup_dir.is_none() {
             updated.scheduled_backup_retention.enabled = false;
         }
@@ -476,6 +491,9 @@ impl AppState {
         coldshelf_core::validate_emulator_profiles(&updated.emulator_profiles)?;
         let mut guard = self.settings.lock().map_err(|e| e.to_string())?;
         updated.linked_accounts = guard.linked_accounts.clone();
+        if keep_manual_games {
+            updated.manual_games = guard.manual_games.clone();
+        }
         self.write_settings(&updated)?;
         *guard = updated.clone();
         drop(guard);
@@ -549,6 +567,49 @@ mod tests {
         assert!(state.settings.lock().unwrap().linked_accounts.is_empty());
         let persisted: AppSettings = serde_json::from_str(&fs::read_to_string(&state.settings_path).unwrap()).unwrap();
         assert!(persisted.linked_accounts.is_empty());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn frontend_settings_save_keeps_backend_added_manual_games() {
+        let dir = std::env::temp_dir().join(format!("coldshelf-manual-test-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let state = AppState {
+            settings: Mutex::new(AppSettings::default()),
+            settings_path: dir.join("settings.json"),
+            catalog_path: dir.join("catalog.sqlite"),
+            cache_dir: dir.join("cache"),
+            cancel_tokens: Mutex::new(HashMap::new()),
+            metadata_enrichment_running: Arc::new(AtomicBool::new(false)),
+            metadata_enrichment_generation: Arc::new(AtomicU64::new(0)),
+            installed_scan_cache: Mutex::new(None),
+            watcher_control: Arc::new(WatcherControl::default()),
+            quitting: Arc::new(AtomicBool::new(false)),
+            launch_restore_intent: Mutex::new(None),
+            activity_tracking_error: Arc::new(Mutex::new(None)),
+            scheduled_backup_error: Arc::new(Mutex::new(None)),
+            periodic_verification_running: Arc::new(AtomicBool::new(false)),
+            periodic_verification_error: Arc::new(Mutex::new(None)),
+        };
+        let stale_frontend = state.settings.lock().unwrap().clone();
+        let mut with_manual = stale_frontend.clone();
+        with_manual.manual_games.push(coldshelf_core::ManualGameSpec {
+            title: "Manual Game".into(),
+            install_path: dir.join("game"),
+            executable_rel_path: None,
+            version_tag: None,
+        });
+        state.persist_settings(with_manual).unwrap();
+
+        let mut frontend_edit = stale_frontend;
+        frontend_edit.ui_sound_effects = false;
+        let saved = state.persist_frontend_settings(frontend_edit).unwrap();
+
+        assert!(!saved.ui_sound_effects);
+        assert_eq!(saved.manual_games.len(), 1);
+        let persisted: AppSettings = serde_json::from_str(&fs::read_to_string(&state.settings_path).unwrap()).unwrap();
+        assert_eq!(persisted.manual_games.len(), 1);
+        assert_eq!(persisted.manual_games[0].title, "Manual Game");
         fs::remove_dir_all(&dir).unwrap();
     }
 

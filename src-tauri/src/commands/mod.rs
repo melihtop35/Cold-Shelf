@@ -523,7 +523,7 @@ pub fn save_settings(
     state: State<'_, AppState>,
     settings: AppSettings,
 ) -> Result<AppSettings, String> {
-    state.persist_settings(settings)
+    state.persist_frontend_settings(settings)
 }
 
 #[tauri::command]
