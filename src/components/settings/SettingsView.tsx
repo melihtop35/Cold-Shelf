@@ -352,7 +352,6 @@ export function SettingsView({
               savedToast={savedToast}
               onSubmit={(e) => void handleSave(e)}
             />
-            <AboutSettings appInfo={appInfo} />
           </div>
           <div className="space-y-6">
             <AppearanceSettings settings={settings} onSettingsSaved={onSettingsSaved} />
@@ -402,6 +401,7 @@ export function SettingsView({
               onMoveStorePriority={handleMoveStorePriority}
               onResetSplitOverrides={() => void handleResetSplitOverrides()}
             />
+            <AboutSettings appInfo={appInfo} />
           </div>
         </div>
       ) : (

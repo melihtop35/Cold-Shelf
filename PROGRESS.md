@@ -1134,3 +1134,10 @@ Chronological log of architectural decisions, implementation milestones, verific
 - Applied `npm run version:minor`: `0.71.0 -> 0.72.0`.
 - Post-bump verification: regenerated IPC bindings with trailing whitespace removed, then confirmed `cargo test -p coldshelf-app --test ipc_contract` (4 passed) and `git diff --check` passed.
 - Not run: visual inspection of non-default themes and text sizes in the desktop app, screen-reader and physical gamepad checks of the new controls, and real file-picker import/export in Tauri.
+
+
+## 2026-12-12 — v0.72.1 Settings About Card Layout Adjustment
+
+- Moved `<AboutSettings appInfo={appInfo} />` in `src/components/settings/SettingsView.tsx` from the bottom of the left General Settings column to the bottom of the right General Settings column (below `<GeneralSettings />`).
+- Validation: `npm run typecheck` passed; `npx vitest run src/__tests__/generalSettings.test.tsx src/__tests__/metadataCache.test.tsx` passed (2 test files, 8 tests).
+- Applied `npm run version:patch`: `0.72.0 -> 0.72.1`.
