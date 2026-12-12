@@ -62,6 +62,46 @@ impl ColdShelfCatalog {
         ).optional()?)
     }
 
+    /// Looks up the latest verification timestamp for an archive using normalized path matching
+    /// when direct lookup misses (for example, disconnected media or Windows verbatim prefixes).
+    pub fn last_archive_verification_fallback(
+        &self,
+        stored_path: &str,
+        archive_id: &str,
+    ) -> Result<Option<String>> {
+        if let Some(exact) = self.last_archive_verification(stored_path, archive_id)? {
+            return Ok(Some(exact));
+        }
+
+        fn strip_verbatim(normalized: &str) -> &str {
+            normalized
+                .strip_prefix("//?/unc/")
+                .or_else(|| normalized.strip_prefix("//?/"))
+                .unwrap_or(normalized)
+        }
+
+        let target_norm = shelf_sync::normalize_path_cmp(Path::new(stored_path));
+        let target = strip_verbatim(&target_norm);
+
+        let mut stmt = self.conn.prepare(
+            "SELECT archive_path, verified_at
+             FROM archive_verification_history
+             WHERE archive_id = ?1
+             ORDER BY verified_at DESC",
+        )?;
+        let rows = stmt.query_map(params![archive_id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        for row in rows {
+            let (candidate_path, verified_at) = row?;
+            let cand_norm = shelf_sync::normalize_path_cmp(Path::new(&candidate_path));
+            if strip_verbatim(&cand_norm) == target {
+                return Ok(Some(verified_at));
+            }
+        }
+        Ok(None)
+    }
+
     pub fn record_offline_play_attestation(&self, path: &str, archive_id: &str, at: DateTime<Utc>) -> Result<()> {
         self.conn.execute(
             "INSERT INTO offline_play_attestations (archive_path, archive_id, reported_at)

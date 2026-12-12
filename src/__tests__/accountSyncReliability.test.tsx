@@ -48,6 +48,8 @@ function makeSettings(linkedAccounts: LinkedAccountInfo[]): AppSettings {
     runInBackground: true,
     localPlaytimeTracking: true,
     scheduledBackupDir: null,
+    scheduledBackupRetention: { enabled: false, maxCount: null, maxAgeDays: null },
+    periodicVerification: { enabled: false, intervalDays: 30, maxArchivesPerRun: 3, includeParityScan: false },
     libraryViewMode: "grid",
     consoleViewMode: "slider",
     uiMode: "desktop",

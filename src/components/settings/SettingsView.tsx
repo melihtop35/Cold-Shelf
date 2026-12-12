@@ -31,6 +31,7 @@ import { AboutSettings } from "./AboutSettings";
 import { ArchiveFoldersSettings } from "./ArchiveFoldersSettings";
 import { ApplicationBackupSettings } from "./ApplicationBackupSettings";
 import { AutostartSettings } from "./AutostartSettings";
+import { PeriodicVerificationSettings } from "./PeriodicVerificationSettings";
 import { ScheduledBackupSettings } from "./ScheduledBackupSettings";
 import { GeneralSettings } from "./GeneralSettings";
 import { MetadataSettings } from "./MetadataSettings";
@@ -306,6 +307,7 @@ export function SettingsView({
             <ArchiveFoldersSettings settings={settings} onSettingsSaved={onSettingsSaved} />
             <ApplicationBackupSettings />
             <ScheduledBackupSettings settings={settings} onSettingsSaved={onSettingsSaved} />
+            <PeriodicVerificationSettings settings={settings} onSettingsSaved={onSettingsSaved} />
             <AutostartSettings />
             <StorePathsSettings
               steamText={steamText}

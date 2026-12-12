@@ -18,7 +18,8 @@
     "unavailable": "No se pudo comprobar la ubicación",
     "changed": "Cambió la ubicación o la identidad del archivo",
     "forget": "Olvidar ubicación (conservar archivos)",
-    "error": "No se pudieron actualizar las ubicaciones"
+    "error": "No se pudieron actualizar las ubicaciones",
+    "attentionSummary": "Atención: {{unavailable}} no disponible(s), {{changed}} cambiada(s), {{stale}} obsoleta(s) (>90 días)."
   },
   "offlineReport": {
     "hint": "Puedes registrar tu propia prueba sin conexión para esta ubicación. ColdShelf no ejecuta ni verifica la prueba; el resultado puede cambiar según el dispositivo, la cuenta o las actualizaciones.",
@@ -44,7 +45,43 @@
     "healthy": "Paridad del volumen elegido correcta al comprobarla; no incluye otros volúmenes ni partidas.",
     "damaged_repairable": "El daño del volumen parece reparable; no se ha reparado nada.",
     "damaged_unrepairable": "El daño del volumen no es reparable con la paridad disponible.",
-    "no_parity_data": "El volumen no tiene datos de paridad; su estado es desconocido."
+    "no_parity_data": "El volumen no tiene datos de paridad; su estado es desconocido.",
+    "periodicSummaryLine": "Verificación periódica: {{state}} · Última ejecución: {{time}}",
+    "summary": {
+      "healthy": "Saludables: {{count}}",
+      "verifiedNoParity": "Verificados (sin paridad): {{count}}",
+      "unverified": "Sin verificar: {{count}}",
+      "unavailable": "No disponibles: {{count}}",
+      "missingVolumes": "Volúmenes faltantes: {{count}}",
+      "repairable": "Reparables: {{count}}",
+      "unrepairableOrFailed": "Irreparables / fallidos: {{count}}"
+    },
+    "unverifiedNotHealthyNote": "Los archivos sin verificar nunca se consideran saludables.",
+    "filters": {
+      "all": "Todos",
+      "attention": "Requieren atención",
+      "unverified": "Sin verificar",
+      "healthy": "Saludables"
+    },
+    "badges": {
+      "healthy": "Saludable",
+      "verified_no_parity": "Verificado (sin paridad)",
+      "unverified": "Sin verificar",
+      "unavailable": "Medio no disponible",
+      "missing_volumes": "Volúmenes faltantes",
+      "repairable": "Reparable",
+      "unrepairable": "Irreparable",
+      "verification_failed": "Verificación fallida"
+    },
+    "verifyPayload": "Verificar contenido",
+    "verifyingPayload": "Verificando contenido…",
+    "verifyError": "Error al verificar contenido",
+    "repairVolume": "Reparar este volumen",
+    "repairingVolume": "Reparando volumen…",
+    "repairConfirmPrompt": "¿Reparar solo este volumen de archivo en su ubicación usando datos locales de paridad Reed-Solomon? No se modifican archivos no relacionados.",
+    "repairConfirmButton": "Confirmar reparación",
+    "repairError": "Error al reparar el volumen",
+    "repairSucceeded": "Se repararon {{data}} fragmento(s) de datos y {{parity}} de paridad"
   },
   "restoreOperations": {
     "title": "Avisos de restauración",
@@ -127,7 +164,12 @@
     "searching": "Buscando…",
     "none": "No se encontraron ubicaciones coincidentes en el ámbito buscado.",
     "error": "No se pudieron buscar ubicaciones",
-    "folderError": "No se pudo examinar {{folder}}"
+    "folderError": "No se pudo examinar {{folder}}",
+    "summaryLine": "Se encontraron {{copies}} ubicación(es) de copia en {{volumes}} volumen(es) montado(s). No se verifica sincronización remota ni separación física.",
+    "sameVolumeWarning": "{{count}} ubicación(es) comparten el mismo volumen montado; las copias en una sola unidad no protegen contra fallos de disco.",
+    "syncFolderWarning": "Al menos una copia está en una carpeta de sincronización local. ColdShelf solo comprueba archivos locales y no puede verificar cargas remotas.",
+    "syncNotRemoteProof": "Solo carpeta de sincronización local — ColdShelf no verifica el estado del cliente externo ni copias remotas.",
+    "networkUnverified": "Ruta de red o virtual — disponibilidad remota, durabilidad de transferencia e integridad actual no verificadas."
   },
   "autostart": {
     "setting": "Iniciar con el equipo",
@@ -184,7 +226,12 @@
     "confirm": "¿Activar copias automáticas en esta carpeta?",
     "confirmButton": "Activar",
     "last": "Última copia automática",
-    "error": "Error de copia automática"
+    "error": "Error de copia automática",
+    "scopeNote": "Alcance: solo catálogo, ajustes e imágenes personales. Archivos de juegos, partidas, cuentas y credenciales quedan excluidos. Sin cifrar.",
+    "missingLastFile": "El último archivo de copia de seguridad registrado ya no existe en esta ruta.",
+    "lastAttempt": "Último intento de copia",
+    "nextDue": "Próxima copia elegible después de",
+    "retainedListTitle": "Copias programadas conservadas ({{count}}, {{bytes}})"
   },
   "appRestore": {
     "restore": "Restaurar esta copia",
@@ -209,7 +256,20 @@
     "error": "Error de copia",
     "preview": "{{count}} archivos, {{bytes}} bytes; integridad verificada.",
     "restoreUnavailable": "La restauración aún no está disponible.",
-    "missingPaths": "Rutas no disponibles en este equipo:"
+    "missingPaths": "Rutas no disponibles en este equipo:",
+    "artworkCount": "{{count}} imagen(es) personal(es) verificada(s).",
+    "encryption": {
+      "unencryptedBadge": "Sin cifrar (v1)",
+      "unencryptedVersionedBadge": "Sin cifrar (v{{version}})",
+      "unencryptedNote": "Las copias de seguridad de la aplicación NO están cifradas. Guárdalas en medios de confianza."
+    },
+    "scope": {
+      "title": "Qué se incluye y qué se excluye",
+      "includedTitle": "Incluido (Datos de la aplicación)",
+      "includedList": "Catálogo SQLite e índice de estantería, ajustes, notas/etiquetas/colecciones/tiempo local e imágenes personales (con historial).",
+      "excludedTitle": "Excluido",
+      "excludedList": "Archivos y archivos físicos de juegos, partidas guardadas y copias independientes de partidas, vínculos de cuentas, tokens OAuth, cookies y credenciales del llavero."
+    }
   },
   "localActivity": {
     "title": "Actividad local",
@@ -267,7 +327,9 @@
   "scheduledBackupSpace": {
     "available": "{{space}} disponibles en la carpeta de copias.",
     "unknown": "No se puede determinar el espacio libre de la carpeta de copias.",
-    "low": "Hay menos de 1 GiB disponible. La próxima copia puede necesitar más espacio."
+    "low": "Hay menos de 1 GiB disponible. La próxima copia puede necesitar más espacio.",
+    "estimatedNext": "Espacio estimado necesario para la próxima copia: {{space}}.",
+    "insufficient": "Espacio libre insuficiente: {{free}} disponibles, se estiman al menos {{required}} para la próxima copia."
   },
   "saveCloudRisk": {
     "unknown": "No se comprueban el estado de sincronización ni las partidas en la nube. La sincronización puede sobrescribir el progreso restaurado o la copia de seguridad.",
@@ -1620,7 +1682,8 @@
           "xbox": "Usa Microsoft OAuth + XSTS TitleHub y el catálogo público de PC Game Pass de EE. UU. Las sincronizaciones incompletas conservan la caché y las identidades de paquete.",
           "playstation": "Beta experimental (sin probar con una cuenta PSN real): solo catálogo de consola; sin instalación ni archivado en PC. Usa credenciales integradas y NPSSO."
         }
-      }
+      },
+      "archiveFoldersBoundaryNote": "Todo el escaneo y verificación se ejecutan localmente. ColdShelf no puede verificar cargas remotas ni conflictos de clientes de sincronización externos (Nextcloud, OneDrive, Dropbox) y no admite recursos compartidos NAS/SMB/NFS directos como destino."
     }
   },
   "progress": {
@@ -1655,7 +1718,8 @@
       "inspecting_app_backup": "Inspeccionando copia de seguridad de la aplicación",
       "checking_storage": "Comprobando unidades de almacenamiento",
       "deleting_files": "Eliminando archivos de respaldo",
-      "updating_catalog": "Actualizando el catálogo de la estantería física"
+      "updating_catalog": "Actualizando el catálogo de la estantería física",
+      "rehearsing_app_backup": "Ensayando recuperación de copia"
     },
     "actions": {
       "advisingMedia": "Analizando archivos del juego y el soporte más adecuado...",
@@ -1993,6 +2057,96 @@
     "offlinePlay": {
       "requiresArchive": "Los informes de prueba sin conexión se registran por cada ubicación de archivo catalogada.",
       "unavailable": "No se puede cargar el informe sin conexión mientras el archivo no esté disponible o no coincida."
+    }
+  },
+  "scheduledBackupRetention": {
+    "title": "Política de retención automática",
+    "keepAllLabel": "Conservar todas las copias (borrado automático desactivado)",
+    "activeSummary": "Activa: conservar hasta {{count}} más recientes / {{days}} día(s)",
+    "configure": "Configurar retención",
+    "disable": "Desactivar borrado automático",
+    "preserveNote": "El borrado automático es opcional y siempre conserva al menos una copia verificada recuperable.",
+    "lastPruned": "La última limpieza eliminó {{count}} copia(s) antigua(s) el {{time}}.",
+    "maxCountLabel": "Conservar como máximo N copias (opcional)",
+    "maxAgeDaysLabel": "Eliminar copias de más de N días (opcional)",
+    "reviewButton": "Vista previa de retención",
+    "previewSummary": "Se encontraron {{total}} copia(s) programada(s): {{keep}} conservadas, {{deleteCount}} elegibles para borrar ({{reclaim}} recuperables).",
+    "confirmWarning": "Al confirmar, se habilitará el borrado automático de copias programadas antiguas tras copias exitosas futuras. No se tocarán otros archivos.",
+    "confirmButton": "Confirmar política de retención"
+  },
+  "backupRehearsal": {
+    "rehearse": "Ensayar recuperación",
+    "rehearseToFolder": "Ensayar en carpeta vacía",
+    "passedBanner": "Ensayo de recuperación exitoso — no se modificaron los datos activos de la aplicación.",
+    "integrityCheck": "Integridad SQLite",
+    "schemaCheck": "Esquema del catálogo",
+    "accountsCheck": "Cuentas y credenciales",
+    "schedulingCheck": "Programación tras restaurar",
+    "ok": "Verificado",
+    "failed": "Falló",
+    "excludedOk": "Excluido",
+    "disabledOk": "Desactivado por seguridad",
+    "countsSummary": "Verificados {{games}} juegos, {{archives}} archivos de estantería, {{personal}} registros personales, {{saves}} rutas de guardado, {{designs}} diseños e {{artwork}} imágenes personales.",
+    "restoreSpaceSummary": "Espacio libre activo: {{free}} (estimado para restaurar: {{required}}).",
+    "restoreSpaceUnknown": "Espacio libre activo no disponible (estimado para restaurar: {{required}}).",
+    "insufficientRestoreSpace": "Aviso: la carpeta activa tiene {{free}} libres, por debajo de los {{required}} estimados para restaurar con copia de seguridad.",
+    "exportedFolder": "Archivos de ensayo escritos en carpeta vacía temporal: {{path}}",
+    "warningsTitle": "Avisos del ensayo"
+  },
+  "copyStorageKind": {
+    "removable_device": "Unidad extraíble",
+    "local_fixed_folder": "Carpeta local",
+    "local_sync_folder": "Carpeta sincronizada local",
+    "network_or_virtual": "Red / virtual",
+    "unavailable": "Desconectada / no disponible",
+    "unknown": "Almacenamiento desconocido"
+  },
+  "copyVerification": {
+    "never_verified": "Nunca verificada",
+    "verified_historical": "Verificada históricamente",
+    "stale_historical": "Verificación antigua (>90 días)"
+  },
+  "periodicVerification": {
+    "title": "Verificación periódica de archivos",
+    "enabledBadge": "Activada (opcional)",
+    "disabledBadge": "Desactivada (opcional)",
+    "hint": "Opcional: verifica archivos catalogados por lotes pequeños de forma programada mientras ColdShelf está abierto. Se desactiva al restaurar una copia de la aplicación.",
+    "expectationsTitle": "Expectativas de recursos y disponibilidad de medios",
+    "expectationsBody": "La verificación lee los archivos del disco y consume CPU y E/S hasta el límite por lote. Las unidades desconectadas se marcan como no disponibles y nunca como saludables. Se pospone si hay tareas activas de archivo o restauración.",
+    "intervalDaysLabel": "Intervalo de verificación (días, 1–365)",
+    "maxArchivesLabel": "Máximo de archivos por lote (1–50)",
+    "includeParityLabel": "Analizar también paridad Reed-Solomon en volúmenes de carpeta (más E/S de disco; omitido en ISO)",
+    "validationError": "Introduce un intervalo entre 1 y 365 días y un tamaño de lote entre 1 y 50 archivos.",
+    "enableButton": "Activar verificación periódica",
+    "saveButton": "Guardar política",
+    "disableButton": "Desactivar verificación periódica",
+    "runNowButton": "Ejecutar lote ahora",
+    "runningNow": "Verificando lote…",
+    "confirmEnablePrompt": "¿Activar la verificación programada en segundo plano con estos límites de recursos y medios mientras ColdShelf esté en ejecución?",
+    "confirmEnableButton": "Confirmar y activar",
+    "lastRun": "Último lote",
+    "nextDue": "Próxima ejecución elegible",
+    "neverRun": "Aún no se ha ejecutado ningún lote de verificación periódica.",
+    "deferredActiveJobs": "Aplazado porque había una tarea de archivo o restauración activa.",
+    "counts": {
+      "healthy": "Saludables: {{count}}",
+      "verifiedNoParity": "Verificados (sin paridad): {{count}}",
+      "unavailable": "No disponibles: {{count}}",
+      "missingVolumes": "Volúmenes faltantes: {{count}}",
+      "repairable": "Reparables: {{count}}",
+      "unrepairable": "Irreparables: {{count}}",
+      "failed": "Fallidos / cambiados: {{count}}",
+      "deferred": "Pospuestos al siguiente lote: {{count}}"
+    },
+    "outcomes": {
+      "healthy": "Saludable",
+      "verified_no_parity": "Verificado (sin paridad)",
+      "damaged_repairable": "Daño reparable",
+      "damaged_unrepairable": "Daño irreparable",
+      "verification_failed": "Verificación fallida",
+      "missing_volumes": "Volúmenes faltantes",
+      "unavailable_media": "Medio no disponible",
+      "identity_changed": "Identidad cambiada"
     }
   }
 }

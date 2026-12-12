@@ -18,7 +18,8 @@
     "unavailable": "Location could not be checked",
     "changed": "Location or archive identity changed",
     "forget": "Forget location (keep files)",
-    "error": "Could not update remembered locations"
+    "error": "Could not update remembered locations",
+    "attentionSummary": "Attention: {{unavailable}} unavailable, {{changed}} changed, {{stale}} stale (>90d) remembered location(s)."
   },
   "offlineReport": {
     "hint": "Optionally record your own offline-play test for this archive location. ColdShelf does not run or independently verify the test; results may change across devices, accounts or updates.",
@@ -44,7 +45,43 @@
     "healthy": "Selected volume parity: healthy at check time; other volumes and saves are not covered.",
     "damaged_repairable": "Selected volume parity: damage appears repairable; no repair was performed.",
     "damaged_unrepairable": "Selected volume parity: damage is not repairable with available parity.",
-    "no_parity_data": "Selected volume: no parity data; health is unknown."
+    "no_parity_data": "Selected volume: no parity data; health is unknown.",
+    "periodicSummaryLine": "Periodic verification: {{state}} · Last run: {{time}}",
+    "summary": {
+      "healthy": "Healthy: {{count}}",
+      "verifiedNoParity": "Verified (no parity): {{count}}",
+      "unverified": "Unverified: {{count}}",
+      "unavailable": "Unavailable: {{count}}",
+      "missingVolumes": "Missing volumes: {{count}}",
+      "repairable": "Repairable: {{count}}",
+      "unrepairableOrFailed": "Unrepairable / failed: {{count}}"
+    },
+    "unverifiedNotHealthyNote": "Unverified archives are never counted as healthy.",
+    "filters": {
+      "all": "All",
+      "attention": "Needs attention",
+      "unverified": "Unverified",
+      "healthy": "Healthy"
+    },
+    "badges": {
+      "healthy": "Healthy",
+      "verified_no_parity": "Verified (no parity)",
+      "unverified": "Unverified",
+      "unavailable": "Unavailable media",
+      "missing_volumes": "Missing volumes",
+      "repairable": "Repairable",
+      "unrepairable": "Unrepairable",
+      "verification_failed": "Verification failed"
+    },
+    "verifyPayload": "Verify payload",
+    "verifyingPayload": "Verifying payload…",
+    "verifyError": "Payload verification failed",
+    "repairVolume": "Repair this volume",
+    "repairingVolume": "Repairing volume…",
+    "repairConfirmPrompt": "Repair only this archive volume in place using local Reed-Solomon parity data? Unrelated archives are not modified.",
+    "repairConfirmButton": "Confirm repair",
+    "repairError": "Volume repair failed",
+    "repairSucceeded": "Repaired {{data}} data shard(s) and {{parity}} parity shard(s)"
   },
   "restoreOperations": {
     "title": "Restore operation notices",
@@ -127,7 +164,12 @@
     "searching": "Searching…",
     "none": "No matching archive locations found within the searched scope.",
     "error": "Could not search archive locations",
-    "folderError": "Could not scan {{folder}}"
+    "folderError": "Could not scan {{folder}}",
+    "summaryLine": "Found {{copies}} copy location(s) across {{volumes}} mounted volume(s). Remote sync or physical device separation is not verified.",
+    "sameVolumeWarning": "{{count}} copy location(s) share the same mounted volume; copies on one drive do not protect against drive failure.",
+    "syncFolderWarning": "At least one copy sits inside a local sync folder. ColdShelf checks local files only and cannot verify whether remote upload succeeded.",
+    "syncNotRemoteProof": "Local sync folder only — external sync client status and remote copies are not verified by ColdShelf.",
+    "networkUnverified": "Network or virtual path — remote availability, transfer durability, and current integrity are not verified."
   },
   "autostart": {
     "setting": "Start with the computer",
@@ -184,7 +226,12 @@
     "confirm": "Enable scheduled backups in this folder?",
     "confirmButton": "Enable schedule",
     "last": "Last scheduled backup",
-    "error": "Scheduled backup error"
+    "error": "Scheduled backup error",
+    "scopeNote": "Scope: catalog, settings & personal artwork only. Game archives, saves, account links & credentials are excluded. Backups are NOT encrypted.",
+    "missingLastFile": "Last recorded backup file is no longer present at this path.",
+    "lastAttempt": "Last backup attempt",
+    "nextDue": "Next backup eligible after",
+    "retainedListTitle": "Retained scheduled backups ({{count}}, {{bytes}})"
   },
   "appRestore": {
     "restore": "Restore this backup",
@@ -209,7 +256,20 @@
     "error": "Backup error",
     "preview": "{{count}} files, {{bytes}} bytes; integrity verified.",
     "restoreUnavailable": "Restoring application backups is not available yet.",
-    "missingPaths": "Paths unavailable on this computer:"
+    "missingPaths": "Paths unavailable on this computer:",
+    "artworkCount": "{{count}} personal artwork file(s) verified.",
+    "encryption": {
+      "unencryptedBadge": "Unencrypted (v1)",
+      "unencryptedVersionedBadge": "Unencrypted (v{{version}})",
+      "unencryptedNote": "Application backups are NOT encrypted. Store them on trusted media."
+    },
+    "scope": {
+      "title": "What is included vs excluded",
+      "includedTitle": "Included (Application Data)",
+      "includedList": "SQLite catalog & shelf index, settings, personal notes/tags/collections/local playtime, and custom artwork (with history).",
+      "excludedTitle": "Excluded",
+      "excludedList": "Game files & physical game archives, game saves & standalone save backups, store account links, OAuth tokens, cookies & keyring credentials."
+    }
   },
   "localActivity": {
     "title": "Local activity",
@@ -267,7 +327,9 @@
   "scheduledBackupSpace": {
     "available": "{{space}} available in the backup folder.",
     "unknown": "Free space unavailable for the backup folder.",
-    "low": "Less than 1 GiB is available. The next backup may need more space."
+    "low": "Less than 1 GiB is available. The next backup may need more space.",
+    "estimatedNext": "Estimated space needed for next backup: {{space}}.",
+    "insufficient": "Insufficient free space: {{free}} available, at least {{required}} estimated for the next backup."
   },
   "saveCloudRisk": {
     "unknown": "Cloud synchronization status and cloud saves are not checked. A sync may overwrite restored progress or the safety copy.",
@@ -1620,7 +1682,8 @@
           "xbox": "Uses Microsoft public OAuth + XSTS TitleHub history plus optional public US PC Game Pass catalog (which does not verify subscription ownership). Incomplete syncs retain cached titles and package identities.",
           "playstation": "Experimental Beta (untested without a live PSN account): console catalog only, cannot be installed or archived on PC. Uses embedded client credentials + NPSSO; partial results retain cached titles."
         }
-      }
+      },
+      "archiveFoldersBoundaryNote": "All archive scanning and verification run locally. ColdShelf cannot verify remote uploads or conflicts managed by external sync clients (such as Nextcloud, OneDrive, or Dropbox), and direct NAS/SMB/NFS shares are not supported as archive write targets."
     }
   },
   "progress": {
@@ -1655,7 +1718,8 @@
       "inspecting_app_backup": "Inspecting application backup",
       "checking_storage": "Checking storage drives",
       "deleting_files": "Deleting archive files",
-      "updating_catalog": "Updating Physical Shelf catalog"
+      "updating_catalog": "Updating Physical Shelf catalog",
+      "rehearsing_app_backup": "Rehearsing backup recovery"
     },
     "actions": {
       "advisingMedia": "Analyzing game files and best-fit media...",
@@ -1993,6 +2057,96 @@
     "offlinePlay": {
       "requiresArchive": "Offline-play test reports are recorded per cataloged archive location.",
       "unavailable": "Offline-play report cannot be loaded while the archive is unavailable or mismatched."
+    }
+  },
+  "scheduledBackupRetention": {
+    "title": "Automatic retention policy",
+    "keepAllLabel": "Keep all backups (automatic deletion off)",
+    "activeSummary": "Active: keep up to {{count}} newest / {{days}} day(s)",
+    "configure": "Configure retention",
+    "disable": "Disable automatic deletion",
+    "preserveNote": "Automatic deletion is opt-in and always preserves at least one verified recoverable backup.",
+    "lastPruned": "Last cleanup removed {{count}} old backup(s) at {{time}}.",
+    "maxCountLabel": "Keep at most N backups (optional)",
+    "maxAgeDaysLabel": "Delete backups older than N days (optional)",
+    "reviewButton": "Preview retention changes",
+    "previewSummary": "Found {{total}} scheduled backup(s): {{keep}} kept, {{deleteCount}} eligible for deletion ({{reclaim}} reclaimable).",
+    "confirmWarning": "Confirming enables automatic deletion of old scheduled backups only after future backups succeed. Non-scheduled files are never touched.",
+    "confirmButton": "Confirm retention policy"
+  },
+  "backupRehearsal": {
+    "rehearse": "Rehearse recovery",
+    "rehearseToFolder": "Rehearse to empty folder",
+    "passedBanner": "Recovery rehearsal passed — live application data was not modified.",
+    "integrityCheck": "SQLite integrity",
+    "schemaCheck": "Catalog schema",
+    "accountsCheck": "Account links & credentials",
+    "schedulingCheck": "Post-restore schedule",
+    "ok": "Verified",
+    "failed": "Failed",
+    "excludedOk": "Excluded",
+    "disabledOk": "Disabled for safety",
+    "countsSummary": "Verified {{games}} owned games, {{archives}} shelf archives, {{personal}} personal records, {{saves}} verified save paths, {{designs}} print designs, {{artwork}} personal images.",
+    "restoreSpaceSummary": "Live folder free space: {{free}} (estimated needed for restore: {{required}}).",
+    "restoreSpaceUnknown": "Live folder free space unavailable (estimated needed for restore: {{required}}).",
+    "insufficientRestoreSpace": "Warning: live folder has {{free}} free, below the estimated {{required}} needed for safe restore with safety backup.",
+    "exportedFolder": "Rehearsal files written to empty disposable folder: {{path}}",
+    "warningsTitle": "Rehearsal notices"
+  },
+  "copyStorageKind": {
+    "removable_device": "Removable drive",
+    "local_fixed_folder": "Local folder",
+    "local_sync_folder": "Local sync folder",
+    "network_or_virtual": "Network / virtual",
+    "unavailable": "Disconnected / unavailable",
+    "unknown": "Unknown storage"
+  },
+  "copyVerification": {
+    "never_verified": "Never verified",
+    "verified_historical": "Verified historically",
+    "stale_historical": "Stale verification (>90d)"
+  },
+  "periodicVerification": {
+    "title": "Periodic archive verification",
+    "enabledBadge": "Enabled (opt-in)",
+    "disabledBadge": "Disabled (opt-in)",
+    "hint": "Optional: verify cataloged archives in small batches on a schedule while ColdShelf is open. Disabled after restoring application backups.",
+    "expectationsTitle": "Resource & media availability expectations",
+    "expectationsBody": "Verification reads archive files from disk and uses CPU/disk I/O up to your per-run limit. Disconnected drives are flagged as unavailable and never marked healthy. Automatic runs defer while archive or restore jobs are active.",
+    "intervalDaysLabel": "Verification interval (days, 1–365)",
+    "maxArchivesLabel": "Max archives per batch (1–50)",
+    "includeParityLabel": "Also scan Reed-Solomon parity on folder volumes (more disk I/O; skipped for ISO images)",
+    "validationError": "Enter an interval between 1 and 365 days and a batch size between 1 and 50 archives.",
+    "enableButton": "Enable periodic verification",
+    "saveButton": "Save verification policy",
+    "disableButton": "Disable periodic verification",
+    "runNowButton": "Run verification batch now",
+    "runningNow": "Verifying batch…",
+    "confirmEnablePrompt": "Enable scheduled background verification using these resource and media-availability limits while ColdShelf is running?",
+    "confirmEnableButton": "Confirm & enable",
+    "lastRun": "Last batch run",
+    "nextDue": "Next eligible run",
+    "neverRun": "No periodic verification batch has run yet.",
+    "deferredActiveJobs": "Deferred because an archive or restore job was active.",
+    "counts": {
+      "healthy": "Healthy: {{count}}",
+      "verifiedNoParity": "Verified (no parity): {{count}}",
+      "unavailable": "Unavailable: {{count}}",
+      "missingVolumes": "Missing volumes: {{count}}",
+      "repairable": "Repairable: {{count}}",
+      "unrepairable": "Unrepairable: {{count}}",
+      "failed": "Failed / changed: {{count}}",
+      "deferred": "Deferred for next batch: {{count}}"
+    },
+    "outcomes": {
+      "healthy": "Healthy",
+      "verified_no_parity": "Verified (no parity)",
+      "damaged_repairable": "Repairable damage",
+      "damaged_unrepairable": "Unrepairable damage",
+      "verification_failed": "Verification failed",
+      "missing_volumes": "Missing volumes",
+      "unavailable_media": "Unavailable media",
+      "identity_changed": "Identity changed"
     }
   }
 }

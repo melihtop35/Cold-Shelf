@@ -18,7 +18,8 @@
     "unavailable": "場所を確認できませんでした",
     "changed": "場所またはアーカイブ ID が変更されました",
     "forget": "場所を忘れる（ファイルは保持）",
-    "error": "保存した場所を更新できませんでした"
+    "error": "保存した場所を更新できませんでした",
+    "attentionSummary": "注意: 利用不可 {{unavailable}} 件、変更済み {{changed}} 件、期限切れ (>90日) {{stale}} 件。"
   },
   "offlineReport": {
     "hint": "このアーカイブの場所について、自分で行ったオフライン動作テストを記録できます。ColdShelf はテストを実行・独立検証しません。結果は端末、アカウント、更新によって変わる場合があります。",
@@ -44,7 +45,43 @@
     "healthy": "選択したボリュームのパリティは確認時に正常でした。他のボリュームとセーブは対象外です。",
     "damaged_repairable": "選択したボリュームの破損は修復可能と思われます。修復は行っていません。",
     "damaged_unrepairable": "選択したボリュームの破損は利用可能なパリティでは修復できません。",
-    "no_parity_data": "このボリュームにはパリティデータがありません。状態は不明です。"
+    "no_parity_data": "このボリュームにはパリティデータがありません。状態は不明です。",
+    "periodicSummaryLine": "定期検証: {{state}} · 最終実行: {{time}}",
+    "summary": {
+      "healthy": "正常: {{count}}",
+      "verifiedNoParity": "検証済み (パリティなし): {{count}}",
+      "unverified": "未検証: {{count}}",
+      "unavailable": "利用不可: {{count}}",
+      "missingVolumes": "ボリューム不足: {{count}}",
+      "repairable": "修復可能: {{count}}",
+      "unrepairableOrFailed": "修復不可 / 失敗: {{count}}"
+    },
+    "unverifiedNotHealthyNote": "未検証のアーカイブが正常として数えられることはありません。",
+    "filters": {
+      "all": "すべて",
+      "attention": "要確認",
+      "unverified": "未検証",
+      "healthy": "正常"
+    },
+    "badges": {
+      "healthy": "正常",
+      "verified_no_parity": "検証済み (パリティなし)",
+      "unverified": "未検証",
+      "unavailable": "メディア利用不可",
+      "missing_volumes": "ボリューム不足",
+      "repairable": "修復可能",
+      "unrepairable": "修復不可",
+      "verification_failed": "検証失敗"
+    },
+    "verifyPayload": "ペイロードを検証",
+    "verifyingPayload": "ペイロードを検証中…",
+    "verifyError": "ペイロード検証に失敗しました",
+    "repairVolume": "このボリュームを修復",
+    "repairingVolume": "ボリュームを修復中…",
+    "repairConfirmPrompt": "ローカルの Reed-Solomon パリティデータを使用して、このアーカイブボリュームのみをその場で修復しますか？他のアーカイブは変更されません。",
+    "repairConfirmButton": "修復を実行",
+    "repairError": "ボリュームの修復に失敗しました",
+    "repairSucceeded": "データシャード {{data}} 個とパリティシャード {{parity}} 個を修復しました"
   },
   "restoreOperations": {
     "title": "復元操作の通知",
@@ -127,7 +164,12 @@
     "searching": "検索中…",
     "none": "検索範囲に一致するアーカイブはありません。",
     "error": "アーカイブの場所を検索できませんでした",
-    "folderError": "{{folder}} を検索できませんでした"
+    "folderError": "{{folder}} を検索できませんでした",
+    "summaryLine": "{{volumes}} 台のマウント済みボリュームで {{copies}} 件のコピー場所を検出しました。リモート同期や物理的な分離は検証されません。",
+    "sameVolumeWarning": "{{count}} 件のコピーが同じボリュームを共有しています。同一ドライブ上のコピーはドライブ故障から保護しません。",
+    "syncFolderWarning": "少なくとも1件がローカル同期フォルダ内にあります。ColdShelf はローカルファイルのみ確認し、リモートアップロードの成功は検証できません。",
+    "syncNotRemoteProof": "ローカル同期フォルダのみ — 外部同期クライアントの状態やリモートコピーは ColdShelf では検証されません。",
+    "networkUnverified": "ネットワークまたは仮想パス — リモート可用性、転送の耐久性、現在の整合性は未検証です。"
   },
   "autostart": {
     "setting": "コンピューターの起動時に開始",
@@ -184,7 +226,12 @@
     "confirm": "このフォルダーで定期バックアップを有効にしますか？",
     "confirmButton": "有効化",
     "last": "前回の定期バックアップ",
-    "error": "定期バックアップエラー"
+    "error": "定期バックアップエラー",
+    "scopeNote": "対象：カタログ、設定、個人画像のみ。ゲームアーカイブ、セーブデータ、アカウント連携、認証情報は除外。暗号化なし。",
+    "missingLastFile": "前回記録されたバックアップファイルはこのパスに存在しません。",
+    "lastAttempt": "前回のバックアップ試行",
+    "nextDue": "次回バックアップ可能時刻",
+    "retainedListTitle": "保持されている定期バックアップ（{{count}} 件、{{bytes}}）"
   },
   "appRestore": {
     "restore": "このバックアップを復元",
@@ -209,7 +256,20 @@
     "error": "バックアップエラー",
     "preview": "{{count}} ファイル、{{bytes}} バイト。整合性を確認しました。",
     "restoreUnavailable": "復元はまだ利用できません。",
-    "missingPaths": "このコンピューターで利用できないパス："
+    "missingPaths": "このコンピューターで利用できないパス：",
+    "artworkCount": "{{count}} 件の個人画像ファイルを検証しました。",
+    "encryption": {
+      "unencryptedBadge": "非暗号化 (v1)",
+      "unencryptedVersionedBadge": "非暗号化 (v{{version}})",
+      "unencryptedNote": "アプリケーションバックアップは暗号化されません。信頼できる媒体に保管してください。"
+    },
+    "scope": {
+      "title": "含まれるデータと除外されるデータ",
+      "includedTitle": "含まれるもの（アプリデータ）",
+      "includedList": "SQLite カタログとシェルフ索引、設定、個人メモ/タグ/コレクション/ローカルプレイ時間、カスタム画像（履歴含む）。",
+      "excludedTitle": "除外されるもの",
+      "excludedList": "ゲームファイルおよび物理ゲームアーカイブ、セーブデータと独立セーブバックアップ、ストアアカウント連携、OAuth トークン、Cookie、キーリング認証情報。"
+    }
   },
   "localActivity": {
     "title": "ローカルアクティビティ",
@@ -267,7 +327,9 @@
   "scheduledBackupSpace": {
     "available": "バックアップフォルダーの空き容量: {{space}}。",
     "unknown": "バックアップフォルダーの空き容量を取得できません。",
-    "low": "空き容量が 1 GiB 未満です。次のバックアップにはさらに容量が必要な場合があります。"
+    "low": "空き容量が 1 GiB 未満です。次のバックアップにはさらに容量が必要な場合があります。",
+    "estimatedNext": "次回バックアップの推定必要容量: {{space}}。",
+    "insufficient": "空き容量不足: 空き {{free}}、次回バックアップには最低 {{required}} 必要と推定されます。"
   },
   "saveCloudRisk": {
     "unknown": "クラウド同期の状態とクラウド上のセーブは確認されません。同期によって復元した進行状況や安全コピーが上書きされる場合があります。",
@@ -1620,7 +1682,8 @@
           "xbox": "Microsoft OAuth + XSTS TitleHub 履歴と公開米国 PC Game Pass カタログを使用します。不完全な同期でもキャッシュとパッケージ ID を保持します。",
           "playstation": "実験的ベータ（実 PSN アカウント未検証）：コンソールカタログ専用で PC へのインストールやアーカイブはできません。埋め込み資格情報と NPSSO を使用します。"
         }
-      }
+      },
+      "archiveFoldersBoundaryNote": "すべてのスキャンと検証はローカルで実行されます。ColdShelf は外部同期クライアント（Nextcloud、OneDrive、Dropbox 等）によるリモート送信や競合を検証できず、NAS/SMB/NFS 共有への直接書き込みはサポートされません。"
     }
   },
   "progress": {
@@ -1655,7 +1718,8 @@
       "inspecting_app_backup": "アプリバックアップを確認中",
       "checking_storage": "ストレージドライブを確認中",
       "deleting_files": "アーカイブファイルを削除中",
-      "updating_catalog": "物理シェルフカタログを更新中"
+      "updating_catalog": "物理シェルフカタログを更新中",
+      "rehearsing_app_backup": "バックアップ復元のリハーサル中"
     },
     "actions": {
       "advisingMedia": "ゲームファイルと最適なメディアを解析中...",
@@ -1993,6 +2057,96 @@
     "offlinePlay": {
       "requiresArchive": "オフラインプレイテストの報告は、カタログされたアーカイブ場所ごとに記録されます。",
       "unavailable": "アーカイブが利用できないか ID が一致しない場合、オフラインプレイ報告は読み込めません。"
+    }
+  },
+  "scheduledBackupRetention": {
+    "title": "自動保持ポリシー",
+    "keepAllLabel": "すべてのバックアップを保持（自動削除オフ）",
+    "activeSummary": "有効: 最新 {{count}} 件 / {{days}} 日間まで保持",
+    "configure": "保持設定",
+    "disable": "自動削除を無効化",
+    "preserveNote": "自動削除は明示的な有効化が必要で、常に検証済みの復元可能なバックアップを最低1件保護します。",
+    "lastPruned": "前回の整理で {{time}} に {{count}} 件の古いバックアップを削除しました。",
+    "maxCountLabel": "最大保持数 N 件（任意）",
+    "maxAgeDaysLabel": "N 日より古いバックアップを削除（任意）",
+    "reviewButton": "保持変更をプレビュー",
+    "previewSummary": "定期バックアップ {{total}} 件中：{{keep}} 件保持、{{deleteCount}} 件削除対象（{{reclaim}} 解放可能）。",
+    "confirmWarning": "確定すると、今後の定期バックアップ成功後に古い定期バックアップのみが自動削除されます。その他のファイルには触れません。",
+    "confirmButton": "保持ポリシーを確定"
+  },
+  "backupRehearsal": {
+    "rehearse": "復元をリハーサル",
+    "rehearseToFolder": "空のフォルダへリハーサル",
+    "passedBanner": "復元リハーサルに成功しました — 稼働中のアプリデータは変更されていません。",
+    "integrityCheck": "SQLite 整合性",
+    "schemaCheck": "カタログスキーマ",
+    "accountsCheck": "アカウントと認証情報",
+    "schedulingCheck": "復元後の定期実行",
+    "ok": "検証済み",
+    "failed": "失敗",
+    "excludedOk": "除外済み",
+    "disabledOk": "安全のため無効",
+    "countsSummary": "検証済み: ゲーム {{games}} 件、シェルフアーカイブ {{archives}} 件、個人記録 {{personal}} 件、検証済みセーブパス {{saves}} 件、印刷デザイン {{designs}} 件、個人画像 {{artwork}} 件。",
+    "restoreSpaceSummary": "稼働フォルダの空き容量: {{free}}（復元推定必要量: {{required}}）。",
+    "restoreSpaceUnknown": "稼働フォルダの空き容量を取得できません（復元推定必要量: {{required}}）。",
+    "insufficientRestoreSpace": "警告: 稼働フォルダの空き容量 {{free}} は安全な復元の推定必要量 {{required}} を下回っています。",
+    "exportedFolder": "リハーサル用ファイルを空の一時フォルダに書き出しました: {{path}}",
+    "warningsTitle": "リハーサルの注意"
+  },
+  "copyStorageKind": {
+    "removable_device": "リムーバブルドライブ",
+    "local_fixed_folder": "ローカルフォルダ",
+    "local_sync_folder": "ローカル同期フォルダ",
+    "network_or_virtual": "ネットワーク / 仮想",
+    "unavailable": "切断 / 利用不可",
+    "unknown": "不明なストレージ"
+  },
+  "copyVerification": {
+    "never_verified": "未検証",
+    "verified_historical": "過去に検証済み",
+    "stale_historical": "古い検証 (>90日)"
+  },
+  "periodicVerification": {
+    "title": "定期アーカイブ検証",
+    "enabledBadge": "有効 (任意設定)",
+    "disabledBadge": "無効 (任意設定)",
+    "hint": "任意設定: ColdShelf 起動中に、登録済みアーカイブをスケジュールに従って少量ずつ検証します。アプリバックアップの復元後は無効になります。",
+    "expectationsTitle": "リソースとメディア接続に関する前提",
+    "expectationsBody": "検証はディスクからアーカイブを読み込み、設定した上限まで CPU とディスク I/O を使用します。未接続のドライブは利用不可として記録され、正常扱いになることはありません。アーカイブや復元ジョブの実行中は自動実行を延期します。",
+    "intervalDaysLabel": "検証間隔 (日、1–365)",
+    "maxArchivesLabel": "1バッチあたりの最大数 (1–50)",
+    "includeParityLabel": "フォルダーボリュームの Reed-Solomon パリティもスキャンする (ディスク I/O 増; ISO は対象外)",
+    "validationError": "間隔は 1〜365 日、バッチサイズは 1〜50 件の範囲で入力してください。",
+    "enableButton": "定期検証を有効化",
+    "saveButton": "検証ポリシーを保存",
+    "disableButton": "定期検証を無効化",
+    "runNowButton": "今すぐバッチを実行",
+    "runningNow": "バッチを検証中…",
+    "confirmEnablePrompt": "ColdShelf 実行中にこれらのリソースおよびメディア条件でスケジュール済みバックグラウンド検証を有効にしますか？",
+    "confirmEnableButton": "確認して有効化",
+    "lastRun": "前回のバッチ実行",
+    "nextDue": "次回の実行可能時刻",
+    "neverRun": "定期検証バッチはまだ実行されていません。",
+    "deferredActiveJobs": "アーカイブまたは復元ジョブが実行中だったため延期されました。",
+    "counts": {
+      "healthy": "正常: {{count}}",
+      "verifiedNoParity": "検証済み (パリティなし): {{count}}",
+      "unavailable": "利用不可: {{count}}",
+      "missingVolumes": "ボリューム不足: {{count}}",
+      "repairable": "修復可能: {{count}}",
+      "unrepairable": "修復不可: {{count}}",
+      "failed": "失敗 / 変更あり: {{count}}",
+      "deferred": "次回へ延期: {{count}}"
+    },
+    "outcomes": {
+      "healthy": "正常",
+      "verified_no_parity": "検証済み (パリティなし)",
+      "damaged_repairable": "修復可能な破損",
+      "damaged_unrepairable": "修復不可の破損",
+      "verification_failed": "検証失敗",
+      "missing_volumes": "ボリューム不足",
+      "unavailable_media": "メディア利用不可",
+      "identity_changed": "識別子が変更"
     }
   }
 }

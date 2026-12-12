@@ -70,6 +70,36 @@ fn verification_history_is_persistent_and_scoped_to_archive_and_location() {
 }
 
 #[test]
+fn verification_history_fallback_matches_verbatim_and_stored_paths_for_same_archive_only() {
+    let dir = tempdir().unwrap();
+    let catalog = ColdShelfCatalog::open(&dir.path().join("catalog.sqlite")).unwrap();
+    let ts = chrono::DateTime::from_timestamp(1_700_000_200, 0).unwrap();
+    let canonical_style = r"\\?\E:\Shelf\MyGame_v1\";
+    catalog
+        .record_archive_verification(canonical_style, "archive-1", ts)
+        .unwrap();
+
+    assert_eq!(
+        catalog
+            .last_archive_verification_fallback(r"E:\Shelf\MyGame_v1", "archive-1")
+            .unwrap(),
+        Some(ts.to_rfc3339())
+    );
+    assert_eq!(
+        catalog
+            .last_archive_verification_fallback(r"E:\Shelf\OtherCopy", "archive-1")
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        catalog
+            .last_archive_verification_fallback(r"E:\Shelf\MyGame_v1", "archive-other")
+            .unwrap(),
+        None
+    );
+}
+
+#[test]
 fn xbox_identity_provenance_is_replaced_and_catalog_ids_are_not_guessed() {
     use crate::accounts::xbox::XboxPackageIdentity;
     let dir = tempdir().unwrap();

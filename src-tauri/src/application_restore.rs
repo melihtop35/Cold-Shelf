@@ -1,6 +1,6 @@
 use crate::application_backup::{self, BackupPreview};
 use crate::personal_artwork;
-use crate::state::{AppSettings, AppState};
+use crate::state::{AppSettings, AppState, ScheduledBackupRetentionPolicy};
 use coldshelf_core::ColdShelfCatalog;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
@@ -142,72 +142,128 @@ fn fail_pending(base: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn install(base: &Path) -> Result<PathBuf, String> {
+fn install(base: &Path) -> Result<PathBuf, (String, Option<PathBuf>)> {
+    install_with_space_check(base, coldshelf_core::try_free_bytes_for_path)
+}
+
+pub(crate) fn install_with_space_check<F>(
+    base: &Path,
+    free_space_fn: F,
+) -> Result<PathBuf, (String, Option<PathBuf>)>
+where
+    F: FnOnce(&Path) -> Option<u64>,
+{
+    install_with_hooks(base, free_space_fn, || Ok(()))
+}
+
+pub(crate) fn install_with_hooks<F, H>(
+    base: &Path,
+    free_space_fn: F,
+    after_safety_hook: H,
+) -> Result<PathBuf, (String, Option<PathBuf>)>
+where
+    F: FnOnce(&Path) -> Option<u64>,
+    H: FnOnce() -> Result<(), String>,
+{
     let pending = base.join(PENDING);
-    let verified = application_backup::verify_and_stage(&pending, Some(base))?;
+    let catalog_path = base.join("catalog.sqlite");
+    let pending_bytes = fs::metadata(&pending).map(|m| m.len()).unwrap_or(0);
+    let required_bytes = pending_bytes
+        .saturating_add(application_backup::estimate_application_data_bytes(
+            base,
+            &catalog_path,
+        ))
+        .saturating_add(application_backup::BACKUP_SPACE_HEADROOM_BYTES);
+    if let Some(available_bytes) = free_space_fn(base) {
+        if available_bytes < required_bytes {
+            return Err((
+                format!(
+                    "Insufficient free space to restore application backup safely: need at least {required_bytes} bytes, only {available_bytes} bytes available."
+                ),
+                None,
+            ));
+        }
+    }
+    let mut verified =
+        application_backup::verify_and_stage(&pending, Some(base)).map_err(|e| (e, None))?;
     let stage_path = verified.stage.path().to_path_buf();
     let artwork = stage_path.join("personal_artwork");
     if artwork.exists() {
-        for item in fs::read_dir(&artwork).map_err(|e| e.to_string())? {
-            let item = item.map_err(|e| e.to_string())?;
-            if !item.file_type().map_err(|e| e.to_string())?.is_file() {
-                return Err("Invalid staged artwork".into());
+        for item in fs::read_dir(&artwork).map_err(|e| (e.to_string(), None))? {
+            let item = item.map_err(|e| (e.to_string(), None))?;
+            if !item
+                .file_type()
+                .map_err(|e| (e.to_string(), None))?
+                .is_file()
+            {
+                return Err(("Invalid staged artwork".into(), None));
             }
-            let bytes = fs::read(item.path()).map_err(|e| e.to_string())?;
-            let token = personal_artwork::store(&base.join("personal_artwork"), &bytes)?;
+            let bytes = fs::read(item.path()).map_err(|e| (e.to_string(), None))?;
+            let token =
+                personal_artwork::store(&base.join("personal_artwork"), &bytes).map_err(|e| (e, None))?;
             if token.strip_prefix("personal-artwork:") != item.file_name().to_str() {
-                return Err("Staged artwork does not match its name".into());
+                return Err(("Staged artwork does not match its name".into(), None));
             }
         }
     }
-    let settings = read_current_settings(base)?;
-    let catalog_path = base.join("catalog.sqlite");
+    let settings = read_current_settings(base).map_err(|e| (e, None))?;
     let safety = base.join(format!(
         "before-restore-{}.coldshelf-backup",
         uuid::Uuid::new_v4()
     ));
-    application_backup::create(base, &catalog_path, &settings, &safety)?;
-    application_backup::inspect(&safety)?;
-    let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
+    application_backup::create(base, &catalog_path, &settings, &safety).map_err(|e| (e, None))?;
+    application_backup::inspect(&safety).map_err(|e| (e, None))?;
+    after_safety_hook().map_err(|e| (e, Some(safety.clone())))?;
+    let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| (e.to_string(), Some(safety.clone())))?;
     catalog
         .checkpoint_for_restore()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| (e.to_string(), Some(safety.clone())))?;
     drop(catalog);
     for suffix in ["-wal", "-shm"] {
-        if exists_regular(&base.join(format!("catalog.sqlite{suffix}")))? {
-            return Err(
+        if exists_regular(&base.join(format!("catalog.sqlite{suffix}")))
+            .map_err(|e| (e, Some(safety.clone())))?
+        {
+            return Err((
                 "Catalog is still open; close every ColdShelf instance before restoring".into(),
-            );
+                Some(safety),
+            ));
         }
     }
     let settings_path = base.join("settings.json");
-    let clean_settings =
-        serde_json::to_vec_pretty(&verified.settings).map_err(|e| e.to_string())?;
-    write_new(&stage_path.join("clean-settings.json"), &clean_settings)?;
+    verified.settings.scheduled_backup_dir = None;
+    verified.settings.scheduled_backup_retention = ScheduledBackupRetentionPolicy::default();
+    verified.settings.periodic_verification.enabled = false;
+    let clean_settings = serde_json::to_vec_pretty(&verified.settings)
+        .map_err(|e| (e.to_string(), Some(safety.clone())))?;
+    write_new(&stage_path.join("clean-settings.json"), &clean_settings)
+        .map_err(|e| (e, Some(safety.clone())))?;
     let journal = Journal {
         stage: stage_path
             .file_name()
             .and_then(|name| name.to_str())
-            .ok_or("Invalid restore stage")?
+            .ok_or_else(|| ("Invalid restore stage".to_owned(), Some(safety.clone())))?
             .to_owned(),
-        catalog_existed: exists_regular(&catalog_path)?,
-        settings_existed: exists_regular(&settings_path)?,
+        catalog_existed: exists_regular(&catalog_path).map_err(|e| (e, Some(safety.clone())))?,
+        settings_existed: exists_regular(&settings_path)
+            .map_err(|e| (e, Some(safety.clone())))?,
         safety_backup: safety
             .file_name()
             .and_then(|name| name.to_str())
-            .ok_or("Invalid safety backup path")?
+            .ok_or_else(|| ("Invalid safety backup path".to_owned(), Some(safety.clone())))?
             .to_owned(),
     };
     let stage_path = verified.stage.keep();
-    let mut journal_file = tempfile::NamedTempFile::new_in(base).map_err(|e| e.to_string())?;
-    serde_json::to_writer(&mut journal_file, &journal).map_err(|e| e.to_string())?;
+    let mut journal_file =
+        tempfile::NamedTempFile::new_in(base).map_err(|e| (e.to_string(), Some(safety.clone())))?;
+    serde_json::to_writer(&mut journal_file, &journal)
+        .map_err(|e| (e.to_string(), Some(safety.clone())))?;
     journal_file
         .as_file()
         .sync_all()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| (e.to_string(), Some(safety.clone())))?;
     journal_file
         .persist_noclobber(base.join(JOURNAL))
-        .map_err(|e| e.error.to_string())?;
+        .map_err(|e| (e.error.to_string(), Some(safety.clone())))?;
     let swap = (|| {
         if journal.catalog_existed {
             fs::rename(&catalog_path, stage_path.join("old-catalog.sqlite"))
@@ -225,9 +281,13 @@ fn install(base: &Path) -> Result<PathBuf, String> {
         Ok::<(), String>(())
     })();
     if let Err(error) = swap {
-        rollback(base, &journal)
-            .map_err(|rollback_error| format!("{error}; rollback failed: {rollback_error}"))?;
-        return Err(error);
+        rollback(base, &journal).map_err(|rollback_error| {
+            (
+                format!("{error}; rollback failed: {rollback_error}"),
+                Some(safety.clone()),
+            )
+        })?;
+        return Err((error, Some(safety)));
     }
     if let Err(error) = fs::remove_dir_all(&stage_path) {
         crate::diagnostics::append_log(
@@ -271,7 +331,7 @@ pub fn acquire(base: &Path) -> Result<(InstanceLock, Option<ApplicationRestoreRe
                     detail: "Application backup restored. Sign in again.".into(),
                     safety_backup: Some(safety),
                 },
-                Err(error) => {
+                Err((error, safety)) => {
                     if read_journal(base)?.is_some() {
                         return Err(error);
                     }
@@ -279,7 +339,7 @@ pub fn acquire(base: &Path) -> Result<(InstanceLock, Option<ApplicationRestoreRe
                     ApplicationRestoreResult {
                         success: false,
                         detail: error,
-                        safety_backup: None,
+                        safety_backup: safety,
                     }
                 }
             });

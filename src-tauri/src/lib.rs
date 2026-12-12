@@ -6,6 +6,7 @@ mod autostart;
 pub mod commands;
 pub mod diagnostics;
 pub mod gamepad;
+pub mod periodic_verification;
 mod personal_artwork;
 pub mod restore_journal;
 pub mod scheduled_backup;
@@ -303,6 +304,7 @@ pub fn run() {
             gamepad::spawn_gamepad_poller(app.handle().clone(), watcher_control);
             activity_tracking::spawn_activity_tracker(app.handle().clone());
             scheduled_backup::spawn(app.handle().clone());
+            periodic_verification::spawn(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -335,12 +337,16 @@ pub fn run() {
             application_backup::pick_application_backup_cmd,
             application_backup::create_application_backup_cmd,
             application_backup::inspect_application_backup_cmd,
+            application_backup::rehearse_application_backup_cmd,
             application_restore::schedule_application_restore_cmd,
             application_restore::application_restore_result_cmd,
             application_restore::cancel_scheduled_application_restore_cmd,
             application_restore::scheduled_application_restore_cmd,
             application_restore::clear_application_restore_result_cmd,
             scheduled_backup::scheduled_backup_status_cmd,
+            scheduled_backup::preview_scheduled_backup_retention_cmd,
+            periodic_verification::get_periodic_verification_status_cmd,
+            periodic_verification::run_periodic_verification_now_cmd,
             restore_journal::list_restore_operations_cmd,
             restore_journal::acknowledge_restore_operation_cmd,
             restore_journal::rollback_restore_operation_cmd,

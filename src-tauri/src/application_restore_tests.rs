@@ -144,3 +144,102 @@ fn rollback_handles_each_partial_swap_and_missing_original_settings() {
     rollback(base, &journal).unwrap();
     assert!(!base.join("settings.json").exists());
 }
+
+#[test]
+fn restore_aborts_on_insufficient_space_without_modifying_existing_data() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("source");
+    let target = temp.path().join("target");
+    fs::create_dir_all(&source).unwrap();
+    fs::create_dir_all(&target).unwrap();
+    ColdShelfCatalog::open(&source.join("catalog.sqlite")).unwrap();
+    let backup = temp.path().join("source.backup");
+    application_backup::create(
+        &source,
+        &source.join("catalog.sqlite"),
+        &AppSettings::default(),
+        &backup,
+    )
+    .unwrap();
+
+    let mut existing = ColdShelfCatalog::open(&target.join("catalog.sqlite")).unwrap();
+    existing
+        .record_local_game_activity(&["steam:keep".into()], 500, 10)
+        .unwrap();
+    drop(existing);
+    let existing_settings = AppSettings {
+        language: "tr".into(),
+        ..AppSettings::default()
+    };
+    fs::write(
+        target.join("settings.json"),
+        serde_json::to_vec(&existing_settings).unwrap(),
+    )
+    .unwrap();
+    fs::copy(&backup, target.join(PENDING)).unwrap();
+
+    let (err, safety) = install_with_space_check(&target, |_| Some(1024)).unwrap_err();
+    assert!(err.contains("Insufficient free space"), "{err}");
+    assert!(safety.is_none());
+
+    let check = ColdShelfCatalog::open(&target.join("catalog.sqlite")).unwrap();
+    assert!(check.get_local_game_activity("steam:keep").unwrap().is_some());
+    assert_eq!(read_current_settings(&target).unwrap().language, "tr");
+}
+
+#[test]
+fn restore_disables_scheduled_backup_and_retention_and_surfaces_safety_backup_on_post_safety_error() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("source");
+    let target = temp.path().join("target");
+    fs::create_dir_all(&source).unwrap();
+    fs::create_dir_all(&target).unwrap();
+    ColdShelfCatalog::open(&source.join("catalog.sqlite")).unwrap();
+
+    let backup = temp.path().join("source.backup");
+    application_backup::create(
+        &source,
+        &source.join("catalog.sqlite"),
+        &AppSettings {
+            scheduled_backup_dir: Some(temp.path().join("sched")),
+            scheduled_backup_retention: ScheduledBackupRetentionPolicy {
+                enabled: true,
+                max_count: Some(3),
+                max_age_days: Some(7),
+            },
+            periodic_verification: crate::state::PeriodicVerificationPolicy {
+                enabled: true,
+                interval_days: 7,
+                max_archives_per_run: 2,
+                include_parity_scan: true,
+            },
+            ..AppSettings::default()
+        },
+        &backup,
+    )
+    .unwrap();
+
+    // Even if a backup were crafted with scheduled settings enabled, restore disables both.
+    ColdShelfCatalog::open(&target.join("catalog.sqlite")).unwrap();
+    fs::copy(&backup, target.join(PENDING)).unwrap();
+    let (_lock, result) = acquire(&target).unwrap();
+    let result = result.unwrap();
+    assert!(result.success, "{}", result.detail);
+    let restored_settings = read_current_settings(&target).unwrap();
+    assert!(restored_settings.scheduled_backup_dir.is_none());
+    assert!(!restored_settings.scheduled_backup_retention.enabled);
+    assert!(!restored_settings.periodic_verification.enabled);
+
+    // Simulated failure after safety backup creation preserves the verified safety backup path.
+    drop(_lock);
+    fs::copy(&backup, target.join(PENDING)).unwrap();
+    let (err, safety) = install_with_hooks(&target, |_| None, || {
+        Err("simulated post-safety failure".into())
+    })
+    .unwrap_err();
+    assert_eq!(err, "simulated post-safety failure");
+    assert!(
+        safety.is_some_and(|path| path.is_file()),
+        "Expected safety backup path to be preserved in failure result"
+    );
+}

@@ -310,3 +310,107 @@ Independent save backups live outside game archives under `<root>/<game-slug>/<Y
   - `cloudClientRunning`: active local launcher/sync process detected via `sysinfo` when relevant to the destination/store (`Steam Client`, `Ubisoft Connect`, `Epic Games Launcher`, `EA app`, `GOG Galaxy`, `Xbox Gaming Services`, `Microsoft OneDrive`).
   - `signals` (`CloudConflictSignal[]`): read-only local signals including `steam_remote_cache`, `steam_auto_cloud`, `steam_pending_sync` (non-`1` `syncstate` in `remotecache.vdf`), `steam_cloud_enabled` (`CloudEnabled=1` in `localconfig.vdf`), `ubisoft_cloud_sync_enabled` (`syncsavegames: true`), `ubisoft_pending_sync` (`.upload`/`.metadata` files), `xbox_wgs_container` (`SystemAppData/wgs` / `containers.index`), `onedrive_folder`, `cloud_filter_attribute` (Windows NTFS Cloud Filter / offline attributes inspected via `symlink_metadata`), `nextcloud_folder`, `dropbox_folder`, `ludusavi_cloud_known`, `steam_userdata_path_hint`, and `store_client_running`.
   - Restoration requires an explicit user choice: acknowledge the risk checkbox to confirm overwriting the destination, or select **"Restore to a separate folder instead"** (`onChooseSeparateTarget`) to preview and restore safely without modifying cloud-tracked folders.
+
+---
+
+## 11. Application Data Backup Format (`.coldshelf-backup` v1), Retention Invariants & Optional Encryption Evaluation
+
+Application data backups capture ColdShelf's local catalog and preferences as a standalone, atomic, integrity-checked archive (`*.coldshelf-backup`, `formatVersion = 1`).
+
+### 11.1 Container Layout, Scope & Exclusions
+
+- **Archive Container:** Standard Zstd-compressed POSIX/GNU `tar` archive containing:
+  - `catalog.sqlite`: Consistent `VACUUM INTO` snapshot of the SQLite catalog (including committed WAL data; checked with `PRAGMA quick_check` and an explicit allowed-schema table/trigger allowlist).
+  - `settings.json`: Sanitized `AppSettings` JSON with `linkedAccounts` cleared, `scheduledBackupDir = null`, and `scheduledBackupRetention.enabled = false`.
+  - `personal_artwork/<blake3>.<ext>`: Content-addressed custom cover/hero images referenced by `personal_games` and `personal_game_history` (`<= 10 MiB` each; PNG/JPEG/WebP header + BLAKE3 hash + dimension verified).
+  - `manifest.json`: `BackupManifest` (`formatVersion: 1`, `files: BTreeMap<String, { size, blake3 }>`).
+- **Bounded Limits & Safety:** Maximum `512 MiB` catalog, `10 MiB` per artwork asset, `4 MiB` settings, `1 MiB` manifest, `2 GiB` total uncompressed payload, and `10,000` entries; non-regular entries (symlinks/hardlinks/devices) and backslash paths are rejected. Existing destination files are never overwritten (`persist_noclobber`).
+- **Explicit Scope Distinction:**
+  - **Included (Application Data):** SQLite catalog (`owned_games`, `shelf_archives`, `remembered_archive_locations`, `archive_verification_history`, `offline_play_attestations`, `personal_games`, `personal_game_history`, `local_game_activity`, `verified_save_locations`, `print_designs`, `dedup_exclusions`), application settings, and personal artwork + history.
+  - **Excluded:** Game installation files, physical game archives (`coldshelf.toml` / vaults / ISOs), game save files and independent save backups (`coldshelf-save-backup.toml`), store account links (`linkedAccounts`), OAuth tokens, cookies, webview sessions, and OS-keyring credentials.
+- **Unencrypted Format (v1):** `.coldshelf-backup` `formatVersion = 1` files are **NOT encrypted** (`BackupEncryptionState::Unencrypted`). No UI, metadata, or documentation may imply that v1 backups are encrypted or password-protected.
+
+### 11.2 Scheduled Backup Naming, Space Pre-Checks & Retention Safety Invariants
+
+- **Scheduled Filename Format:** `ColdShelf-<YYYYMMDDTHHMMSSZ>-<uuid>.coldshelf-backup` (strict 16-char UTC timestamp + valid UUIDv4).
+- **Last-Success vs Last-Attempt Separation:** The last verified successful backup pointer lives in `scheduled-backup.json`; attempt timestamps, pruning metrics, and errors live separately in `scheduled-backup-state.json`. A failed backup attempt never overwrites `scheduled-backup.json` or removes older backups.
+- **Free-Space Pre-Checks:** Manual backup creation, scheduled backups, and pre-launch restoration check `try_free_bytes_for_path` against estimated data size plus `16 MiB` safety headroom before writing staging/output files. Unmeasurable space (`None`) is never treated as zero; scheduled settings warn below `1 GiB` (`LOW_SPACE_WARNING_BYTES`) and distinguish insufficient-space errors separately.
+- **Opt-In Retention Policy (`ScheduledBackupRetentionPolicy`):**
+  - Automatic deletion is **disabled by default** (`enabled: false`, `maxCount: null`, `maxAgeDays: null`) and is reset to `enabled: false` whenever scheduled backups are disabled or application data is restored.
+  - Enabling retention requires explicit user configuration (`maxCount >= 1` and/or `maxAgeDays >= 1`), a dry-run preview (`RetentionPreview`), and explicit confirmation.
+  - Retention only evaluates regular files strictly matching `ColdShelf-<YYYYMMDDTHHMMSSZ>-<uuid>.coldshelf-backup` inside the configured folder; manual backups, safety backups (`before-restore-*.coldshelf-backup`), symlinks, and unrelated files are never touched.
+  - Age comparison uses strict inequality (`now - created_at > max_age_days * 86_400`), preserving exact-boundary and future-dated entries.
+  - **Recoverable Preservation Floor:** Retention always pins at least one verified recoverable backup (`application_backup::inspect` passes). If the newest backup(s) fail verification, the newest older verified backup is rescued and a warning is recorded; if zero backups pass verification, deletion is aborted completely.
+
+### 11.3 Optional Encryption & Safe Key Handling Evaluation (Design Gate for Future v2)
+
+Before implementing encrypted application backups in a future format version (`formatVersion >= 2`), ColdShelf evaluated three key-management models against the constraints of unattended 24-hour scheduled backups and cold-storage disaster recovery:
+
+| Option | Mechanism | Key Availability for Unattended Scheduled Backups | Disaster Recovery Risk (New/Reinstalled OS) | Assessment |
+| :--- | :--- | :--- | :--- | :--- |
+| **A. Symmetric Passphrase** (`Argon2id + AES-256-GCM / XChaCha20-Poly1305`) | User passphrase derives symmetric key per archive | Requires caching key/passphrase in OS keyring or prompting every 24 h | High if passphrase is forgotten or keyring wiped on OS loss | Good for manual exports; poor ergonomics for unattended schedules unless paired with Option B |
+| **B. Asymmetric Recipient (`age` / X25519) + Offline Recovery Kit** | Encrypt unattended backups using stored **public key** only; decrypt requires private identity / recovery passphrase | **Full unattended support** without storing the decryption secret in settings or backup files | Recoverable on a fresh PC if the user prints/saves the offline recovery kit during setup | **Recommended** for scheduled + manual v2 encryption |
+| **C. OS-Keyring-Only Random Key** | Random 256-bit key stored solely in Windows Credential Manager / Linux Secret Service | Unattended works while OS user profile is intact | **Unacceptable self-lockout risk** when OS disk fails or Windows/Linux is reinstalled (the exact scenario backups exist for) | **Rejected** unless exported into an offline recovery kit |
+
+- **Current Status & Decision Gates:** Encryption is **not implemented in v1**. Any future v2 encrypted format must: (1) use an explicit authenticated header (`formatVersion >= 2`, algorithm tag, non-malleable chunk/stream authentication via `aes-gcm` or `age`); (2) never store private decryption keys inside the backup or plain `settings.json`; (3) never block unattended scheduled backups with unexpected modal prompts or silently fall back to unencrypted output; and (4) require verified export/test of the offline recovery key before enabling encrypted scheduled backups.
+
+
+---
+
+## 12. Independent Copies, External Sync Folders & NAS / Network Storage Evaluation
+
+### 12.1 Local vs. Remote Verification Boundary
+
+ColdShelf performs all archive discovery, manifest checks, and BLAKE3 payload verification strictly on local paths and locally mounted hardware volumes:
+
+| Operation / Signal | What ColdShelf Actually Verifies Locally | What Remains Unverified / External-Client Dependent |
+| :--- | :--- | :--- |
+| **Connected Removable Device Copy** (`CopyStorageKind::RemovableDevice`) | Owning USB/SD/MMC/FireWire partition (`StorageEligibility::EligibleRemovable`), `coldshelf.toml` / `coldshelf-vault.toml` identity (`archive_id`, `volume.index == 1`), and historical payload verification timestamp (`archive_verification_history`). | Whether the device is physically stored offsite or undamaged since its last verification (`StaleHistorical` flagged after `90` days). |
+| **Registered Local Folder Copy** (`CopyStorageKind::LocalFixedFolder`) | Local directory manifest/vault identity up to depth 4 and canonical path matching; flags `same_volume_copies` when multiple copies share one mounted volume. | Physical independence (two folders on the same SSD/HDD do not survive a single drive failure). |
+| **Local Sync Folder Copy** (`CopyStorageKind::LocalSyncFolder`) | Local path/marker/cloud-filter signals (`Nextcloud / ownCloud`, `Microsoft OneDrive`, `Dropbox`, `Google Drive`, `iCloud Drive`, `Syncthing`, `Proton Drive`, Windows NTFS cloud attributes without file hydration) and local manifest/verification history (`remoteVerified` is **always `false`**). | Remote upload completion, remote server retention, server-side bit-rot, sync queue errors, partial placeholder hydration, or external-client sync conflicts. |
+| **Remembered Archive Location** (`RememberedArchiveLocation`) | Point-in-time canonical path resolution (`Matching`), missing/disconnected media (`Unavailable`), or archive ID mismatch/symlink drift (`Changed`), plus `CopyVerificationStatus` (`NeverVerified`, `VerifiedHistorical`, `StaleHistorical > 90d`). | Disconnected drives cannot have manifests or payloads checked while offline; records remain until explicitly forgotten (which deletes only the catalog row). |
+| **Network / Virtual Share Path** (`CopyStorageKind::NetworkOrVirtual`) | UNC prefixes (`\\server\share`, `\\?\UNC\...`), `OsDriveType::Remote`, `BlockedNetworkOrVirtual`, and network filesystems (`cifs`, `smb*`, `nfs*`, `sshfs`, `webdav`, `rclone`, `9p`, `virtiofs`, `afpfs`). | Remote server durability, link stability, transfer atomicity, and current payload integrity (`remoteVerified` is **always `false`**). |
+
+### 12.2 NAS / Network Storage & Cross-Device Workflow Evaluation
+
+ColdShelf intentionally blocks direct network/virtual mounts (`StorageEligibility::BlockedNetworkOrVirtual` and UNC paths) as archive write targets (`assert_eligible_archive_target`). Evaluating direct NAS/network storage and multi-PC workflows surfaces four distinct risk areas:
+
+1. **Filesystem & Protocol Semantics:**
+   - SMB/CIFS, NFS, SSHFS, and WebDAV vary widely in `fsync` durability, atomic rename behavior across open handles, sparse/seek semantics, filename case sensitivity, and NTFS/POSIX permission mapping.
+   - `RestoreRecoveryPreflight` (`crates/coldshelf-core/src/restore/recovery.rs`) explicitly rejects network/virtual filesystems for `backup_and_rollback` because cross-host hard links and atomic rollback guarantees do not hold reliably over network mounts.
+2. **Interrupted Transfers & Silent Corruption:**
+   - Multi-gigabyte `tar + zstd` chunks written directly over Wi-Fi/SMB/NFS are exposed to connection drops, router/sleep interruptions, SMB opportunistic-lock timeouts, and server write-cache loss.
+   - Any future direct-NAS write path would require staging into a local/remote `.tmp-<id>` directory, explicit remote read-back BLAKE3 verification after flush, and resumable chunk commits rather than assuming POSIX write success implies durable remote storage.
+3. **Cross-Device Conflict Handling:**
+   - Live SQLite databases (`catalog.sqlite` in `WAL` mode) and active `restore-operations/` journals **must never** reside on synced folders or shared NAS mounts accessed by multiple PCs simultaneously, as concurrent WAL/SHM locking across SMB/sync clients causes database corruption or conflicted-copy splits.
+   - Cross-device sharing of game archives must treat each PC's `catalog.sqlite` as independent local state: archives copied onto a NAS or synced folder are discovered/reconciled read-only or transferred via `.coldshelf-backup` / `.coldshelf` archives with explicit manifest + BLAKE3 checks.
+4. **Trust Boundaries & Credentials:**
+   - Direct OS-mounted shares rely on OS-level SMB/NFS/SSHFS sessions and transport encryption (e.g., SMB 3 encryption, SSH/SFTP, TLS WebDAV); ColdShelf does not store NAS credentials or manage network mounts.
+   - Users relying on Nextcloud/OneDrive/Dropbox/Syncthing to replicate a registered local folder depend entirely on that external sync client for authentication, transport security, hydration, and remote conflict resolution.
+
+- **Current Status & Decision Gates:** Direct NAS/network write targets remain **disabled** (`BlockedNetworkOrVirtual`). Before enabling any future direct-NAS workflow, ColdShelf must: (1) implement chunk-level `.tmp` staging with mandatory post-write remote BLAKE3 read-back verification; (2) enforce `direct_replace_no_rollback` / non-atomic-mount warnings for network targets; (3) keep `catalog.sqlite` strictly local per host; and (4) validate against real SMB3 and NFSv4 test shares as documented in [MANUAL_TESTING.md](./MANUAL_TESTING.md).
+
+---
+
+## 13. Archive Health Dashboard & Optional Periodic Verification
+
+### 13.1 Explicit Health States (Unverified Never Counts as Healthy)
+
+The Archive Health Dashboard (`ArchiveHealthDashboard.tsx`) and background periodic verification engine (`src-tauri/src/periodic_verification.rs`) strictly distinguish checked health states and never promote an unchecked or offline archive to `Healthy`:
+
+| State / Outcome | Meaning & Preconditions | Modifies Archive? |
+| :--- | :--- | :--- |
+| **`Healthy`** (`healthy`) | Full BLAKE3 payload verification succeeded (`verify_archive`) AND directory-volume Reed-Solomon parity scan (`scan_shelf_health`) confirmed `Healthy`. | No |
+| **`VerifiedNoParity`** (`verified_no_parity`) | Full BLAKE3 payload verification succeeded (`verify_archive`), without positive parity verification (`include_parity_scan == false`, `ShelfHealthStatus::NoParityData`, or `.iso` volume). Kept explicitly distinct from `Healthy`. | No |
+| **`Unverified`** (Dashboard UI state) | Archive is accessible and has all conventional siblings present, but has no recorded `archive_verification_history` entry. Never counted in `Healthy`. | No |
+| **`UnavailableMedia`** (`unavailable_media`) | Archive path / `coldshelf.toml` / `.iso` is missing or disconnected at check time. Historical `last_archive_verification_fallback` timestamp is preserved without implying current health. | No |
+| **`MissingVolumes`** (`missing_volumes`) | Volume 1 is accessible, `volume_count > 1`, and `discover_sibling_volumes` reports missing indices in conventional sibling locations. | No |
+| **`DamagedRepairable`** (`damaged_repairable`) | Reed-Solomon parity scan detected corruption within available parity redundancy. Eligible only for explicit, confirmed single-volume in-place repair (`repair_shelf_volume_cmd`), followed by a post-repair re-scan. Unrelated archives are never touched. | Only after explicit repair confirmation |
+| **`DamagedUnrepairable`** (`damaged_unrepairable`) | Damage exceeds available Reed-Solomon parity shards; repair action is intentionally withheld. | No |
+| **`VerificationFailed` / `IdentityChanged`** | `verify_archive` failed or the manifest `archive_id` changed at the cataloged location. Verification timestamp is not updated. | No |
+
+### 13.2 Optional Periodic Verification Constraints
+
+- **Explicit Opt-In (`PeriodicVerificationPolicy`):** Disabled by default (`enabled: false`, `intervalDays: 30`, `maxArchivesPerRun: 3`, `includeParityScan: false`). Enabling in **Settings → General → Periodic archive verification** requires explicit confirmation and clearly discloses CPU/disk I/O impact and offline-media handling.
+- **Bounded Batching & Fair Rotation:** Each pass sorts cataloged archives oldest-verified / never-verified first (`last_archive_verification_fallback`), flags `UnavailableMedia`, `IdentityChanged`, and `MissingVolumes` without burning payload-I/O quota, and verifies at most `maxArchivesPerRun` accessible complete archives per pass (`deferredCount` tracks remaining archives).
+- **Active-Job Deferral & Restore Safety:** Automatic passes defer (`deferredReason: "active_jobs"`) whenever archive, vault, or restore jobs hold active cancellation tokens (`AppState::has_active_jobs`), hold an exclusive lock (`periodic-verification.lock`), persist state atomically (`periodic-verification-state.json`), and reset `periodicVerification.enabled = false` during application backup creation and restoration.

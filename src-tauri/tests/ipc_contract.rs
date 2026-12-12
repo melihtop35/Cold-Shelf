@@ -6,9 +6,16 @@ use coldshelf_core::restore::extract::GameRestorePreview;
 use coldshelf_core::restore::source::{VolumeDiscoveryIssue, VolumeDiscoveryReport};
 use coldshelf_core::save_discovery::{SaveCandidate, SaveDatabaseStatus, SaveDiscoveryReport, SaveDiscoveryWarning};
 use coldshelf_app_lib::auth_webview::AccountAuthEventPayload;
-use coldshelf_app_lib::application_backup::BackupPreview;
+use coldshelf_app_lib::application_backup::{
+    BackupEncryptionState, BackupPreview, BackupRecoveryRehearsal,
+};
 use coldshelf_app_lib::application_restore::ApplicationRestoreResult;
-use coldshelf_app_lib::scheduled_backup::ScheduledBackupStatus;
+use coldshelf_app_lib::scheduled_backup::{
+    RetentionPreview, ScheduledBackupEntry, ScheduledBackupStatus,
+};
+use coldshelf_app_lib::periodic_verification::{
+    ArchivePeriodicOutcome, PeriodicVerificationEntry, PeriodicVerificationStatus,
+};
 use coldshelf_app_lib::restore_journal::{
     RestoreOperation, RestoreOperationStage, RestoreRecoveryOutcome, RestoreRecoveryPreflight,
     RestoreRecoveryStrategy,
@@ -28,34 +35,36 @@ use coldshelf_app_lib::gamepad::{
 };
 use coldshelf_app_lib::state::{
     AppSettings, ConsoleViewMode, ControllerGlyphStyle, HapticIntensity, LaunchRestoreIntent,
-    LibraryViewMode, UiMode,
+    LibraryViewMode, PeriodicVerificationPolicy, ScheduledBackupRetentionPolicy, UiMode,
 };
 use coldshelf_app_lib::watcher::MediaRemovedPayload;
 use coldshelf_core::{
-    default_physical_specs_catalog, AccountSyncProgress, AccountSyncStatus, ArchiveManifest,
-    ArchiveManifestSummary,
-    ArchiveSummary, ArtworkBundle, BestFitRecommendation, BoxArtDesign, BoxArtExportRequest,
-    BoxArtExportResult, BoxArtPalette, BoxArtScene, BoxArtTemplate, BundleScenario,
-    BundleScenarioKind, CalibrationRulerSpec, CaseTemplate, CatalogStats, CdJewelLayoutSpec,
-    ChunkEntry, ClassifiedStorageVolume, CloudConflictReport, CloudConflictSignal,
-    CloudConflictSignalKind, CloudSignalEvidence, CoverAspect, CsboxExportResult, DeleteShelfArchiveResult,
-    DeviceCandidateEvaluation, ExtraFileEntry, FrontCoverStyle, GameCardSpec, GameEntry,
-    GameLibraryStatus, GameMetadata, GameRichMetadata, GroupedGameEntry, ImageSlotTransform,
-    ImportedDesignResult, LinkedAccountInfo, LocalGameActivity, ManualGameSpec, MediaAdvisorReport, MediaAssetKind, MediaAssetOption,
-    PersonalGameCopy, PersonalGameData, PersonalGamePatch, PersonalGameRevision, PersonalPlayStatus,
-    MediaHolderKind, MediaHolderSpec, MediaPreset, MediaRecommendation, MetadataSearchCandidate,
-    OAuthConfigUrls, OsDriveType, PackResult, PaletteMode, PartitionClass, PhysicalCaseSpec,
-    PhysicalSpecsCatalog, PlannedGameItem, Platform, PrintCaseRequest, PrintCaseResult, PrintableCase, PrintableCasePart, QrMatrixDto,
-    ReconcileShelfResult, RestorePostAction, RestoreResult, RestoreTargetCandidate,
+    default_physical_specs_catalog, AccountSyncProgress, AccountSyncStatus, ArchiveCopiesSummary,
+    ArchiveLocationMetadata, ArchiveManifest, ArchiveManifestSummary, ArchiveSummary,
+    ArtworkBundle, BestFitRecommendation, BoxArtDesign, BoxArtExportRequest, BoxArtExportResult,
+    BoxArtPalette, BoxArtScene, BoxArtTemplate, BundleScenario, BundleScenarioKind,
+    CalibrationRulerSpec, CaseTemplate, CatalogStats, CdJewelLayoutSpec, ChunkEntry,
+    ClassifiedStorageVolume, CloudConflictReport, CloudConflictSignal, CloudConflictSignalKind,
+    CloudSignalEvidence, CopyStorageKind, CopyVerificationStatus, CoverAspect, CsboxExportResult,
+    DeleteShelfArchiveResult, DeviceCandidateEvaluation, ExtraFileEntry, FrontCoverStyle,
+    GameCardSpec, GameEntry, GameLibraryStatus, GameMetadata, GameRichMetadata, GroupedGameEntry,
+    ImageSlotTransform, ImportedDesignResult, LinkedAccountInfo, LocalGameActivity, ManualGameSpec,
+    MediaAdvisorReport, MediaAssetKind, MediaAssetOption, MediaHolderKind, MediaHolderSpec,
+    MediaPreset, MediaRecommendation, MetadataSearchCandidate, OAuthConfigUrls, OsDriveType,
+    PackResult, PaletteMode, PartitionClass, PersonalGameCopy, PersonalGameData, PersonalGamePatch,
+    PersonalGameRevision, PersonalPlayStatus, PhysicalCaseSpec, PhysicalSpecsCatalog,
+    PlannedGameItem, Platform, PrintCaseRequest, PrintCaseResult, PrintableCase, PrintableCasePart,
+    QrMatrixDto, ReconcileShelfResult, RestorePostAction, RestoreResult, RestoreTargetCandidate,
     RestoreTargetSuggestion, SavedPrintDesign, SceneBuildOptions, SceneFontRole, SceneImageSlot,
     SceneInteractiveSlot, ScenePanelKind, ScenePanelRegion, ScenePrimitive, SceneRect,
-    SceneTextAlign, ShareAssetRef, ShareCodeExportResult, ShelfArchiveRecord, ShelfHealthReport, ShelfHealthStatus, ShelfRepairReport,
-    SpineAlignment, StickerSheetSpec, StickerZoneSpec, StlExportMode, StlExportRequest,
-    StlExportResult, StorageBusType, StorageEligibility, StoreBadgeInfo, StoreCopyStatus, StoreKind,
-    StoreManifestFormat, StoreManifestRef, StoreRegistrationStatus, StudioSnapshotResult, SyncBackPlan, SyncBackResult,
-    TemplateGeometry, TemplateGeometryCatalog, TriFoldEnvelopeSpec, UnifiedGameEntry,
-    UsbConnectorKind, UsbCradleSpec, VaultBundlePlan, VaultGameSummary, VaultPackResult,
-    VaultSummary, VerifiedSaveLocation, VerifyReport, VolumeInfo, CURRENT_METADATA_SCHEMA_VERSION,
+    SceneTextAlign, ShareAssetRef, ShareCodeExportResult, ShelfArchiveRecord, ShelfHealthReport,
+    ShelfHealthStatus, ShelfRepairReport, SpineAlignment, StickerSheetSpec, StickerZoneSpec,
+    StlExportMode, StlExportRequest, StlExportResult, StorageBusType, StorageEligibility,
+    StoreBadgeInfo, StoreCopyStatus, StoreKind, StoreManifestFormat, StoreManifestRef,
+    StoreRegistrationStatus, StudioSnapshotResult, SyncBackPlan, SyncBackResult, TemplateGeometry,
+    TemplateGeometryCatalog, TriFoldEnvelopeSpec, UnifiedGameEntry, UsbConnectorKind,
+    UsbCradleSpec, VaultBundlePlan, VaultGameSummary, VaultPackResult, VaultSummary,
+    VerifiedSaveLocation, VerifyReport, VolumeInfo, CURRENT_METADATA_SCHEMA_VERSION,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -89,9 +98,18 @@ fn render_ipc_ts_file() -> String {
         PersonalGameCopy::decl(),
         LocalGameActivity::decl(),
         LocalActivitySnapshot::decl(),
+        BackupEncryptionState::decl(),
         BackupPreview::decl(),
+        BackupRecoveryRehearsal::decl(),
         ApplicationRestoreResult::decl(),
+        ScheduledBackupRetentionPolicy::decl(),
+        ScheduledBackupEntry::decl(),
+        RetentionPreview::decl(),
         ScheduledBackupStatus::decl(),
+        PeriodicVerificationPolicy::decl(),
+        ArchivePeriodicOutcome::decl(),
+        PeriodicVerificationEntry::decl(),
+        PeriodicVerificationStatus::decl(),
         RestoreRecoveryStrategy::decl(),
         RestoreOperationStage::decl(),
         RestoreRecoveryPreflight::decl(),
@@ -99,6 +117,10 @@ fn render_ipc_ts_file() -> String {
         RestoreOperation::decl(),
         ArchiveCopyLocation::decl(),
         ArchiveFolderScanError::decl(),
+        CopyStorageKind::decl(),
+        CopyVerificationStatus::decl(),
+        ArchiveLocationMetadata::decl(),
+        ArchiveCopiesSummary::decl(),
         ArchiveCopySearchResult::decl(),
         RememberedLocationStatus::decl(),
         RememberedArchiveLocation::decl(),
@@ -611,6 +633,22 @@ fn serde_json_contract_round_trip_matches_camel_case_and_manifest_schemas() {
     assert_eq!(settings_json["hideDuplicates"], true);
     assert_eq!(settings_json["fuzzyDuplicateMatching"], true);
     assert!(settings_json["storePriorityOrder"].is_array());
+    assert_eq!(settings_json["scheduledBackupRetention"]["enabled"], false);
+    assert_eq!(
+        serde_json::to_value(BackupEncryptionState::Unencrypted).unwrap(),
+        "unencrypted"
+    );
+    let retention_preview_json = serde_json::to_value(RetentionPreview {
+        total_scheduled_backups: 4,
+        eligible_for_deletion_count: 1,
+        retained_count: 3,
+        reclaimable_bytes: 512,
+    })
+    .unwrap();
+    assert_eq!(retention_preview_json["totalScheduledBackups"], 4);
+    assert_eq!(retention_preview_json["eligibleForDeletionCount"], 1);
+    assert_eq!(retention_preview_json["retainedCount"], 3);
+    assert_eq!(retention_preview_json["reclaimableBytes"], 512);
 
     let grouped = GroupedGameEntry {
         group_id: "steam:100".to_owned(),
@@ -735,4 +773,83 @@ fn serde_json_contract_round_trip_matches_camel_case_and_manifest_schemas() {
     assert!(linked_json.get("lastSyncAttemptAt").is_some());
     assert!(linked_json.get("lastSyncedAt").is_some());
     assert!(linked_json.get("statusNote").is_some());
+
+    assert_eq!(
+        serde_json::to_value(CopyStorageKind::LocalSyncFolder).unwrap(),
+        "local_sync_folder"
+    );
+    assert_eq!(
+        serde_json::to_value(CopyVerificationStatus::StaleHistorical).unwrap(),
+        "stale_historical"
+    );
+    let loc_meta_json = serde_json::to_value(ArchiveLocationMetadata {
+        storage_kind: CopyStorageKind::LocalSyncFolder,
+        volume_mount: Some("C:\\".to_owned()),
+        volume_label: Some("System".to_owned()),
+        sync_provider: Some("Nextcloud / ownCloud".to_owned()),
+        is_network_path: false,
+        remote_verified: false,
+    })
+    .unwrap();
+    assert_eq!(loc_meta_json["storageKind"], "local_sync_folder");
+    assert_eq!(loc_meta_json["remoteVerified"], false);
+    let summary_json = serde_json::to_value(ArchiveCopiesSummary {
+        total_copies: 2,
+        distinct_mounted_volumes: 1,
+        removable_device_copies: 0,
+        local_sync_folder_copies: 1,
+        same_volume_copies: 2,
+        stale_or_unverified_copies: 1,
+        remote_copy_verified: false,
+    })
+    .unwrap();
+    assert_eq!(summary_json["distinctMountedVolumes"], 1);
+    assert_eq!(summary_json["remoteCopyVerified"], false);
+
+    assert_eq!(
+        serde_json::to_value(ArchivePeriodicOutcome::VerifiedNoParity).unwrap(),
+        "verified_no_parity"
+    );
+    assert_eq!(
+        serde_json::to_value(ArchivePeriodicOutcome::MissingVolumes).unwrap(),
+        "missing_volumes"
+    );
+    let periodic_json = serde_json::to_value(PeriodicVerificationStatus {
+        enabled: true,
+        running: false,
+        interval_days: 14,
+        max_archives_per_run: 4,
+        include_parity_scan: true,
+        last_run_at: Some(1_700_000_000),
+        last_attempt_at: Some(1_700_000_000),
+        next_due_at: Some(1_701_209_600),
+        deferred_reason: None,
+        checked_count: 1,
+        healthy_count: 1,
+        verified_no_parity_count: 0,
+        unavailable_count: 0,
+        missing_volumes_count: 0,
+        repairable_count: 0,
+        unrepairable_count: 0,
+        failed_count: 0,
+        deferred_count: 0,
+        entries: vec![PeriodicVerificationEntry {
+            archive_id: "arch-1".to_owned(),
+            title: "Example".to_owned(),
+            archive_path: "vol1".to_owned(),
+            media_label: "USB".to_owned(),
+            outcome: ArchivePeriodicOutcome::Healthy,
+            checked_at: 1_700_000_000,
+            last_verified_at: Some("2026-12-12T00:00:00Z".to_owned()),
+            missing_volumes: Vec::new(),
+            detail: None,
+        }],
+        error: None,
+    })
+    .unwrap();
+    assert_eq!(periodic_json["intervalDays"], 14);
+    assert_eq!(periodic_json["maxArchivesPerRun"], 4);
+    assert_eq!(periodic_json["includeParityScan"], true);
+    assert_eq!(periodic_json["healthyCount"], 1);
+    assert_eq!(periodic_json["entries"][0]["outcome"], "healthy");
 }

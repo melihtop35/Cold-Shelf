@@ -178,6 +178,8 @@ pub async fn set_offline_play_attestation_cmd(
 pub struct ArchiveCopyLocation {
     pub path: PathBuf,
     pub last_verified_at: Option<String>,
+    pub verification_status: coldshelf_core::CopyVerificationStatus,
+    pub location: coldshelf_core::ArchiveLocationMetadata,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -194,9 +196,10 @@ pub struct ArchiveFolderScanError {
 pub struct ArchiveCopySearchResult {
     pub copies: Vec<ArchiveCopyLocation>,
     pub errors: Vec<ArchiveFolderScanError>,
+    pub summary: coldshelf_core::ArchiveCopiesSummary,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum RememberedLocationStatus {
@@ -213,9 +216,16 @@ pub struct RememberedArchiveLocation {
     pub status: RememberedLocationStatus,
     pub detail: Option<String>,
     pub last_verified_at: Option<String>,
+    pub verification_status: coldshelf_core::CopyVerificationStatus,
+    pub location: coldshelf_core::ArchiveLocationMetadata,
 }
 
-fn remembered_locations(catalog_path: &Path, archive_id: &str) -> Result<Vec<RememberedArchiveLocation>, String> {
+fn remembered_locations(
+    catalog_path: &Path,
+    archive_id: &str,
+    volumes: &[coldshelf_core::ClassifiedStorageVolume],
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<Vec<RememberedArchiveLocation>, String> {
     let catalog = coldshelf_core::ColdShelfCatalog::open(catalog_path).map_err(|e| e.to_string())?;
     let mut locations = Vec::new();
     for path in catalog.remembered_archive_locations(archive_id).map_err(|e| e.to_string())? {
@@ -238,8 +248,20 @@ fn remembered_locations(catalog_path: &Path, archive_id: &str) -> Result<Vec<Rem
             Ok(()) => (RememberedLocationStatus::Matching, None),
             Err((status, detail)) => (status, Some(detail)),
         };
+        let verification_status =
+            coldshelf_core::classify_verification_status(last_verified_at.as_deref(), now);
+        let location = coldshelf_core::classify_archive_location(
+            Path::new(&path),
+            volumes,
+            status != RememberedLocationStatus::Unavailable,
+        );
         locations.push(RememberedArchiveLocation {
-            path: PathBuf::from(path), status, detail, last_verified_at,
+            path: PathBuf::from(path),
+            status,
+            detail,
+            last_verified_at,
+            verification_status,
+            location,
         });
     }
     Ok(locations)
@@ -250,7 +272,10 @@ pub async fn list_remembered_archive_locations_cmd(
     state: State<'_, AppState>, archive_id: String,
 ) -> Result<Vec<RememberedArchiveLocation>, String> {
     let catalog_path = state.catalog_path.clone();
-    tauri::async_runtime::spawn_blocking(move || remembered_locations(&catalog_path, &archive_id))
+    tauri::async_runtime::spawn_blocking(move || {
+        let volumes = coldshelf_core::list_classified_storage_volumes();
+        remembered_locations(&catalog_path, &archive_id, &volumes, chrono::Utc::now())
+    })
         .await.map_err(|e| e.to_string())?
 }
 
@@ -277,10 +302,21 @@ pub async fn forget_archive_location_cmd(
     }).await.map_err(|e| e.to_string())?
 }
 
+#[cfg(test)]
 fn scan_registered_archive_locations(
     folders: &[PathBuf],
     archive_id: &str,
     catalog_path: &Path,
+) -> Result<ArchiveCopySearchResult, String> {
+    scan_archive_copy_locations(folders, &[], archive_id, catalog_path, chrono::Utc::now())
+}
+
+fn scan_archive_copy_locations(
+    folders: &[PathBuf],
+    volumes: &[coldshelf_core::ClassifiedStorageVolume],
+    archive_id: &str,
+    catalog_path: &Path,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<ArchiveCopySearchResult, String> {
     let catalog = coldshelf_core::ColdShelfCatalog::open(catalog_path).map_err(|e| e.to_string())?;
     let mut paths = std::collections::BTreeSet::new();
@@ -291,13 +327,25 @@ fn scan_registered_archive_locations(
             Err(error) => errors.push(ArchiveFolderScanError { folder: folder.clone(), message: error.to_string() }),
         }
     }
+    paths.extend(coldshelf_core::find_archive_locations_on_volumes(volumes, archive_id));
     let mut copies = Vec::new();
+    let mut summary_items = Vec::new();
     for path in paths {
         let key = path.to_str().ok_or("Archive path is not valid Unicode")?;
         let last_verified_at = catalog.last_archive_verification(key, archive_id).map_err(|e| e.to_string())?;
-        copies.push(ArchiveCopyLocation { path, last_verified_at });
+        let verification_status =
+            coldshelf_core::classify_verification_status(last_verified_at.as_deref(), now);
+        let location = coldshelf_core::classify_archive_location(&path, volumes, true);
+        summary_items.push((location.clone(), verification_status));
+        copies.push(ArchiveCopyLocation {
+            path,
+            last_verified_at,
+            verification_status,
+            location,
+        });
     }
-    Ok(ArchiveCopySearchResult { copies, errors })
+    let summary = coldshelf_core::summarize_archive_copies(&summary_items);
+    Ok(ArchiveCopySearchResult { copies, errors, summary })
 }
 
 #[tauri::command]
@@ -307,7 +355,10 @@ pub async fn find_archive_copies_cmd(
 ) -> Result<ArchiveCopySearchResult, String> {
     let folders = state.settings.lock().map_err(|e| e.to_string())?.archive_folders.clone();
     let catalog_path = state.catalog_path.clone();
-    tauri::async_runtime::spawn_blocking(move || scan_registered_archive_locations(&folders, &archive_id, &catalog_path))
+    tauri::async_runtime::spawn_blocking(move || {
+        let volumes = coldshelf_core::list_classified_storage_volumes();
+        scan_archive_copy_locations(&folders, &volumes, &archive_id, &catalog_path, chrono::Utc::now())
+    })
         .await.map_err(|e| e.to_string())?
 }
 
@@ -881,13 +932,13 @@ mod tests {
 
     #[test]
     fn game_restore_preview_is_read_only_and_lists_existing_paths() {
-        use coldshelf_core::{pack_archive, ArchiveJobOptions, GameEntry};
+        use coldshelf_core::{pack_archive, ArchiveJobOptions};
         let temp = tempfile::tempdir().unwrap();
         let source = temp.path().join("game");
         std::fs::create_dir_all(source.join("nested")).unwrap();
         std::fs::write(source.join("nested").join("game.bin"), b"new").unwrap();
         std::fs::write(source.join("other.bin"), b"new").unwrap();
-        let game = GameEntry {
+        let game = coldshelf_core::GameEntry {
             title: "Test".into(), store: StoreKind::Manual, store_app_id: "test".into(),
             build_version: "1".into(), install_path: source.clone(), install_dir_name: "game".into(),
             executable_rel_path: None, size_bytes: 6, platform: Platform::current(),
@@ -907,11 +958,11 @@ mod tests {
         let catalog = coldshelf_core::ColdShelfCatalog::open(&catalog_path).unwrap();
         let key = checked_archive_key(&packed.output_paths[0], &packed.manifest.archive_id).unwrap();
         catalog.remember_archive_location(&key, &packed.manifest.archive_id).unwrap();
-        let remembered = remembered_locations(&catalog_path, &packed.manifest.archive_id).unwrap();
+        let remembered = remembered_locations(&catalog_path, &packed.manifest.archive_id, &[], chrono::Utc::now()).unwrap();
         assert!(matches!(remembered[0].status, RememberedLocationStatus::Matching));
         let moved = temp.path().join("temporarily-moved");
         std::fs::rename(&packed.output_paths[0], &moved).unwrap();
-        let remembered = remembered_locations(&catalog_path, &packed.manifest.archive_id).unwrap();
+        let remembered = remembered_locations(&catalog_path, &packed.manifest.archive_id, &[], chrono::Utc::now()).unwrap();
         assert!(matches!(remembered[0].status, RememberedLocationStatus::Unavailable));
         std::fs::rename(&moved, &packed.output_paths[0]).unwrap();
         let manifest_path = packed.output_paths[0].join("coldshelf.toml");
@@ -919,7 +970,7 @@ mod tests {
         let mut other_manifest = packed.manifest.clone();
         other_manifest.archive_id = "different".into();
         std::fs::write(&manifest_path, other_manifest.to_toml_string().unwrap()).unwrap();
-        let remembered = remembered_locations(&catalog_path, &packed.manifest.archive_id).unwrap();
+        let remembered = remembered_locations(&catalog_path, &packed.manifest.archive_id, &[], chrono::Utc::now()).unwrap();
         assert!(matches!(remembered[0].status, RememberedLocationStatus::Changed));
         std::fs::write(&manifest_path, original_manifest).unwrap();
         let target = temp.path().join("target");
@@ -1107,12 +1158,12 @@ mod tests {
 
     #[test]
     fn verification_history_records_success_but_not_corrupted_attempts() {
-        use coldshelf_core::{pack_archive, ArchiveJobOptions, GameEntry};
+        use coldshelf_core::{pack_archive, ArchiveJobOptions};
         let temp = tempfile::tempdir().unwrap();
         let source = temp.path().join("game");
         std::fs::create_dir(&source).unwrap();
         std::fs::write(source.join("game.bin"), vec![42; 8192]).unwrap();
-        let game = GameEntry {
+        let game = coldshelf_core::GameEntry {
             title: "Test".into(),
             store: StoreKind::Manual,
             store_app_id: "test".into(),
@@ -1196,6 +1247,208 @@ mod tests {
         assert_eq!(catalog.last_archive_verification(&key, &report.archive_id).unwrap(), Some(recorded));
     }
 
+    #[test]
+    fn disconnected_stale_sync_and_removable_copies_report_independent_status_without_remote_claims() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("game");
+        let fixed_root = temp.path().join("fixed");
+        let sync_archive = fixed_root.join("Nextcloud").join("ColdShelf").join("test");
+        let usb_root = temp.path().join("usb");
+        let usb_archive = usb_root.join("ColdShelf").join("test");
+        let disconnected_archive = temp.path().join("offline_usb").join("ColdShelf").join("test");
+
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(source.join("save.bin"), vec![42u8; 2048]).unwrap();
+        std::fs::create_dir_all(&sync_archive).unwrap();
+        std::fs::create_dir_all(&usb_archive).unwrap();
+        std::fs::create_dir_all(&disconnected_archive).unwrap();
+
+        let game = coldshelf_core::GameEntry {
+            title: "Test".into(),
+            store: StoreKind::Manual,
+            store_app_id: "test".into(),
+            build_version: "1".into(),
+            install_path: source.clone(),
+            install_dir_name: "game".into(),
+            executable_rel_path: None,
+            size_bytes: 2048,
+            platform: Platform::current(),
+        };
+        let options = coldshelf_core::ArchiveJobOptions {
+            source_dir: source,
+            output_dir: sync_archive.clone(),
+            media_preset: MediaPreset::SingleDrive,
+            custom_volume_bytes: None,
+            max_chunk_bytes: None,
+            compression_level: 1,
+            emit_iso: false,
+            parity_redundancy_pct: None,
+            extra_files: Vec::new(),
+            extra_notes: BTreeMap::new(),
+        };
+        let packed = coldshelf_core::pack_archive(&game, &options, None, None).unwrap();
+        for dest in [&usb_archive, &disconnected_archive] {
+            for entry in walkdir::WalkDir::new(&sync_archive) {
+                let entry = entry.unwrap();
+                let target = dest.join(entry.path().strip_prefix(&sync_archive).unwrap());
+                if entry.file_type().is_dir() {
+                    std::fs::create_dir_all(target).unwrap();
+                } else {
+                    std::fs::copy(entry.path(), target).unwrap();
+                }
+            }
+        }
+
+        let catalog_path = temp.path().join("catalog.sqlite");
+        let catalog = coldshelf_core::ColdShelfCatalog::open(&catalog_path).unwrap();
+        let sync_key = checked_archive_key(&sync_archive, &packed.manifest.archive_id).unwrap();
+        let usb_key = checked_archive_key(&usb_archive, &packed.manifest.archive_id).unwrap();
+        let offline_key = checked_archive_key(&disconnected_archive, &packed.manifest.archive_id).unwrap();
+        catalog
+            .remember_archive_location(&sync_key, &packed.manifest.archive_id)
+            .unwrap();
+        catalog
+            .remember_archive_location(&usb_key, &packed.manifest.archive_id)
+            .unwrap();
+        catalog
+            .remember_archive_location(&offline_key, &packed.manifest.archive_id)
+            .unwrap();
+
+        let now = chrono::Utc::now();
+        let stale_at = now - chrono::Duration::days(120);
+        let fresh_at = now - chrono::Duration::days(2);
+        catalog
+            .record_archive_verification(&offline_key, &packed.manifest.archive_id, stale_at)
+            .unwrap();
+        catalog
+            .record_archive_verification(&sync_key, &packed.manifest.archive_id, fresh_at)
+            .unwrap();
+
+        // Disconnect the offline drive and replace usb_archive with a different archive ID.
+        std::fs::remove_dir_all(&disconnected_archive).unwrap();
+        let mut altered = packed.manifest.clone();
+        altered.archive_id = "other-archive-id".into();
+        std::fs::write(
+            usb_archive.join("coldshelf.toml"),
+            altered.to_toml_string().unwrap(),
+        )
+        .unwrap();
+
+        // Restore valid manifest on usb_archive? Keep usb_archive changed for remembered check,
+        // and add a second valid USB volume for discovery.
+        let valid_usb_root = temp.path().join("usb2");
+        let valid_usb_archive = valid_usb_root.join("ColdShelf").join("test");
+        std::fs::create_dir_all(&valid_usb_archive).unwrap();
+        for entry in walkdir::WalkDir::new(&sync_archive) {
+            let entry = entry.unwrap();
+            let target = valid_usb_archive.join(entry.path().strip_prefix(&sync_archive).unwrap());
+            if entry.file_type().is_dir() {
+                std::fs::create_dir_all(target).unwrap();
+            } else {
+                std::fs::copy(entry.path(), target).unwrap();
+            }
+        }
+        let valid_usb_manifest = inspect_volume(&valid_usb_archive).unwrap();
+
+        let volumes = vec![
+            coldshelf_core::ClassifiedStorageVolume {
+                mount_path: fixed_root.canonicalize().unwrap().to_string_lossy().into_owned(),
+                label: "Local Disk".into(),
+                file_system: "NTFS".into(),
+                bus_type: coldshelf_core::StorageBusType::Nvme,
+                os_drive_type: coldshelf_core::OsDriveType::Fixed,
+                is_removable_media: false,
+                partition_class: coldshelf_core::PartitionClass::StandardData,
+                free_bytes: 10_000_000_000,
+                total_bytes: 50_000_000_000,
+                eligibility: coldshelf_core::StorageEligibility::BlockedInternalFixed,
+                eligibility_reason: "fixed".into(),
+                manifest: None,
+                manifests: Vec::new(),
+                vault: None,
+            },
+            coldshelf_core::ClassifiedStorageVolume {
+                mount_path: valid_usb_root.canonicalize().unwrap().to_string_lossy().into_owned(),
+                label: "Shelf USB #2".into(),
+                file_system: "exFAT".into(),
+                bus_type: coldshelf_core::StorageBusType::Usb,
+                os_drive_type: coldshelf_core::OsDriveType::Removable,
+                is_removable_media: true,
+                partition_class: coldshelf_core::PartitionClass::StandardData,
+                free_bytes: 10_000_000_000,
+                total_bytes: 32_000_000_000,
+                eligibility: coldshelf_core::StorageEligibility::EligibleRemovable,
+                eligibility_reason: "usb".into(),
+                manifest: None,
+                manifests: vec![coldshelf_core::ArchiveManifestSummary::from(&valid_usb_manifest)],
+                vault: None,
+            },
+        ];
+
+        // Notice ArchiveManifestSummary::from doesn't set archive_path; set it explicitly like probe_all does.
+        let mut usb_summary = coldshelf_core::ArchiveManifestSummary::from(&valid_usb_manifest);
+        usb_summary.archive_path = Some(valid_usb_archive.canonicalize().unwrap());
+        let mut volumes = volumes;
+        volumes[1].manifests = vec![usb_summary];
+
+        let remembered =
+            remembered_locations(&catalog_path, &packed.manifest.archive_id, &volumes, now).unwrap();
+        assert_eq!(remembered.len(), 3);
+        let offline_entry = remembered
+            .iter()
+            .find(|item| item.path == Path::new(&offline_key))
+            .unwrap();
+        assert_eq!(offline_entry.status, RememberedLocationStatus::Unavailable);
+        assert_eq!(
+            offline_entry.verification_status,
+            coldshelf_core::CopyVerificationStatus::StaleHistorical
+        );
+        assert!(offline_entry.last_verified_at.is_some());
+        assert!(!offline_entry.location.remote_verified);
+
+        let changed_entry = remembered
+            .iter()
+            .find(|item| item.path == Path::new(&usb_key))
+            .unwrap();
+        assert_eq!(changed_entry.status, RememberedLocationStatus::Changed);
+
+        let sync_entry = remembered
+            .iter()
+            .find(|item| item.path == Path::new(&sync_key))
+            .unwrap();
+        assert_eq!(sync_entry.status, RememberedLocationStatus::Matching);
+        assert_eq!(
+            sync_entry.verification_status,
+            coldshelf_core::CopyVerificationStatus::VerifiedHistorical
+        );
+        assert_eq!(
+            sync_entry.location.storage_kind,
+            coldshelf_core::CopyStorageKind::LocalSyncFolder
+        );
+        assert_eq!(
+            sync_entry.location.sync_provider.as_deref(),
+            Some("Nextcloud / ownCloud")
+        );
+        assert!(!sync_entry.location.remote_verified);
+
+        let scanned = scan_archive_copy_locations(
+            &[fixed_root.join("Nextcloud")],
+            &volumes,
+            &packed.manifest.archive_id,
+            &catalog_path,
+            now,
+        )
+        .unwrap();
+        assert_eq!(scanned.copies.len(), 2);
+        assert_eq!(scanned.summary.total_copies, 2);
+        assert_eq!(scanned.summary.distinct_mounted_volumes, 2);
+        assert_eq!(scanned.summary.local_sync_folder_copies, 1);
+        assert_eq!(scanned.summary.removable_device_copies, 1);
+        assert_eq!(scanned.summary.same_volume_copies, 0);
+        assert_eq!(scanned.summary.stale_or_unverified_copies, 1);
+        assert!(!scanned.summary.remote_copy_verified);
+    }
+
     fn test_app_state(root: &Path) -> AppState {
         AppState {
             settings: Mutex::new(AppSettings::default()),
@@ -1213,6 +1466,8 @@ mod tests {
             quitting: Arc::new(AtomicBool::new(false)),
             activity_tracking_error: Arc::new(Mutex::new(None)),
             scheduled_backup_error: Arc::new(Mutex::new(None)),
+            periodic_verification_running: Arc::new(AtomicBool::new(false)),
+            periodic_verification_error: Arc::new(Mutex::new(None)),
             launch_restore_intent: Mutex::new(None),
         }
     }

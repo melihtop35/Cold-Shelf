@@ -94,8 +94,9 @@ pub use archive::{
 pub use catalog::{
     delete_archive_from_storage_with_progress, delete_archive_from_storage_with_volumes,
     delete_shelf_archive_with_progress, delete_shelf_archive_with_volumes,
-    reconcile_shelf_with_archive_folders, reconcile_shelf_with_mounted_volumes, ColdShelfCatalog,
-    DeleteShelfArchiveResult, ReconcileShelfResult, VerifiedSaveLocation,
+    reconcile_shelf_with_archive_folders, reconcile_shelf_with_mounted_volumes,
+    CatalogRehearsalSummary, ColdShelfCatalog, DeleteShelfArchiveResult, ReconcileShelfResult,
+    VerifiedSaveLocation,
 };
 pub use cloud_conflict::{
     CloudConflictContext, CloudConflictReport, CloudConflictSignal, CloudConflictSignalKind,
@@ -141,8 +142,12 @@ pub use restore::{
     SiblingOnlyVolumeProvider, VerifyReport, VolumeProvider,
 };
 pub use storage::{
-    assert_eligible_archive_target, assert_removable_archive_target, list_classified_storage_volumes, ClassifiedStorageVolume,
-    OsDriveType, PartitionClass, StorageBusType, StorageEligibility, MIN_ELIGIBLE_VOLUME_BYTES,
+    assert_eligible_archive_target, assert_removable_archive_target, classify_archive_location,
+    classify_verification_status, detect_local_sync_provider, find_archive_locations_on_volumes,
+    is_network_or_virtual_path, list_classified_storage_volumes, summarize_archive_copies,
+    ArchiveCopiesSummary, ArchiveLocationMetadata, ClassifiedStorageVolume, CopyStorageKind,
+    CopyVerificationStatus, OsDriveType, PartitionClass, StorageBusType, StorageEligibility,
+    MIN_ELIGIBLE_VOLUME_BYTES, STALE_VERIFICATION_DAYS,
 };
 pub use stores::{
     discovery::{

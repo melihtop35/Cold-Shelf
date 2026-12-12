@@ -17,6 +17,7 @@ mod personal_tests;
 mod tests;
 
 pub use saves_repo::VerifiedSaveLocation;
+pub use snapshot::CatalogRehearsalSummary;
 pub use shelf_sync::{
     delete_archive_from_storage_with_progress, delete_archive_from_storage_with_volumes,
     delete_shelf_archive_with_progress, delete_shelf_archive_with_volumes,

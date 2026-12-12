@@ -7,7 +7,72 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogRehearsalSummary {
+    pub integrity_ok: bool,
+    pub owned_game_count: usize,
+    pub shelf_archive_count: usize,
+    pub personal_game_count: usize,
+    pub verified_save_location_count: usize,
+    pub print_design_count: usize,
+}
+
+fn count_table_if_present(conn: &Connection, table_name: &str) -> Result<usize> {
+    let query = match table_name {
+        "owned_games" => "SELECT COUNT(*) FROM owned_games",
+        "shelf_archives" => "SELECT COUNT(*) FROM shelf_archives",
+        "personal_games" => "SELECT COUNT(*) FROM personal_games",
+        "verified_save_locations" => "SELECT COUNT(*) FROM verified_save_locations",
+        "print_designs" => "SELECT COUNT(*) FROM print_designs",
+        _ => {
+            return Err(ColdShelfError::InvalidInput(format!(
+                "unsupported catalog table for rehearsal: {table_name}"
+            )))
+        }
+    };
+    let present: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = ?1",
+        [table_name],
+        |row| row.get(0),
+    )?;
+    if present == 0 {
+        return Ok(0);
+    }
+    let count: i64 = conn.query_row(query, [], |row| row.get(0))?;
+    usize::try_from(count).map_err(|_| {
+        ColdShelfError::InvalidInput(format!("invalid row count for table {table_name}"))
+    })
+}
+
 impl ColdShelfCatalog {
+    /// Performs a read-only integrity check and row-count summary on a catalog snapshot.
+    pub fn rehearse_snapshot(snapshot: &Path) -> Result<CatalogRehearsalSummary> {
+        let conn = Connection::open_with_flags(snapshot, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.execute_batch("PRAGMA trusted_schema = OFF")?;
+        let mut stmt = conn.prepare("PRAGMA integrity_check")?;
+        let rows: Vec<String> = stmt
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        if rows.len() != 1 || rows[0] != "ok" {
+            let detail = if rows.is_empty() {
+                "no integrity_check result".to_owned()
+            } else {
+                rows.join("; ")
+            };
+            return Err(ColdShelfError::InvalidInput(format!(
+                "catalog snapshot integrity check failed: {detail}"
+            )));
+        }
+        Ok(CatalogRehearsalSummary {
+            integrity_ok: true,
+            owned_game_count: count_table_if_present(&conn, "owned_games")?,
+            shelf_archive_count: count_table_if_present(&conn, "shelf_archives")?,
+            personal_game_count: count_table_if_present(&conn, "personal_games")?,
+            verified_save_location_count: count_table_if_present(&conn, "verified_save_locations")?,
+            print_design_count: count_table_if_present(&conn, "print_designs")?,
+        })
+    }
+
     pub fn snapshot_archive_paths(snapshot: &Path) -> Result<BTreeSet<String>> {
         let conn = Connection::open_with_flags(snapshot, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         conn.execute_batch("PRAGMA trusted_schema = OFF")?;
@@ -234,5 +299,40 @@ mod tests {
         let snapshot2 = dir.path().join("snapshot2.sqlite");
         catalog.snapshot_to(&snapshot2).unwrap();
         assert!(ColdShelfCatalog::snapshot_personal_artwork_references(&snapshot2).is_err());
+    }
+
+    #[test]
+    fn rehearse_snapshot_reports_counts_and_rejects_corrupt_sqlite() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("catalog.sqlite");
+        let mut catalog = ColdShelfCatalog::open(&path).unwrap();
+        let keys = vec!["steam:42".to_owned()];
+        let expected = catalog.reconcile_personal_game_group(&keys).unwrap();
+        catalog
+            .save_personal_game_group(
+                &expected,
+                &PersonalGameData {
+                    notes: "preserved".to_owned(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        catalog
+            .save_verified_save_location("steam:42", &dir.path().join("saves"))
+            .unwrap();
+        let snapshot = dir.path().join("snapshot.sqlite");
+        catalog.snapshot_to(&snapshot).unwrap();
+
+        let summary = ColdShelfCatalog::rehearse_snapshot(&snapshot).unwrap();
+        assert!(summary.integrity_ok);
+        assert_eq!(summary.personal_game_count, 1);
+        assert_eq!(summary.verified_save_location_count, 1);
+        assert_eq!(summary.owned_game_count, 0);
+        assert_eq!(summary.shelf_archive_count, 0);
+        assert_eq!(summary.print_design_count, 0);
+
+        let corrupt = dir.path().join("corrupt.sqlite");
+        fs::write(&corrupt, b"not a valid sqlite database").unwrap();
+        assert!(ColdShelfCatalog::rehearse_snapshot(&corrupt).is_err());
     }
 }

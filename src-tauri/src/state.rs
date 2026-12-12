@@ -64,6 +64,85 @@ pub enum ControllerGlyphStyle {
     Xbox,
 }
 
+/// Explicit opt-in retention policy for scheduled application backups.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ScheduledBackupRetentionPolicy {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub max_count: Option<u32>,
+    #[serde(default)]
+    pub max_age_days: Option<u32>,
+}
+
+impl ScheduledBackupRetentionPolicy {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.enabled {
+            if self.max_count.is_none() && self.max_age_days.is_none() {
+                return Err(
+                    "Enable at least one retention limit (maximum count or maximum age) before turning on automatic deletion."
+                        .to_owned(),
+                );
+            }
+            if self.max_count == Some(0) {
+                return Err("Maximum scheduled backup count must be at least 1.".to_owned());
+            }
+            if self.max_age_days == Some(0) {
+                return Err("Maximum scheduled backup age must be at least 1 day.".to_owned());
+            }
+        }
+        Ok(())
+    }
+}
+
+fn default_periodic_interval_days() -> u32 {
+    30
+}
+
+fn default_periodic_max_archives() -> u32 {
+    3
+}
+
+/// Explicit opt-in policy for bounded background archive verification.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct PeriodicVerificationPolicy {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_periodic_interval_days")]
+    pub interval_days: u32,
+    #[serde(default = "default_periodic_max_archives")]
+    pub max_archives_per_run: u32,
+    #[serde(default)]
+    pub include_parity_scan: bool,
+}
+
+impl Default for PeriodicVerificationPolicy {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            interval_days: default_periodic_interval_days(),
+            max_archives_per_run: default_periodic_max_archives(),
+            include_parity_scan: false,
+        }
+    }
+}
+
+impl PeriodicVerificationPolicy {
+    pub fn validate(&self) -> Result<(), String> {
+        if !(1..=365).contains(&self.interval_days) {
+            return Err("Periodic verification interval must be between 1 and 365 days.".to_owned());
+        }
+        if !(1..=50).contains(&self.max_archives_per_run) {
+            return Err("Maximum archives per periodic run must be between 1 and 50.".to_owned());
+        }
+        Ok(())
+    }
+}
+
 /// Persisted studio preferences managed by `src-tauri` (contains ZERO credentials).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -110,6 +189,10 @@ pub struct AppSettings {
     #[serde(default)]
     pub scheduled_backup_dir: Option<PathBuf>,
     #[serde(default)]
+    pub scheduled_backup_retention: ScheduledBackupRetentionPolicy,
+    #[serde(default)]
+    pub periodic_verification: PeriodicVerificationPolicy,
+    #[serde(default)]
     pub library_view_mode: LibraryViewMode,
     #[serde(default)]
     pub console_view_mode: ConsoleViewMode,
@@ -153,6 +236,8 @@ impl Default for AppSettings {
             run_in_background: true,
             local_playtime_tracking: true,
             scheduled_backup_dir: None,
+            scheduled_backup_retention: ScheduledBackupRetentionPolicy::default(),
+            periodic_verification: PeriodicVerificationPolicy::default(),
             library_view_mode: LibraryViewMode::Grid,
             console_view_mode: ConsoleViewMode::Slider,
             ui_mode: UiMode::Desktop,
@@ -235,6 +320,8 @@ pub struct AppState {
     pub quitting: Arc<AtomicBool>,
     pub activity_tracking_error: Arc<Mutex<Option<String>>>,
     pub scheduled_backup_error: Arc<Mutex<Option<String>>>,
+    pub periodic_verification_running: Arc<AtomicBool>,
+    pub periodic_verification_error: Arc<Mutex<Option<String>>>,
     pub launch_restore_intent: Mutex<Option<LaunchRestoreIntent>>,
 }
 
@@ -297,6 +384,8 @@ impl AppState {
             quitting: Arc::new(AtomicBool::new(false)),
             activity_tracking_error: Arc::new(Mutex::new(None)),
             scheduled_backup_error: Arc::new(Mutex::new(None)),
+            periodic_verification_running: Arc::new(AtomicBool::new(false)),
+            periodic_verification_error: Arc::new(Mutex::new(None)),
             launch_restore_intent: Mutex::new(launch_restore_intent),
         }
     }
@@ -365,6 +454,11 @@ impl AppState {
     }
 
     pub fn persist_settings(&self, mut updated: AppSettings) -> Result<AppSettings, String> {
+        if updated.scheduled_backup_dir.is_none() {
+            updated.scheduled_backup_retention.enabled = false;
+        }
+        updated.scheduled_backup_retention.validate()?;
+        updated.periodic_verification.validate()?;
         let mut guard = self.settings.lock().map_err(|e| e.to_string())?;
         updated.linked_accounts = guard.linked_accounts.clone();
         self.write_settings(&updated)?;
@@ -419,6 +513,8 @@ mod tests {
             launch_restore_intent: Mutex::new(None),
             activity_tracking_error: Arc::new(Mutex::new(None)),
             scheduled_backup_error: Arc::new(Mutex::new(None)),
+            periodic_verification_running: Arc::new(AtomicBool::new(false)),
+            periodic_verification_error: Arc::new(Mutex::new(None)),
         };
         let account = LinkedAccountInfo {
             store: StoreKind::Epic,
@@ -459,6 +555,8 @@ mod tests {
             launch_restore_intent: Mutex::new(None),
             activity_tracking_error: Arc::new(Mutex::new(None)),
             scheduled_backup_error: Arc::new(Mutex::new(None)),
+            periodic_verification_running: Arc::new(AtomicBool::new(false)),
+            periodic_verification_error: Arc::new(Mutex::new(None)),
         };
 
         assert!(!state.has_active_jobs());
@@ -510,5 +608,115 @@ mod tests {
         assert_eq!(parsed.haptic_intensity, HapticIntensity::Balanced);
         assert!((parsed.ui_sound_volume - 0.5).abs() < f32::EPSILON);
         assert_eq!(parsed.controller_glyph_style, ControllerGlyphStyle::Auto);
+        assert!(!parsed.scheduled_backup_retention.enabled);
+        assert_eq!(parsed.scheduled_backup_retention.max_count, None);
+        assert_eq!(parsed.scheduled_backup_retention.max_age_days, None);
+        assert!(!parsed.periodic_verification.enabled);
+        assert_eq!(parsed.periodic_verification.interval_days, 30);
+        assert_eq!(parsed.periodic_verification.max_archives_per_run, 3);
+        assert!(!parsed.periodic_verification.include_parity_scan);
+    }
+
+    #[test]
+    fn retention_policy_validation_and_disable_behavior() {
+        let dir = std::env::temp_dir().join(format!(
+            "coldshelf-retention-settings-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let state = AppState {
+            settings: Mutex::new(AppSettings::default()),
+            settings_path: dir.join("settings.json"),
+            catalog_path: dir.join("catalog.sqlite"),
+            cache_dir: dir.join("cache"),
+            cancel_tokens: Mutex::new(HashMap::new()),
+            metadata_enrichment_running: Arc::new(AtomicBool::new(false)),
+            metadata_enrichment_generation: Arc::new(AtomicU64::new(0)),
+            installed_scan_cache: Mutex::new(None),
+            watcher_control: Arc::new(WatcherControl::default()),
+            quitting: Arc::new(AtomicBool::new(false)),
+            launch_restore_intent: Mutex::new(None),
+            activity_tracking_error: Arc::new(Mutex::new(None)),
+            scheduled_backup_error: Arc::new(Mutex::new(None)),
+            periodic_verification_running: Arc::new(AtomicBool::new(false)),
+            periodic_verification_error: Arc::new(Mutex::new(None)),
+        };
+
+        let no_limits = AppSettings {
+            scheduled_backup_dir: Some(dir.join("backups")),
+            scheduled_backup_retention: ScheduledBackupRetentionPolicy {
+                enabled: true,
+                max_count: None,
+                max_age_days: None,
+            },
+            ..AppSettings::default()
+        };
+        assert!(state.persist_settings(no_limits).is_err());
+
+        let zero_count = AppSettings {
+            scheduled_backup_dir: Some(dir.join("backups")),
+            scheduled_backup_retention: ScheduledBackupRetentionPolicy {
+                enabled: true,
+                max_count: Some(0),
+                max_age_days: None,
+            },
+            ..AppSettings::default()
+        };
+        assert!(state.persist_settings(zero_count).is_err());
+
+        let zero_age = AppSettings {
+            scheduled_backup_dir: Some(dir.join("backups")),
+            scheduled_backup_retention: ScheduledBackupRetentionPolicy {
+                enabled: true,
+                max_count: None,
+                max_age_days: Some(0),
+            },
+            ..AppSettings::default()
+        };
+        assert!(state.persist_settings(zero_age).is_err());
+
+        let valid = AppSettings {
+            scheduled_backup_dir: Some(dir.join("backups")),
+            scheduled_backup_retention: ScheduledBackupRetentionPolicy {
+                enabled: true,
+                max_count: Some(5),
+                max_age_days: Some(30),
+            },
+            ..AppSettings::default()
+        };
+        let saved = state.persist_settings(valid).unwrap();
+        assert!(saved.scheduled_backup_retention.enabled);
+
+        let disabled_dir = AppSettings {
+            scheduled_backup_dir: None,
+            scheduled_backup_retention: saved.scheduled_backup_retention,
+            ..AppSettings::default()
+        };
+        let cleared = state.persist_settings(disabled_dir).unwrap();
+        assert!(!cleared.scheduled_backup_retention.enabled);
+        assert_eq!(cleared.scheduled_backup_retention.max_count, Some(5));
+        assert_eq!(cleared.scheduled_backup_retention.max_age_days, Some(30));
+
+        let bad_interval = AppSettings {
+            periodic_verification: PeriodicVerificationPolicy {
+                enabled: true,
+                interval_days: 0,
+                ..PeriodicVerificationPolicy::default()
+            },
+            ..AppSettings::default()
+        };
+        assert!(state.persist_settings(bad_interval).is_err());
+
+        let bad_batch = AppSettings {
+            periodic_verification: PeriodicVerificationPolicy {
+                enabled: true,
+                max_archives_per_run: 51,
+                ..PeriodicVerificationPolicy::default()
+            },
+            ..AppSettings::default()
+        };
+        assert!(state.persist_settings(bad_batch).is_err());
+
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

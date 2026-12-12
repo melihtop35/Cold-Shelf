@@ -5,6 +5,8 @@ import i18n from "../i18n";
 import { GameDetailModal } from "../components/GameDetailModal";
 import { GameRecoverabilityOverview } from "../components/GameRecoverabilityOverview";
 import { RecoverabilityOverview } from "../components/RecoverabilityOverview";
+import { ArchiveFoldersSettings } from "../components/settings/ArchiveFoldersSettings";
+import { mockIpc } from "../test/ipcMocks";
 import {
   analyzeArchiveMetadataCompleteness,
   analyzeGameMetadataCompleteness,
@@ -255,8 +257,31 @@ describe("archive recoverability", () => {
   it("shows matching locations and folder errors, and opens the selected location", async () => {
     vi.mocked(listSaveSets).mockResolvedValue([]);
     vi.mocked(findArchiveCopies).mockResolvedValue({
-      copies: [{ path: "copy", lastVerifiedAt: null }],
+      copies: [
+        {
+          path: "copy",
+          lastVerifiedAt: null,
+          verificationStatus: "never_verified",
+          location: {
+            storageKind: "local_fixed_folder",
+            volumeMount: "C:\\",
+            volumeLabel: "Local",
+            syncProvider: null,
+            isNetworkPath: false,
+            remoteVerified: false,
+          },
+        },
+      ],
       errors: [{ folder: "offline", message: "unavailable" }],
+      summary: {
+        totalCopies: 1,
+        distinctMountedVolumes: 1,
+        removableDeviceCopies: 0,
+        localSyncFolderCopies: 0,
+        sameVolumeCopies: 0,
+        staleOrUnverifiedCopies: 1,
+        remoteCopyVerified: false,
+      },
     });
 
     const inspect = vi.fn();
@@ -266,6 +291,77 @@ describe("archive recoverability", () => {
     expect(inspect).toHaveBeenCalledWith("copy");
     expect(screen.getByRole("alert")).toHaveTextContent("Could not scan offline: unavailable");
     expect(findArchiveCopies).toHaveBeenCalledWith("one");
+  });
+
+  it("warns when copies share one volume or sit in a local sync folder and renders folder boundary note", async () => {
+    vi.mocked(listSaveSets).mockResolvedValue([]);
+    vi.mocked(findArchiveCopies).mockResolvedValue({
+      copies: [
+        {
+          path: "D:\\Nextcloud\\ColdShelf\\game",
+          lastVerifiedAt: "2025-01-01T00:00:00Z",
+          verificationStatus: "stale_historical",
+          location: {
+            storageKind: "local_sync_folder",
+            volumeMount: "D:\\",
+            volumeLabel: "Data",
+            syncProvider: "Nextcloud / ownCloud",
+            isNetworkPath: false,
+            remoteVerified: false,
+          },
+        },
+        {
+          path: "D:\\Archives\\game",
+          lastVerifiedAt: "2026-12-10T00:00:00Z",
+          verificationStatus: "verified_historical",
+          location: {
+            storageKind: "local_fixed_folder",
+            volumeMount: "D:\\",
+            volumeLabel: "Data",
+            syncProvider: null,
+            isNetworkPath: false,
+            remoteVerified: false,
+          },
+        },
+        {
+          path: "E:\\ColdShelf\\game",
+          lastVerifiedAt: "2026-12-10T00:00:00Z",
+          verificationStatus: "verified_historical",
+          location: {
+            storageKind: "removable_device",
+            volumeMount: "E:\\",
+            volumeLabel: "Shelf USB",
+            syncProvider: null,
+            isNetworkPath: false,
+            remoteVerified: false,
+          },
+        },
+      ],
+      errors: [],
+      summary: {
+        totalCopies: 3,
+        distinctMountedVolumes: 2,
+        removableDeviceCopies: 1,
+        localSyncFolderCopies: 1,
+        sameVolumeCopies: 2,
+        staleOrUnverifiedCopies: 1,
+        remoteCopyVerified: false,
+      },
+    });
+
+    render(<RecoverabilityOverview path="archive" archiveId="one" store="steam" verified={false} onInspectCopy={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Find archive locations" }));
+    expect(await screen.findByText(/Found 3 copy location\(s\) across 2 mounted volume\(s\)/)).toBeInTheDocument();
+    expect(screen.getByText(/2 copy location\(s\) share the same mounted volume/)).toBeInTheDocument();
+    expect(screen.getByText(/At least one copy sits inside a local sync folder/)).toBeInTheDocument();
+    expect(screen.getByText("E:\\ (Shelf USB)")).toBeInTheDocument();
+
+    cleanup();
+    render(<ArchiveFoldersSettings settings={mockIpc.getSettings()} onSettingsSaved={vi.fn()} />);
+    expect(
+      await screen.findByText(/direct NAS\/SMB\/NFS shares are not supported as archive write targets/),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add folder" })).toBeEnabled());
   });
 
   it("reports undiscovered sibling volumes and mismatched candidates without claiming integrity", async () => {
@@ -289,7 +385,33 @@ describe("archive recoverability", () => {
     const { rerender } = render(<RecoverabilityOverview path="old" archiveId="one" store="steam" verified={false} />);
     fireEvent.click(screen.getByRole("button", { name: "Find archive locations" }));
     rerender(<RecoverabilityOverview path="new" archiveId="two" store="steam" verified={false} />);
-    resolveSearch({ copies: [{ path: "old-copy", lastVerifiedAt: null }], errors: [] });
+    resolveSearch({
+      copies: [
+        {
+          path: "old-copy",
+          lastVerifiedAt: null,
+          verificationStatus: "never_verified",
+          location: {
+            storageKind: "local_fixed_folder",
+            volumeMount: "C:\\",
+            volumeLabel: null,
+            syncProvider: null,
+            isNetworkPath: false,
+            remoteVerified: false,
+          },
+        },
+      ],
+      errors: [],
+      summary: {
+        totalCopies: 1,
+        distinctMountedVolumes: 1,
+        removableDeviceCopies: 0,
+        localSyncFolderCopies: 0,
+        sameVolumeCopies: 0,
+        staleOrUnverifiedCopies: 1,
+        remoteCopyVerified: false,
+      },
+    });
     await waitFor(() => expect(screen.queryByText("old-copy")).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: "Find archive locations" })).toBeEnabled();
   });
@@ -596,8 +718,8 @@ describe("archive recoverability", () => {
     );
 
     expect(await screen.findByText(/Total saved files in listed sets: 4/)).toBeInTheDocument();
-    expect(screen.getByText(/This historical result does not guarantee current integrity/)).toBeInTheDocument();
-    expect(screen.getByText(/You reported a successful offline-play test/)).toBeInTheDocument();
+    expect(await screen.findByText(/This historical result does not guarantee current integrity/)).toBeInTheDocument();
+    expect(await screen.findByText(/You reported a successful offline-play test/)).toBeInTheDocument();
     expect(screen.getByText(/This archive spans 2 volumes/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Open in Storage & Media to verify" }));

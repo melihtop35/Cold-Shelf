@@ -282,6 +282,8 @@ mod tests {
             quitting: Arc::new(AtomicBool::new(false)),
             activity_tracking_error: Arc::new(Mutex::new(None)),
             scheduled_backup_error: Arc::new(Mutex::new(None)),
+            periodic_verification_running: Arc::new(AtomicBool::new(false)),
+            periodic_verification_error: Arc::new(Mutex::new(None)),
             launch_restore_intent: Mutex::new(None),
         }
     }

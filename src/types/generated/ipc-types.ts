@@ -53,11 +53,29 @@ export type LocalGameActivity = { elapsedMillis: number, lastPlayed: number, };
 
 export type LocalActivitySnapshot = { games: { [key in string]?: LocalGameActivity }, error: string | null, };
 
-export type BackupPreview = { fileCount: number, totalBytes: number, inaccessiblePaths: Array<string>, sourceBlake3: string, };
+export type BackupEncryptionState = "unencrypted";
+
+export type BackupPreview = { formatVersion: number, encryptionState: BackupEncryptionState, fileCount: number, personalArtworkCount: number, totalBytes: number, inaccessiblePaths: Array<string>, sourceBlake3: string, };
+
+export type BackupRecoveryRehearsal = { preview: BackupPreview, sqliteIntegrityOk: boolean, catalogSchemaCompatible: boolean, catalogGameCount: number, shelfArchiveCount: number, personalGameCount: number, verifiedSaveLocationCount: number, printDesignCount: number, personalArtworkVerifiedCount: number, settingsValid: boolean, accountsExcluded: boolean, schedulingDisabledAfterRestore: boolean, liveDataUntouched: boolean, rehearsalOutputDir: string | null, liveDataFreeBytes: number | null, estimatedRestoreRequiredBytes: number, sufficientSpaceForRestore: boolean | null, warnings: Array<string>, };
 
 export type ApplicationRestoreResult = { success: boolean, detail: string, safetyBackup: string | null, };
 
-export type ScheduledBackupStatus = { lastPath: string | null, lastAt: number | null, freeBytes: number | null, error: string | null, };
+export type ScheduledBackupRetentionPolicy = { enabled: boolean, maxCount: number | null, maxAgeDays: number | null, };
+
+export type ScheduledBackupEntry = { path: string, fileName: string, createdAt: number, sizeBytes: number, };
+
+export type RetentionPreview = { totalScheduledBackups: number, eligibleForDeletionCount: number, retainedCount: number, reclaimableBytes: number, };
+
+export type ScheduledBackupStatus = { lastPath: string | null, lastPathExists: boolean, lastAt: number | null, lastAttemptAt: number | null, nextDueAt: number | null, freeBytes: number | null, estimatedBackupBytes: number | null, lowSpaceWarning: boolean, insufficientSpace: boolean, backupCount: number, backupsTotalBytes: number, lastPrunedCount: number, lastPrunedAt: number | null, retentionWarning: string | null, availableBackups: Array<ScheduledBackupEntry>, error: string | null, };
+
+export type PeriodicVerificationPolicy = { enabled: boolean, intervalDays: number, maxArchivesPerRun: number, includeParityScan: boolean, };
+
+export type ArchivePeriodicOutcome = "healthy" | "verified_no_parity" | "damaged_repairable" | "damaged_unrepairable" | "verification_failed" | "missing_volumes" | "unavailable_media" | "identity_changed";
+
+export type PeriodicVerificationEntry = { archiveId: string, title: string, archivePath: string, mediaLabel: string, outcome: ArchivePeriodicOutcome, checkedAt: number, lastVerifiedAt: string | null, missingVolumes: Array<number>, detail: string | null, };
+
+export type PeriodicVerificationStatus = { enabled: boolean, running: boolean, intervalDays: number, maxArchivesPerRun: number, includeParityScan: boolean, lastRunAt: number | null, lastAttemptAt: number | null, nextDueAt: number | null, deferredReason: string | null, checkedCount: number, healthyCount: number, verifiedNoParityCount: number, unavailableCount: number, missingVolumesCount: number, repairableCount: number, unrepairableCount: number, failedCount: number, deferredCount: number, entries: Array<PeriodicVerificationEntry>, error: string | null, };
 
 export type RestoreRecoveryStrategy = "backup_and_rollback" | "direct_replace_no_rollback";
 
@@ -69,15 +87,23 @@ export type RestoreRecoveryOutcome = { operationId: string, action: string, kind
 
 export type RestoreOperation = { id: string, kind: string, source: string, target: string, startedAt: string, active: boolean, updatedAt: string | null, stage: RestoreOperationStage, strategy: RestoreRecoveryStrategy, archiveId: string | null, saveSetIndex: number | null, saveSourceKind: string | null, workspaceDir: string | null, safetyDir: string | null, destinationExistedBefore: boolean, verifyExtractedFiles: boolean, registerWithStore: boolean, totalFiles: number, stagedFiles: number, installedFiles: number, backedUpFiles: number, filesystemType: string | null, recoverySupported: boolean, unsupportedReason: string | null, lastError: string | null, canRollback: boolean, rollbackReason: string | null, canResume: boolean, resumeReason: string | null, };
 
-export type ArchiveCopyLocation = { path: string, lastVerifiedAt: string | null, };
+export type ArchiveCopyLocation = { path: string, lastVerifiedAt: string | null, verificationStatus: CopyVerificationStatus, location: ArchiveLocationMetadata, };
 
 export type ArchiveFolderScanError = { folder: string, message: string, };
 
-export type ArchiveCopySearchResult = { copies: Array<ArchiveCopyLocation>, errors: Array<ArchiveFolderScanError>, };
+export type CopyStorageKind = "removable_device" | "local_fixed_folder" | "local_sync_folder" | "network_or_virtual" | "unavailable" | "unknown";
+
+export type CopyVerificationStatus = "never_verified" | "verified_historical" | "stale_historical";
+
+export type ArchiveLocationMetadata = { storageKind: CopyStorageKind, volumeMount: string | null, volumeLabel: string | null, syncProvider: string | null, isNetworkPath: boolean, remoteVerified: boolean, };
+
+export type ArchiveCopiesSummary = { totalCopies: number, distinctMountedVolumes: number, removableDeviceCopies: number, localSyncFolderCopies: number, sameVolumeCopies: number, staleOrUnverifiedCopies: number, remoteCopyVerified: boolean, };
+
+export type ArchiveCopySearchResult = { copies: Array<ArchiveCopyLocation>, errors: Array<ArchiveFolderScanError>, summary: ArchiveCopiesSummary, };
 
 export type RememberedLocationStatus = "matching" | "unavailable" | "changed";
 
-export type RememberedArchiveLocation = { path: string, status: RememberedLocationStatus, detail: string | null, lastVerifiedAt: string | null, };
+export type RememberedArchiveLocation = { path: string, status: RememberedLocationStatus, detail: string | null, lastVerifiedAt: string | null, verificationStatus: CopyVerificationStatus, location: ArchiveLocationMetadata, };
 
 export type SaveSetSummary = { source: string, isDirectory: boolean, fileCount: number, };
 
@@ -131,7 +157,7 @@ export type HapticIntensity = "subtle" | "balanced" | "strong";
 
 export type ControllerGlyphStyle = "auto" | "playstation" | "xbox";
 
-export type AppSettings = { language: string, steamPaths: Array<string>, gogPaths: Array<string>, epicPaths: Array<string>, amazonPaths: Array<string>, eaPaths: Array<string>, ubisoftPaths: Array<string>, manualGames: Array<ManualGameSpec>, tempDir: string, archiveFolders: Array<string>, defaultCompressionLevel: number, linkedAccounts: Array<LinkedAccountInfo>, dynamicAmbientLighting: boolean, uiSoundEffects: boolean, printOutputDir: string | null, saveBackupsDir?: string, hideDuplicates: boolean, fuzzyDuplicateMatching: boolean, storePriorityOrder: Array<StoreKind>, includeXboxGamePass: boolean, runInBackground: boolean, localPlaytimeTracking: boolean, scheduledBackupDir: string | null, libraryViewMode: LibraryViewMode, consoleViewMode: ConsoleViewMode, uiMode: UiMode, consoleFullscreen: boolean, hapticFeedbackEnabled: boolean, hapticIntensity: HapticIntensity, uiSoundVolume: number, controllerGlyphStyle: ControllerGlyphStyle, };
+export type AppSettings = { language: string, steamPaths: Array<string>, gogPaths: Array<string>, epicPaths: Array<string>, amazonPaths: Array<string>, eaPaths: Array<string>, ubisoftPaths: Array<string>, manualGames: Array<ManualGameSpec>, tempDir: string, archiveFolders: Array<string>, defaultCompressionLevel: number, linkedAccounts: Array<LinkedAccountInfo>, dynamicAmbientLighting: boolean, uiSoundEffects: boolean, printOutputDir: string | null, saveBackupsDir?: string, hideDuplicates: boolean, fuzzyDuplicateMatching: boolean, storePriorityOrder: Array<StoreKind>, includeXboxGamePass: boolean, runInBackground: boolean, localPlaytimeTracking: boolean, scheduledBackupDir: string | null, scheduledBackupRetention: ScheduledBackupRetentionPolicy, periodicVerification: PeriodicVerificationPolicy, libraryViewMode: LibraryViewMode, consoleViewMode: ConsoleViewMode, uiMode: UiMode, consoleFullscreen: boolean, hapticFeedbackEnabled: boolean, hapticIntensity: HapticIntensity, uiSoundVolume: number, controllerGlyphStyle: ControllerGlyphStyle, };
 
 export type ExtraFileEntry = { relativePath: string, fileName: string, sizeBytes: number, mimeType: string, blake3: string, note?: string, };
 

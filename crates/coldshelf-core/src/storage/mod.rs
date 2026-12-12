@@ -14,13 +14,16 @@ use crate::manifest::ArchiveManifest;
 use crate::model::ArchiveManifestSummary;
 use crate::restore::inspect_volume;
 use crate::vault::{inspect_vault, VaultSummary, VAULT_MANIFEST_FILENAME};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Minimum partition size (256 MiB) required to exclude EFI/boot/utility partitions dynamically.
 pub const MIN_ELIGIBLE_VOLUME_BYTES: u64 = 256 * 1024 * 1024;
+/// Historical verification threshold after which a copy's check is flagged as stale.
+pub const STALE_VERIFICATION_DAYS: i64 = 90;
 
 /// Physical transport bus reported by the OS storage stack.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,6 +123,62 @@ pub struct ClassifiedStorageVolume {
     pub manifests: Vec<ArchiveManifestSummary>,
     #[serde(default)]
     pub vault: Option<VaultSummary>,
+}
+
+/// Storage class observed for an archive copy or remembered location.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum CopyStorageKind {
+    RemovableDevice,
+    LocalFixedFolder,
+    LocalSyncFolder,
+    NetworkOrVirtual,
+    Unavailable,
+    Unknown,
+}
+
+/// Verification freshness status for an individual archive location.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum CopyVerificationStatus {
+    NeverVerified,
+    VerifiedHistorical,
+    StaleHistorical,
+}
+
+/// Local storage & sync boundary metadata attached to an archive copy or remembered location.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveLocationMetadata {
+    pub storage_kind: CopyStorageKind,
+    pub volume_mount: Option<String>,
+    pub volume_label: Option<String>,
+    pub sync_provider: Option<String>,
+    pub is_network_path: bool,
+    pub remote_verified: bool,
+}
+
+/// Aggregate summary across discovered archive copies without claiming remote or physical independence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveCopiesSummary {
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub total_copies: usize,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub distinct_mounted_volumes: usize,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub removable_device_copies: usize,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub local_sync_folder_copies: usize,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub same_volume_copies: usize,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    pub stale_or_unverified_copies: usize,
+    pub remote_copy_verified: bool,
 }
 
 /// Pure, OS-independent eligibility classifier evaluated from hardware & partition signals.
@@ -568,6 +627,300 @@ pub fn find_archive_locations(root: &Path, archive_id: &str) -> Result<Vec<PathB
     Ok(locations)
 }
 
+/// Discovers matching Volume 1 directory archives on connected eligible removable volumes.
+/// Inspects manifests only; does not verify payloads.
+pub fn find_archive_locations_on_volumes(
+    volumes: &[ClassifiedStorageVolume],
+    archive_id: &str,
+) -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+    for volume in volumes
+        .iter()
+        .filter(|v| v.eligibility == StorageEligibility::EligibleRemovable)
+    {
+        for summary in volume.manifests.iter().chain(volume.manifest.iter()) {
+            if summary.archive_id == archive_id {
+                let candidate = summary
+                    .archive_path
+                    .clone()
+                    .unwrap_or_else(|| PathBuf::from(&volume.mount_path));
+                candidates.push((candidate, None));
+            }
+        }
+        if let Some(vault) = &volume.vault {
+            for game in vault.games.iter().filter(|g| g.archive_id == archive_id) {
+                candidates.push((game.full_path.clone(), Some(vault.root_path.clone())));
+            }
+        }
+    }
+
+    let mut verified = Vec::new();
+    for (candidate, vault_root) in candidates {
+        let Ok(path) = fs::canonicalize(&candidate) else {
+            continue;
+        };
+        if let Some(vroot) = vault_root {
+            let Ok(canon_vroot) = fs::canonicalize(vroot) else {
+                continue;
+            };
+            if !path.starts_with(&canon_vroot) {
+                continue;
+            }
+        }
+        let Ok(manifest) = inspect_volume(&path) else {
+            continue;
+        };
+        if manifest.archive_id == archive_id && manifest.volume.index == 1 {
+            verified.push(path);
+        }
+    }
+    verified.sort();
+    verified.dedup();
+    verified
+}
+
+/// Classifies historical payload verification freshness against `STALE_VERIFICATION_DAYS`.
+pub fn classify_verification_status(
+    last_verified_at: Option<&str>,
+    now: DateTime<Utc>,
+) -> CopyVerificationStatus {
+    let Some(raw) = last_verified_at.map(str::trim).filter(|s| !s.is_empty()) else {
+        return CopyVerificationStatus::NeverVerified;
+    };
+    let Ok(parsed) = DateTime::parse_from_rfc3339(raw) else {
+        return CopyVerificationStatus::StaleHistorical;
+    };
+    let age_secs = now.timestamp().saturating_sub(parsed.with_timezone(&Utc).timestamp());
+    if age_secs > STALE_VERIFICATION_DAYS.saturating_mul(86_400) {
+        CopyVerificationStatus::StaleHistorical
+    } else {
+        CopyVerificationStatus::VerifiedHistorical
+    }
+}
+
+fn is_unc_network_path(path: &Path) -> bool {
+    let raw = path.to_string_lossy();
+    raw.starts_with(r"\\?\UNC\")
+        || raw.starts_with(r"\\?\unc\")
+        || raw.starts_with("//")
+        || (raw.starts_with(r"\\") && !raw.starts_with(r"\\?\"))
+}
+
+fn is_network_filesystem(file_system: &str) -> bool {
+    let lower = file_system.trim().to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "cifs"
+            | "smb"
+            | "smb2"
+            | "smb3"
+            | "nfs"
+            | "nfs4"
+            | "sshfs"
+            | "fuse.sshfs"
+            | "davfs"
+            | "webdav"
+            | "fuse.rclone"
+            | "rclone"
+            | "9p"
+            | "virtiofs"
+            | "afpfs"
+    )
+}
+
+/// Returns `true` when `path` or its owning volume indicates a UNC/network/virtual mount.
+pub fn is_network_or_virtual_path(path: &Path, owning: Option<&ClassifiedStorageVolume>) -> bool {
+    if is_unc_network_path(path) {
+        return true;
+    }
+    owning.is_some_and(|vol| {
+        vol.os_drive_type == OsDriveType::Remote
+            || vol.eligibility == StorageEligibility::BlockedNetworkOrVirtual
+            || is_network_filesystem(&vol.file_system)
+    })
+}
+
+fn detect_sync_provider_from_components(path: &Path) -> Option<String> {
+    for component in path.components() {
+        let Some(name) = component.as_os_str().to_str() else {
+            continue;
+        };
+        let lower = name.trim().to_ascii_lowercase();
+        if lower == "nextcloud"
+            || lower.starts_with("nextcloud ")
+            || lower == "owncloud"
+            || lower.starts_with("owncloud ")
+        {
+            return Some("Nextcloud / ownCloud".to_owned());
+        }
+        if lower == "onedrive" || lower.starts_with("onedrive ") || lower.starts_with("onedrive -")
+        {
+            return Some("Microsoft OneDrive".to_owned());
+        }
+        if lower == "dropbox" || lower.starts_with("dropbox ") {
+            return Some("Dropbox".to_owned());
+        }
+        if lower == "google drive" || lower == "googledrive" || lower == "my drive" {
+            return Some("Google Drive".to_owned());
+        }
+        if lower == "icloud" || lower == "iclouddrive" || lower == "icloud drive" {
+            return Some("iCloud Drive".to_owned());
+        }
+        if lower == "syncthing" {
+            return Some("Syncthing".to_owned());
+        }
+        if lower == "proton drive" || lower == "protondrive" {
+            return Some("Proton Drive".to_owned());
+        }
+    }
+    None
+}
+
+#[cfg(windows)]
+fn has_windows_cloud_filter_attributes(path: &Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_OFFLINE: u32 = 0x0000_1000;
+    const FILE_ATTRIBUTE_RECALL_ON_OPEN: u32 = 0x0004_0000;
+    const FILE_ATTRIBUTE_UNPINNED: u32 = 0x0010_0000;
+    const FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS: u32 = 0x0040_0000;
+    const CLOUD_MASK: u32 = FILE_ATTRIBUTE_OFFLINE
+        | FILE_ATTRIBUTE_RECALL_ON_OPEN
+        | FILE_ATTRIBUTE_UNPINNED
+        | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
+
+    fs::symlink_metadata(path)
+        .map(|meta| (meta.file_attributes() & CLOUD_MASK) != 0)
+        .unwrap_or(false)
+}
+
+/// Inspects path components, OneDrive env roots, non-recursive marker files, and Windows
+/// cloud-filter attributes without hydrating placeholder files or claiming remote sync state.
+pub fn detect_local_sync_provider(path: &Path) -> Option<String> {
+    if let Some(provider) = detect_sync_provider_from_components(path) {
+        return Some(provider);
+    }
+
+    let path_norm = normalize_mount_cmp(&strip_win_verbatim(path).to_string_lossy());
+    for var in ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"] {
+        if let Ok(root) = std::env::var(var) {
+            let trimmed = root.trim();
+            if !trimmed.is_empty() {
+                let root_norm = normalize_mount_cmp(trimmed);
+                if path_norm.starts_with(&root_norm) {
+                    return Some("Microsoft OneDrive".to_owned());
+                }
+            }
+        }
+    }
+
+    let marker_dirs = [Some(path), path.parent()];
+    for dir in marker_dirs.into_iter().flatten() {
+        for (marker, label) in [
+            (".stfolder", "Syncthing"),
+            (".dropbox", "Dropbox"),
+            (".dropbox.attr", "Dropbox"),
+            (".owncloudsync.log", "Nextcloud / ownCloud"),
+            (".nextcloudsync.log", "Nextcloud / ownCloud"),
+        ] {
+            if fs::symlink_metadata(dir.join(marker)).is_ok() {
+                return Some(label.to_owned());
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    if has_windows_cloud_filter_attributes(path) {
+        return Some("Cloud Sync Folder".to_owned());
+    }
+
+    None
+}
+
+/// Classifies an archive copy or remembered location using local path/volume signals only.
+/// Always leaves `remote_verified` as `false`.
+pub fn classify_archive_location(
+    path: &Path,
+    volumes: &[ClassifiedStorageVolume],
+    accessible: bool,
+) -> ArchiveLocationMetadata {
+    let clean_path = strip_win_verbatim(path);
+    let owning = find_owning_volume(&clean_path, volumes);
+    let is_network_path = is_network_or_virtual_path(&clean_path, owning);
+    let sync_provider = if is_network_path {
+        None
+    } else {
+        detect_local_sync_provider(&clean_path)
+    };
+    let storage_kind = if is_network_path {
+        CopyStorageKind::NetworkOrVirtual
+    } else if !accessible {
+        CopyStorageKind::Unavailable
+    } else if sync_provider.is_some() {
+        CopyStorageKind::LocalSyncFolder
+    } else if owning.is_some_and(|v| v.eligibility == StorageEligibility::EligibleRemovable) {
+        CopyStorageKind::RemovableDevice
+    } else if owning.is_some_and(|v| v.os_drive_type == OsDriveType::Fixed) {
+        CopyStorageKind::LocalFixedFolder
+    } else {
+        CopyStorageKind::Unknown
+    };
+
+    ArchiveLocationMetadata {
+        storage_kind,
+        volume_mount: owning.map(|v| v.mount_path.clone()),
+        volume_label: owning
+            .map(|v| v.label.trim().to_owned())
+            .filter(|s| !s.is_empty()),
+        sync_provider,
+        is_network_path,
+        remote_verified: false,
+    }
+}
+
+/// Aggregates factual local copy metrics without claiming remote or physical independence.
+pub fn summarize_archive_copies(
+    items: &[(ArchiveLocationMetadata, CopyVerificationStatus)],
+) -> ArchiveCopiesSummary {
+    let mut volume_counts: HashMap<String, usize> = HashMap::new();
+    let mut removable_device_copies = 0usize;
+    let mut local_sync_folder_copies = 0usize;
+    let mut stale_or_unverified_copies = 0usize;
+
+    for (meta, verification) in items {
+        if let Some(mount) = &meta.volume_mount {
+            let norm = normalize_mount_cmp(mount);
+            *volume_counts.entry(norm).or_insert(0) += 1;
+        }
+        match meta.storage_kind {
+            CopyStorageKind::RemovableDevice => removable_device_copies += 1,
+            CopyStorageKind::LocalSyncFolder => local_sync_folder_copies += 1,
+            _ => {}
+        }
+        if matches!(
+            verification,
+            CopyVerificationStatus::NeverVerified | CopyVerificationStatus::StaleHistorical
+        ) {
+            stale_or_unverified_copies += 1;
+        }
+    }
+
+    let distinct_mounted_volumes = volume_counts.len();
+    let same_volume_copies = volume_counts
+        .values()
+        .filter(|&&count| count >= 2)
+        .sum();
+
+    ArchiveCopiesSummary {
+        total_copies: items.len(),
+        distinct_mounted_volumes,
+        removable_device_copies,
+        local_sync_folder_copies,
+        same_volume_copies,
+        stale_or_unverified_copies,
+        remote_copy_verified: false,
+    }
+}
+
 /// Enumerates and dynamically classifies all mounted volumes on the current OS (read-only).
 pub fn list_classified_storage_volumes() -> Vec<ClassifiedStorageVolume> {
     #[cfg(target_os = "windows")]
@@ -672,6 +1025,12 @@ fn assert_archive_target_with_volumes(
     output_dir: &Path,
     volumes: &[ClassifiedStorageVolume],
 ) -> Result<ClassifiedStorageVolume> {
+    if is_unc_network_path(output_dir) {
+        return Err(ColdShelfError::IneligibleStorageTarget(format!(
+            "Network UNC path is not supported as an archive target: {}",
+            output_dir.display()
+        )));
+    }
     if !output_dir.is_absolute() {
         return Err(ColdShelfError::InvalidPath(format!(
             "Archive target must be absolute: {}", output_dir.display()
@@ -1024,5 +1383,146 @@ mod tests {
                 out_dir
             )));
         }
+    }
+
+    #[test]
+    fn classifies_copy_locations_staleness_sync_folders_and_network_boundaries() {
+        use chrono::TimeZone;
+        use tempfile::tempdir;
+
+        let tmp = tempdir().unwrap();
+        let fixed_root = strip_win_verbatim(&tmp.path().join("fixed"));
+        let usb_root = strip_win_verbatim(&tmp.path().join("usb"));
+        let net_root = strip_win_verbatim(&tmp.path().join("nas"));
+        fs::create_dir_all(fixed_root.join("Nextcloud").join("ColdShelf").join("game")).unwrap();
+        fs::create_dir_all(fixed_root.join("ArchiveA")).unwrap();
+        fs::create_dir_all(fixed_root.join("ArchiveB")).unwrap();
+        fs::create_dir_all(usb_root.join("ColdShelf").join("game")).unwrap();
+        fs::create_dir_all(net_root.join("ColdShelf")).unwrap();
+
+        let volumes = vec![
+            ClassifiedStorageVolume {
+                mount_path: fixed_root.to_string_lossy().into_owned(),
+                label: "Local SSD".to_owned(),
+                file_system: "NTFS".to_owned(),
+                bus_type: StorageBusType::Nvme,
+                os_drive_type: OsDriveType::Fixed,
+                is_removable_media: false,
+                partition_class: PartitionClass::StandardData,
+                free_bytes: 100_000_000_000,
+                total_bytes: 500_000_000_000,
+                eligibility: StorageEligibility::BlockedInternalFixed,
+                eligibility_reason: "fixed".to_owned(),
+                manifest: None,
+                manifests: Vec::new(),
+                vault: None,
+            },
+            ClassifiedStorageVolume {
+                mount_path: usb_root.to_string_lossy().into_owned(),
+                label: "Shelf USB".to_owned(),
+                file_system: "exFAT".to_owned(),
+                bus_type: StorageBusType::Usb,
+                os_drive_type: OsDriveType::Removable,
+                is_removable_media: true,
+                partition_class: PartitionClass::StandardData,
+                free_bytes: 32_000_000_000,
+                total_bytes: 64_000_000_000,
+                eligibility: StorageEligibility::EligibleRemovable,
+                eligibility_reason: "usb".to_owned(),
+                manifest: None,
+                manifests: Vec::new(),
+                vault: None,
+            },
+            ClassifiedStorageVolume {
+                mount_path: net_root.to_string_lossy().into_owned(),
+                label: "NAS Share".to_owned(),
+                file_system: "cifs".to_owned(),
+                bus_type: StorageBusType::Virtual,
+                os_drive_type: OsDriveType::Remote,
+                is_removable_media: false,
+                partition_class: PartitionClass::StandardData,
+                free_bytes: 100_000_000_000,
+                total_bytes: 500_000_000_000,
+                eligibility: StorageEligibility::BlockedNetworkOrVirtual,
+                eligibility_reason: "network".to_owned(),
+                manifest: None,
+                manifests: Vec::new(),
+                vault: None,
+            },
+        ];
+
+        let sync_meta = classify_archive_location(
+            &fixed_root.join("Nextcloud").join("ColdShelf").join("game"),
+            &volumes,
+            true,
+        );
+        assert_eq!(sync_meta.storage_kind, CopyStorageKind::LocalSyncFolder);
+        assert_eq!(sync_meta.sync_provider.as_deref(), Some("Nextcloud / ownCloud"));
+        assert!(!sync_meta.remote_verified);
+
+        let usb_meta =
+            classify_archive_location(&usb_root.join("ColdShelf").join("game"), &volumes, true);
+        assert_eq!(usb_meta.storage_kind, CopyStorageKind::RemovableDevice);
+        assert_eq!(usb_meta.volume_label.as_deref(), Some("Shelf USB"));
+        assert!(!usb_meta.remote_verified);
+
+        let net_meta = classify_archive_location(&net_root.join("ColdShelf"), &volumes, true);
+        assert_eq!(net_meta.storage_kind, CopyStorageKind::NetworkOrVirtual);
+        assert!(net_meta.is_network_path);
+        assert!(!net_meta.remote_verified);
+
+        let unc_meta =
+            classify_archive_location(Path::new(r"\\nas-box\games\archive"), &volumes, false);
+        assert_eq!(unc_meta.storage_kind, CopyStorageKind::NetworkOrVirtual);
+        assert!(unc_meta.is_network_path);
+        assert!(!unc_meta.remote_verified);
+        assert!(assert_archive_target_with_volumes(
+            Path::new(r"\\nas-box\games\archive"),
+            &volumes
+        )
+        .is_err());
+
+        let offline_meta =
+            classify_archive_location(&tmp.path().join("disconnected").join("game"), &volumes, false);
+        assert_eq!(offline_meta.storage_kind, CopyStorageKind::Unavailable);
+        assert!(!offline_meta.remote_verified);
+
+        let fixed_a = classify_archive_location(&fixed_root.join("ArchiveA"), &volumes, true);
+        let fixed_b = classify_archive_location(&fixed_root.join("ArchiveB"), &volumes, true);
+        assert_eq!(fixed_a.storage_kind, CopyStorageKind::LocalFixedFolder);
+
+        let now = Utc.timestamp_opt(1_700_000_000, 0).unwrap();
+        let exact_90d = (now - chrono::Duration::days(90)).to_rfc3339();
+        let stale_90d_1s = (now - chrono::Duration::days(90) - chrono::Duration::seconds(1)).to_rfc3339();
+        assert_eq!(
+            classify_verification_status(None, now),
+            CopyVerificationStatus::NeverVerified
+        );
+        assert_eq!(
+            classify_verification_status(Some(&exact_90d), now),
+            CopyVerificationStatus::VerifiedHistorical
+        );
+        assert_eq!(
+            classify_verification_status(Some(&stale_90d_1s), now),
+            CopyVerificationStatus::StaleHistorical
+        );
+        assert_eq!(
+            classify_verification_status(Some("not-a-timestamp"), now),
+            CopyVerificationStatus::StaleHistorical
+        );
+
+        let summary = summarize_archive_copies(&[
+            (fixed_a, CopyVerificationStatus::VerifiedHistorical),
+            (fixed_b, CopyVerificationStatus::StaleHistorical),
+            (sync_meta, CopyVerificationStatus::NeverVerified),
+            (usb_meta, CopyVerificationStatus::VerifiedHistorical),
+        ]);
+        assert_eq!(summary.total_copies, 4);
+        assert_eq!(summary.distinct_mounted_volumes, 2);
+        assert_eq!(summary.same_volume_copies, 3);
+        assert_eq!(summary.removable_device_copies, 1);
+        assert_eq!(summary.local_sync_folder_copies, 1);
+        assert_eq!(summary.stale_or_unverified_copies, 2);
+        assert!(!summary.remote_copy_verified);
     }
 }

@@ -3,7 +3,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
 import i18n from "../i18n";
 import { ArchiveHealthDashboard } from "../components/ArchiveHealthDashboard";
-import { discoverSiblingVolumes, lastArchiveVerification, scanShelfHealth, subscribeEvent, type ShelfArchiveRecord } from "../types/ipc";
+import {
+  discoverSiblingVolumes,
+  getPeriodicVerificationStatus,
+  lastArchiveVerification,
+  repairShelfVolume,
+  scanShelfHealth,
+  subscribeEvent,
+  verifyArchive,
+  type ShelfArchiveRecord,
+} from "../types/ipc";
 
 const taskProgressHandlers = new Set<(payload: unknown) => void>();
 
@@ -14,8 +23,11 @@ vi.mock("../types/ipc", async (importOriginal) => {
     formatBytes: actual.formatBytes,
     subscribeEvent: vi.fn(),
     discoverSiblingVolumes: vi.fn(),
+    getPeriodicVerificationStatus: vi.fn(),
     lastArchiveVerification: vi.fn(),
+    repairShelfVolume: vi.fn(),
     scanShelfHealth: vi.fn(),
+    verifyArchive: vi.fn(),
   };
 });
 
@@ -39,6 +51,28 @@ describe("archive health overview", () => {
       return () => {};
     });
     await i18n.changeLanguage("en");
+    vi.mocked(getPeriodicVerificationStatus).mockResolvedValue({
+      enabled: false,
+      running: false,
+      intervalDays: 30,
+      maxArchivesPerRun: 3,
+      includeParityScan: false,
+      lastRunAt: null,
+      lastAttemptAt: null,
+      nextDueAt: null,
+      deferredReason: null,
+      checkedCount: 0,
+      healthyCount: 0,
+      verifiedNoParityCount: 0,
+      unavailableCount: 0,
+      missingVolumesCount: 0,
+      repairableCount: 0,
+      unrepairableCount: 0,
+      failedCount: 0,
+      deferredCount: 0,
+      entries: [],
+      error: null,
+    });
   });
 
   it("reports history, missing volumes and on-demand parity without implying full health", async () => {
@@ -166,5 +200,180 @@ describe("archive health overview", () => {
       expect(screen.queryByTestId("dashboard-parity-progress")).not.toBeInTheDocument();
     });
     expect(await screen.findByText(/Selected volume parity: healthy/i)).toBeInTheDocument();
+  });
+
+  it("never counts unverified or un-parity-scanned archives as healthy", async () => {
+    const secondArchive: ShelfArchiveRecord = {
+      ...archive,
+      archiveId: "two",
+      title: "Verified Game",
+      volumeCount: 1,
+      archivePath: "archive-two",
+    };
+    vi.mocked(lastArchiveVerification)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce("2026-12-09T10:00:00Z");
+    vi.mocked(discoverSiblingVolumes)
+      .mockResolvedValueOnce({ archiveId: "one", total: 1, notDiscovered: [], issues: [] })
+      .mockResolvedValueOnce({ archiveId: "two", total: 1, notDiscovered: [], issues: [] });
+
+    render(<ArchiveHealthDashboard archives={[archive, secondArchive]} onInspect={vi.fn()} />);
+    fireEvent.click(screen.getByText("Archive health overview"));
+    fireEvent.click(screen.getByRole("button", { name: "Check archive locations" }));
+
+    const summary = await screen.findByTestId("dashboard-health-summary");
+    expect(within(summary).getByText("Healthy: 0")).toBeInTheDocument();
+    expect(within(summary).getByText("Verified (no parity): 1")).toBeInTheDocument();
+    expect(within(summary).getByText("Unverified: 1")).toBeInTheDocument();
+    expect(screen.getByText("Unverified archives are never counted as healthy.")).toBeInTheDocument();
+    const badges = screen.getAllByTestId("archive-health-badge");
+    expect(badges.map((node) => node.textContent)).toEqual([
+      "Unverified",
+      "Verified (no parity)",
+    ]);
+  });
+
+  it("surfaces payload verification failures for a single archive without altering unrelated rows", async () => {
+    const secondArchive: ShelfArchiveRecord = {
+      ...archive,
+      archiveId: "two",
+      title: "Unrelated Game",
+      volumeCount: 1,
+      archivePath: "archive-two",
+    };
+    vi.mocked(lastArchiveVerification)
+      .mockResolvedValueOnce("2026-12-08T10:00:00Z")
+      .mockResolvedValueOnce("2026-12-08T10:00:00Z");
+    vi.mocked(discoverSiblingVolumes)
+      .mockResolvedValueOnce({ archiveId: "one", total: 1, notDiscovered: [], issues: [] })
+      .mockResolvedValueOnce({ archiveId: "two", total: 1, notDiscovered: [], issues: [] });
+    vi.mocked(verifyArchive).mockRejectedValueOnce(new Error("blake3 mismatch on chunk 1"));
+
+    render(<ArchiveHealthDashboard archives={[archive, secondArchive]} onInspect={vi.fn()} />);
+    fireEvent.click(screen.getByText("Archive health overview"));
+    fireEvent.click(screen.getByRole("button", { name: "Check archive locations" }));
+
+    const verifyButtons = await screen.findAllByRole("button", { name: "Verify payload" });
+    fireEvent.click(verifyButtons[0]);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /Payload verification failed: Error: blake3 mismatch on chunk 1/i,
+    );
+    expect(verifyArchive).toHaveBeenCalledTimes(1);
+    expect(verifyArchive).toHaveBeenCalledWith("archive");
+    const badges = screen.getAllByTestId("archive-health-badge");
+    expect(badges.map((node) => node.textContent)).toEqual([
+      "Verification failed",
+      "Verified (no parity)",
+    ]);
+  });
+
+  it("requires confirmation to repair repairable damage and re-scans parity without touching other archives", async () => {
+    const secondArchive: ShelfArchiveRecord = {
+      ...archive,
+      archiveId: "two",
+      title: "Unrelated Game",
+      volumeCount: 1,
+      archivePath: "archive-two",
+    };
+    vi.mocked(lastArchiveVerification)
+      .mockResolvedValueOnce("2026-12-08T10:00:00Z")
+      .mockResolvedValueOnce("2026-12-08T10:00:00Z");
+    vi.mocked(discoverSiblingVolumes).mockImplementation(async (p) => ({
+      archiveId: p === "archive" ? "one" : "two",
+      total: 1,
+      notDiscovered: [],
+      issues: [],
+    }));
+    vi.mocked(scanShelfHealth)
+      .mockResolvedValueOnce({
+        volumeDir: "archive",
+        status: "damaged_repairable",
+        redundancyPct: 10,
+        totalDataShards: 16,
+        totalParityShards: 4,
+        damagedDataShards: [0],
+        damagedParityShards: [],
+        damagedFiles: ["payload/data.tar.zst.001"],
+        message: "repairable",
+      })
+      .mockResolvedValueOnce({
+        volumeDir: "archive",
+        status: "healthy",
+        redundancyPct: 10,
+        totalDataShards: 16,
+        totalParityShards: 4,
+        damagedDataShards: [],
+        damagedParityShards: [],
+        damagedFiles: [],
+        message: "repaired",
+      });
+    vi.mocked(repairShelfVolume).mockResolvedValueOnce({
+      volumeDir: "archive",
+      repaired: true,
+      repairedDataShards: 1,
+      repairedParityShards: 0,
+      finalStatus: "healthy",
+      message: "ok",
+    });
+
+    render(<ArchiveHealthDashboard archives={[archive, secondArchive]} onInspect={vi.fn()} />);
+    fireEvent.click(screen.getByText("Archive health overview"));
+    fireEvent.click(screen.getByRole("button", { name: "Check archive locations" }));
+
+    const parityButtons = await screen.findAllByRole("button", { name: "Check this volume's parity" });
+    fireEvent.click(parityButtons[0]);
+
+    const repairBtn = await screen.findByRole("button", { name: "Repair this volume" });
+    fireEvent.click(repairBtn);
+    expect(repairShelfVolume).not.toHaveBeenCalled();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm repair" }));
+
+    expect(
+      await screen.findByText(/Repaired 1 data shard\(s\) and 0 parity shard\(s\)/i),
+    ).toBeInTheDocument();
+    expect(repairShelfVolume).toHaveBeenCalledTimes(1);
+    expect(repairShelfVolume).toHaveBeenCalledWith("archive");
+    expect(scanShelfHealth).toHaveBeenCalledTimes(2);
+    expect(scanShelfHealth).toHaveBeenNthCalledWith(1, "archive");
+    expect(scanShelfHealth).toHaveBeenNthCalledWith(2, "archive");
+    const badges = screen.getAllByTestId("archive-health-badge");
+    expect(badges.map((node) => node.textContent)).toEqual([
+      "Healthy",
+      "Verified (no parity)",
+    ]);
+  });
+
+  it("shows unrepairable status without offering an in-place repair button", async () => {
+    vi.mocked(lastArchiveVerification).mockResolvedValue("2026-12-08T10:00:00Z");
+    vi.mocked(discoverSiblingVolumes).mockResolvedValue({
+      archiveId: "one",
+      total: 1,
+      notDiscovered: [],
+      issues: [],
+    });
+    vi.mocked(scanShelfHealth).mockResolvedValue({
+      volumeDir: "archive",
+      status: "damaged_unrepairable",
+      redundancyPct: 10,
+      totalDataShards: 16,
+      totalParityShards: 2,
+      damagedDataShards: [0, 1, 2],
+      damagedParityShards: [0, 1],
+      damagedFiles: ["payload/data.tar.zst.001"],
+      message: "too damaged",
+    });
+
+    render(<ArchiveHealthDashboard archives={[archive]} onInspect={vi.fn()} />);
+    fireEvent.click(screen.getByText("Archive health overview"));
+    fireEvent.click(screen.getByRole("button", { name: "Check archive locations" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Check this volume's parity" }));
+
+    expect(
+      await screen.findByText(/Selected volume parity: damage is not repairable with available parity/i),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("archive-health-badge")).toHaveTextContent("Unrepairable");
+    expect(screen.queryByRole("button", { name: "Repair this volume" })).not.toBeInTheDocument();
   });
 });

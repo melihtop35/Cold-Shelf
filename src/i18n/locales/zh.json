@@ -18,7 +18,8 @@
     "unavailable": "无法检查位置",
     "changed": "位置或归档身份已更改",
     "forget": "忘记位置（保留文件）",
-    "error": "无法更新已记住的位置"
+    "error": "无法更新已记住的位置",
+    "attentionSummary": "注意：{{unavailable}} 个不可用，{{changed}} 个已变更，{{stale}} 个已过期（>90天）。"
   },
   "offlineReport": {
     "hint": "可为此归档位置记录你自己进行的离线运行测试。ColdShelf 不会运行或独立验证此测试；结果可能因设备、账户或更新而改变。",
@@ -44,7 +45,43 @@
     "healthy": "检查时所选卷的校验数据正常；不包括其他卷和存档。",
     "damaged_repairable": "所选卷的损坏似乎可以修复；尚未执行修复。",
     "damaged_unrepairable": "无法使用现有校验数据修复所选卷的损坏。",
-    "no_parity_data": "所选卷没有校验数据；健康状态未知。"
+    "no_parity_data": "所选卷没有校验数据；健康状态未知。",
+    "periodicSummaryLine": "定期校验：{{state}} · 上次运行：{{time}}",
+    "summary": {
+      "healthy": "健康：{{count}}",
+      "verifiedNoParity": "已校验（无奇偶校验）：{{count}}",
+      "unverified": "未校验：{{count}}",
+      "unavailable": "不可用：{{count}}",
+      "missingVolumes": "缺少分卷：{{count}}",
+      "repairable": "可修复：{{count}}",
+      "unrepairableOrFailed": "不可修复 / 失败：{{count}}"
+    },
+    "unverifiedNotHealthyNote": "未校验的归档绝不会被视为健康。",
+    "filters": {
+      "all": "全部",
+      "attention": "需要关注",
+      "unverified": "未校验",
+      "healthy": "健康"
+    },
+    "badges": {
+      "healthy": "健康",
+      "verified_no_parity": "已校验（无奇偶校验）",
+      "unverified": "未校验",
+      "unavailable": "介质不可用",
+      "missing_volumes": "缺少分卷",
+      "repairable": "可修复",
+      "unrepairable": "不可修复",
+      "verification_failed": "校验失败"
+    },
+    "verifyPayload": "校验数据载荷",
+    "verifyingPayload": "正在校验载荷…",
+    "verifyError": "载荷校验失败",
+    "repairVolume": "修复此分卷",
+    "repairingVolume": "正在修复分卷…",
+    "repairConfirmPrompt": "确定使用本地 Reed-Solomon 奇偶校验数据就地修复此归档分卷吗？不相关的归档不会被修改。",
+    "repairConfirmButton": "确认修复",
+    "repairError": "分卷修复失败",
+    "repairSucceeded": "已修复 {{data}} 个数据分片和 {{parity}} 个奇偶校验分片"
   },
   "restoreOperations": {
     "title": "恢复操作提示",
@@ -127,7 +164,12 @@
     "searching": "正在搜索…",
     "none": "在搜索范围内未找到匹配的归档位置。",
     "error": "无法搜索归档位置",
-    "folderError": "无法扫描 {{folder}}"
+    "folderError": "无法扫描 {{folder}}",
+    "summaryLine": "在 {{volumes}} 个已挂载卷上发现 {{copies}} 处副本位置。不验证远程同步或物理设备隔离。",
+    "sameVolumeWarning": "{{count}} 处副本共享同一挂载卷；同一驱动器上的多份副本无法防止驱动器故障。",
+    "syncFolderWarning": "至少有一份副本位于本地同步文件夹中。ColdShelf 仅检查本地文件，无法验证远程上传是否成功。",
+    "syncNotRemoteProof": "仅本地同步文件夹 — ColdShelf 不验证外部同步客户端状态或远程副本。",
+    "networkUnverified": "网络或虚拟路径 — 不验证远程可用性、传输可靠性或当前完整性。"
   },
   "autostart": {
     "setting": "随电脑启动",
@@ -184,7 +226,12 @@
     "confirm": "在此文件夹启用定期备份？",
     "confirmButton": "启用计划",
     "last": "上次定期备份",
-    "error": "定期备份错误"
+    "error": "定期备份错误",
+    "scopeNote": "范围：仅目录、设置和个人图片。不含游戏归档、存档、账号关联和凭据。备份未加密。",
+    "missingLastFile": "上次记录的备份文件已不在此路径。",
+    "lastAttempt": "上次备份尝试",
+    "nextDue": "下次可备份时间",
+    "retainedListTitle": "保留的定时备份（{{count}} 个，{{bytes}}）"
   },
   "appRestore": {
     "restore": "恢复此备份",
@@ -209,7 +256,20 @@
     "error": "备份错误",
     "preview": "{{count}} 个文件，{{bytes}} 字节；完整性已验证。",
     "restoreUnavailable": "恢复功能尚不可用。",
-    "missingPaths": "此计算机上不可用的路径："
+    "missingPaths": "此计算机上不可用的路径：",
+    "artworkCount": "已验证 {{count}} 个个人图片文件。",
+    "encryption": {
+      "unencryptedBadge": "未加密 (v1)",
+      "unencryptedVersionedBadge": "未加密 (v{{version}})",
+      "unencryptedNote": "应用备份未加密。请妥善保存在可信存储介质中。"
+    },
+    "scope": {
+      "title": "包含与排除内容",
+      "includedTitle": "包含（应用数据）",
+      "includedList": "SQLite 目录与架位索引、设置、个人笔记/标签/合集/本地游玩时长以及自定义图片（含历史记录）。",
+      "excludedTitle": "排除",
+      "excludedList": "游戏文件与物理游戏归档、游戏存档与独立存档备份、商店账号关联、OAuth 令牌、Cookie 及密钥环凭据。"
+    }
   },
   "localActivity": {
     "title": "本地活动",
@@ -267,7 +327,9 @@
   "scheduledBackupSpace": {
     "available": "备份文件夹有 {{space}} 可用空间。",
     "unknown": "无法获取备份文件夹的可用空间。",
-    "low": "可用空间不足 1 GiB。下一次备份可能需要更多空间。"
+    "low": "可用空间不足 1 GiB。下一次备份可能需要更多空间。",
+    "estimatedNext": "下次备份预计需要空间：{{space}}。",
+    "insufficient": "可用空间不足：当前可用 {{free}}，下次备份预计至少需要 {{required}}。"
   },
   "saveCloudRisk": {
     "unknown": "不会检查云同步状态或云端存档。同步可能覆盖已恢复的进度或安全副本。",
@@ -1620,7 +1682,8 @@
           "xbox": "使用 Microsoft OAuth + XSTS TitleHub 历史记录和可选的美国 PC Game Pass 公开目录。不完整同步会保留缓存和包标识。",
           "playstation": "实验性测试版（未通过真实 PSN 账户验证）：仅限主机目录，无法在 PC 上安装或归档。使用内置客户端凭据和 NPSSO。"
         }
-      }
+      },
+      "archiveFoldersBoundaryNote": "所有扫描和验证均在本地运行。ColdShelf 无法验证外部同步客户端（Nextcloud、OneDrive、Dropbox 等）管理的远程上传或冲突，且不支持直接将 NAS/SMB/NFS 共享作为归档写入目标。"
     }
   },
   "progress": {
@@ -1655,7 +1718,8 @@
       "inspecting_app_backup": "正在检查应用备份",
       "checking_storage": "正在检查存储驱动器",
       "deleting_files": "正在删除归档文件",
-      "updating_catalog": "正在更新实体书架目录"
+      "updating_catalog": "正在更新实体书架目录",
+      "rehearsing_app_backup": "正在演练备份恢复"
     },
     "actions": {
       "advisingMedia": "正在分析游戏文件与最佳匹配介质...",
@@ -1993,6 +2057,96 @@
     "offlinePlay": {
       "requiresArchive": "离线游玩测试报告按每个已编目归档位置单独记录。",
       "unavailable": "归档不可用或标识不匹配时，无法加载离线游玩报告。"
+    }
+  },
+  "scheduledBackupRetention": {
+    "title": "自动保留策略",
+    "keepAllLabel": "保留所有备份（自动删除已关闭）",
+    "activeSummary": "已启用：最多保留 {{count}} 份最新 / {{days}} 天内",
+    "configure": "配置保留策略",
+    "disable": "关闭自动删除",
+    "preserveNote": "自动删除需显式开启，且始终至少保留一份经验证可恢复的备份。",
+    "lastPruned": "上次清理于 {{time}} 删除了 {{count}} 个旧备份。",
+    "maxCountLabel": "最多保留 N 份备份（可选）",
+    "maxAgeDaysLabel": "删除超过 N 天的备份（可选）",
+    "reviewButton": "预览保留变更",
+    "previewSummary": "找到 {{total}} 份定时备份：保留 {{keep}} 份，可删除 {{deleteCount}} 份（可释放 {{reclaim}}）。",
+    "confirmWarning": "确认后，仅在未来定时备份成功后才会自动删除旧定时备份。不会触及非定时文件。",
+    "confirmButton": "确认保留策略"
+  },
+  "backupRehearsal": {
+    "rehearse": "演练恢复",
+    "rehearseToFolder": "演练到空文件夹",
+    "passedBanner": "恢复演练通过 — 未修改当前应用数据。",
+    "integrityCheck": "SQLite 完整性",
+    "schemaCheck": "目录架构",
+    "accountsCheck": "账号与凭据",
+    "schedulingCheck": "恢复后定时状态",
+    "ok": "已验证",
+    "failed": "失败",
+    "excludedOk": "已排除",
+    "disabledOk": "为安全已关闭",
+    "countsSummary": "已验证 {{games}} 个游戏、{{archives}} 个架位归档、{{personal}} 条个人记录、{{saves}} 个已验证存档路径、{{designs}} 个打印设计和 {{artwork}} 张个人图片。",
+    "restoreSpaceSummary": "当前数据目录可用空间：{{free}}（恢复预计需要：{{required}}）。",
+    "restoreSpaceUnknown": "无法获取当前数据目录可用空间（恢复预计需要：{{required}}）。",
+    "insufficientRestoreSpace": "警告：当前数据目录可用 {{free}}，低于安全恢复所需的预计 {{required}}。",
+    "exportedFolder": "演练文件已写入一次性空文件夹：{{path}}",
+    "warningsTitle": "演练提示"
+  },
+  "copyStorageKind": {
+    "removable_device": "可移动驱动器",
+    "local_fixed_folder": "本地文件夹",
+    "local_sync_folder": "本地同步文件夹",
+    "network_or_virtual": "网络 / 虚拟",
+    "unavailable": "已断开 / 不可用",
+    "unknown": "未知存储"
+  },
+  "copyVerification": {
+    "never_verified": "从未验证",
+    "verified_historical": "历史已验证",
+    "stale_historical": "验证已过期 (>90天)"
+  },
+  "periodicVerification": {
+    "title": "定期归档校验",
+    "enabledBadge": "已启用（自选）",
+    "disabledBadge": "已禁用（自选）",
+    "hint": "可选：在 ColdShelf 运行期间按计划分小批次校验已编目归档。恢复应用备份后会自动禁用。",
+    "expectationsTitle": "资源与介质可用性说明",
+    "expectationsBody": "校验会从磁盘读取归档文件，并在每批上限内占用 CPU 和磁盘 I/O。已断开的驱动器会标记为不可用且绝不会被视为健康。有归档或还原任务运行期间会自动推迟执行。",
+    "intervalDaysLabel": "校验间隔（天，1–365）",
+    "maxArchivesLabel": "每批最多校验数量（1–50）",
+    "includeParityLabel": "同时扫描文件夹分卷的 Reed-Solomon 奇偶校验数据（磁盘 I/O 更高；ISO 镜像将跳过）",
+    "validationError": "请输入 1 到 365 之间的间隔天数以及 1 到 50 之间的每批数量。",
+    "enableButton": "启用定期校验",
+    "saveButton": "保存校验策略",
+    "disableButton": "禁用定期校验",
+    "runNowButton": "立即运行一批校验",
+    "runningNow": "正在校验批次…",
+    "confirmEnablePrompt": "确定在 ColdShelf 运行期间按上述资源与介质可用性限制启用后台定期校验吗？",
+    "confirmEnableButton": "确认并启用",
+    "lastRun": "上次批次运行",
+    "nextDue": "下次可运行时间",
+    "neverRun": "尚未运行过定期校验批次。",
+    "deferredActiveJobs": "由于有正在进行的归档或还原任务，本次校验已推迟。",
+    "counts": {
+      "healthy": "健康：{{count}}",
+      "verifiedNoParity": "已校验（无奇偶校验）：{{count}}",
+      "unavailable": "不可用：{{count}}",
+      "missingVolumes": "缺少分卷：{{count}}",
+      "repairable": "可修复：{{count}}",
+      "unrepairable": "不可修复：{{count}}",
+      "failed": "失败 / 已变更：{{count}}",
+      "deferred": "已推迟到下一批：{{count}}"
+    },
+    "outcomes": {
+      "healthy": "健康",
+      "verified_no_parity": "已校验（无奇偶校验）",
+      "damaged_repairable": "可修复损坏",
+      "damaged_unrepairable": "不可修复损坏",
+      "verification_failed": "校验失败",
+      "missing_volumes": "缺少分卷",
+      "unavailable_media": "介质不可用",
+      "identity_changed": "标识已变更"
     }
   }
 }

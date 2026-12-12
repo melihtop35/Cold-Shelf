@@ -18,7 +18,8 @@
     "unavailable": "Konum kontrol edilemedi",
     "changed": "Konum veya arşiv kimliği değişti",
     "forget": "Konumu unut (dosyalar kalsın)",
-    "error": "Hatırlanan konumlar güncellenemedi"
+    "error": "Hatırlanan konumlar güncellenemedi",
+    "attentionSummary": "Dikkat: {{unavailable}} erişilemeyen, {{changed}} değişmiş, {{stale}} bayatlamış (>90 gün) hatırlanan konum var."
   },
   "offlineReport": {
     "hint": "İsterseniz bu arşiv konumu için kendi çevrim dışı oyun denemenizi kaydedin. ColdShelf testi çalıştırmaz veya bağımsız doğrulamaz; sonuç cihaz, hesap ya da güncellemeye göre değişebilir.",
@@ -44,7 +45,43 @@
     "healthy": "Seçili birimin paritesi kontrol sırasında sağlıklı; diğer birimler ve kayıtlar kapsam dışıdır.",
     "damaged_repairable": "Seçili birimdeki hasar pariteyle onarılabilir görünüyor; onarım yapılmadı.",
     "damaged_unrepairable": "Seçili birimdeki hasar mevcut pariteyle onarılamıyor.",
-    "no_parity_data": "Seçili birimde parite verisi yok; sağlık durumu bilinmiyor."
+    "no_parity_data": "Seçili birimde parite verisi yok; sağlık durumu bilinmiyor.",
+    "periodicSummaryLine": "Periyodik doğrulama: {{state}} · Son çalışma: {{time}}",
+    "summary": {
+      "healthy": "Sağlıklı: {{count}}",
+      "verifiedNoParity": "Doğrulandı (paritesiz): {{count}}",
+      "unverified": "Doğrulanmadı: {{count}}",
+      "unavailable": "Erişilemiyor: {{count}}",
+      "missingVolumes": "Eksik birimler: {{count}}",
+      "repairable": "Onarılabilir: {{count}}",
+      "unrepairableOrFailed": "Onarılamaz / başarısız: {{count}}"
+    },
+    "unverifiedNotHealthyNote": "Doğrulanmamış arşivler asla sağlıklı olarak sayılmaz.",
+    "filters": {
+      "all": "Tümü",
+      "attention": "İnceleme gereken",
+      "unverified": "Doğrulanmamış",
+      "healthy": "Sağlıklı"
+    },
+    "badges": {
+      "healthy": "Sağlıklı",
+      "verified_no_parity": "Doğrulandı (paritesiz)",
+      "unverified": "Doğrulanmadı",
+      "unavailable": "Erişilemeyen medya",
+      "missing_volumes": "Eksik birimler",
+      "repairable": "Onarılabilir",
+      "unrepairable": "Onarılamaz",
+      "verification_failed": "Doğrulama başarısız"
+    },
+    "verifyPayload": "Veriyi doğrula",
+    "verifyingPayload": "Veri doğrulanıyor…",
+    "verifyError": "Veri doğrulaması başarısız",
+    "repairVolume": "Bu birimi onar",
+    "repairingVolume": "Birim onarılıyor…",
+    "repairConfirmPrompt": "Yerel Reed-Solomon parite verisi kullanılarak yalnızca bu arşiv birimi yerinde onarılsın mı? İlgisiz arşivlere dokunulmaz.",
+    "repairConfirmButton": "Onarımı onayla",
+    "repairError": "Birim onarımı başarısız",
+    "repairSucceeded": "{{data}} veri parçası ve {{parity}} parite parçası onarıldı"
   },
   "restoreOperations": {
     "title": "Geri yükleme işlem bildirimleri",
@@ -127,7 +164,12 @@
     "searching": "Aranıyor…",
     "none": "Taranan kapsamda eşleşen arşiv konumu bulunamadı.",
     "error": "Arşiv konumları aranamadı",
-    "folderError": "{{folder}} taranamadı"
+    "folderError": "{{folder}} taranamadı",
+    "summaryLine": "{{volumes}} takılı birim üzerinde {{copies}} kopya konumu bulundu. Uzak eşitleme veya fiziksel aygıt bağımsızlığı doğrulanmaz.",
+    "sameVolumeWarning": "{{count}} kopya konumu aynı takılı birimi paylaşıyor; tek bir disk üzerindeki kopyalar disk arızasına karşı koruma sağlamaz.",
+    "syncFolderWarning": "En az bir kopya yerel bir eşitleme klasöründe bulunuyor. ColdShelf yalnızca yerel dosyaları denetler ve uzak yüklemenin başarılı olduğunu doğrulayamaz.",
+    "syncNotRemoteProof": "Yalnızca yerel eşitleme klasörü — harici eşitleme istemcisi durumu ve uzak kopyalar ColdShelf tarafından doğrulanmaz.",
+    "networkUnverified": "Ağ veya sanal yol — uzak erişilebilirlik, aktarım dayanıklılığı ve güncel bütünlük doğrulanmaz."
   },
   "autostart": {
     "setting": "Bilgisayarla birlikte başlat",
@@ -184,7 +226,12 @@
     "confirm": "Bu klasörde zamanlanmış yedekleme açılsın mı?",
     "confirmButton": "Zamanlamayı aç",
     "last": "Son zamanlanmış yedek",
-    "error": "Zamanlanmış yedekleme hatası"
+    "error": "Zamanlanmış yedekleme hatası",
+    "scopeNote": "Kapsam: yalnızca katalog, ayarlar ve kişisel görseller. Oyun arşivleri, kayıtlar, hesap bağlantıları ve kimlik bilgileri hariçtir. Yedekler şifrelenmez.",
+    "missingLastFile": "Kaydedilen son yedek dosyası artık bu konumda bulunmuyor.",
+    "lastAttempt": "Son yedekleme denemesi",
+    "nextDue": "Sonraki yedek zamanı",
+    "retainedListTitle": "Saklanan zamanlanmış yedekler ({{count}}, {{bytes}})"
   },
   "appRestore": {
     "restore": "Bu yedeği geri yükle",
@@ -209,7 +256,20 @@
     "error": "Yedekleme hatası",
     "preview": "{{count}} dosya, {{bytes}} bayt; bütünlük doğrulandı.",
     "restoreUnavailable": "Uygulama yedeğini geri yükleme henüz kullanılamıyor.",
-    "missingPaths": "Bu bilgisayarda erişilemeyen yollar:"
+    "missingPaths": "Bu bilgisayarda erişilemeyen yollar:",
+    "artworkCount": "{{count}} kişisel görsel dosyası doğrulandı.",
+    "encryption": {
+      "unencryptedBadge": "Şifrelenmemiş (v1)",
+      "unencryptedVersionedBadge": "Şifrelenmemiş (v{{version}})",
+      "unencryptedNote": "Uygulama yedekleri şifrelenmez. Yalnızca güvendiğiniz ortamlarda saklayın."
+    },
+    "scope": {
+      "title": "Dahil edilenler ve hariç tutulanlar",
+      "includedTitle": "Dahil Edilenler (Uygulama Verisi)",
+      "includedList": "SQLite katalog ve raf dizini, ayarlar, kişisel notlar/etiketler/koleksiyonlar/yerel oyun süresi ve özel görseller (geçmiş dahil).",
+      "excludedTitle": "Hariç Tutulanlar",
+      "excludedList": "Oyun dosyaları ve fiziksel oyun arşivleri, oyun kayıtları ve bağımsız kayıt yedekleri, mağaza hesap bağlantıları, OAuth belirteçleri, çerezler ve anahtarlık kimlik bilgileri."
+    }
   },
   "localActivity": {
     "title": "Yerel etkinlik",
@@ -267,7 +327,9 @@
   "scheduledBackupSpace": {
     "available": "Yedekleme klasöründe {{space}} boş.",
     "unknown": "Yedekleme klasörünün boş alanı öğrenilemedi.",
-    "low": "1 GiB'den az boş alan var. Sonraki yedek daha fazla alan gerektirebilir."
+    "low": "1 GiB'den az boş alan var. Sonraki yedek daha fazla alan gerektirebilir.",
+    "estimatedNext": "Sonraki yedek için tahmini gereken alan: {{space}}.",
+    "insufficient": "Yetersiz boş alan: {{free}} boş, sonraki yedek için en az {{required}} tahmin ediliyor."
   },
   "saveCloudRisk": {
     "unknown": "Bulut eşitleme durumu ve buluttaki kayıtlar kontrol edilmez. Eşitleme, geri yüklenen ilerlemenin veya güvenlik kopyasının üzerine yazabilir.",
@@ -1620,7 +1682,8 @@
           "xbox": "Microsoft genel OAuth + XSTS TitleHub geçmişi ve isteğe bağlı genel ABD PC Game Pass kataloğunu kullanır (katalog abonelik sahipliğini doğrulamaz). Eksik eşitlemelerde önbellek ve paket kimlikleri korunur.",
           "playstation": "Deneysel Beta (canlı PSN hesabı olmadan test edilmedi): yalnızca konsol kataloğu içindir; PC'ye yüklenemez veya arşivlenemez. Gömülü istemci kimliği ve NPSSO kullanır; kısmi sonuçlarda önbellek korunur."
         }
-      }
+      },
+      "archiveFoldersBoundaryNote": "Tüm arşiv tarama ve doğrulama işlemleri yerel olarak çalışır. ColdShelf, harici eşitleme istemcilerinin (Nextcloud, OneDrive, Dropbox vb.) yönettiği uzak yüklemeleri veya çakışmaları doğrulayamaz; doğrudan NAS/SMB/NFS paylaşımları arşiv yazma hedefi olarak desteklenmez."
     }
   },
   "progress": {
@@ -1655,7 +1718,8 @@
       "inspecting_app_backup": "Uygulama yedeği inceleniyor",
       "checking_storage": "Depolama birimleri kontrol ediliyor",
       "deleting_files": "Arşiv dosyaları siliniyor",
-      "updating_catalog": "Fiziksel Raf kataloğu güncelleniyor"
+      "updating_catalog": "Fiziksel Raf kataloğu güncelleniyor",
+      "rehearsing_app_backup": "Yedek kurtarma provası yapılıyor"
     },
     "actions": {
       "advisingMedia": "Oyun dosyaları ve en uygun disk analiz ediliyor...",
@@ -1993,6 +2057,96 @@
     "offlinePlay": {
       "requiresArchive": "Çevrim dışı oynama deneme bildirimleri kataloglanmış her arşiv konumu için ayrı kaydedilir.",
       "unavailable": "Arşiv erişilemez veya kimliği uyuşmazken çevrim dışı oynama bildirimi yüklenemez."
+    }
+  },
+  "scheduledBackupRetention": {
+    "title": "Otomatik saklama politikası",
+    "keepAllLabel": "Tüm yedekleri sakla (otomatik silme kapalı)",
+    "activeSummary": "Etkin: en yeni {{count}} adet / {{days}} gün sakla",
+    "configure": "Saklama ayarları",
+    "disable": "Otomatik silmeyi kapat",
+    "preserveNote": "Otomatik silme isteğe bağlıdır ve her zaman en az bir doğrulanmış kurtarılabilir yedeği korur.",
+    "lastPruned": "Son temizlik {{time}} tarihinde {{count}} eski yedeği kaldırdı.",
+    "maxCountLabel": "En fazla N yedek sakla (isteğe bağlı)",
+    "maxAgeDaysLabel": "N günden eski yedekleri sil (isteğe bağlı)",
+    "reviewButton": "Saklama değişikliklerini önizle",
+    "previewSummary": "{{total}} zamanlanmış yedek bulundu: {{keep}} korunacak, {{deleteCount}} silinebilir ({{reclaim}} boşaltılacak).",
+    "confirmWarning": "Onayladığınızda sonraki yedekler başarılı olduktan sonra eski zamanlanmış yedekler otomatik silinir. Zamanlanmış olmayan dosyalara dokunulmaz.",
+    "confirmButton": "Saklama politikasını onayla"
+  },
+  "backupRehearsal": {
+    "rehearse": "Kurtarmayı prova et",
+    "rehearseToFolder": "Boş klasöre prova et",
+    "passedBanner": "Kurtarma provası başarılı — canlı uygulama verilerine dokunulmadı.",
+    "integrityCheck": "SQLite bütünlüğü",
+    "schemaCheck": "Katalog şeması",
+    "accountsCheck": "Hesap bağlantıları ve kimlik bilgileri",
+    "schedulingCheck": "Geri yükleme sonrası zamanlama",
+    "ok": "Doğrulandı",
+    "failed": "Başarısız",
+    "excludedOk": "Hariç tutuldu",
+    "disabledOk": "Güvenlik için kapalı",
+    "countsSummary": "{{games}} sahip olunan oyun, {{archives}} raf arşivi, {{personal}} kişisel kayıt, {{saves}} doğrulanmış kayıt yolu, {{designs}} baskı tasarımı, {{artwork}} kişisel görsel doğrulandı.",
+    "restoreSpaceSummary": "Canlı klasör boş alanı: {{free}} (geri yükleme için tahmini gereken: {{required}}).",
+    "restoreSpaceUnknown": "Canlı klasör boş alanı ölçülemedi (geri yükleme için tahmini gereken: {{required}}).",
+    "insufficientRestoreSpace": "Uyarı: canlı klasörde {{free}} boş alan var; güvenlik yedeğiyle güvenli geri yükleme için tahmini gereken {{required}} alanın altında.",
+    "exportedFolder": "Prova dosyaları boş kullan-at klasöre yazıldı: {{path}}",
+    "warningsTitle": "Prova uyarıları"
+  },
+  "copyStorageKind": {
+    "removable_device": "Çıkarılabilir sürücü",
+    "local_fixed_folder": "Yerel klasör",
+    "local_sync_folder": "Yerel eşitleme klasörü",
+    "network_or_virtual": "Ağ / sanal",
+    "unavailable": "Bağlı değil / erişilemiyor",
+    "unknown": "Bilinmeyen depolama"
+  },
+  "copyVerification": {
+    "never_verified": "Hiç doğrulanmadı",
+    "verified_historical": "Geçmişte doğrulandı",
+    "stale_historical": "Eski doğrulama (>90 gün)"
+  },
+  "periodicVerification": {
+    "title": "Periyodik arşiv doğrulama",
+    "enabledBadge": "Etkin (isteğe bağlı)",
+    "disabledBadge": "Kapalı (isteğe bağlı)",
+    "hint": "İsteğe bağlı: ColdShelf açıkken katalogdaki arşivleri belirlenen aralıkta küçük gruplar halinde doğrulayın. Uygulama yedeği geri yüklendiğinde kapatılır.",
+    "expectationsTitle": "Kaynak ve medya erişilebilirliği beklentileri",
+    "expectationsBody": "Doğrulama diskten arşiv dosyalarını okur ve çalışma başına sınırınıza kadar CPU/disk G/Ç kullanır. Bağlı olmayan sürücüler erişilemiyor olarak işaretlenir ve asla sağlıklı sayılmaz. Aktif arşiv veya geri yükleme işi varsa otomatik çalışma ertelenir.",
+    "intervalDaysLabel": "Doğrulama aralığı (gün, 1–365)",
+    "maxArchivesLabel": "Çalışma başına en fazla arşiv (1–50)",
+    "includeParityLabel": "Klasör birimlerinde Reed-Solomon paritesini de tara (daha fazla disk G/Ç; ISO için atlanır)",
+    "validationError": "1 ile 365 gün arasında bir aralık ve 1 ile 50 arasında bir grup boyutu girin.",
+    "enableButton": "Periyodik doğrulamayı aç",
+    "saveButton": "Doğrulama ilkesini kaydet",
+    "disableButton": "Periyodik doğrulamayı kapat",
+    "runNowButton": "Doğrulama grubunu şimdi çalıştır",
+    "runningNow": "Grup doğrulanıyor…",
+    "confirmEnablePrompt": "ColdShelf çalışırken bu kaynak ve medya erişilebilirliği sınırlarıyla zamanlanmış arka plan doğrulaması açılsın mı?",
+    "confirmEnableButton": "Onayla ve aç",
+    "lastRun": "Son grup çalışması",
+    "nextDue": "Sonraki uygun zaman",
+    "neverRun": "Henüz periyodik doğrulama grubu çalıştırılmadı.",
+    "deferredActiveJobs": "Aktif arşiv veya geri yükleme işi sürdüğü için ertelendi.",
+    "counts": {
+      "healthy": "Sağlıklı: {{count}}",
+      "verifiedNoParity": "Doğrulandı (paritesiz): {{count}}",
+      "unavailable": "Erişilemiyor: {{count}}",
+      "missingVolumes": "Eksik birimler: {{count}}",
+      "repairable": "Onarılabilir: {{count}}",
+      "unrepairable": "Onarılamaz: {{count}}",
+      "failed": "Başarısız / değişmiş: {{count}}",
+      "deferred": "Sonraki gruba ertelendi: {{count}}"
+    },
+    "outcomes": {
+      "healthy": "Sağlıklı",
+      "verified_no_parity": "Doğrulandı (paritesiz)",
+      "damaged_repairable": "Onarılabilir hasar",
+      "damaged_unrepairable": "Onarılamaz hasar",
+      "verification_failed": "Doğrulama başarısız",
+      "missing_volumes": "Eksik birimler",
+      "unavailable_media": "Erişilemeyen medya",
+      "identity_changed": "Kimlik değişti"
     }
   }
 }

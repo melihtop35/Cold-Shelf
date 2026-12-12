@@ -249,8 +249,62 @@ export function RecoverabilityOverview({
           {copies.state === "loaded" && (
             <>
               {copies.result.copies.length === 0 && <p>{t("archiveCopies.none")}</p>}
+              {copies.result.copies.length > 0 && copies.result.summary && (
+                <div className="space-y-1 rounded-sm border border-white/10 bg-[#090A0D] p-2 text-[11px]">
+                  <p className="text-zinc-200">
+                    {t("archiveCopies.summaryLine", {
+                      copies: copies.result.summary.totalCopies,
+                      volumes: copies.result.summary.distinctMountedVolumes,
+                    })}
+                  </p>
+                  {copies.result.summary.sameVolumeCopies > 0 && (
+                    <p className="text-amber-300">
+                      {t("archiveCopies.sameVolumeWarning", {
+                        count: copies.result.summary.sameVolumeCopies,
+                      })}
+                    </p>
+                  )}
+                  {copies.result.summary.localSyncFolderCopies > 0 && (
+                    <p className="text-amber-300">
+                      {t("archiveCopies.syncFolderWarning")}
+                    </p>
+                  )}
+                </div>
+              )}
               {copies.result.copies.map((copy) => (
-                <div key={copy.path} className="break-all">
+                <div key={copy.path} className="space-y-1 rounded-sm border border-white/[0.06] bg-[#090A0D]/70 p-2 break-all">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {copy.location && (
+                      <span className="rounded-sm border border-white/15 bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-semibold text-zinc-200">
+                        {t(`copyStorageKind.${copy.location.storageKind}`)}
+                      </span>
+                    )}
+                    {copy.verificationStatus && (
+                      <span
+                        className={`rounded-sm border px-1.5 py-0.5 text-[10px] font-semibold ${
+                          copy.verificationStatus === "stale_historical"
+                            ? "border-amber-400/40 bg-amber-500/10 text-amber-200"
+                            : copy.verificationStatus === "verified_historical"
+                              ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-200"
+                              : "border-white/15 bg-white/[0.04] text-zinc-300"
+                        }`}
+                      >
+                        {t(`copyVerification.${copy.verificationStatus}`)}
+                      </span>
+                    )}
+                    {copy.location?.syncProvider && (
+                      <span className="text-[10px] text-amber-200">
+                        {copy.location.syncProvider}
+                      </span>
+                    )}
+                    {copy.location?.volumeMount && (
+                      <span className="text-[10px] text-zinc-400">
+                        {copy.location.volumeLabel
+                          ? `${copy.location.volumeMount} (${copy.location.volumeLabel})`
+                          : copy.location.volumeMount}
+                      </span>
+                    )}
+                  </div>
                   {onInspectCopy
                     ? (
                       <button
@@ -268,6 +322,16 @@ export function RecoverabilityOverview({
                       ? t("verificationHistory.lastSuccess", { time: formatLocaleDateTime(copy.lastVerifiedAt, i18n.language) })
                       : t("verificationHistory.none")}
                   </p>
+                  {copy.location?.storageKind === "local_sync_folder" && (
+                    <p className="text-[11px] text-amber-300">
+                      {t("archiveCopies.syncNotRemoteProof")}
+                    </p>
+                  )}
+                  {copy.location?.storageKind === "network_or_virtual" && (
+                    <p className="text-[11px] text-amber-300">
+                      {t("archiveCopies.networkUnverified")}
+                    </p>
+                  )}
                 </div>
               ))}
               {copies.result.errors.map((error) => (

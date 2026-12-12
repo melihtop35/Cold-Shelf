@@ -5,6 +5,7 @@ import type {
   AppSettings,
   ApplicationRestoreResult,
   BackupPreview,
+  BackupRecoveryRehearsal,
   ArchiveJobRequest,
   ArchiveCopySearchResult,
   ArchiveManifest,
@@ -38,6 +39,7 @@ import type {
   MediaAssetOption,
   MetadataSearchCandidate,
   OAuthConfigUrls,
+  PeriodicVerificationStatus,
   PersonalGameCopy,
   PersonalGameData,
   PersonalGamePatch,
@@ -52,7 +54,9 @@ import type {
   RestoreRecoveryOutcome,
   RememberedArchiveLocation,
   RestoreTargetSuggestion,
+  RetentionPreview,
   SavedPrintDesign,
+  ScheduledBackupRetentionPolicy,
   ScheduledBackupStatus,
   SaveDiscoveryReport,
   SaveDatabaseStatus,
@@ -142,6 +146,7 @@ export const IPC_EVENTS = {
   LOCAL_ACTIVITY_STATUS: "coldshelf://local-activity-status",
   INSTALLED_SCAN_PARTIAL: "coldshelf://installed-scan-partial",
   SCHEDULED_BACKUP_STATUS: "coldshelf://scheduled-backup-status",
+  PERIODIC_VERIFICATION_STATUS: "coldshelf://periodic-verification-status",
   RESTORE_OPERATIONS_CHANGED: "coldshelf://restore-operations-changed",
 } as const;
 
@@ -201,6 +206,15 @@ export async function inspectApplicationBackup(path: string): Promise<BackupPrev
   });
 }
 
+export async function rehearseApplicationBackup(
+  path: string,
+  outputDir?: string | null,
+): Promise<BackupRecoveryRehearsal> {
+  return invokeOrDevMock("rehearse_application_backup_cmd", { path, outputDir: outputDir ?? null }, () => {
+    throw new Error("Application backup rehearsal requires the desktop application.");
+  });
+}
+
 export async function scheduleApplicationRestore(path: string, expectedHash: string): Promise<BackupPreview> {
   return invokeOrDevMock("schedule_application_restore_cmd", { path, expectedHash }, () => {
     throw new Error("Application restore requires the desktop application.");
@@ -228,7 +242,66 @@ export async function clearApplicationRestoreResult(): Promise<void> {
 }
 
 export async function getScheduledBackupStatus(): Promise<ScheduledBackupStatus> {
-  return invokeOrDevMock("scheduled_backup_status_cmd", undefined, () => ({ lastPath: null, lastAt: null, freeBytes: null, error: null }));
+  return invokeOrDevMock("scheduled_backup_status_cmd", undefined, () => ({
+    lastPath: null,
+    lastPathExists: false,
+    lastAt: null,
+    lastAttemptAt: null,
+    nextDueAt: null,
+    freeBytes: null,
+    estimatedBackupBytes: null,
+    lowSpaceWarning: false,
+    insufficientSpace: false,
+    backupCount: 0,
+    backupsTotalBytes: 0,
+    lastPrunedCount: 0,
+    lastPrunedAt: null,
+    retentionWarning: null,
+    availableBackups: [],
+    error: null,
+  }));
+}
+
+export async function previewScheduledBackupRetention(
+  policy: ScheduledBackupRetentionPolicy,
+): Promise<RetentionPreview> {
+  return invokeOrDevMock("preview_scheduled_backup_retention_cmd", { policy }, () => ({
+    totalScheduledBackups: 0,
+    eligibleForDeletionCount: 0,
+    retainedCount: 0,
+    reclaimableBytes: 0,
+  }));
+}
+
+export async function getPeriodicVerificationStatus(): Promise<PeriodicVerificationStatus> {
+  return invokeOrDevMock("get_periodic_verification_status_cmd", undefined, () => ({
+    enabled: false,
+    running: false,
+    intervalDays: 30,
+    maxArchivesPerRun: 3,
+    includeParityScan: false,
+    lastRunAt: null,
+    lastAttemptAt: null,
+    nextDueAt: null,
+    deferredReason: null,
+    checkedCount: 0,
+    healthyCount: 0,
+    verifiedNoParityCount: 0,
+    unavailableCount: 0,
+    missingVolumesCount: 0,
+    repairableCount: 0,
+    unrepairableCount: 0,
+    failedCount: 0,
+    deferredCount: 0,
+    entries: [],
+    error: null,
+  }));
+}
+
+export async function runPeriodicVerificationNow(): Promise<PeriodicVerificationStatus> {
+  return invokeOrDevMock("run_periodic_verification_now_cmd", undefined, () => {
+    throw new Error("Periodic verification requires the desktop application.");
+  });
 }
 
 export async function listRestoreOperations(): Promise<RestoreOperation[]> {
@@ -520,7 +593,19 @@ export async function lastArchiveVerification(path: string, archiveId: string): 
 }
 
 export async function findArchiveCopies(archiveId: string): Promise<ArchiveCopySearchResult> {
-  return invokeOrDevMock("find_archive_copies_cmd", { archiveId }, () => ({ copies: [], errors: [] }));
+  return invokeOrDevMock("find_archive_copies_cmd", { archiveId }, () => ({
+    copies: [],
+    errors: [],
+    summary: {
+      totalCopies: 0,
+      distinctMountedVolumes: 0,
+      removableDeviceCopies: 0,
+      localSyncFolderCopies: 0,
+      sameVolumeCopies: 0,
+      staleOrUnverifiedCopies: 0,
+      remoteCopyVerified: false,
+    },
+  }));
 }
 
 export async function startArchiveJob(request: ArchiveJobRequest): Promise<JobStartedDto> {
