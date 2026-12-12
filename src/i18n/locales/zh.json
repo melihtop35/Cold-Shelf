@@ -384,8 +384,25 @@
   "metadataSources": {
     "title": "按字段选择元数据来源",
     "hint": "为每个字段选择来源。自动模式使用可靠匹配；所选来源不可用时保持字段不变。禁用会停止该字段的补充。保存后刷新元数据。",
-    "fields": { "description": "描述", "developerPublisher": "开发商 / 发行商", "releaseYear": "发行年份", "genres": "类型", "artwork": "图片" },
-    "sources": { "auto": "自动", "native_store": "此副本的商店", "steam": "Steam", "gog": "GOG", "epic": "Epic", "pcgamingwiki": "PCGamingWiki", "lutris": "Lutris", "wikipedia": "维基百科", "microsoft_store": "Microsoft Store", "disabled": "禁用" },
+    "fields": {
+      "description": "描述",
+      "developerPublisher": "开发商 / 发行商",
+      "releaseYear": "发行年份",
+      "genres": "类型",
+      "artwork": "图片"
+    },
+    "sources": {
+      "auto": "自动",
+      "native_store": "此副本的商店",
+      "steam": "Steam",
+      "gog": "GOG",
+      "epic": "Epic",
+      "pcgamingwiki": "PCGamingWiki",
+      "lutris": "Lutris",
+      "wikipedia": "维基百科",
+      "microsoft_store": "Microsoft Store",
+      "disabled": "禁用"
+    },
     "preserveExistingLabel": "刷新时保留已填写字段",
     "personalProtectionNote": "个人覆盖、平台、版本、评分、收藏及手动匹配的标识不会被替换。",
     "savedNotice": "来源设置已保存。",
@@ -401,8 +418,25 @@
     "filterEdition": "筛选版本",
     "filterRating": "筛选评分",
     "filterMissing": "缺失信息",
-    "ratingFilters": { "all": "所有评分", "unrated": "未评分", "5": "5 / 5", "4": "4+ / 5", "3": "3+ / 5", "2": "2+ / 5", "1": "1+ / 5" },
-    "missingFilters": { "all": "所有信息", "any": "任意缺失信息", "cover": "缺少封面", "description": "缺少描述", "release_year": "缺少年份", "developer": "缺少开发商", "genres": "缺少类型", "rating": "缺少评分" },
+    "ratingFilters": {
+      "1": "1+ / 5",
+      "2": "2+ / 5",
+      "3": "3+ / 5",
+      "4": "4+ / 5",
+      "5": "5 / 5",
+      "all": "所有评分",
+      "unrated": "未评分"
+    },
+    "missingFilters": {
+      "all": "所有信息",
+      "any": "任意缺失信息",
+      "cover": "缺少封面",
+      "description": "缺少描述",
+      "release_year": "缺少年份",
+      "developer": "缺少开发商",
+      "genres": "缺少类型",
+      "rating": "缺少评分"
+    },
     "coverOverride": "自定义封面",
     "heroOverride": "自定义背景",
     "clearArtwork": "使用下载的图片",
@@ -490,7 +524,9 @@
     "accountSyncing": "正在同步 {{store}}... {{count}} 款游戏{{pageText}}",
     "accountSyncingPage": "（第 {{page}} 页）",
     "prevTabHint": "Q / LB",
-    "nextTabHint": "E / RB"
+    "nextTabHint": "E / RB",
+    "prevTabAria": "上一板块",
+    "nextTabAria": "下一板块"
   },
   "drawer": {
     "archiveTitle": "归档向导 — 硬件保险库",
@@ -1905,7 +1941,8 @@
         "backspace": "删除",
         "space": "空格",
         "close": "完成"
-      }
+      },
+      "textPlaceholder": "输入文本..."
     },
     "status": {
       "readyToPlay": "已安装 · 可直接游玩",
@@ -1936,7 +1973,16 @@
       "displayGroup": "显示与游戏库布局",
       "hapticsGroup": "触觉、音频与控制器",
       "fullscreenLabel": "主机模式全屏",
-      "fullscreenHint": "进入主机模式时自动将窗口扩展至全屏。"
+      "fullscreenHint": "进入主机模式时自动将窗口扩展至全屏。",
+      "controllerStatusLabel": "检测到的手柄",
+      "controllerNone": "未检测到手柄",
+      "controllerConnected": "{{name}}（{{family}}）",
+      "controllerNonStandardWarning": "检测到非标准手柄映射，按键位置可能不同；若某项输入无响应，请使用键盘或鼠标。",
+      "controllerFamilies": {
+        "xbox": "Xbox / XInput",
+        "playstation": "PlayStation",
+        "generic": "通用"
+      }
     },
     "quickDrawer": {
       "title": "控制中心",
@@ -2294,5 +2340,11 @@
     "save": "保存操作",
     "cancel": "取消",
     "launchedStatus": "已启动“{{label}}”（PID {{pid}}）。"
+  },
+  "a11y": {
+    "skipToMain": "跳转到主要内容",
+    "sectionChanged": "当前板块：{{section}}",
+    "statusFiltersGroup": "状态筛选",
+    "storeFiltersGroup": "商店筛选"
   }
 }

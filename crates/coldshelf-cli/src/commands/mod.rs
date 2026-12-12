@@ -1,4 +1,5 @@
 pub mod archive;
+pub mod benchmark;
 pub mod media;
 pub mod restore;
 pub mod scan;

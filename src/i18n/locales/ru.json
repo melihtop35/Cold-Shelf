@@ -384,8 +384,25 @@
   "metadataSources": {
     "title": "Источники метаданных по полям",
     "hint": "Выберите источник для каждого поля. Автоматический режим использует надёжные совпадения; недоступный источник оставляет поля без изменений. Отключение останавливает обогащение. Сохраните и обновите метаданные.",
-    "fields": { "description": "Описание", "developerPublisher": "Разработчик / издатель", "releaseYear": "Год выпуска", "genres": "Жанры", "artwork": "Изображения" },
-    "sources": { "auto": "Автоматически", "native_store": "Магазин этой копии", "steam": "Steam", "gog": "GOG", "epic": "Epic", "pcgamingwiki": "PCGamingWiki", "lutris": "Lutris", "wikipedia": "Википедия", "microsoft_store": "Microsoft Store", "disabled": "Отключено" },
+    "fields": {
+      "description": "Описание",
+      "developerPublisher": "Разработчик / издатель",
+      "releaseYear": "Год выпуска",
+      "genres": "Жанры",
+      "artwork": "Изображения"
+    },
+    "sources": {
+      "auto": "Автоматически",
+      "native_store": "Магазин этой копии",
+      "steam": "Steam",
+      "gog": "GOG",
+      "epic": "Epic",
+      "pcgamingwiki": "PCGamingWiki",
+      "lutris": "Lutris",
+      "wikipedia": "Википедия",
+      "microsoft_store": "Microsoft Store",
+      "disabled": "Отключено"
+    },
     "preserveExistingLabel": "Сохранять заполненные поля при обновлении",
     "personalProtectionNote": "Личные данные, платформа, издание, оценка, коллекции и выбранные вручную идентификаторы не заменяются.",
     "savedNotice": "Источники сохранены.",
@@ -401,8 +418,25 @@
     "filterEdition": "Фильтр издания",
     "filterRating": "Фильтр оценки",
     "filterMissing": "Недостающие сведения",
-    "ratingFilters": { "all": "Все оценки", "unrated": "Без оценки", "5": "5 / 5", "4": "4+ / 5", "3": "3+ / 5", "2": "2+ / 5", "1": "1+ / 5" },
-    "missingFilters": { "all": "Все сведения", "any": "Любые недостающие сведения", "cover": "Нет обложки", "description": "Нет описания", "release_year": "Нет года", "developer": "Нет разработчика", "genres": "Нет жанров", "rating": "Нет оценки" },
+    "ratingFilters": {
+      "1": "1+ / 5",
+      "2": "2+ / 5",
+      "3": "3+ / 5",
+      "4": "4+ / 5",
+      "5": "5 / 5",
+      "all": "Все оценки",
+      "unrated": "Без оценки"
+    },
+    "missingFilters": {
+      "all": "Все сведения",
+      "any": "Любые недостающие сведения",
+      "cover": "Нет обложки",
+      "description": "Нет описания",
+      "release_year": "Нет года",
+      "developer": "Нет разработчика",
+      "genres": "Нет жанров",
+      "rating": "Нет оценки"
+    },
     "coverOverride": "Своя обложка",
     "heroOverride": "Свой фон",
     "clearArtwork": "Использовать загруженное изображение",
@@ -490,7 +524,9 @@
     "accountSyncing": "Синхронизация {{store}}... {{count}} игр{{pageText}}",
     "accountSyncingPage": " (Страница {{page}})",
     "prevTabHint": "Q / LB",
-    "nextTabHint": "E / RB"
+    "nextTabHint": "E / RB",
+    "prevTabAria": "Предыдущий раздел",
+    "nextTabAria": "Следующий раздел"
   },
   "drawer": {
     "archiveTitle": "Мастер архивации — аппаратный сейф",
@@ -1905,7 +1941,8 @@
         "backspace": "Удалить",
         "space": "Пробел",
         "close": "Готово"
-      }
+      },
+      "textPlaceholder": "Введите текст..."
     },
     "status": {
       "readyToPlay": "Установлена · готова к запуску",
@@ -1936,7 +1973,16 @@
       "displayGroup": "Экран и вид библиотеки",
       "hapticsGroup": "Вибрация, звук и контроллер",
       "fullscreenLabel": "Полный экран в консольном режиме",
-      "fullscreenHint": "Автоматически разворачивать окно при входе в консольный режим."
+      "fullscreenHint": "Автоматически разворачивать окно при входе в консольный режим.",
+      "controllerStatusLabel": "Обнаруженный контроллер",
+      "controllerNone": "Контроллер не обнаружен",
+      "controllerConnected": "{{name}} ({{family}})",
+      "controllerNonStandardWarning": "Обнаружена нестандартная раскладка контроллера. Кнопки могут отличаться; используйте клавиатуру или мышь, если ввод не отвечает.",
+      "controllerFamilies": {
+        "xbox": "Xbox / XInput",
+        "playstation": "PlayStation",
+        "generic": "Обычный"
+      }
     },
     "quickDrawer": {
       "title": "Центр управления",
@@ -2294,5 +2340,11 @@
     "save": "Сохранить",
     "cancel": "Отмена",
     "launchedStatus": "Запущено «{{label}}» (PID {{pid}})."
+  },
+  "a11y": {
+    "skipToMain": "Перейти к основному содержимому",
+    "sectionChanged": "Активный раздел: {{section}}",
+    "statusFiltersGroup": "Фильтры состояния",
+    "storeFiltersGroup": "Фильтры магазинов"
   }
 }

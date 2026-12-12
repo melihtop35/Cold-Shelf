@@ -16,6 +16,7 @@ import { SettingsView } from "./components/settings";
 import { UpdateNotice } from "./components/UpdateNotice";
 import { ShelfView } from "./components/ShelfView";
 import { NAV_ORDER, TopConsoleBar, type NavSection } from "./components/TopConsoleBar";
+import { useFocusTrap } from "./hooks/useFocusTrap";
 import { useGamepad } from "./hooks/useGamepad";
 import { useInputMode } from "./hooks/useInputMode";
 import { useScrollLock } from "./hooks/useScrollLock";
@@ -209,6 +210,8 @@ export function App() {
   archiveJobRef.current = archiveJob;
   const restoreJobRef = useRef<BackgroundRestoreJob | null>(null);
   restoreJobRef.current = restoreJob;
+  const drawerRef = useRef<HTMLDivElement | null>(null);
+  const quitDialogRef = useRef<HTMLDivElement | null>(null);
 
   const libraryRefreshInFlightRef = useRef(false);
   const libraryRefreshSequenceRef = useRef(0);
@@ -233,6 +236,8 @@ export function App() {
   useScrollLock(Boolean(drawerMode || quitConfirmJobs !== null));
   const inputMode = useInputMode();
   const uiMode: UiMode = settings.uiMode ?? "desktop";
+  useFocusTrap(drawerRef, uiMode === "desktop" && Boolean(drawerMode));
+  useFocusTrap(quitDialogRef, quitConfirmJobs !== null);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
 
@@ -1199,6 +1204,15 @@ export function App() {
         />
       ) : (
         <div className="cold-ambient-shell flex min-h-screen flex-col bg-[#090A0D] text-[#E6E8EE]">
+          <a
+            href="#main-content"
+            className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-sm focus:border focus:border-amber-400 focus:bg-[#090A0D] focus:px-3 focus:py-2 focus:text-xs focus:font-bold focus:text-amber-300"
+          >
+            {t("a11y.skipToMain")}
+          </a>
+          <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+            {t("a11y.sectionChanged", { section: t(`nav.${activeSection}`) })}
+          </div>
           <div
             aria-hidden="true"
             className="cold-ambient-wash pointer-events-none fixed inset-x-0 top-0 z-0 h-72"
@@ -1218,7 +1232,7 @@ export function App() {
             appInfo={appInfo}
           />
 
-          <main className={`relative mx-auto w-full max-w-7xl flex-1 space-y-5 px-5 pb-16 pt-5 ${libraryOverlayOpen ? "z-40" : "z-10"}`}>
+          <main id="main-content" tabIndex={-1} className={`relative mx-auto w-full max-w-7xl flex-1 space-y-5 px-5 pb-16 pt-5 focus:outline-none ${libraryOverlayOpen ? "z-40" : "z-10"}`}>
             <UpdateNotice />
             {ipcError && (
               <div
@@ -1385,7 +1399,7 @@ export function App() {
               }
               className="fixed inset-0 z-40 flex justify-end overscroll-contain bg-black/75"
             >
-              <div className="flex h-full w-full max-w-4xl flex-col border-l border-white/15 bg-[#0D0F14] shadow-2xl">
+              <div ref={drawerRef} className="flex h-full w-full max-w-4xl flex-col border-l border-white/15 bg-[#0D0F14] shadow-2xl">
                 <div className="flex items-center justify-between gap-4 border-b border-white/[0.08] bg-[#090A0D] px-6 py-4">
                   <div>
                     <h2 className="text-base font-bold text-white">
@@ -1509,7 +1523,7 @@ export function App() {
           aria-describedby="quit-guard-desc"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
         >
-          <div className="w-full max-w-md rounded-md border border-amber-500/40 bg-[#12151C] p-6 shadow-2xl">
+          <div ref={quitDialogRef} className="w-full max-w-md rounded-md border border-amber-500/40 bg-[#12151C] p-6 shadow-2xl">
             <div className="flex items-start gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-amber-500/40 bg-amber-500/15 text-amber-400">
                 <AlertTriangle className="h-5 w-5" aria-hidden="true" />

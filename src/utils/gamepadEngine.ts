@@ -11,6 +11,8 @@ export interface GamepadState {
   connectedCount: number;
   hasGamepad: boolean;
   controllerFamily: ControllerFamily;
+  hasNonStandardMapping: boolean;
+  controllerLabel: string | null;
 }
 
 export type GamepadAction =
@@ -130,6 +132,8 @@ const DPAD_REPEAT_INTERVAL_MS = 110;
 const CROSS_SOURCE_DEDUP_MS = 80;
 const XINPUT_LIKE_ID_RE = /\b(xinput|xbox|x-box|standard gamepad)\b/i;
 const PLAYSTATION_ID_RE = /(dualsense|dualshock|sony|playstation|054c|wireless controller)/i;
+const STEAM_DECK_ID_RE = /(steam deck|steam virtual gamepad|valve|28de)/i;
+const NINTENDO_ID_RE = /(nintendo|pro controller|joy-con|057e)/i;
 const XBOX_ID_RE = /\b(xinput|xbox|x-box|045e)\b/i;
 
 function isNativeXInputDuplicate(pad: Gamepad): boolean {
@@ -147,6 +151,16 @@ export function detectControllerFamily(
       return "playstation";
     }
   }
+  for (const pad of webPads) {
+    if (STEAM_DECK_ID_RE.test(pad.id || "")) {
+      return "xbox";
+    }
+  }
+  for (const pad of webPads) {
+    if (NINTENDO_ID_RE.test(pad.id || "")) {
+      return "generic";
+    }
+  }
   if (nativeCount > 0) {
     return "xbox";
   }
@@ -159,6 +173,18 @@ export function detectControllerFamily(
     return "generic";
   }
   return "xbox";
+}
+
+function summarizeControllerLabel(webPads: Gamepad[], nativeCount: number): string | null {
+  const firstNamed = webPads.find((pad) => pad.id && pad.id.trim().length > 0);
+  if (firstNamed) {
+    const trimmed = firstNamed.id.trim();
+    return trimmed.length > 80 ? `${trimmed.slice(0, 77)}...` : trimmed;
+  }
+  if (nativeCount > 0) {
+    return "XInput";
+  }
+  return null;
 }
 
 function decodeHatAxis(value: number): Pick<PadSnapshot, "up" | "down" | "left" | "right"> {
@@ -242,6 +268,8 @@ class GamepadEngine {
   private nativeCount = 0;
   private webCount = 0;
   private controllerFamily: ControllerFamily = "xbox";
+  private hasNonStandardMapping = false;
+  private controllerLabel: string | null = null;
   private rafId = 0;
   private discoveryTimerId: number | null = null;
 
@@ -270,6 +298,8 @@ class GamepadEngine {
       connectedCount,
       hasGamepad: connectedCount > 0,
       controllerFamily: this.controllerFamily,
+      hasNonStandardMapping: this.hasNonStandardMapping,
+      controllerLabel: this.controllerLabel,
     };
   }
 
@@ -283,10 +313,20 @@ class GamepadEngine {
 
   setNativeState(payload: GamepadStatePayload | null | undefined): void {
     const next = Math.max(0, payload?.connectedCount ?? 0);
-    const nextFamily = detectControllerFamily(readWebGamepads(), next);
-    if (next !== this.nativeCount || nextFamily !== this.controllerFamily) {
+    const pads = readWebGamepads();
+    const nextFamily = detectControllerFamily(pads, next);
+    const nextNonStandard = pads.some((p) => p.mapping !== "standard");
+    const nextLabel = summarizeControllerLabel(pads, next);
+    if (
+      next !== this.nativeCount ||
+      nextFamily !== this.controllerFamily ||
+      nextNonStandard !== this.hasNonStandardMapping ||
+      nextLabel !== this.controllerLabel
+    ) {
       this.nativeCount = next;
       this.controllerFamily = nextFamily;
+      this.hasNonStandardMapping = nextNonStandard;
+      this.controllerLabel = nextLabel;
       this.emitState();
     }
   }
@@ -297,7 +337,10 @@ class GamepadEngine {
     }
     if (this.nativeCount === 0) {
       this.nativeCount = 1;
-      this.controllerFamily = detectControllerFamily(readWebGamepads(), 1);
+      const pads = readWebGamepads();
+      this.controllerFamily = detectControllerFamily(pads, 1);
+      this.hasNonStandardMapping = pads.some((p) => p.mapping !== "standard");
+      this.controllerLabel = summarizeControllerLabel(pads, 1);
       this.emitState();
     }
     this.dispatchAction(payload.action as GamepadAction, "native");
@@ -313,7 +356,10 @@ class GamepadEngine {
     if (Math.abs(axisX) > 0.01 || Math.abs(axisY) > 0.01) {
       if (this.nativeCount === 0) {
         this.nativeCount = 1;
-        this.controllerFamily = detectControllerFamily(readWebGamepads(), 1);
+        const pads = readWebGamepads();
+        this.controllerFamily = detectControllerFamily(pads, 1);
+        this.hasNonStandardMapping = pads.some((p) => p.mapping !== "standard");
+        this.controllerLabel = summarizeControllerLabel(pads, 1);
         this.emitState();
       }
       this.notifyActivity();
@@ -399,9 +445,18 @@ class GamepadEngine {
     const pads = readWebGamepads();
     const next = pads.length;
     const nextFamily = detectControllerFamily(pads, this.nativeCount);
-    if (next !== this.webCount || nextFamily !== this.controllerFamily) {
+    const nextNonStandard = pads.some((p) => p.mapping !== "standard");
+    const nextLabel = summarizeControllerLabel(pads, this.nativeCount);
+    if (
+      next !== this.webCount ||
+      nextFamily !== this.controllerFamily ||
+      nextNonStandard !== this.hasNonStandardMapping ||
+      nextLabel !== this.controllerLabel
+    ) {
       this.webCount = next;
       this.controllerFamily = nextFamily;
+      this.hasNonStandardMapping = nextNonStandard;
+      this.controllerLabel = nextLabel;
       this.emitState();
     }
     if (next > 0) {
@@ -462,9 +517,18 @@ class GamepadEngine {
 
     const pads = readWebGamepads();
     const nextFamily = detectControllerFamily(pads, this.nativeCount);
-    if (pads.length !== this.webCount || nextFamily !== this.controllerFamily) {
+    const nextNonStandard = pads.some((p) => p.mapping !== "standard");
+    const nextLabel = summarizeControllerLabel(pads, this.nativeCount);
+    if (
+      pads.length !== this.webCount ||
+      nextFamily !== this.controllerFamily ||
+      nextNonStandard !== this.hasNonStandardMapping ||
+      nextLabel !== this.controllerLabel
+    ) {
       this.webCount = pads.length;
       this.controllerFamily = nextFamily;
+      this.hasNonStandardMapping = nextNonStandard;
+      this.controllerLabel = nextLabel;
       this.emitState();
     }
     if (pads.length === 0) {
@@ -645,6 +709,8 @@ class GamepadEngine {
     this.nativeCount = 0;
     this.webCount = 0;
     this.controllerFamily = "xbox";
+    this.hasNonStandardMapping = false;
+    this.controllerLabel = null;
     this.lastNativeScrollAxisX = 0;
     this.lastNativeScrollAxisY = 0;
     setRightStickScrollAxes(0, 0);

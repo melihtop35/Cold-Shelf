@@ -1,5 +1,5 @@
 import { LoaderCircle } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   addManualGame,
@@ -79,6 +79,7 @@ export function LibraryView({
   const { t, i18n } = useTranslation();
   const { snapshot: localActivity, error: localActivityError } = useLocalActivity();
   const { store: storeFilter, status: statusFilter, search, sortBy } = filters;
+  const deferredSearch = useDeferredValue(search);
   const [localViewMode, setLocalViewMode] = useState<LibraryViewMode>("grid");
   const viewMode = controlledViewMode ?? localViewMode;
   const handleChangeViewMode = useCallback(
@@ -108,7 +109,7 @@ export function LibraryView({
   const libraryScanProgress = useTaskProgress("scan_library", loading);
 
   const filtered = useMemo(() => {
-    const parsedSearch = parseSearchQuery(search);
+    const parsedSearch = parseSearchQuery(deferredSearch);
     const items: DisplayGroupItem[] = [];
     for (const group of groupedGames) {
       if (!matchesPersonalFilters(group, filters)) continue;
@@ -147,7 +148,7 @@ export function LibraryView({
     }
 
     return items.sort((a, b) => compareLibraryItems(a, b, sortBy, storeFilter, localActivity, i18n.language));
-  }, [groupedGames, filters, storeFilter, statusFilter, search, sortBy, i18n.language, localActivity]);
+  }, [groupedGames, filters, storeFilter, statusFilter, deferredSearch, sortBy, i18n.language, localActivity]);
 
   const [heroKey, setHeroKey] = useState(() => {
     const candidates = filtered.filter(
@@ -259,7 +260,20 @@ export function LibraryView({
 
   useEffect(() => {
     setVisibleCount(INITIAL_VISIBLE_CARDS);
-  }, [statusFilter, storeFilter, search, sortBy, filters.personalFavorite, filters.personalStatus, filters.personalTag, filters.personalCollection]);
+  }, [
+    statusFilter,
+    storeFilter,
+    deferredSearch,
+    sortBy,
+    filters.personalFavorite,
+    filters.personalStatus,
+    filters.personalTag,
+    filters.personalCollection,
+    filters.personalPlatform,
+    filters.personalEdition,
+    filters.personalMinRating,
+    filters.missingInfo,
+  ]);
 
   const visibleItems = useMemo(
     () => filtered.slice(0, visibleCount),

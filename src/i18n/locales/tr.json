@@ -384,8 +384,25 @@
   "metadataSources": {
     "title": "Alan bazlı metadata kaynakları",
     "hint": "Her alan için kaynak seçin. Otomatik, güvenilir eşleşmeleri kullanır; seçilen kaynak kullanılamıyorsa eksikler korunur. Devre dışı, o alanın zenginleştirilmesini durdurur. Kaydedip metadatayı yenileyin.",
-    "fields": { "description": "Açıklama", "developerPublisher": "Geliştirici / yayıncı", "releaseYear": "Çıkış yılı", "genres": "Türler", "artwork": "Görseller" },
-    "sources": { "auto": "Otomatik", "native_store": "Bu kopyanın mağazası", "steam": "Steam", "gog": "GOG", "epic": "Epic", "pcgamingwiki": "PCGamingWiki", "lutris": "Lutris", "wikipedia": "Wikipedia", "microsoft_store": "Microsoft Store", "disabled": "Devre dışı" },
+    "fields": {
+      "description": "Açıklama",
+      "developerPublisher": "Geliştirici / yayıncı",
+      "releaseYear": "Çıkış yılı",
+      "genres": "Türler",
+      "artwork": "Görseller"
+    },
+    "sources": {
+      "auto": "Otomatik",
+      "native_store": "Bu kopyanın mağazası",
+      "steam": "Steam",
+      "gog": "GOG",
+      "epic": "Epic",
+      "pcgamingwiki": "PCGamingWiki",
+      "lutris": "Lutris",
+      "wikipedia": "Wikipedia",
+      "microsoft_store": "Microsoft Store",
+      "disabled": "Devre dışı"
+    },
     "preserveExistingLabel": "Yenilemede dolu alanları koru",
     "personalProtectionNote": "Kişisel geçersiz kılmalar, platform, sürüm, puan, koleksiyonlar ve Eşleşmeyi Düzelt kimlikleri zenginleştirmeyle değiştirilmez.",
     "savedNotice": "Kaynak tercihleri kaydedildi.",
@@ -401,8 +418,25 @@
     "filterEdition": "Sürüm filtrele",
     "filterRating": "Kişisel puan filtrele",
     "filterMissing": "Eksik bilgiler",
-    "ratingFilters": { "all": "Tüm puanlar", "unrated": "Puansız", "5": "5 / 5", "4": "4+ / 5", "3": "3+ / 5", "2": "2+ / 5", "1": "1+ / 5" },
-    "missingFilters": { "all": "Tüm bilgiler", "any": "Herhangi bir eksik bilgi", "cover": "Kapak eksik", "description": "Açıklama eksik", "release_year": "Çıkış yılı eksik", "developer": "Geliştirici eksik", "genres": "Türler eksik", "rating": "Kişisel puan eksik" },
+    "ratingFilters": {
+      "1": "1+ / 5",
+      "2": "2+ / 5",
+      "3": "3+ / 5",
+      "4": "4+ / 5",
+      "5": "5 / 5",
+      "all": "Tüm puanlar",
+      "unrated": "Puansız"
+    },
+    "missingFilters": {
+      "all": "Tüm bilgiler",
+      "any": "Herhangi bir eksik bilgi",
+      "cover": "Kapak eksik",
+      "description": "Açıklama eksik",
+      "release_year": "Çıkış yılı eksik",
+      "developer": "Geliştirici eksik",
+      "genres": "Türler eksik",
+      "rating": "Kişisel puan eksik"
+    },
     "coverOverride": "Özel kapak",
     "heroOverride": "Özel arka plan",
     "clearArtwork": "İndirilen görseli kullan",
@@ -490,7 +524,9 @@
     "accountSyncing": "{{store}} eşitleniyor... {{count}} oyun{{pageText}}",
     "accountSyncingPage": " (Sayfa {{page}})",
     "prevTabHint": "Q / LB",
-    "nextTabHint": "E / RB"
+    "nextTabHint": "E / RB",
+    "prevTabAria": "Önceki bölüm",
+    "nextTabAria": "Sonraki bölüm"
   },
   "drawer": {
     "archiveTitle": "Arşivleme Sihirbazı — Donanım Kasası",
@@ -1905,7 +1941,8 @@
         "backspace": "Sil",
         "space": "Boşluk",
         "close": "Tamam"
-      }
+      },
+      "textPlaceholder": "Metin girin..."
     },
     "status": {
       "readyToPlay": "Kurulu · Oynamaya Hazır",
@@ -1936,7 +1973,16 @@
       "displayGroup": "Görünüm ve Kütüphane Düzeni",
       "hapticsGroup": "Titreşim, Ses ve Kumanda",
       "fullscreenLabel": "Konsol Modunda Tam Ekran",
-      "fullscreenHint": "Konsol Moduna geçildiğinde pencereyi otomatik olarak tam ekran yap."
+      "fullscreenHint": "Konsol Moduna geçildiğinde pencereyi otomatik olarak tam ekran yap.",
+      "controllerStatusLabel": "Algılanan Kontrolcü",
+      "controllerNone": "Kontrolcü algılanmadı",
+      "controllerConnected": "{{name}} ({{family}})",
+      "controllerNonStandardWarning": "Standart dışı kontrolcü eşlemesi algılandı. Düğmeler farklılık gösterebilir; yanıt vermeyen bir giriş olursa klavye veya fare kullanın.",
+      "controllerFamilies": {
+        "xbox": "Xbox / XInput",
+        "playstation": "PlayStation",
+        "generic": "Genel"
+      }
     },
     "quickDrawer": {
       "title": "Kontrol Merkezi",
@@ -2294,5 +2340,11 @@
     "save": "Eylemi kaydet",
     "cancel": "İptal",
     "launchedStatus": "'{{label}}' başlatıldı (PID {{pid}})."
+  },
+  "a11y": {
+    "skipToMain": "Ana içeriğe geç",
+    "sectionChanged": "Etkin bölüm: {{section}}",
+    "statusFiltersGroup": "Durum filtreleri",
+    "storeFiltersGroup": "Mağaza filtreleri"
   }
 }

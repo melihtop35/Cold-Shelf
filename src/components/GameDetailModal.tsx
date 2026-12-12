@@ -15,6 +15,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useGamepad } from "../hooks/useGamepad";
+import { useFocusTrap } from "../hooks/useFocusTrap";
 import { useScrollLock } from "../hooks/useScrollLock";
 import {
   activateFocusedElement,
@@ -188,6 +189,7 @@ export function GameDetailModal({
   const [openingStore, setOpeningStore] = useState(false);
   const [storeResult, setStoreResult] = useState<{ key: string; error?: string; notice?: Exclude<StoreHandoff, "requested"> } | null>(null);
   const modalRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(modalRef, true);
 
   useEffect(() => {
     setCoverFailed(false);

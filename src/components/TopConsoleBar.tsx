@@ -111,6 +111,7 @@ export const TopConsoleBar = memo(function TopConsoleBar({
         <button
           type="button"
           onClick={() => stepTab(-1)}
+          aria-label={t("topBar.prevTabAria")}
           title={t("topBar.prevTabHint")}
           className="hidden rounded-sm border border-white/10 bg-[#181B22] px-1.5 py-1 font-mono text-[10px] font-semibold text-zinc-400 hover:text-amber-300 sm:inline-block"
         >
@@ -143,6 +144,7 @@ export const TopConsoleBar = memo(function TopConsoleBar({
         <button
           type="button"
           onClick={() => stepTab(1)}
+          aria-label={t("topBar.nextTabAria")}
           title={t("topBar.nextTabHint")}
           className="hidden rounded-sm border border-white/10 bg-[#181B22] px-1.5 py-1 font-mono text-[10px] font-semibold text-zinc-400 hover:text-amber-300 sm:inline-block"
         >
@@ -161,7 +163,7 @@ export const TopConsoleBar = memo(function TopConsoleBar({
                 ? `${archiveJob.label} — ${localizeJobPhase(t, archiveJob.progress.phase)}`
                 : archiveJob.label
             }
-            className="flex min-w-36 flex-col gap-1 rounded-sm border border-amber-500/45 bg-amber-500/15 px-2.5 py-1 text-left font-mono text-[11px] text-amber-200 transition-colors hover:border-amber-400 hover:bg-amber-500/25"
+            className="flex min-w-0 max-w-full flex-col gap-1 rounded-sm border border-amber-500/45 bg-amber-500/15 px-2.5 py-1 text-left font-mono text-[11px] text-amber-200 transition-colors hover:border-amber-400 hover:bg-amber-500/25"
           >
             <span className="inline-flex items-center gap-1.5">
               <Archive className="h-3 w-3 shrink-0 animate-pulse text-amber-400" aria-hidden="true" />
@@ -193,7 +195,7 @@ export const TopConsoleBar = memo(function TopConsoleBar({
                 ? `${restoreJob.label} — ${localizeJobPhase(t, restoreJob.progress.phase)}`
                 : restoreJob.label
             }
-            className="flex min-w-36 flex-col gap-1 rounded-sm border border-emerald-500/45 bg-emerald-500/15 px-2.5 py-1 text-left font-mono text-[11px] text-emerald-200 transition-colors hover:border-emerald-400 hover:bg-emerald-500/25"
+            className="flex min-w-0 max-w-full flex-col gap-1 rounded-sm border border-emerald-500/45 bg-emerald-500/15 px-2.5 py-1 text-left font-mono text-[11px] text-emerald-200 transition-colors hover:border-emerald-400 hover:bg-emerald-500/25"
           >
             <span className="inline-flex items-center gap-1.5">
               <HardDriveDownload
@@ -222,7 +224,7 @@ export const TopConsoleBar = memo(function TopConsoleBar({
         {accountSync && (
           <div
             role="status"
-            className="flex min-w-44 flex-col gap-1 rounded-sm border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 font-mono text-[11px] text-sky-200"
+            className="flex min-w-0 max-w-full flex-col gap-1 rounded-sm border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 font-mono text-[11px] text-sky-200"
           >
             <span className="inline-flex items-center gap-1.5">
               <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
@@ -241,7 +243,11 @@ export const TopConsoleBar = memo(function TopConsoleBar({
         )}
 
         {metadataSync.syncing && metadataSync.total > 0 && (
-          <div className="flex min-w-44 flex-col gap-1 rounded-sm border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 font-mono text-[11px] text-amber-300">
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex min-w-0 max-w-full flex-col gap-1 rounded-sm border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 font-mono text-[11px] text-amber-300"
+          >
             <span className="inline-flex items-center gap-1.5">
               <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
               {t("topBar.metadataSyncing", {

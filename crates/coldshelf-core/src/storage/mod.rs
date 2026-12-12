@@ -244,6 +244,91 @@ pub fn classify_volume_policy(
     )
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn unescape_linux_proc_mount(raw: &str) -> String {
+    raw.replace(r"\040", " ")
+        .replace(r"\011", "\t")
+        .replace(r"\012", "\n")
+        .replace(r"\134", r"\")
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn is_linux_system_mount(mount_path: &str) -> bool {
+    let trimmed = if mount_path.len() > 1 {
+        mount_path.trim_end_matches('/')
+    } else {
+        mount_path
+    };
+    if trimmed == "/" {
+        return true;
+    }
+    const SYSTEM_PREFIXES: &[&str] = &[
+        "/boot",
+        "/efi",
+        "/esp",
+        "/home",
+        "/var",
+        "/usr",
+        "/etc",
+        "/opt",
+        "/srv",
+        "/nix",
+        "/run/steamos",
+        "/snap",
+    ];
+    SYSTEM_PREFIXES.iter().any(|prefix| {
+        trimmed == *prefix
+            || trimmed
+                .strip_prefix(prefix)
+                .is_some_and(|rest| rest.starts_with('/'))
+    })
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn classify_linux_fs_drive_type(file_system: &str, is_removable: bool) -> OsDriveType {
+    let lower = file_system.trim().to_ascii_lowercase();
+    if matches!(lower.as_str(), "iso9660" | "udf") {
+        OsDriveType::CdRom
+    } else if matches!(
+        lower.as_str(),
+        "cifs" | "smb" | "smb3" | "nfs" | "nfs4" | "sshfs" | "fuse.sshfs" | "davfs" | "davfs2" | "9p"
+    ) {
+        OsDriveType::Remote
+    } else if matches!(lower.as_str(), "tmpfs" | "ramfs") {
+        OsDriveType::RamDisk
+    } else if is_removable {
+        OsDriveType::Removable
+    } else {
+        OsDriveType::Fixed
+    }
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn apply_linux_mount_safety(
+    mount_path: &str,
+    bus_type: StorageBusType,
+    is_removable: bool,
+) -> (StorageBusType, bool, PartitionClass) {
+    let trimmed = if mount_path.len() > 1 {
+        mount_path.trim_end_matches('/')
+    } else {
+        mount_path
+    };
+    let is_boot_mount = ["/boot", "/efi", "/esp"].iter().any(|prefix| {
+        trimmed == *prefix
+            || trimmed
+                .strip_prefix(prefix)
+                .is_some_and(|rest| rest.starts_with('/'))
+    });
+    if is_boot_mount {
+        return (bus_type, false, PartitionClass::EfiSystemPartition);
+    }
+    if is_linux_system_mount(mount_path) {
+        return (StorageBusType::Scsi, false, PartitionClass::StandardData);
+    }
+    (bus_type, is_removable, PartitionClass::StandardData)
+}
+
 fn should_skip_probe_dir(dir_name: &str) -> bool {
     let lower = dir_name.to_ascii_lowercase();
     matches!(
@@ -1524,5 +1609,65 @@ mod tests {
         assert_eq!(summary.local_sync_folder_copies, 1);
         assert_eq!(summary.stale_or_unverified_copies, 2);
         assert!(!summary.remote_copy_verified);
+    }
+
+    #[test]
+    fn linux_and_steamos_mount_safety_protects_system_mounts_and_allows_microsd() {
+        assert_eq!(
+            unescape_linux_proc_mount(r"/run/media/deck/Steam\040Deck\040SD\011A\134B"),
+            "/run/media/deck/Steam Deck SD\tA\\B"
+        );
+
+        // Steam Deck microSD mounted under /run/media remains EligibleRemovable.
+        let (sd_bus, sd_rem, sd_part) =
+            apply_linux_mount_safety("/run/media/mmcblk0p1", StorageBusType::Mmc, true);
+        let sd_os = classify_linux_fs_drive_type("ext4", sd_rem);
+        let (sd_elig, _) =
+            classify_volume_policy(sd_bus, sd_rem, sd_os, sd_part, 512 * 1024 * 1024 * 1024);
+        assert_eq!(sd_elig, StorageEligibility::EligibleRemovable);
+
+        let (deck_bus, deck_rem, deck_part) =
+            apply_linux_mount_safety("/run/media/deck/SDCARD", StorageBusType::Mmc, true);
+        let deck_os = classify_linux_fs_drive_type("exfat", deck_rem);
+        let (deck_elig, _) =
+            classify_volume_policy(deck_bus, deck_rem, deck_os, deck_part, 256 * 1024 * 1024 * 1024);
+        assert_eq!(deck_elig, StorageEligibility::EligibleRemovable);
+
+        // System mounts on mmcblk (eMMC/SteamOS root/home/var/steamos) or boot/esp must never be eligible.
+        for sys_mount in ["/", "/home", "/var", "/run/steamos/root", "/boot", "/efi", "/esp"] {
+            let (bus, rem, part) =
+                apply_linux_mount_safety(sys_mount, StorageBusType::Mmc, true);
+            let os_type = classify_linux_fs_drive_type("ext4", rem);
+            let (elig, _) =
+                classify_volume_policy(bus, rem, os_type, part, 64 * 1024 * 1024 * 1024);
+            assert_ne!(
+                elig,
+                StorageEligibility::EligibleRemovable,
+                "system mount {sys_mount} must not be eligible"
+            );
+        }
+
+        // Network, RAM, and optical filesystems on Linux are explicitly blocked.
+        for net_fs in ["cifs", "smb3", "nfs4", "fuse.sshfs", "tmpfs"] {
+            let os_type = classify_linux_fs_drive_type(net_fs, false);
+            let (elig, _) = classify_volume_policy(
+                StorageBusType::Unknown,
+                false,
+                os_type,
+                PartitionClass::StandardData,
+                64 * 1024 * 1024 * 1024,
+            );
+            assert_eq!(elig, StorageEligibility::BlockedNetworkOrVirtual);
+        }
+
+        let iso_os = classify_linux_fs_drive_type("iso9660", false);
+        let (iso_elig, _) = classify_volume_policy(
+            StorageBusType::Scsi,
+            false,
+            iso_os,
+            PartitionClass::StandardData,
+            4_700_000_000,
+        );
+        assert_eq!(iso_elig, StorageEligibility::BlockedOpticalReadOnly);
     }
 }

@@ -384,8 +384,25 @@
   "metadataSources": {
     "title": "مصادر البيانات الوصفية لكل حقل",
     "hint": "اختر مصدرًا لكل حقل. يستخدم الوضع التلقائي التطابقات الموثوقة؛ يبقى الحقل دون تغيير إذا كان المصدر المحدد غير متاح. التعطيل يوقف الإثراء. احفظ ثم حدّث البيانات الوصفية.",
-    "fields": { "description": "الوصف", "developerPublisher": "المطور / الناشر", "releaseYear": "سنة الإصدار", "genres": "الأنواع", "artwork": "الصور" },
-    "sources": { "auto": "تلقائي", "native_store": "متجر هذه النسخة", "steam": "Steam", "gog": "GOG", "epic": "Epic", "pcgamingwiki": "PCGamingWiki", "lutris": "Lutris", "wikipedia": "ويكيبيديا", "microsoft_store": "Microsoft Store", "disabled": "معطل" },
+    "fields": {
+      "description": "الوصف",
+      "developerPublisher": "المطور / الناشر",
+      "releaseYear": "سنة الإصدار",
+      "genres": "الأنواع",
+      "artwork": "الصور"
+    },
+    "sources": {
+      "auto": "تلقائي",
+      "native_store": "متجر هذه النسخة",
+      "steam": "Steam",
+      "gog": "GOG",
+      "epic": "Epic",
+      "pcgamingwiki": "PCGamingWiki",
+      "lutris": "Lutris",
+      "wikipedia": "ويكيبيديا",
+      "microsoft_store": "Microsoft Store",
+      "disabled": "معطل"
+    },
     "preserveExistingLabel": "الاحتفاظ بالحقول المعبأة عند التحديث",
     "personalProtectionNote": "لا تُستبدل البيانات الشخصية والمنصة والإصدار والتقييم والمجموعات والهويات المحددة يدويًا.",
     "savedNotice": "تم حفظ المصادر.",
@@ -401,8 +418,25 @@
     "filterEdition": "تصفية الإصدار",
     "filterRating": "تصفية التقييم",
     "filterMissing": "المعلومات الناقصة",
-    "ratingFilters": { "all": "كل التقييمات", "unrated": "دون تقييم", "5": "5 / 5", "4": "4+ / 5", "3": "3+ / 5", "2": "2+ / 5", "1": "1+ / 5" },
-    "missingFilters": { "all": "كل المعلومات", "any": "أي معلومات ناقصة", "cover": "الغلاف مفقود", "description": "الوصف مفقود", "release_year": "السنة مفقودة", "developer": "المطور مفقود", "genres": "الأنواع مفقودة", "rating": "التقييم مفقود" },
+    "ratingFilters": {
+      "1": "1+ / 5",
+      "2": "2+ / 5",
+      "3": "3+ / 5",
+      "4": "4+ / 5",
+      "5": "5 / 5",
+      "all": "كل التقييمات",
+      "unrated": "دون تقييم"
+    },
+    "missingFilters": {
+      "all": "كل المعلومات",
+      "any": "أي معلومات ناقصة",
+      "cover": "الغلاف مفقود",
+      "description": "الوصف مفقود",
+      "release_year": "السنة مفقودة",
+      "developer": "المطور مفقود",
+      "genres": "الأنواع مفقودة",
+      "rating": "التقييم مفقود"
+    },
     "coverOverride": "غلاف مخصص",
     "heroOverride": "خلفية مخصصة",
     "clearArtwork": "استخدام الصورة المحمّلة",
@@ -490,7 +524,9 @@
     "accountSyncing": "جارٍ مزامنة {{store}}... {{count}} لعبة{{pageText}}",
     "accountSyncingPage": " (الصفحة {{page}})",
     "prevTabHint": "Q / LB",
-    "nextTabHint": "E / RB"
+    "nextTabHint": "E / RB",
+    "prevTabAria": "القسم السابق",
+    "nextTabAria": "القسم التالي"
   },
   "drawer": {
     "archiveTitle": "معالج الأرشفة — خزنة العتاد",
@@ -1905,7 +1941,8 @@
         "backspace": "حذف",
         "space": "مسافة",
         "close": "تم"
-      }
+      },
+      "textPlaceholder": "أدخل النص..."
     },
     "status": {
       "readyToPlay": "مثبتة · جاهزة للعب",
@@ -1936,7 +1973,16 @@
       "displayGroup": "العرض وتخطيط المكتبة",
       "hapticsGroup": "اللمس والصوت ووحدة التحكم",
       "fullscreenLabel": "ملء الشاشة في وضع وحدة الألعاب",
-      "fullscreenHint": "وسّع النافذة تلقائيًا إلى ملء الشاشة عند الدخول إلى وضع وحدة الألعاب."
+      "fullscreenHint": "وسّع النافذة تلقائيًا إلى ملء الشاشة عند الدخول إلى وضع وحدة الألعاب.",
+      "controllerStatusLabel": "وحدة التحكم المكتشفة",
+      "controllerNone": "لم يتم اكتشاف أي وحدة تحكم",
+      "controllerConnected": "{{name}} ({{family}})",
+      "controllerNonStandardWarning": "تم اكتشاف تعيين غير قياسي لوحدة التحكم. قد تختلف الأزرار؛ استخدم لوحة المفاتيح أو الفأرة إذا لم يستجب أحد المدخلات.",
+      "controllerFamilies": {
+        "xbox": "Xbox / XInput",
+        "playstation": "PlayStation",
+        "generic": "عام"
+      }
     },
     "quickDrawer": {
       "title": "مركز التحكم",
@@ -2294,5 +2340,11 @@
     "save": "حفظ الإجراء",
     "cancel": "إلغاء",
     "launchedStatus": "تم تشغيل '{{label}}' (PID {{pid}})."
+  },
+  "a11y": {
+    "skipToMain": "الانتقال إلى المحتوى الرئيسي",
+    "sectionChanged": "القسم النشط: {{section}}",
+    "statusFiltersGroup": "عوامل تصفية الحالة",
+    "storeFiltersGroup": "عوامل تصفية المتجر"
   }
 }

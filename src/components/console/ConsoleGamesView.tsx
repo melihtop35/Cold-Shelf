@@ -11,7 +11,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { useConsoleSlideshow, type ConsoleSlideItem } from "../../hooks/useConsoleSlideshow";
 import { useGamepad } from "../../hooks/useGamepad";
@@ -80,6 +80,8 @@ interface ConsoleGamesViewProps {
 
 const STATUS_TABS: StatusFilter[] = ["all", "installed", "shelf", "cloud"];
 const CONSOLE_VIEW_ORDER: ConsoleViewMode[] = ["slider", "grid"];
+const INITIAL_CONSOLE_VISIBLE = 60;
+const CONSOLE_VISIBLE_STEP = 48;
 const STORE_DISPLAY_ORDER: StoreKind[] = [
   "steam",
   "gog",
@@ -168,6 +170,7 @@ export function ConsoleGamesView({
   const { t, i18n } = useTranslation();
   const { snapshot: localActivity, error: localActivityError } = useLocalActivity();
   const { status: statusFilter, store: storeFilter, search, sortBy } = filters;
+  const deferredSearch = useDeferredValue(search);
   const [focusedKey, setFocusedKey] = useState("");
   const [detailItem, setDetailItem] = useState<DisplayGroupItem | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -202,7 +205,7 @@ export function ConsoleGamesView({
   }, [groupedGames]);
 
   const filtered = useMemo<DisplayGroupItem[]>(() => {
-    const parsed = parseSearchQuery(search);
+    const parsed = parseSearchQuery(deferredSearch);
     const list: DisplayGroupItem[] = [];
     for (const group of groupedGames) {
       if (!matchesPersonalFilters(group, filters)) continue;
@@ -238,11 +241,54 @@ export function ConsoleGamesView({
         }
       }
 
-      if (!matchesLibraryGameFilters(group.copies, parsed, personalGameTitle(group, displayCopy))) continue;
+      if (!matchesLibraryGameFilters(group.copies, parsed, personalGameTitle(group, displayCopy), group)) continue;
       list.push({ group, displayCopy });
     }
     return list.sort((a, b) => compareLibraryItems(a, b, sortBy, storeFilter, localActivity, i18n.language));
-  }, [groupedGames, filters, statusFilter, storeFilter, search, sortBy, i18n.language, localActivity]);
+  }, [groupedGames, filters, statusFilter, storeFilter, deferredSearch, sortBy, i18n.language, localActivity]);
+
+  const [visibleCount, setVisibleCount] = useState(INITIAL_CONSOLE_VISIBLE);
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setVisibleCount(INITIAL_CONSOLE_VISIBLE);
+  }, [
+    viewMode,
+    statusFilter,
+    storeFilter,
+    deferredSearch,
+    sortBy,
+    filters.personalFavorite,
+    filters.personalStatus,
+    filters.personalTag,
+    filters.personalCollection,
+    filters.personalPlatform,
+    filters.personalEdition,
+    filters.personalMinRating,
+    filters.missingInfo,
+  ]);
+
+  const visibleItems = useMemo(
+    () => filtered.slice(0, visibleCount),
+    [filtered, visibleCount],
+  );
+  const remainingCount = Math.max(0, filtered.length - visibleItems.length);
+
+  useEffect(() => {
+    if (remainingCount <= 0) return;
+    const node = loadMoreSentinelRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleCount((prev) => prev + CONSOLE_VISIBLE_STEP);
+        }
+      },
+      { rootMargin: "240px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [remainingCount, visibleItems.length]);
 
   useEffect(() => {
     if (gamepadEnabled && viewMode === "slider" && !detailItem && !keyboardOpen && !bulkOpen) {
@@ -362,6 +408,9 @@ export function ConsoleGamesView({
       const rapid = now - lastFocusStepAtRef.current < 180;
       lastFocusStepAtRef.current = now;
       const clamped = Math.max(0, Math.min(filtered.length - 1, idx));
+      if (clamped >= visibleCount) {
+        setVisibleCount((prev) => Math.max(prev, clamped + CONSOLE_VISIBLE_STEP));
+      }
       const next = filtered[clamped];
       const nextK = itemKey(next.displayCopy);
       focusedKeyRef.current = nextK;
@@ -395,7 +444,7 @@ export function ConsoleGamesView({
         }
       });
     },
-    [filtered, viewMode],
+    [filtered, viewMode, visibleCount],
   );
 
   useGamepad(
@@ -1089,7 +1138,7 @@ export function ConsoleGamesView({
             data-console-focus-group="true"
             className="flex items-end gap-4 overflow-x-auto px-2 pb-4 pt-3"
           >
-            {filtered.map((item) => (
+            {visibleItems.map((item) => (
               <ConsoleSliderCartridge
                 key={`${item.group.groupId}:${itemKey(item.displayCopy)}`}
                 item={item}
@@ -1102,6 +1151,17 @@ export function ConsoleGamesView({
                 onActivate={handleTileActivate}
               />
             ))}
+            {remainingCount > 0 && (
+              <div ref={loadMoreSentinelRef} className="flex shrink-0 items-center px-2">
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((prev) => prev + CONSOLE_VISIBLE_STEP)}
+                  className="rounded-sm border border-white/15 bg-[#151822] px-4 py-2 font-mono text-xs font-semibold text-zinc-200 hover:border-amber-400 hover:text-white"
+                >
+                  {t("views.library.loadMoreGames", { remaining: remainingCount })}
+                </button>
+              </div>
+            )}
           </div>
 
           {/* ColdShelf Vault Dossier Stage + Live Per-Game Metadata Slideshow Reel */}
@@ -1222,25 +1282,38 @@ export function ConsoleGamesView({
           )}
         </div>
       ) : (
-        <div
-          ref={browserRef}
-          data-console-browser-mode="grid"
-          data-console-focus-group="true"
-          className="relative z-10 grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5"
-        >
-          {filtered.map((item) => (
-            <ConsoleGridTile
-              key={`${item.group.groupId}:${itemKey(item.displayCopy)}`}
-              item={item}
-              focused={focusedKeyActive === itemKey(item.displayCopy)}
-              dynamicAmbientLighting={dynamicAmbientLighting}
-              glyphStyle={glyphStyle}
-              controllerFamily={controllerFamily}
-              onFocus={handleTileFocus}
-              onHover={handleTileHover}
-              onActivate={handleTileActivate}
-            />
-          ))}
+        <div className="relative z-10 space-y-4">
+          <div
+            ref={browserRef}
+            data-console-browser-mode="grid"
+            data-console-focus-group="true"
+            className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5"
+          >
+            {visibleItems.map((item) => (
+              <ConsoleGridTile
+                key={`${item.group.groupId}:${itemKey(item.displayCopy)}`}
+                item={item}
+                focused={focusedKeyActive === itemKey(item.displayCopy)}
+                dynamicAmbientLighting={dynamicAmbientLighting}
+                glyphStyle={glyphStyle}
+                controllerFamily={controllerFamily}
+                onFocus={handleTileFocus}
+                onHover={handleTileHover}
+                onActivate={handleTileActivate}
+              />
+            ))}
+          </div>
+          {remainingCount > 0 && (
+            <div ref={loadMoreSentinelRef} className="flex justify-center">
+              <button
+                type="button"
+                onClick={() => setVisibleCount((prev) => prev + CONSOLE_VISIBLE_STEP)}
+                className="rounded-sm border border-white/15 bg-[#151822] px-4 py-2 font-mono text-xs font-semibold text-zinc-200 hover:border-amber-400 hover:text-white"
+              >
+                {t("views.library.loadMoreGames", { remaining: remainingCount })}
+              </button>
+            </div>
+          )}
         </div>
       )}
 

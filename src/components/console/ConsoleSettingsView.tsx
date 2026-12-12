@@ -55,6 +55,7 @@ export function ConsoleSettingsView({
   onRefreshLibrary,
 }: ConsoleSettingsViewProps) {
   const { t } = useTranslation();
+  const gamepadState = useGamepad();
   const [activityError, setActivityError] = useState<string | null>(null);
   const [activitySaving, setActivitySaving] = useState(false);
 
@@ -355,6 +356,27 @@ export function ConsoleSettingsView({
               </button>
             ))}
           </div>
+        </div>
+
+        <div className="space-y-2 rounded-sm border border-white/[0.06] bg-[#07080B] px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <span className="text-sm font-semibold text-white">
+              {t("console.settings.controllerStatusLabel")}
+            </span>
+            <span className="font-mono text-xs text-zinc-300">
+              {gamepadState.hasGamepad
+                ? t("console.settings.controllerConnected", {
+                    name: gamepadState.controllerLabel ?? "Gamepad",
+                    family: t(`console.settings.controllerFamilies.${gamepadState.controllerFamily}`),
+                  })
+                : t("console.settings.controllerNone")}
+            </span>
+          </div>
+          {gamepadState.hasNonStandardMapping && (
+            <p role="status" className="text-xs text-amber-300">
+              {t("console.settings.controllerNonStandardWarning")}
+            </p>
+          )}
         </div>
       </section>
 

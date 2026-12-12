@@ -384,8 +384,25 @@
   "metadataSources": {
     "title": "Metadata sources by field",
     "hint": "Choose a source for each field. Auto uses confident matches; a selected source leaves gaps unchanged if unavailable. Disabled stops enrichment for that field. Save, then refresh metadata.",
-    "fields": { "description": "Description", "developerPublisher": "Developer / publisher", "releaseYear": "Release year", "genres": "Genres", "artwork": "Artwork" },
-    "sources": { "auto": "Automatic", "native_store": "This copy's store", "steam": "Steam", "gog": "GOG", "epic": "Epic", "pcgamingwiki": "PCGamingWiki", "lutris": "Lutris", "wikipedia": "Wikipedia", "microsoft_store": "Microsoft Store", "disabled": "Disabled" },
+    "fields": {
+      "description": "Description",
+      "developerPublisher": "Developer / publisher",
+      "releaseYear": "Release year",
+      "genres": "Genres",
+      "artwork": "Artwork"
+    },
+    "sources": {
+      "auto": "Automatic",
+      "native_store": "This copy's store",
+      "steam": "Steam",
+      "gog": "GOG",
+      "epic": "Epic",
+      "pcgamingwiki": "PCGamingWiki",
+      "lutris": "Lutris",
+      "wikipedia": "Wikipedia",
+      "microsoft_store": "Microsoft Store",
+      "disabled": "Disabled"
+    },
     "preserveExistingLabel": "Preserve populated fields when refreshing",
     "personalProtectionNote": "Personal overrides, platform, edition, rating, collections and Fix Match identities are never replaced by enrichment.",
     "savedNotice": "Source preferences saved.",
@@ -401,8 +418,25 @@
     "filterEdition": "Filter edition",
     "filterRating": "Filter personal rating",
     "filterMissing": "Missing information",
-    "ratingFilters": { "all": "All ratings", "unrated": "Unrated", "5": "5 / 5", "4": "4+ / 5", "3": "3+ / 5", "2": "2+ / 5", "1": "1+ / 5" },
-    "missingFilters": { "all": "All information", "any": "Any missing information", "cover": "Missing cover", "description": "Missing description", "release_year": "Missing release year", "developer": "Missing developer", "genres": "Missing genres", "rating": "Missing personal rating" },
+    "ratingFilters": {
+      "1": "1+ / 5",
+      "2": "2+ / 5",
+      "3": "3+ / 5",
+      "4": "4+ / 5",
+      "5": "5 / 5",
+      "all": "All ratings",
+      "unrated": "Unrated"
+    },
+    "missingFilters": {
+      "all": "All information",
+      "any": "Any missing information",
+      "cover": "Missing cover",
+      "description": "Missing description",
+      "release_year": "Missing release year",
+      "developer": "Missing developer",
+      "genres": "Missing genres",
+      "rating": "Missing personal rating"
+    },
     "coverOverride": "Custom cover",
     "heroOverride": "Custom background",
     "clearArtwork": "Use downloaded image",
@@ -490,7 +524,9 @@
     "accountSyncing": "Syncing {{store}}... {{count}} games{{pageText}}",
     "accountSyncingPage": " (Page {{page}})",
     "prevTabHint": "Q / LB",
-    "nextTabHint": "E / RB"
+    "nextTabHint": "E / RB",
+    "prevTabAria": "Previous section",
+    "nextTabAria": "Next section"
   },
   "drawer": {
     "archiveTitle": "Archive Wizard — Hardware Vault",
@@ -1905,7 +1941,8 @@
         "backspace": "Delete",
         "space": "Space",
         "close": "Done"
-      }
+      },
+      "textPlaceholder": "Enter text..."
     },
     "status": {
       "readyToPlay": "Installed · Ready to Play",
@@ -1936,7 +1973,16 @@
       "displayGroup": "Display & Library Layout",
       "hapticsGroup": "Haptics, Audio & Controller",
       "fullscreenLabel": "Fullscreen in Console Mode",
-      "fullscreenHint": "Automatically expand the window to fullscreen when entering Console Mode."
+      "fullscreenHint": "Automatically expand the window to fullscreen when entering Console Mode.",
+      "controllerStatusLabel": "Detected Controller",
+      "controllerNone": "No controller detected",
+      "controllerConnected": "{{name}} ({{family}})",
+      "controllerNonStandardWarning": "Non-standard controller mapping detected. Standard gamepad buttons may vary; use keyboard or mouse if an axis/button does not respond.",
+      "controllerFamilies": {
+        "xbox": "Xbox / XInput",
+        "playstation": "PlayStation",
+        "generic": "Generic"
+      }
     },
     "quickDrawer": {
       "title": "Control Center",
@@ -2294,5 +2340,11 @@
     "save": "Save action",
     "cancel": "Cancel",
     "launchedStatus": "Launched '{{label}}' (PID {{pid}})."
+  },
+  "a11y": {
+    "skipToMain": "Skip to main content",
+    "sectionChanged": "Active section: {{section}}",
+    "statusFiltersGroup": "Status filters",
+    "storeFiltersGroup": "Store filters"
   }
 }

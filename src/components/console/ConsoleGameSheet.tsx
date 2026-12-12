@@ -1,6 +1,7 @@
 import { Cloud, Disc3, HardDrive, HardDriveDownload, Play, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { useGamepad } from "../../hooks/useGamepad";
 import { useScrollLock } from "../../hooks/useScrollLock";
 import {
@@ -64,6 +65,7 @@ export function ConsoleGameSheet({
   const { t } = useTranslation();
   useScrollLock(true);
   const sheetRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(sheetRef, true);
   const [selectedCopyKey, setSelectedCopyKey] = useState<string>(
     () => initialCopyKey || makeCopyKey(group.primary),
   );

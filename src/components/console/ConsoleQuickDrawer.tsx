@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { useGamepad } from "../../hooks/useGamepad";
 import { useScrollLock } from "../../hooks/useScrollLock";
 import type { BackgroundRestoreJob } from "../../types/backgroundJobs";
@@ -60,6 +61,7 @@ export function ConsoleQuickDrawer({
   const { t } = useTranslation();
   const drawerRef = useRef<HTMLDivElement | null>(null);
   useScrollLock(open);
+  useFocusTrap(drawerRef, open);
 
   useEffect(() => {
     if (open) {

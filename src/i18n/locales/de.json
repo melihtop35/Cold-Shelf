@@ -384,8 +384,25 @@
   "metadataSources": {
     "title": "Metadatenquellen je Feld",
     "hint": "Quelle je Feld auswählen. Automatisch nutzt sichere Treffer; fehlt die gewählte Quelle, bleiben Lücken unverändert. Deaktiviert stoppt die Anreicherung. Speichern und Metadaten aktualisieren.",
-    "fields": { "description": "Beschreibung", "developerPublisher": "Entwickler / Publisher", "releaseYear": "Erscheinungsjahr", "genres": "Genres", "artwork": "Bilder" },
-    "sources": { "auto": "Automatisch", "native_store": "Shop dieser Kopie", "steam": "Steam", "gog": "GOG", "epic": "Epic", "pcgamingwiki": "PCGamingWiki", "lutris": "Lutris", "wikipedia": "Wikipedia", "microsoft_store": "Microsoft Store", "disabled": "Deaktiviert" },
+    "fields": {
+      "description": "Beschreibung",
+      "developerPublisher": "Entwickler / Publisher",
+      "releaseYear": "Erscheinungsjahr",
+      "genres": "Genres",
+      "artwork": "Bilder"
+    },
+    "sources": {
+      "auto": "Automatisch",
+      "native_store": "Shop dieser Kopie",
+      "steam": "Steam",
+      "gog": "GOG",
+      "epic": "Epic",
+      "pcgamingwiki": "PCGamingWiki",
+      "lutris": "Lutris",
+      "wikipedia": "Wikipedia",
+      "microsoft_store": "Microsoft Store",
+      "disabled": "Deaktiviert"
+    },
     "preserveExistingLabel": "Ausgefüllte Felder beim Aktualisieren erhalten",
     "personalProtectionNote": "Persönliche Angaben, Plattform, Edition, Bewertung, Sammlungen und manuell gewählte Identitäten werden nie ersetzt.",
     "savedNotice": "Quellen gespeichert.",
@@ -401,8 +418,25 @@
     "filterEdition": "Edition filtern",
     "filterRating": "Bewertung filtern",
     "filterMissing": "Fehlende Angaben",
-    "ratingFilters": { "all": "Alle Bewertungen", "unrated": "Unbewertet", "5": "5 / 5", "4": "4+ / 5", "3": "3+ / 5", "2": "2+ / 5", "1": "1+ / 5" },
-    "missingFilters": { "all": "Alle Angaben", "any": "Beliebige fehlende Angabe", "cover": "Cover fehlt", "description": "Beschreibung fehlt", "release_year": "Jahr fehlt", "developer": "Entwickler fehlt", "genres": "Genres fehlen", "rating": "Bewertung fehlt" },
+    "ratingFilters": {
+      "1": "1+ / 5",
+      "2": "2+ / 5",
+      "3": "3+ / 5",
+      "4": "4+ / 5",
+      "5": "5 / 5",
+      "all": "Alle Bewertungen",
+      "unrated": "Unbewertet"
+    },
+    "missingFilters": {
+      "all": "Alle Angaben",
+      "any": "Beliebige fehlende Angabe",
+      "cover": "Cover fehlt",
+      "description": "Beschreibung fehlt",
+      "release_year": "Jahr fehlt",
+      "developer": "Entwickler fehlt",
+      "genres": "Genres fehlen",
+      "rating": "Bewertung fehlt"
+    },
     "coverOverride": "Eigenes Cover",
     "heroOverride": "Eigener Hintergrund",
     "clearArtwork": "Heruntergeladenes Bild verwenden",
@@ -490,7 +524,9 @@
     "accountSyncing": "{{store}} wird synchronisiert... {{count}} Spiele{{pageText}}",
     "accountSyncingPage": " (Seite {{page}})",
     "prevTabHint": "Q / LB",
-    "nextTabHint": "E / RB"
+    "nextTabHint": "E / RB",
+    "prevTabAria": "Vorheriger Bereich",
+    "nextTabAria": "Nächster Bereich"
   },
   "drawer": {
     "archiveTitle": "Archivierungsassistent — Hardware-Tresor",
@@ -1905,7 +1941,8 @@
         "backspace": "Löschen",
         "space": "Leerzeichen",
         "close": "Fertig"
-      }
+      },
+      "textPlaceholder": "Text eingeben..."
     },
     "status": {
       "readyToPlay": "Installiert · Spielbereit",
@@ -1936,7 +1973,16 @@
       "displayGroup": "Anzeige & Bibliothekslayout",
       "hapticsGroup": "Haptik, Audio & Controller",
       "fullscreenLabel": "Vollbild im Konsolenmodus",
-      "fullscreenHint": "Das Fenster wird beim Wechsel in den Konsolenmodus automatisch auf Vollbild vergrößert."
+      "fullscreenHint": "Das Fenster wird beim Wechsel in den Konsolenmodus automatisch auf Vollbild vergrößert.",
+      "controllerStatusLabel": "Erkannter Controller",
+      "controllerNone": "Kein Controller erkannt",
+      "controllerConnected": "{{name}} ({{family}})",
+      "controllerNonStandardWarning": "Nicht standardmäßige Controller-Belegung erkannt. Tasten können abweichen; nutze Tastatur oder Maus, falls eine Eingabe nicht reagiert.",
+      "controllerFamilies": {
+        "xbox": "Xbox / XInput",
+        "playstation": "PlayStation",
+        "generic": "Generisch"
+      }
     },
     "quickDrawer": {
       "title": "Kontrollzentrum",
@@ -2294,5 +2340,11 @@
     "save": "Aktion speichern",
     "cancel": "Abbrechen",
     "launchedStatus": "'{{label}}' gestartet (PID {{pid}})."
+  },
+  "a11y": {
+    "skipToMain": "Zum Hauptinhalt springen",
+    "sectionChanged": "Aktiver Bereich: {{section}}",
+    "statusFiltersGroup": "Statusfilter",
+    "storeFiltersGroup": "Store-Filter"
   }
 }

@@ -1,6 +1,7 @@
 use super::{
-    classify_volume_policy, probe_all_coldshelf_manifest_summaries, probe_coldshelf_vault,
-    ClassifiedStorageVolume, OsDriveType, PartitionClass, StorageBusType,
+    apply_linux_mount_safety, classify_linux_fs_drive_type, classify_volume_policy,
+    probe_all_coldshelf_manifest_summaries, probe_coldshelf_vault, unescape_linux_proc_mount,
+    ClassifiedStorageVolume, StorageBusType,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -16,7 +17,7 @@ fn read_mount_devices() -> HashMap<String, String> {
         let mut parts = line.split_whitespace();
         let Some(dev) = parts.next() else { continue };
         let Some(mount) = parts.next() else { continue };
-        let unescaped = mount.replace("\\040", " ");
+        let unescaped = unescape_linux_proc_mount(mount);
         map.insert(unescaped, dev.to_owned());
     }
     map
@@ -98,20 +99,10 @@ pub fn enumerate_volumes() -> Vec<ClassifiedStorageVolume> {
             .map(|dev| inspect_sys_block(dev))
             .unwrap_or((StorageBusType::Unknown, disk.is_removable()));
 
-        let is_removable = sys_removable || disk.is_removable();
-        let os_drive_type = if fs_str.eq_ignore_ascii_case("iso9660") || fs_str.eq_ignore_ascii_case("udf") {
-            OsDriveType::CdRom
-        } else if is_removable {
-            OsDriveType::Removable
-        } else {
-            OsDriveType::Fixed
-        };
-
-        let partition_class = if mount_path.starts_with("/boot") {
-            PartitionClass::EfiSystemPartition
-        } else {
-            PartitionClass::StandardData
-        };
+        let raw_removable = sys_removable || disk.is_removable();
+        let (bus_type, is_removable, partition_class) =
+            apply_linux_mount_safety(&mount_path, bus_type, raw_removable);
+        let os_drive_type = classify_linux_fs_drive_type(&fs_str, is_removable);
 
         let (eligibility, eligibility_reason) = classify_volume_policy(
             bus_type,

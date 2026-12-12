@@ -160,6 +160,9 @@ coldshelf print-case --template bluray --title "My Game" --store steam --app-id 
 
 # 8. Export a 1:1 millimeter slicer-ready binary STL case or modular USB adapter
 coldshelf export-stl --template bluray --holder modular_usb --mode full_case --usb-connector usb_c --usb-dims 22x9x50 --json
+
+# 9. Run isolated synthetic large-library catalog & deduplication benchmarks
+coldshelf benchmark --sizes 100,500,2500 --json
 ```
 
 Restore stages the archive in a durable same-filesystem workspace (`.coldshelf-op-<id>`) before touching destination files, checking available space and filesystem capabilities first. The desktop wizard displays the destination, existing-file conflicts (up to 500 paths from volume 1's checksum list), available vs required space, and recovery strategy options (`Safe backup & rollback` vs `Direct replace without rollback`), reporting unsupported filesystems (such as read-only mounts, cross-filesystem targets, network shares, or FAT32/exFAT for hard-linked saves) explicitly. When an operation fails or is interrupted, desktop game and save restore records persist until the user rolls back replaced files, resumes from the verified stage, or explicitly dismisses the notice; sudden hardware power-loss write-cache behavior depends on the host OS and storage hardware.

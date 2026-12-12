@@ -2,6 +2,7 @@ import { Disc3, HardDriveDownload, Layers, ShieldCheck, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { useGamepad } from "../hooks/useGamepad";
+import { useFocusTrap } from "../hooks/useFocusTrap";
 import { useScrollLock } from "../hooks/useScrollLock";
 import {
   formatBytes,
@@ -68,6 +69,8 @@ export function MediaRitualOverlay({
   const { t } = useTranslation();
   useScrollLock(true);
   const restoreBtnRef = useRef<HTMLButtonElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(dialogRef, true, { initialFocusRef: restoreBtnRef });
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [savedDesigns, setSavedDesigns] = useState<ParsedSavedDesign[]>([]);
 
@@ -308,17 +311,18 @@ export function MediaRitualOverlay({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="ritual-title"
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain bg-[#090A0D]/95 p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain bg-[#090A0D]/95 p-3 sm:p-6"
     >
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgb(var(--ambient-glow)/0.18),transparent_60%)]"
       />
 
-      <div className="relative z-10 grid w-full max-w-4xl items-center gap-8 rounded-md border border-amber-500/45 bg-[#111318] p-8 shadow-2xl md:grid-cols-[260px_1fr]">
+      <div className="relative z-10 grid max-h-[calc(100dvh-1.5rem)] w-full max-w-4xl items-center gap-8 overflow-y-auto rounded-md border border-amber-500/45 bg-[#111318] p-5 shadow-2xl sm:p-8 md:grid-cols-[260px_1fr]">
         {/* Static Elevated Case Card */}
         <div className="mx-auto w-60">
           {isMultiCollection && collageTiles.length > 0 ? (

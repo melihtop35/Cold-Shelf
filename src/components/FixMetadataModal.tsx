@@ -2,6 +2,7 @@ import { Check, HelpCircle, Search, Sparkles, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useGamepad } from "../hooks/useGamepad";
+import { useFocusTrap } from "../hooks/useFocusTrap";
 import { useScrollLock } from "../hooks/useScrollLock";
 import {
   activateFocusedElement,
@@ -55,6 +56,7 @@ export function FixMetadataModal({ game, onClose, onApplied }: FixMetadataModalP
   const [lastSearchedText, setLastSearchedText] = useState(game.title.trim().toLowerCase());
   const inputRef = useRef<HTMLInputElement | null>(null);
   const modalRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(modalRef, true, { initialFocusRef: inputRef });
 
   const parsedQuery = useMemo(() => parseSearchQuery(query), [query]);
 

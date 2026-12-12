@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { useGamepad } from "../../hooks/useGamepad";
 import { useScrollLock } from "../../hooks/useScrollLock";
 import type { BackgroundRestoreJob } from "../../types/backgroundJobs";
@@ -100,6 +101,7 @@ export function ConsoleShell({
   const [gamesOverlayOpen, setGamesOverlayOpen] = useState(false);
   const restoreModalRef = useRef<HTMLDivElement | null>(null);
   useScrollLock(restoreDrawerOpen);
+  useFocusTrap(restoreModalRef, restoreDrawerOpen);
 
   const plugPlayCount = useMemo(
     () => extractDetectedArchives(devices, unifiedGames).length,
@@ -244,6 +246,15 @@ export function ConsoleShell({
       data-testid="console-shell"
       className="console-root flex min-h-screen flex-col"
     >
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-sm focus:border focus:border-amber-400 focus:bg-[#090A0D] focus:px-3 focus:py-2 focus:text-xs focus:font-bold focus:text-amber-300"
+      >
+        {t("a11y.skipToMain")}
+      </a>
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {t("a11y.sectionChanged", { section: t(`console.nav.${section}`) })}
+      </div>
       <ConsoleTopDeck
         activeSection={section}
         onSelectSection={(next) => {
@@ -264,7 +275,7 @@ export function ConsoleShell({
         onOpenRestoreJob={() => onOpenRestore(restoreJob?.sourcePath ?? "")}
       />
 
-      <main className="relative z-10 mx-auto w-full max-w-[1440px] flex-1 px-6 pb-20 pt-6">
+      <main id="main-content" tabIndex={-1} className="relative z-10 mx-auto w-full max-w-[1440px] flex-1 px-3 pb-16 pt-4 focus:outline-none sm:px-6 sm:pb-20 sm:pt-6">
         {section === "games" && (
           <ConsoleGamesView
             groupedGames={groupedGames}

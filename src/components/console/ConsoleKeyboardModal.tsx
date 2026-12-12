@@ -1,6 +1,7 @@
 import { Check, Delete, RotateCcw, Search, Space, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { useGamepad } from "../../hooks/useGamepad";
 import { useScrollLock } from "../../hooks/useScrollLock";
 import type { ControllerGlyphStyle } from "../../types/ipc";
@@ -13,6 +14,7 @@ interface ConsoleKeyboardModalProps {
   value: string;
   matchCount?: number;
   title?: string;
+  placeholder?: string;
   showFilterChips?: boolean;
   glyphStyle: ControllerGlyphStyle;
   controllerFamily: ControllerFamily;
@@ -48,6 +50,7 @@ export function ConsoleKeyboardModal({
   value,
   matchCount,
   title,
+  placeholder,
   showFilterChips = true,
   glyphStyle,
   controllerFamily,
@@ -55,7 +58,9 @@ export function ConsoleKeyboardModal({
   onClose,
 }: ConsoleKeyboardModalProps) {
   const { t, i18n } = useTranslation();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   useScrollLock(open);
+  useFocusTrap(dialogRef, open);
 
   const [turkishLayout, setTurkishLayout] = useState(() => i18n.language === "tr");
   const [cursor, setCursor] = useState<{ row: number; col: number }>({ row: showFilterChips ? 2 : 1, col: 0 });
@@ -214,12 +219,13 @@ export function ConsoleKeyboardModal({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label={title ?? t("console.keyboard.title")}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-3 backdrop-blur-sm sm:p-4"
     >
-      <div className="console-chamfer w-full max-w-3xl border border-amber-500/40 bg-[#0B0D13] p-6 shadow-2xl">
+      <div className="console-chamfer max-h-[calc(100dvh-1.5rem)] w-full max-w-3xl overflow-y-auto border border-amber-500/40 bg-[#0B0D13] p-4 shadow-2xl sm:p-6">
         <div className="flex items-center justify-between gap-4 border-b border-white/[0.08] pb-4">
           <div className="flex items-center gap-2.5">
             <Search className="h-4 w-4 text-amber-400" aria-hidden="true" />
@@ -255,7 +261,10 @@ export function ConsoleKeyboardModal({
               </>
             ) : (
               <span className="text-sm font-normal text-zinc-500">
-                {t("console.keyboard.placeholder")}
+                {placeholder ??
+                  (showFilterChips
+                    ? t("console.keyboard.placeholder")
+                    : t("console.keyboard.textPlaceholder"))}
               </span>
             )}
           </p>

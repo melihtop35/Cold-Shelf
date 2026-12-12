@@ -1094,3 +1094,25 @@ Chronological log of architectural decisions, implementation milestones, verific
 - Added regression test `frontend_settings_save_keeps_backend_added_manual_games`.
 - Validation: `cargo test --lib state::tests` (src-tauri) passed (6 tests); `cargo clippy -p coldshelf-app --all-targets -- -D warnings` passed. Manually verified with `npm run tauri dev`: re-added manual game survived a metadata-settings save.
 - Applied `npm run version:patch`: `0.70.2 -> 0.70.3`.
+
+## 2026-12-12 — v0.71.0 Phase 2.28 Performance, Accessibility & Device Validation Adaptation
+
+- Added isolated `coldshelf benchmark` CLI command (`crates/coldshelf-cli/src/commands/benchmark.rs`, wired in `commands/mod.rs` and `main.rs`, with `sysinfo`, `chrono`, `serde`, and `tempfile` in `crates/coldshelf-cli/Cargo.toml`) and integration test `crates/coldshelf-cli/tests/benchmark_cli.rs` to seed synthetic 9-store libraries inside `tempfile::tempdir()` and report cold/warm catalog load, exact/fuzzy deduplication latency, and process RSS without touching user data.
+- Hardened Linux and SteamOS/Steam Deck removable-storage classification in `crates/coldshelf-core/src/storage/{mod.rs,linux.rs}`: added `unescape_linux_proc_mount`, `is_linux_system_mount`, `classify_linux_fs_drive_type`, and `apply_linux_mount_safety` (blocking `/`, `/home`, `/var`, `/run/steamos/*`, `/boot`, `/efi`, `/esp`, network mounts like `cifs`/`smb3`/`nfs4`/`sshfs`, and RAM/optical mounts while preserving Steam Deck microSD `/run/media/mmcblk0p1` and `/run/media/deck/SDCARD` as `EligibleRemovable`), verified by `linux_and_steamos_mount_safety_protects_system_mounts_and_allows_microsd`.
+- Improved frontend large-library performance: added `useDeferredValue(search)` in `LibraryView.tsx` and `ConsoleGamesView.tsx`, fixed `group` forwarding in `ConsoleGamesView` `matchesLibraryGameFilters`, added `60 + 48` progressive windowing (`IntersectionObserver` + Load More button) in `ConsoleGamesView.tsx`, and memoized `preparedGroups` + `80 + 80` windowing in `BulkPersonalEditor.tsx`.
+- Implemented reusable `src/hooks/useFocusTrap.ts` (`Tab`/`Shift+Tab` trapping + focus restoration on close) across `App.tsx`, `GameDetailModal.tsx`, `FixMetadataModal.tsx`, `BulkPersonalEditor.tsx`, `MediaRitualOverlay.tsx`, `ConsoleShell.tsx`, `ConsoleGameSheet.tsx`, `ConsoleQuickDrawer.tsx`, and `ConsoleKeyboardModal.tsx`. Added skip-to-main links and polite `aria-live="polite"` section announcements in `App.tsx` and `ConsoleShell.tsx`, accessible names and `aria-pressed` states in `TopConsoleBar.tsx` and `LibraryFilterBar.tsx`, generic `textPlaceholder` in `ConsoleKeyboardModal.tsx`, expanded `prefers-reduced-motion` and `overflow-x: clip` in `src/index.css`, high-DPI/narrow-viewport layout adjustments, Steam Deck/Nintendo recognition plus `hasNonStandardMapping`/`controllerLabel` diagnostics in `src/utils/gamepadEngine.ts` and `ConsoleSettingsView.tsx`, and 100% key/placeholder parity across all 10 locales.
+- Added `src/__tests__/accessibilityAndDeviceValidation.test.tsx` (6 tests) and expanded `src/__tests__/libraryPerformance.test.ts` (4 tests).
+- Updated `README.md`, `ROADMAP.md` (keeping Phase 2.28 physical-device checkboxes open), and `MANUAL_TESTING.md`.
+- Validation:
+  - `npm run typecheck`: passed.
+  - `npm test`: passed (`11` script checks + `51` Vitest files / `344` tests, including `accessibilityAndDeviceValidation.test.tsx`, `libraryPerformance.test.ts`, and `i18n.parity.test.ts`).
+  - `npm run build`: passed (`tsc --noEmit && vite build`).
+  - `cargo test --workspace -j 1`: passed on Windows (`coldshelf-app` lib: `113 passed, 2 ignored`; `ipc_contract`: `4 passed`; `coldshelf-cli` `benchmark_cli`: `1 passed`; `export_stl_cli`: `1 passed`; `coldshelf-core` lib: `374 passed, 4 ignored`; `restore_recovery`: `11 passed`; `roundtrip`: `9 passed`; `save_backups`: `7 passed`).
+  - `cargo clippy --workspace --all-targets -- -D warnings`: passed (0 warnings).
+  - Isolated `--release` benchmark (`cargo run --release -p coldshelf-cli -- benchmark --sizes 100,500,2500 --json` on Windows 11, AMD Ryzen 5 5600X, 12 logical cores, ~31.9 GiB RAM):
+    - `100` games (`95` groups): seed `16.44 ms`, cold `2.32 ms`, warm `0.39 ms`, dedup exact `0.84 ms`, dedup fuzzy `0.71 ms`, RSS `20,688,896 B`.
+    - `500` games (`475` groups): seed `27.44 ms`, cold `3.76 ms`, warm `1.60 ms`, dedup exact `3.68 ms`, dedup fuzzy `3.51 ms`, RSS `27,525,120 B`.
+    - `2,500` games (`2,375` groups): seed `93.10 ms`, cold `10.04 ms`, warm `7.70 ms`, dedup exact `16.75 ms`, dedup fuzzy `18.72 ms`, RSS `70,057,984 B`.
+- Applied `npm run version:minor`: `0.70.3 -> 0.71.0`.
+- Post-bump verification on `0.71.0`: `npm run typecheck` and `cargo test -p coldshelf-app --test ipc_contract -j 4` (`4 passed`) passed.
+- Not run: Linux Docker (`docker-unavailable` on host), low-end physical hardware benchmarks, live screen-reader audio verification, physical gamepad button/hot-plug checks, physical removable-media roundtrip, and real Steam Deck hardware workflows.

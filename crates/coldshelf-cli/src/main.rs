@@ -4,6 +4,7 @@ use clap::{Parser, Subcommand};
 use coldshelf_core::CORE_VERSION;
 use commands::{
     archive::{handle_health, handle_pack, handle_sync_back, PackArgs, SyncBackArgs},
+    benchmark::{handle_benchmark, BenchmarkArgs},
     media::{handle_export_stl, handle_print_case, ExportStlArgs, PrintCaseArgs},
     restore::{handle_restore, handle_verify},
     scan::{handle_advise, handle_info, handle_recommend, handle_scan, handle_storage, ScanArgs},
@@ -255,6 +256,15 @@ enum Commands {
         /// Path to Volume 1 root directory or Disk1.iso.
         path: PathBuf,
     },
+    /// Run isolated synthetic large-library catalog & deduplication benchmarks.
+    Benchmark {
+        /// Comma-separated dataset sizes (defaults to 100,500,2500).
+        #[arg(long, value_delimiter = ',')]
+        sizes: Vec<usize>,
+        /// Output machine-readable JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Restore and verify a ColdShelf archive back to a target SSD folder.
     Restore {
         /// Path to Volume 1 root directory or Disk1.iso.
@@ -408,6 +418,7 @@ fn run() -> coldshelf_core::Result<()> {
             parity,
             enforce_removable,
         } => handle_pack_vault(output, label, sources, 6, parity, enforce_removable)?,
+        Commands::Benchmark { sizes, json } => handle_benchmark(BenchmarkArgs { sizes, json })?,
         Commands::Verify { path } => handle_verify(path)?,
         Commands::Restore {
             source,

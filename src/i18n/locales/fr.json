@@ -384,8 +384,25 @@
   "metadataSources": {
     "title": "Sources de métadonnées par champ",
     "hint": "Choisissez une source par champ. Automatique utilise les correspondances fiables ; une source indisponible laisse les champs inchangés. Désactivé arrête l'enrichissement. Enregistrez puis actualisez les métadonnées.",
-    "fields": { "description": "Description", "developerPublisher": "Développeur / éditeur", "releaseYear": "Année de sortie", "genres": "Genres", "artwork": "Images" },
-    "sources": { "auto": "Automatique", "native_store": "Boutique de cette copie", "steam": "Steam", "gog": "GOG", "epic": "Epic", "pcgamingwiki": "PCGamingWiki", "lutris": "Lutris", "wikipedia": "Wikipédia", "microsoft_store": "Microsoft Store", "disabled": "Désactivé" },
+    "fields": {
+      "description": "Description",
+      "developerPublisher": "Développeur / éditeur",
+      "releaseYear": "Année de sortie",
+      "genres": "Genres",
+      "artwork": "Images"
+    },
+    "sources": {
+      "auto": "Automatique",
+      "native_store": "Boutique de cette copie",
+      "steam": "Steam",
+      "gog": "GOG",
+      "epic": "Epic",
+      "pcgamingwiki": "PCGamingWiki",
+      "lutris": "Lutris",
+      "wikipedia": "Wikipédia",
+      "microsoft_store": "Microsoft Store",
+      "disabled": "Désactivé"
+    },
     "preserveExistingLabel": "Conserver les champs remplis lors de l'actualisation",
     "personalProtectionNote": "Les données personnelles, plateforme, édition, note, collections et identités choisies manuellement ne sont jamais remplacées.",
     "savedNotice": "Sources enregistrées.",
@@ -401,8 +418,25 @@
     "filterEdition": "Filtrer l'édition",
     "filterRating": "Filtrer la note",
     "filterMissing": "Informations manquantes",
-    "ratingFilters": { "all": "Toutes les notes", "unrated": "Sans note", "5": "5 / 5", "4": "4+ / 5", "3": "3+ / 5", "2": "2+ / 5", "1": "1+ / 5" },
-    "missingFilters": { "all": "Toutes les informations", "any": "Toute information manquante", "cover": "Jaquette manquante", "description": "Description manquante", "release_year": "Année manquante", "developer": "Développeur manquant", "genres": "Genres manquants", "rating": "Note manquante" },
+    "ratingFilters": {
+      "1": "1+ / 5",
+      "2": "2+ / 5",
+      "3": "3+ / 5",
+      "4": "4+ / 5",
+      "5": "5 / 5",
+      "all": "Toutes les notes",
+      "unrated": "Sans note"
+    },
+    "missingFilters": {
+      "all": "Toutes les informations",
+      "any": "Toute information manquante",
+      "cover": "Jaquette manquante",
+      "description": "Description manquante",
+      "release_year": "Année manquante",
+      "developer": "Développeur manquant",
+      "genres": "Genres manquants",
+      "rating": "Note manquante"
+    },
     "coverOverride": "Couverture personnalisée",
     "heroOverride": "Arrière-plan personnalisé",
     "clearArtwork": "Utiliser l'image téléchargée",
@@ -490,7 +524,9 @@
     "accountSyncing": "Synchronisation de {{store}}... {{count}} jeux{{pageText}}",
     "accountSyncingPage": " (Page {{page}})",
     "prevTabHint": "Q / LB",
-    "nextTabHint": "E / RB"
+    "nextTabHint": "E / RB",
+    "prevTabAria": "Section précédente",
+    "nextTabAria": "Section suivante"
   },
   "drawer": {
     "archiveTitle": "Assistant d’archivage — Coffre physique",
@@ -1905,7 +1941,8 @@
         "backspace": "Effacer",
         "space": "Espace",
         "close": "Terminé"
-      }
+      },
+      "textPlaceholder": "Saisissez du texte..."
     },
     "status": {
       "readyToPlay": "Installé · Prêt à jouer",
@@ -1936,7 +1973,16 @@
       "displayGroup": "Affichage et disposition de la bibliothèque",
       "hapticsGroup": "Haptique, audio et manette",
       "fullscreenLabel": "Plein écran en mode console",
-      "fullscreenHint": "Agrandit automatiquement la fenêtre en plein écran lors de l’entrée en mode console."
+      "fullscreenHint": "Agrandit automatiquement la fenêtre en plein écran lors de l’entrée en mode console.",
+      "controllerStatusLabel": "Manette détectée",
+      "controllerNone": "Aucune manette détectée",
+      "controllerConnected": "{{name}} ({{family}})",
+      "controllerNonStandardWarning": "Mappage non standard détecté. Les boutons peuvent varier ; utilisez le clavier ou la souris si une commande ne répond pas.",
+      "controllerFamilies": {
+        "xbox": "Xbox / XInput",
+        "playstation": "PlayStation",
+        "generic": "Générique"
+      }
     },
     "quickDrawer": {
       "title": "Centre de contrôle",
@@ -2294,5 +2340,11 @@
     "save": "Enregistrer",
     "cancel": "Annuler",
     "launchedStatus": "« {{label}} » lancé (PID {{pid}})."
+  },
+  "a11y": {
+    "skipToMain": "Aller au contenu principal",
+    "sectionChanged": "Section active : {{section}}",
+    "statusFiltersGroup": "Filtres d'état",
+    "storeFiltersGroup": "Filtres de boutique"
   }
 }

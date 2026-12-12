@@ -110,45 +110,51 @@ export const LibraryFilterBar = memo(function LibraryFilterBar({
     <div className="space-y-2.5 rounded-md border border-white/[0.08] bg-[#111318] p-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
-          {STATUS_TABS.map((tab) => {
-            const active = statusFilter === tab;
-            return (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => onChangeStatusFilter(tab)}
-                className={`rounded-sm px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                  active
-                    ? "bg-amber-500 text-zinc-950"
-                    : "border border-white/10 bg-[#181B22] text-zinc-300 hover:text-white"
-                }`}
-              >
-                {t(`views.library.statusTabs.${tab}`)}
-              </button>
-            );
-          })}
-          <span className="mx-1 hidden h-4 w-px bg-white/10 sm:inline-block" />
-          {STORE_TABS.map((tab) => {
-            const active = storeFilter === tab;
-            return (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => onChangeStoreFilter(tab)}
-                className={`rounded-sm px-2 py-1 font-mono text-[11px] font-medium transition-colors ${
-                  active
-                    ? "border border-amber-500/60 bg-amber-500/15 text-amber-300"
-                    : "border border-white/[0.06] bg-[#0D0F14] text-zinc-400 hover:text-zinc-100"
-                }`}
-              >
-                {t(`stores.${tab}`)}
-              </button>
-            );
-          })}
+          <div role="group" aria-label={t("a11y.statusFiltersGroup")} className="flex flex-wrap items-center gap-1.5">
+            {STATUS_TABS.map((tab) => {
+              const active = statusFilter === tab;
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onChangeStatusFilter(tab)}
+                  className={`rounded-sm px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                    active
+                      ? "bg-amber-500 text-zinc-950"
+                      : "border border-white/10 bg-[#181B22] text-zinc-300 hover:text-white"
+                  }`}
+                >
+                  {t(`views.library.statusTabs.${tab}`)}
+                </button>
+              );
+            })}
+          </div>
+          <span className="mx-1 hidden h-4 w-px bg-white/10 sm:inline-block" aria-hidden="true" />
+          <div role="group" aria-label={t("a11y.storeFiltersGroup")} className="flex flex-wrap items-center gap-1.5">
+            {STORE_TABS.map((tab) => {
+              const active = storeFilter === tab;
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onChangeStoreFilter(tab)}
+                  className={`rounded-sm px-2 py-1 font-mono text-[11px] font-medium transition-colors ${
+                    active
+                      ? "border border-amber-500/60 bg-amber-500/15 text-amber-300"
+                      : "border border-white/[0.06] bg-[#0D0F14] text-zinc-400 hover:text-zinc-100"
+                  }`}
+                >
+                  {t(`stores.${tab}`)}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-56">
+          <div className="relative w-full sm:w-auto sm:min-w-56">
             <Search
               className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500"
               aria-hidden="true"
@@ -157,6 +163,7 @@ export const LibraryFilterBar = memo(function LibraryFilterBar({
               ref={searchInputRef}
               type="text"
               value={search}
+              aria-label={t("views.library.searchPlaceholder")}
               onChange={(e) => onChangeSearch(e.target.value)}
               placeholder={t("views.library.searchPlaceholder")}
               className="w-full rounded-sm border border-white/10 bg-[#090A0D] py-1.5 pl-8 pr-7 text-xs text-white placeholder:text-zinc-500"

@@ -80,9 +80,9 @@ export const ConsoleTopDeck = memo(function ConsoleTopDeck({
   ];
 
   return (
-    <header className="relative z-30 flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] bg-[#07080B]/90 px-6 py-3.5 backdrop-blur-md">
+    <header className="relative z-30 flex flex-wrap items-center justify-between gap-2.5 border-b border-white/[0.08] bg-[#07080B]/90 px-3 py-2.5 backdrop-blur-md sm:gap-4 sm:px-6 sm:py-3.5">
       {/* Left: ColdShelf Hardware Vault Crest + Console Sections */}
-      <div className="flex flex-wrap items-center gap-5">
+      <div className="flex flex-wrap items-center gap-2.5 sm:gap-5">
         <div className="flex items-center gap-2.5">
           <div className="console-chamfer-sm flex h-9 w-9 items-center justify-center border border-amber-500/45 bg-amber-500/12 text-amber-400">
             <Disc3 className="h-4 w-4" aria-hidden="true" />

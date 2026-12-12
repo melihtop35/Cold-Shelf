@@ -14,9 +14,11 @@
 
   html {
     scrollbar-gutter: stable;
+    overflow-x: clip;
   }
 
   body {
+    overflow-x: clip;
     background-color: var(--surface-base);
     color: #e6e8ee;
   }
@@ -467,6 +469,15 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  .cold-ambient-wash,
+  .game-poster-card,
+  .case-3d-inner,
+  .animate-spin,
+  .animate-pulse,
   .cold-progress-indeterminate,
   .cold-progress-shimmer,
   .console-backdrop-img,
@@ -475,6 +486,10 @@
   .console-card-tile[data-focused="true"] {
     animation: none !important;
     transition: none !important;
+  }
+
+  .game-poster-card:hover {
+    transform: none !important;
   }
 }
 

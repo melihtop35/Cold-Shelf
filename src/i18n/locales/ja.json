@@ -384,8 +384,25 @@
   "metadataSources": {
     "title": "項目別のメタデータ取得元",
     "hint": "項目ごとに取得元を選択します。自動は信頼できる一致を使用し、選択した取得元が利用できない場合は変更しません。無効は補完を停止します。保存後にメタデータを更新してください。",
-    "fields": { "description": "説明", "developerPublisher": "開発元 / 発売元", "releaseYear": "発売年", "genres": "ジャンル", "artwork": "画像" },
-    "sources": { "auto": "自動", "native_store": "このコピーのストア", "steam": "Steam", "gog": "GOG", "epic": "Epic", "pcgamingwiki": "PCGamingWiki", "lutris": "Lutris", "wikipedia": "ウィキペディア", "microsoft_store": "Microsoft Store", "disabled": "無効" },
+    "fields": {
+      "description": "説明",
+      "developerPublisher": "開発元 / 発売元",
+      "releaseYear": "発売年",
+      "genres": "ジャンル",
+      "artwork": "画像"
+    },
+    "sources": {
+      "auto": "自動",
+      "native_store": "このコピーのストア",
+      "steam": "Steam",
+      "gog": "GOG",
+      "epic": "Epic",
+      "pcgamingwiki": "PCGamingWiki",
+      "lutris": "Lutris",
+      "wikipedia": "ウィキペディア",
+      "microsoft_store": "Microsoft Store",
+      "disabled": "無効"
+    },
     "preserveExistingLabel": "更新時に入力済みの項目を保持",
     "personalProtectionNote": "個人設定、プラットフォーム、エディション、評価、コレクション、手動で選択した識別情報は置き換えられません。",
     "savedNotice": "取得元を保存しました。",
@@ -401,8 +418,25 @@
     "filterEdition": "エディションで絞り込み",
     "filterRating": "評価で絞り込み",
     "filterMissing": "不足情報",
-    "ratingFilters": { "all": "すべての評価", "unrated": "未評価", "5": "5 / 5", "4": "4+ / 5", "3": "3+ / 5", "2": "2+ / 5", "1": "1+ / 5" },
-    "missingFilters": { "all": "すべての情報", "any": "いずれかの情報が不足", "cover": "カバーなし", "description": "説明なし", "release_year": "発売年なし", "developer": "開発元なし", "genres": "ジャンルなし", "rating": "評価なし" },
+    "ratingFilters": {
+      "1": "1+ / 5",
+      "2": "2+ / 5",
+      "3": "3+ / 5",
+      "4": "4+ / 5",
+      "5": "5 / 5",
+      "all": "すべての評価",
+      "unrated": "未評価"
+    },
+    "missingFilters": {
+      "all": "すべての情報",
+      "any": "いずれかの情報が不足",
+      "cover": "カバーなし",
+      "description": "説明なし",
+      "release_year": "発売年なし",
+      "developer": "開発元なし",
+      "genres": "ジャンルなし",
+      "rating": "評価なし"
+    },
     "coverOverride": "カスタムカバー",
     "heroOverride": "カスタム背景",
     "clearArtwork": "ダウンロード画像を使う",
@@ -490,7 +524,9 @@
     "accountSyncing": "{{store}} を同期中... {{count}} 本{{pageText}}",
     "accountSyncingPage": " （{{page}} ページ）",
     "prevTabHint": "Q / LB",
-    "nextTabHint": "E / RB"
+    "nextTabHint": "E / RB",
+    "prevTabAria": "前のセクション",
+    "nextTabAria": "次のセクション"
   },
   "drawer": {
     "archiveTitle": "アーカイブウィザード — ハードウェア保管庫",
@@ -1905,7 +1941,8 @@
         "backspace": "削除",
         "space": "スペース",
         "close": "完了"
-      }
+      },
+      "textPlaceholder": "テキストを入力..."
     },
     "status": {
       "readyToPlay": "インストール済み · プレイ可能",
@@ -1936,7 +1973,16 @@
       "displayGroup": "表示とライブラリレイアウト",
       "hapticsGroup": "触覚、音声、コントローラー",
       "fullscreenLabel": "コンソールモードで全画面表示",
-      "fullscreenHint": "コンソールモードに切り替えたとき、自動的にウィンドウを全画面にします。"
+      "fullscreenHint": "コンソールモードに切り替えたとき、自動的にウィンドウを全画面にします。",
+      "controllerStatusLabel": "検出されたコントローラー",
+      "controllerNone": "コントローラーが検出されていません",
+      "controllerConnected": "{{name}} ({{family}})",
+      "controllerNonStandardWarning": "非標準のコントローラーマッピングが検出されました。ボタン配置が異なる場合があります。反応しない場合はキーボードまたはマウスをご利用ください。",
+      "controllerFamilies": {
+        "xbox": "Xbox / XInput",
+        "playstation": "PlayStation",
+        "generic": "汎用"
+      }
     },
     "quickDrawer": {
       "title": "コントロールセンター",
@@ -2294,5 +2340,11 @@
     "save": "保存",
     "cancel": "キャンセル",
     "launchedStatus": "'{{label}}' を起動しました (PID {{pid}})。"
+  },
+  "a11y": {
+    "skipToMain": "メインコンテンツへスキップ",
+    "sectionChanged": "現在のセクション: {{section}}",
+    "statusFiltersGroup": "ステータスフィルター",
+    "storeFiltersGroup": "ストアフィルター"
   }
 }

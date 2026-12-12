@@ -384,8 +384,25 @@
   "metadataSources": {
     "title": "Fontes de metadados por campo",
     "hint": "Escolha uma fonte por campo. Automático usa correspondências confiáveis; fontes indisponíveis mantêm os campos. Desativado interrompe o enriquecimento. Salve e atualize os metadados.",
-    "fields": { "description": "Descrição", "developerPublisher": "Desenvolvedor / editora", "releaseYear": "Ano de lançamento", "genres": "Gêneros", "artwork": "Imagens" },
-    "sources": { "auto": "Automático", "native_store": "Loja desta cópia", "steam": "Steam", "gog": "GOG", "epic": "Epic", "pcgamingwiki": "PCGamingWiki", "lutris": "Lutris", "wikipedia": "Wikipédia", "microsoft_store": "Microsoft Store", "disabled": "Desativado" },
+    "fields": {
+      "description": "Descrição",
+      "developerPublisher": "Desenvolvedor / editora",
+      "releaseYear": "Ano de lançamento",
+      "genres": "Gêneros",
+      "artwork": "Imagens"
+    },
+    "sources": {
+      "auto": "Automático",
+      "native_store": "Loja desta cópia",
+      "steam": "Steam",
+      "gog": "GOG",
+      "epic": "Epic",
+      "pcgamingwiki": "PCGamingWiki",
+      "lutris": "Lutris",
+      "wikipedia": "Wikipédia",
+      "microsoft_store": "Microsoft Store",
+      "disabled": "Desativado"
+    },
     "preserveExistingLabel": "Preservar campos preenchidos ao atualizar",
     "personalProtectionNote": "Dados pessoais, plataforma, edição, avaliação, coleções e identidades escolhidas manualmente nunca são substituídos.",
     "savedNotice": "Fontes salvas.",
@@ -401,8 +418,25 @@
     "filterEdition": "Filtrar edição",
     "filterRating": "Filtrar avaliação",
     "filterMissing": "Informações ausentes",
-    "ratingFilters": { "all": "Todas as avaliações", "unrated": "Sem avaliação", "5": "5 / 5", "4": "4+ / 5", "3": "3+ / 5", "2": "2+ / 5", "1": "1+ / 5" },
-    "missingFilters": { "all": "Todas as informações", "any": "Qualquer informação ausente", "cover": "Capa ausente", "description": "Descrição ausente", "release_year": "Ano ausente", "developer": "Desenvolvedor ausente", "genres": "Gêneros ausentes", "rating": "Avaliação ausente" },
+    "ratingFilters": {
+      "1": "1+ / 5",
+      "2": "2+ / 5",
+      "3": "3+ / 5",
+      "4": "4+ / 5",
+      "5": "5 / 5",
+      "all": "Todas as avaliações",
+      "unrated": "Sem avaliação"
+    },
+    "missingFilters": {
+      "all": "Todas as informações",
+      "any": "Qualquer informação ausente",
+      "cover": "Capa ausente",
+      "description": "Descrição ausente",
+      "release_year": "Ano ausente",
+      "developer": "Desenvolvedor ausente",
+      "genres": "Gêneros ausentes",
+      "rating": "Avaliação ausente"
+    },
     "coverOverride": "Capa personalizada",
     "heroOverride": "Fundo personalizado",
     "clearArtwork": "Usar imagem baixada",
@@ -490,7 +524,9 @@
     "accountSyncing": "Sincronizando {{store}}... {{count}} jogos{{pageText}}",
     "accountSyncingPage": " (Página {{page}})",
     "prevTabHint": "Q / LB",
-    "nextTabHint": "E / RB"
+    "nextTabHint": "E / RB",
+    "prevTabAria": "Seção anterior",
+    "nextTabAria": "Próxima seção"
   },
   "drawer": {
     "archiveTitle": "Assistente de arquivamento — Cofre de hardware",
@@ -1905,7 +1941,8 @@
         "backspace": "Apagar",
         "space": "Espaço",
         "close": "Concluir"
-      }
+      },
+      "textPlaceholder": "Digite o texto..."
     },
     "status": {
       "readyToPlay": "Instalado · pronto para jogar",
@@ -1936,7 +1973,16 @@
       "displayGroup": "Exibição e layout da biblioteca",
       "hapticsGroup": "Resposta tátil, áudio e controle",
       "fullscreenLabel": "Tela cheia no modo console",
-      "fullscreenHint": "Expande automaticamente a janela para tela cheia ao entrar no modo console."
+      "fullscreenHint": "Expande automaticamente a janela para tela cheia ao entrar no modo console.",
+      "controllerStatusLabel": "Controle detectado",
+      "controllerNone": "Nenhum controle detectado",
+      "controllerConnected": "{{name}} ({{family}})",
+      "controllerNonStandardWarning": "Mapeamento não padrão detectado. Os botões podem variar; use teclado ou mouse se alguma entrada não responder.",
+      "controllerFamilies": {
+        "xbox": "Xbox / XInput",
+        "playstation": "PlayStation",
+        "generic": "Genérico"
+      }
     },
     "quickDrawer": {
       "title": "Central de controle",
@@ -2294,5 +2340,11 @@
     "save": "Salvar ação",
     "cancel": "Cancelar",
     "launchedStatus": "'{{label}}' iniciado (PID {{pid}})."
+  },
+  "a11y": {
+    "skipToMain": "Ir para o conteúdo principal",
+    "sectionChanged": "Seção ativa: {{section}}",
+    "statusFiltersGroup": "Filtros de status",
+    "storeFiltersGroup": "Filtros de loja"
   }
 }

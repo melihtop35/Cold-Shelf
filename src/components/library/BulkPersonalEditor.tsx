@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useGamepad } from "../../hooks/useGamepad";
+import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { useScrollLock } from "../../hooks/useScrollLock";
 import { patchPersonalGameGroups, type ControllerGlyphStyle, type GroupedGameEntry, type PersonalGameCopy, type PersonalGamePatch, type PersonalPlayStatus } from "../../types/ipc";
 import { activateFocusedElement, focusFirstInScope, moveSpatialFocus, scrollActiveScope } from "../../utils/gamepadSpatialNav";
@@ -9,6 +10,8 @@ import { personalGameTitle } from "../../utils/personalFilters";
 import { ConsoleKeyboardModal } from "../console/ConsoleKeyboardModal";
 
 const STATUSES: PersonalPlayStatus[] = ["unspecified", "playing", "completed", "planned", "abandoned"];
+const INITIAL_BULK_VISIBLE = 80;
+const BULK_VISIBLE_STEP = 80;
 
 function copiesOf(group: GroupedGameEntry): PersonalGameCopy[] {
   const personal = new Map((group.personal ?? []).map((copy) => [copy.gameKey, copy.data]));
@@ -35,7 +38,22 @@ export function BulkPersonalEditor({ groups, onSaved, onClose, consoleKeyboard }
 }) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
+  useFocusTrap(ref, true);
+  const [visibleCount, setVisibleCount] = useState(INITIAL_BULK_VISIBLE);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const preparedGroups = useMemo(
+    () =>
+      groups.map((group) => ({
+        group,
+        key: signature(group),
+        conflict: hasConflict(group),
+        title: personalGameTitle(group, group.primary),
+      })),
+    [groups],
+  );
+  useEffect(() => {
+    setVisibleCount(INITIAL_BULK_VISIBLE);
+  }, [groups]);
   const [fields, setFields] = useState({
     favorite: false,
     playStatus: false,
@@ -163,9 +181,7 @@ export function BulkPersonalEditor({ groups, onSaved, onClose, consoleKeyboard }
           <>
             <p>{t("personalGame.bulk.choose")}</p>
             <div className="max-h-48 space-y-2 overflow-y-auto rounded border border-white/10 p-2">
-              {groups.map((group) => {
-                const key = signature(group);
-                const conflict = hasConflict(group);
+              {preparedGroups.slice(0, visibleCount).map(({ key, conflict, title }) => {
                 return <label key={key} className="flex items-start gap-2">
                   <input type="checkbox" checked={selected.has(key)} disabled={conflict}
                     onChange={(event) => setSelected((previous) => {
@@ -173,9 +189,20 @@ export function BulkPersonalEditor({ groups, onSaved, onClose, consoleKeyboard }
                       if (event.target.checked) next.add(key); else next.delete(key);
                       return next;
                     })} />
-                  <span>{personalGameTitle(group, group.primary)}{conflict && ` — ${t("personalGame.bulk.conflict")}`}</span>
+                  <span>{title}{conflict && ` — ${t("personalGame.bulk.conflict")}`}</span>
                 </label>;
               })}
+              {preparedGroups.length > visibleCount && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((prev) => prev + BULK_VISIBLE_STEP)}
+                  className="mt-1 w-full rounded-sm border border-white/15 bg-[#181B22] px-3 py-1.5 font-mono text-xs text-zinc-200 hover:border-amber-400 hover:text-white"
+                >
+                  {t("views.library.loadMoreGames", {
+                    remaining: preparedGroups.length - visibleCount,
+                  })}
+                </button>
+              )}
             </div>
             <p>{t("personalGame.bulk.fields")}</p>
             <div className="space-y-2">
