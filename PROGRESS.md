@@ -1010,3 +1010,12 @@ Chronological log of architectural decisions, implementation milestones, verific
   - Windows Rust (targeted `-j 4`): `coldshelf-core --lib catalog::tests` (14 passed), `coldshelf-app --lib periodic_verification` (5 passed), `state::tests` (4 passed), `application_restore` (5 passed), and `ipc_contract` (4 passed) passed.
   - Linux Docker CI (`docker compose run --rm dev`): `cargo test --workspace -j 1` (`coldshelf-app` lib: 105 passed; `ipc_contract`: 4 passed; `export_stl_cli`: 1 passed; `coldshelf-core`: 351 passed, 2 ignored; `restore_recovery`: 11 passed; `roundtrip`: 10 passed; `save_backups`: 7 passed) and `cargo clippy --workspace --all-targets -- -D warnings` (0 warnings) passed after all code and test edits.
   - Post-bump `npm run typecheck` and `cargo test -p coldshelf-app --test ipc_contract -j 4` (4 passed) verified on `0.67.0`.
+
+## 2026-12-12 — v0.67.1 Epic Restore Test Listener Race Fix
+
+- Fixed a flaky `coldshelf://job-finished` listener race condition in `src/__tests__/studio.and.restore.test.tsx` (`"renders Epic launch button and elevation recovery action for post-restore registration"`): removed the test-local shadowed `eventHandlers` map and no-op `mockListen` override, guarded the file-level `mockListen` unlistener so stale cleanups only delete their own callback, assigned distinct sequential restore job IDs (`restore-epic-1`, `restore-epic-2`), and waited for the second `start_restore_job` invocation plus fresh `coldshelf://job-finished` registration before dispatching the second completion event.
+- Bumped workspace version `0.67.0 -> 0.67.1` (`patch`).
+- Validation:
+  - `npx vitest run src/__tests__/studio.and.restore.test.tsx`: 23 passed.
+  - `node scripts/ci-local.mjs --changed-only`: all 7 stages passed (`Frontend typecheck`, `Frontend test` [11 script tests + 48 Vitest files / 329 tests], `Frontend build`, Windows `cargo test --workspace -j 1` & `cargo clippy --workspace --all-targets -- -D warnings` [0 warnings], and Linux Docker `cargo test --workspace -j 1` & `cargo clippy --workspace --all-targets -- -D warnings` [0 warnings]).
+  - Post-bump `npm run typecheck` and `cargo test -p coldshelf-app --test ipc_contract -j 4` (4 passed) verified on `0.67.1`.

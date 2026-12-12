@@ -9,7 +9,9 @@ const mockListen = vi.fn(
   async (eventName: string, cb: (event: { payload: unknown }) => void) => {
     eventHandlers.set(eventName, cb);
     return () => {
-      eventHandlers.delete(eventName);
+      if (eventHandlers.get(eventName) === cb) {
+        eventHandlers.delete(eventName);
+      }
     };
   },
 );
@@ -1722,7 +1724,7 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
   });
 
   it("renders Epic launch button and elevation recovery action for post-restore registration", async () => {
-    const eventHandlers = new Map<string, (event: { payload: unknown }) => void>();
+    let restoreJobSeq = 0;
     const epicManifest = {
       format: "ColdShelf-v1",
       created_at: "2026-12-08T12:00:00Z",
@@ -1761,11 +1763,6 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
       },
     };
 
-    mockListen.mockImplementation(async (eventName, cb) => {
-      eventHandlers.set(eventName, cb);
-      return () => {};
-    });
-
     mockInvoke.mockImplementation(async (cmd) => {
       if (cmd === "inspect_coldshelf_media") return epicManifest;
       if (cmd === "list_archive_extras_cmd") return [];
@@ -1802,7 +1799,7 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
         };
       }
       if (cmd === "check_restore_target_writable_cmd") return true;
-      if (cmd === "start_restore_job") return { jobId: "restore-epic-1" };
+      if (cmd === "start_restore_job") return { jobId: `restore-epic-${++restoreJobSeq}` };
       if (cmd === "open_restore_launch_uri_cmd") return undefined;
       if (cmd === "relaunch_as_admin_cmd") return undefined;
       return undefined;
@@ -1873,11 +1870,19 @@ describe("Dynamic Store Restore & Interactive 3D Box Studio", () => {
       fireEvent.click(acknowledgement);
     }
     fireEvent.click(startBtn);
-    await screen.findByText(/Starting operation/i);
+    await waitFor(() => {
+      expect(
+        mockInvoke.mock.calls.filter(([cmd]) => cmd === "start_restore_job"),
+      ).toHaveLength(2);
+      expect(screen.getByText(/Starting operation/i)).toBeTruthy();
+      expect(eventHandlers.has("coldshelf://job-finished")).toBe(true);
+    });
+    const secondFinishHandler = eventHandlers.get("coldshelf://job-finished");
+    expect(secondFinishHandler).toBeDefined();
     await act(async () => {
-      eventHandlers.get("coldshelf://job-finished")?.({
+      secondFinishHandler!({
         payload: {
-          jobId: "restore-epic-1",
+          jobId: "restore-epic-2",
           result: {
             archiveId: "arch-20xx",
             gameTitle: "20XX",
