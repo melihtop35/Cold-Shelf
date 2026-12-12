@@ -249,7 +249,7 @@ export function ConsoleKeyboardModal({
         </div>
 
         {/* Live Search Preview Box */}
-        <div className="mt-4 flex items-center justify-between gap-3 rounded-md border border-white/15 bg-[#07080B] px-4 py-3">
+        <div className="mt-4 flex items-center justify-between gap-3 rounded-md border border-white/15 bg-[color:var(--console-bg)] px-4 py-3">
           <p
             data-testid="console-keyboard-value"
             className="min-h-[1.5rem] flex-1 truncate font-mono text-lg font-bold text-white"

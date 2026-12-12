@@ -2346,5 +2346,79 @@
     "sectionChanged": "Aktiver Bereich: {{section}}",
     "statusFiltersGroup": "Statusfilter",
     "storeFiltersGroup": "Store-Filter"
+  },
+  "appearance": {
+    "title": "Darstellung",
+    "hint": "Themes ändern nur Farben, Abstände, Größe und Bewegung. Importierte Themes sind geprüfte Farbwerte; sie führen keinen Code aus und laden keine Dateien.",
+    "themes": "Theme",
+    "presets": {
+      "obsidian": "Obsidian",
+      "midnight": "Mitternacht",
+      "emerald": "Smaragd",
+      "crimson": "Karmesin",
+      "high-contrast": "Hoher Kontrast"
+    },
+    "accent": "Akzentfarbe",
+    "accents": {
+      "theme_default": "Theme-Standard",
+      "amber": "Bernstein",
+      "orange": "Orange",
+      "rose": "Rosé",
+      "violet": "Violett",
+      "sky": "Himmelblau",
+      "teal": "Petrol",
+      "emerald": "Smaragd",
+      "lime": "Limette"
+    },
+    "density": "Dichte",
+    "densities": {
+      "compact": "Kompakt",
+      "normal": "Normal",
+      "comfortable": "Großzügig"
+    },
+    "radius": "Ecken",
+    "radii": {
+      "sharp": "Kantig",
+      "normal": "Normal",
+      "round": "Rund"
+    },
+    "uiScale": "Oberflächengröße",
+    "textScale": "Schriftgröße",
+    "scales": {
+      "small": "Klein",
+      "default": "Standard",
+      "large": "Groß",
+      "extra_large": "Sehr groß"
+    },
+    "motion": "Bewegung",
+    "motions": {
+      "full": "Voll",
+      "reduced": "Reduziert",
+      "off": "Aus"
+    },
+    "consoleFollowsDesktop": "Konsolenmodus verwendet das Desktop-Theme",
+    "editing": "Bearbeiten",
+    "editTargets": {
+      "desktop": "Desktop",
+      "console": "Konsolenmodus"
+    },
+    "import": "Theme importieren",
+    "export": "Theme exportieren",
+    "reset": "Darstellung zurücksetzen",
+    "delete": "{{name}} löschen",
+    "deleted": "Theme „{{name}}“ gelöscht.",
+    "importPreviewTitle": "„{{name}}“ importieren?",
+    "importBy": "von {{author}}",
+    "importReplaces": "Ein Theme mit diesem Namen existiert bereits und wird ersetzt.",
+    "importConfirm": "Theme hinzufügen",
+    "imported": "Theme „{{name}}“ hinzugefügt.",
+    "exported": "Theme gespeichert unter {{path}}",
+    "contrast": {
+      "text": "Text",
+      "muted": "Gedämpfter Text",
+      "focus": "Fokusrahmen",
+      "consoleFocus": "Konsolenfokus",
+      "accent": "Akzent"
+    }
   }
 }

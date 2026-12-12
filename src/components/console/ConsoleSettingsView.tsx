@@ -27,6 +27,8 @@ import { ApplicationBackupSettings } from "../settings/ApplicationBackupSettings
 import { AutostartSettings } from "../settings/AutostartSettings";
 import { ScheduledBackupSettings } from "../settings/ScheduledBackupSettings";
 import { LanguageSwitcher } from "../LanguageSwitcher";
+import { ConsoleThemeSection } from "./ConsoleThemeSection";
+import { normalizeAppearance } from "../../theme/appearanceState";
 
 interface ConsoleSettingsViewProps {
   appInfo: AppInfo | null;
@@ -137,7 +139,7 @@ export function ConsoleSettingsView({
           {t("console.settings.displayGroup")}
         </h3>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#07080B] px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[color:var(--console-bg)] px-4 py-3">
           <div className="flex items-center gap-3">
             <LayoutGrid className="h-4 w-4 text-amber-400" aria-hidden="true" />
             <span className="text-sm font-semibold text-white">
@@ -165,7 +167,7 @@ export function ConsoleSettingsView({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#07080B] px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[color:var(--console-bg)] px-4 py-3">
           <div className="flex items-center gap-3">
             <Maximize2 className="h-4 w-4 text-amber-400" aria-hidden="true" />
             <div>
@@ -191,7 +193,7 @@ export function ConsoleSettingsView({
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#07080B] px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[color:var(--console-bg)] px-4 py-3">
           <div className="flex items-center gap-3">
             <Sparkles className="h-4 w-4 text-amber-400" aria-hidden="true" />
             <span className="text-sm font-semibold text-white">
@@ -217,13 +219,21 @@ export function ConsoleSettingsView({
         </div>
       </section>
 
+      <ConsoleThemeSection
+        appearance={normalizeAppearance(settings.appearance)}
+        onChange={(appearance) => {
+          onUpdateSettings({ appearance });
+          triggerFeedback("confirm");
+        }}
+      />
+
       {/* Haptics, Audio & Controller Glyphs */}
       <section className="space-y-3 rounded-md border border-white/[0.08] bg-[#0E1017]/95 p-5">
         <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-amber-400">
           {t("console.settings.hapticsGroup")}
         </h3>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#07080B] px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[color:var(--console-bg)] px-4 py-3">
           <div className="flex items-center gap-3">
             <Vibrate className="h-4 w-4 text-amber-400" aria-hidden="true" />
             <div>
@@ -249,7 +259,7 @@ export function ConsoleSettingsView({
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#07080B] px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[color:var(--console-bg)] px-4 py-3">
           <span className="text-sm font-semibold text-white">
             {t("settingsExperience.hapticIntensityLabel")}
           </span>
@@ -283,7 +293,7 @@ export function ConsoleSettingsView({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#07080B] px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[color:var(--console-bg)] px-4 py-3">
           <div className="flex items-center gap-3">
             <Volume2 className="h-4 w-4 text-amber-400" aria-hidden="true" />
             <span className="text-sm font-semibold text-white">
@@ -330,7 +340,7 @@ export function ConsoleSettingsView({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#07080B] px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[color:var(--console-bg)] px-4 py-3">
           <div className="flex items-center gap-3">
             <Gamepad2 className="h-4 w-4 text-amber-400" aria-hidden="true" />
             <span className="text-sm font-semibold text-white">
@@ -358,7 +368,7 @@ export function ConsoleSettingsView({
           </div>
         </div>
 
-        <div className="space-y-2 rounded-sm border border-white/[0.06] bg-[#07080B] px-4 py-3">
+        <div className="space-y-2 rounded-sm border border-white/[0.06] bg-[color:var(--console-bg)] px-4 py-3">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <span className="text-sm font-semibold text-white">
               {t("console.settings.controllerStatusLabel")}

@@ -248,7 +248,7 @@ export function ConsoleShell({
     >
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-sm focus:border focus:border-amber-400 focus:bg-[#090A0D] focus:px-3 focus:py-2 focus:text-xs focus:font-bold focus:text-amber-300"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-sm focus:border focus:border-amber-400 focus:bg-[color:var(--surface-base)] focus:px-3 focus:py-2 focus:text-xs focus:font-bold focus:text-amber-300"
       >
         {t("a11y.skipToMain")}
       </a>
@@ -335,7 +335,7 @@ export function ConsoleShell({
             ref={restoreModalRef}
             className="console-chamfer flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden border border-white/15 bg-[#0B0D13] shadow-2xl"
           >
-            <div className="flex items-center justify-between border-b border-white/[0.08] bg-[#07080B] px-6 py-4">
+            <div className="flex items-center justify-between border-b border-white/[0.08] bg-[color:var(--console-bg)] px-6 py-4">
               <div>
                 <h2 className="text-base font-bold text-white">{t("views.restore.title")}</h2>
                 <p className="text-xs text-zinc-400">{t("views.restore.subtitle")}</p>

@@ -82,7 +82,7 @@ function syncStatusBadgeClass(tone: ClassifiedAccountSyncState["tone"]): string 
     case "amber":
       return "border-amber-500/45 bg-amber-500/15 text-amber-300";
     default:
-      return "border-white/10 bg-[#181B22] text-zinc-400";
+      return "border-white/10 bg-[color:var(--surface-plate)] text-zinc-400";
   }
 }
 
@@ -338,7 +338,7 @@ export function AccountsSettings({
           return (
             <section
               key={store}
-              className="flex flex-col justify-between gap-3 rounded-md border border-white/[0.08] bg-[#111318] p-4"
+              className="flex flex-col justify-between gap-3 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-4"
             >
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -372,7 +372,7 @@ export function AccountsSettings({
                       className={`rounded-sm border px-2 py-0.5 font-mono text-[11px] ${
                         connected
                           ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                          : "border-white/10 bg-[#181B22] text-zinc-400"
+                          : "border-white/10 bg-[color:var(--surface-plate)] text-zinc-400"
                       }`}
                     >
                       {connected
@@ -385,7 +385,7 @@ export function AccountsSettings({
                 </div>
 
                 {connected && info ? (
-                  <div className="space-y-1 rounded-sm border border-white/[0.06] bg-[#090A0D] px-3 py-2 font-mono text-[11px] text-zinc-300">
+                  <div className="space-y-1 rounded-sm border border-white/[0.06] bg-[color:var(--surface-base)] px-3 py-2 font-mono text-[11px] text-zinc-300">
                     <div>
                       {t("views.settings.accounts.accountNameLabel", {
                         name: localizeAccountLabel(t, store, info.accountLabel),
@@ -433,7 +433,7 @@ export function AccountsSettings({
                   </p>
                 )}
 
-                <details className="rounded-sm border border-white/[0.06] bg-[#090A0D]/70 px-2.5 py-1.5 text-[11px] text-zinc-400">
+                <details className="rounded-sm border border-white/[0.06] bg-[color:var(--surface-base)]/70 px-2.5 py-1.5 text-[11px] text-zinc-400">
                   <summary className="cursor-pointer select-none font-medium text-zinc-400 hover:text-zinc-200">
                     {t("views.settings.accounts.providerLimitationToggle")}
                   </summary>
@@ -628,20 +628,20 @@ export function AccountsSettings({
 
         <div className="mt-4 grid gap-4 lg:grid-cols-3">
           {/* Manual Steam */}
-          <div className="space-y-2 rounded-sm border border-white/[0.06] bg-[#111318] p-3">
+          <div className="space-y-2 rounded-sm border border-white/[0.06] bg-[color:var(--surface-panel)] p-3">
             <h4 className="text-xs font-bold text-white">{t("stores.steam")}</h4>
             <input
               value={steamId64}
               onChange={(e) => setSteamId64(e.target.value)}
               placeholder={t("views.settings.accounts.steamIdLabel")}
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 font-mono text-xs text-white"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2.5 py-1.5 font-mono text-xs text-white"
             />
             <input
               type="password"
               value={steamApiKey}
               onChange={(e) => setSteamApiKey(e.target.value)}
               placeholder={t("views.settings.accounts.steamKeyLabel")}
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 font-mono text-xs text-white"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2.5 py-1.5 font-mono text-xs text-white"
             />
             <button
               type="button"
@@ -666,7 +666,7 @@ export function AccountsSettings({
           </div>
 
           {/* Manual Epic */}
-          <div className="space-y-2 rounded-sm border border-white/[0.06] bg-[#111318] p-3">
+          <div className="space-y-2 rounded-sm border border-white/[0.06] bg-[color:var(--surface-panel)] p-3">
             <h4 className="text-xs font-bold text-white">{t("stores.epic")}</h4>
             {oauthUrls && (
               <a
@@ -683,7 +683,7 @@ export function AccountsSettings({
               value={epicCode}
               onChange={(e) => setEpicCode(e.target.value)}
               placeholder={t("views.settings.accounts.authCodeLabel")}
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 font-mono text-xs text-white"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2.5 py-1.5 font-mono text-xs text-white"
             />
             <button
               type="button"
@@ -708,7 +708,7 @@ export function AccountsSettings({
           </div>
 
           {/* Manual PlayStation NPSSO (Beta) */}
-          <div className="space-y-2 rounded-sm border border-[#0070d1]/25 bg-[#111318] p-3">
+          <div className="space-y-2 rounded-sm border border-[#0070d1]/25 bg-[color:var(--surface-panel)] p-3">
             <div className="flex items-center justify-between gap-2">
               <h4 className="text-xs font-bold text-white">{t("stores.playstation")}</h4>
               <span className="rounded-sm border border-amber-400/45 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-amber-300">
@@ -728,7 +728,7 @@ export function AccountsSettings({
               value={psnNpsso}
               onChange={(e) => setPsnNpsso(e.target.value)}
               placeholder={t("views.settings.accounts.psnNpssoLabel")}
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 font-mono text-xs text-white"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2.5 py-1.5 font-mono text-xs text-white"
             />
             <button
               type="button"

@@ -10,6 +10,69 @@
     --ambient-primary: 196 204 220;
     --ambient-glow: 148 163 184;
     --ambient-accent: 148 163 184;
+    /* Theme tokens; src/theme/applyTheme.ts overrides them inline for non-Obsidian themes. */
+    --text-primary: #e6e8ee;
+    --text-muted: #a1a1aa;
+    --focus-ring: var(--color-amber-500, #f59e0b);
+    --console-focus: var(--color-amber-400, #fbbf24);
+    --console-focus-strong: var(--color-amber-200, #fde68a);
+    --console-bg: #07080b;
+    --console-text: #ebedf3;
+  }
+
+  :root[data-density="compact"] {
+    --spacing: 0.225rem;
+  }
+
+  :root[data-density="comfortable"] {
+    --spacing: 0.275rem;
+  }
+
+  :root[data-radius="sharp"] {
+    --radius-xs: 0.0625rem;
+    --radius-sm: 0.125rem;
+    --radius-md: 0.125rem;
+    --radius-lg: 0.1875rem;
+    --radius-xl: 0.25rem;
+    --radius-2xl: 0.3125rem;
+    --radius-3xl: 0.375rem;
+    --radius-4xl: 0.5rem;
+  }
+
+  :root[data-radius="round"] {
+    --radius-xs: 0.25rem;
+    --radius-sm: 0.375rem;
+    --radius-md: 0.5rem;
+    --radius-lg: 0.75rem;
+    --radius-xl: 1rem;
+    --radius-2xl: 1.375rem;
+    --radius-3xl: 2rem;
+    --radius-4xl: 2.5rem;
+  }
+
+  :root[data-ui-scale="small"] {
+    font-size: 93.75%;
+  }
+
+  :root[data-ui-scale="large"] {
+    font-size: 106.25%;
+  }
+
+  :root[data-ui-scale="extra_large"] {
+    font-size: 112.5%;
+  }
+
+  /* Text-only scale; the build plugin in src/theme/textScalePostcss.ts multiplies font sizes by it. */
+  :root[data-text-scale="small"] {
+    --cs-text-scale: 0.9;
+  }
+
+  :root[data-text-scale="large"] {
+    --cs-text-scale: 1.125;
+  }
+
+  :root[data-text-scale="extra_large"] {
+    --cs-text-scale: 1.25;
   }
 
   html {
@@ -19,8 +82,9 @@
 
   body {
     overflow-x: clip;
+    font-size: 1rem;
     background-color: var(--surface-base);
-    color: #e6e8ee;
+    color: var(--text-primary);
   }
 
   button:focus-visible,
@@ -38,9 +102,9 @@
   :root[data-input-mode="gamepad"] select:focus,
   :root[data-input-mode="gamepad"] textarea:focus,
   :root[data-input-mode="gamepad"] [tabindex]:focus {
-    outline: 2px solid #f59e0b;
+    outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
-    box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.22);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--focus-ring) 22%, transparent);
   }
 }
 
@@ -179,7 +243,7 @@
   box-shadow:
     inset 1px 0 0 rgba(255, 255, 255, 0.22),
     0 18px 26px -10px rgba(0, 0, 0, 0.82),
-    0 0 0 1px rgba(245, 158, 11, 0.24);
+    0 0 0 1px color-mix(in srgb, var(--focus-ring) 24%, transparent);
 }
 
 .shelf-spine-card[data-selected="true"] {
@@ -502,14 +566,14 @@
 :root[data-ui-mode="console"] input:focus,
 :root[data-ui-mode="console"] select:focus,
 :root[data-ui-mode="console"] [tabindex]:focus {
-  outline: 2px solid #f59e0b;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
-  box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.2);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--focus-ring) 20%, transparent);
 }
 
 .console-root {
-  background-color: #07080b;
-  color: #ebedf3;
+  background-color: var(--console-bg);
+  color: var(--console-text);
 }
 
 .console-chamfer {
@@ -553,17 +617,17 @@
   0%,
   100% {
     box-shadow:
-      0 0 0 3px #fbbf24,
-      0 0 0 6px rgba(245, 158, 11, 0.28),
+      0 0 0 3px var(--console-focus),
+      0 0 0 6px color-mix(in srgb, var(--focus-ring) 28%, transparent),
       0 22px 42px -12px rgba(0, 0, 0, 0.92),
-      0 0 28px rgba(245, 158, 11, 0.42);
+      0 0 28px color-mix(in srgb, var(--focus-ring) 42%, transparent);
   }
   50% {
     box-shadow:
-      0 0 0 3px #fde68a,
-      0 0 0 8px rgba(245, 158, 11, 0.42),
+      0 0 0 3px var(--console-focus-strong),
+      0 0 0 8px color-mix(in srgb, var(--focus-ring) 42%, transparent),
       0 24px 44px -10px rgba(0, 0, 0, 0.95),
-      0 0 40px rgba(245, 158, 11, 0.6);
+      0 0 40px color-mix(in srgb, var(--focus-ring) 60%, transparent);
   }
 }
 
@@ -602,12 +666,12 @@
   opacity: 1 !important;
   filter: none !important;
   transform: translateY(-6px) scale(1.055);
-  border-color: #fbbf24;
+  border-color: var(--console-focus);
   box-shadow:
-    0 0 0 3px #fbbf24,
-    0 0 0 6px rgba(245, 158, 11, 0.28),
+    0 0 0 3px var(--console-focus),
+    0 0 0 6px color-mix(in srgb, var(--focus-ring) 28%, transparent),
     0 22px 42px -12px rgba(0, 0, 0, 0.92),
-    0 0 32px rgba(245, 158, 11, 0.45);
+    0 0 32px color-mix(in srgb, var(--focus-ring) 45%, transparent);
   animation: console-focus-pulse 2.2s ease-in-out infinite;
 }
 
@@ -620,8 +684,57 @@
     90deg,
     transparent,
     rgba(255, 255, 255, 0.14) 22%,
-    rgba(245, 158, 11, 0.25) 50%,
+    color-mix(in srgb, var(--focus-ring) 25%, transparent) 50%,
     rgba(255, 255, 255, 0.14) 78%,
     transparent
   );
+}
+
+/* Theme motion preference: "reduced" mirrors prefers-reduced-motion, "off" stops all motion. */
+:root[data-motion="reduced"] {
+  scroll-behavior: auto !important;
+}
+
+:root[data-motion="reduced"] :is(
+    .cold-ambient-wash,
+    .game-poster-card,
+    .case-3d-inner,
+    .animate-spin,
+    .animate-pulse,
+    .cold-progress-indeterminate,
+    .cold-progress-shimmer,
+    .console-backdrop-img,
+    .console-slide-kenburns,
+    .console-card-tile,
+    .shelf-spine-card,
+    .shelf-showcase-card,
+    .shelf-showcase-sheen,
+    .shelf-spotlight,
+    .shelf-inspector-case-tilt,
+    .shelf-inspector
+  ) {
+  animation: none !important;
+  transition: none !important;
+}
+
+:root[data-motion="reduced"] :is(
+    .game-poster-card:hover,
+    .shelf-spine-card[data-selected="true"],
+    .shelf-spine-card:hover:not([data-selected="true"]),
+    .shelf-showcase-card[data-selected="true"],
+    .shelf-showcase-card:hover:not([data-selected="true"])
+  ) {
+  transform: none !important;
+  translate: none !important;
+}
+
+:root[data-motion="off"] {
+  scroll-behavior: auto !important;
+}
+
+:root[data-motion="off"] *,
+:root[data-motion="off"] *::before,
+:root[data-motion="off"] *::after {
+  animation: none !important;
+  transition: none !important;
 }

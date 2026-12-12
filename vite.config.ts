@@ -1,9 +1,15 @@
 import { configDefaults, defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { textScalePostcss } from "./src/theme/textScalePostcss";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  css: {
+    postcss: {
+      plugins: [textScalePostcss()],
+    },
+  },
   clearScreen: false,
   optimizeDeps: {
     entries: ["index.html"],

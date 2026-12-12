@@ -54,7 +54,7 @@ export function CloudConflictPanel({
         {t("saveProtection.target")}: {preview.target}
       </p>
       {recovery && (
-        <div className="space-y-1 rounded-sm border border-white/10 bg-[#090A0D]/70 p-2 text-[11px] text-zinc-200">
+        <div className="space-y-1 rounded-sm border border-white/10 bg-[color:var(--surface-base)]/70 p-2 text-[11px] text-zinc-200">
           <p className="font-mono">
             {t("gameRestorePreview.spaceSummary", {
               required: formatBytes(recovery.requiredBytes),
@@ -133,7 +133,7 @@ export function CloudConflictPanel({
               {report.signals.map((signal, idx) => (
                 <li
                   key={`${signal.kind}-${idx}`}
-                  className="rounded-sm border border-white/10 bg-[#090A0D]/70 p-2"
+                  className="rounded-sm border border-white/10 bg-[color:var(--surface-base)]/70 p-2"
                 >
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">

@@ -194,7 +194,7 @@ export function SaveSelector({ game, selection, onChange, disabled }: {
   }
 
   return (
-    <details className="overflow-hidden rounded-md border border-white/10 bg-[#111318]">
+    <details className="overflow-hidden rounded-md border border-white/10 bg-[color:var(--surface-panel)]">
       <summary tabIndex={0} className="cursor-pointer px-4 py-3 text-sm font-semibold text-zinc-200">
         {t("saveProtection.title")}: {game.title}
         <span className={`ml-2 inline-block text-[11px] font-normal ${selection.items.length === 0

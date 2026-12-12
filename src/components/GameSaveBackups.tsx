@@ -222,13 +222,13 @@ export function GameSaveBackups({ game }: { game: UnifiedGameEntry }) {
   }
 
   const buttonClass =
-    "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-amber-400/70 hover:text-white disabled:cursor-not-allowed disabled:opacity-50";
+    "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-amber-400/70 hover:text-white disabled:cursor-not-allowed disabled:opacity-50";
 
   return (
     <details
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
-      className="rounded-sm border border-white/10 bg-[#111318]"
+      className="rounded-sm border border-white/10 bg-[color:var(--surface-panel)]"
     >
       <summary className="flex cursor-pointer items-center justify-between gap-2 px-4 py-3 text-xs font-semibold text-zinc-200">
         <span className="inline-flex items-center gap-2">
@@ -384,7 +384,7 @@ export function GameSaveBackups({ game }: { game: UnifiedGameEntry }) {
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
                 placeholder={t("saveBackups.labelPlaceholder")}
-                className="w-full rounded-sm border border-white/15 bg-[#090A0D] px-3 py-1.5 text-xs text-white placeholder:text-zinc-500"
+                className="w-full rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-3 py-1.5 text-xs text-white placeholder:text-zinc-500"
               />
             </label>
             <label className="flex cursor-pointer items-start gap-2 text-zinc-200">
@@ -441,7 +441,7 @@ export function GameSaveBackups({ game }: { game: UnifiedGameEntry }) {
                 return (
                   <li
                     key={backup.backupId}
-                    className={`rounded-sm border p-3 ${active ? "border-amber-400/60 bg-amber-500/[0.08]" : "border-white/10 bg-[#090A0D]/70"}`}
+                    className={`rounded-sm border p-3 ${active ? "border-amber-400/60 bg-amber-500/[0.08]" : "border-white/10 bg-[color:var(--surface-base)]/70"}`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <label className="flex cursor-pointer items-start gap-2">
@@ -518,7 +518,7 @@ export function GameSaveBackups({ game }: { game: UnifiedGameEntry }) {
         </div>
 
         {selectedBackup && (
-          <div className="space-y-3 rounded-sm border border-white/10 bg-[#090A0D]/70 p-3">
+          <div className="space-y-3 rounded-sm border border-white/10 bg-[color:var(--surface-base)]/70 p-3">
             <p className="font-semibold text-zinc-200">{t("saveBackups.restoreSelectedTitle")}</p>
             {selectedBackup.saveSets.map((set, idx) => (
               <label key={idx} className="flex cursor-pointer items-start gap-2 rounded-sm border border-white/10 px-2.5 py-2">

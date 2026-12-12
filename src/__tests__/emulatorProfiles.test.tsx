@@ -1,3 +1,4 @@
+import { DEFAULT_APPEARANCE } from "../theme/presets";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -126,6 +127,7 @@ function baseSettings(emulatorProfiles: EmulatorProfile[] = []): AppSettings {
     hapticIntensity: "balanced",
     uiSoundVolume: 0.5,
     controllerGlyphStyle: "auto",
+    appearance: DEFAULT_APPEARANCE,
   };
 }
 

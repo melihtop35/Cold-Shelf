@@ -2346,5 +2346,79 @@
     "sectionChanged": "Section active : {{section}}",
     "statusFiltersGroup": "Filtres d'état",
     "storeFiltersGroup": "Filtres de boutique"
+  },
+  "appearance": {
+    "title": "Apparence",
+    "hint": "Les thèmes ne modifient que les couleurs, l’espacement, la taille et les animations. Les thèmes importés sont des valeurs de couleur validées ; ils n’exécutent jamais de code et ne chargent aucun fichier.",
+    "themes": "Thème",
+    "presets": {
+      "obsidian": "Obsidienne",
+      "midnight": "Minuit",
+      "emerald": "Émeraude",
+      "crimson": "Cramoisi",
+      "high-contrast": "Contraste élevé"
+    },
+    "accent": "Couleur d’accent",
+    "accents": {
+      "theme_default": "Par défaut du thème",
+      "amber": "Ambre",
+      "orange": "Orange",
+      "rose": "Rose",
+      "violet": "Violet",
+      "sky": "Ciel",
+      "teal": "Sarcelle",
+      "emerald": "Émeraude",
+      "lime": "Citron vert"
+    },
+    "density": "Densité",
+    "densities": {
+      "compact": "Compacte",
+      "normal": "Normale",
+      "comfortable": "Aérée"
+    },
+    "radius": "Coins",
+    "radii": {
+      "sharp": "Nets",
+      "normal": "Normaux",
+      "round": "Arrondis"
+    },
+    "uiScale": "Taille de l’interface",
+    "textScale": "Taille du texte",
+    "scales": {
+      "small": "Petite",
+      "default": "Par défaut",
+      "large": "Grande",
+      "extra_large": "Très grande"
+    },
+    "motion": "Animations",
+    "motions": {
+      "full": "Complètes",
+      "reduced": "Réduites",
+      "off": "Désactivées"
+    },
+    "consoleFollowsDesktop": "Le mode console utilise le thème du bureau",
+    "editing": "Modification",
+    "editTargets": {
+      "desktop": "Bureau",
+      "console": "Mode console"
+    },
+    "import": "Importer un thème",
+    "export": "Exporter le thème",
+    "reset": "Réinitialiser l’apparence",
+    "delete": "Supprimer {{name}}",
+    "deleted": "Thème « {{name}} » supprimé.",
+    "importPreviewTitle": "Importer « {{name}} » ?",
+    "importBy": "par {{author}}",
+    "importReplaces": "Un thème portant ce nom existe déjà et sera remplacé.",
+    "importConfirm": "Ajouter le thème",
+    "imported": "Thème « {{name}} » ajouté.",
+    "exported": "Thème enregistré dans {{path}}",
+    "contrast": {
+      "text": "Texte",
+      "muted": "Texte atténué",
+      "focus": "Anneau de focus",
+      "consoleFocus": "Focus console",
+      "accent": "Accent"
+    }
   }
 }

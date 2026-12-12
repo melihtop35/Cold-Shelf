@@ -72,6 +72,9 @@ use coldshelf_core::{
     TemplateGeometryCatalog, TriFoldEnvelopeSpec, UnifiedGameEntry, UsbConnectorKind,
     UsbCradleSpec, VaultBundlePlan, VaultGameSummary, VaultPackResult, VaultSummary,
     VerifiedSaveLocation, VerifyReport, VolumeInfo, CURRENT_METADATA_SCHEMA_VERSION,
+    AppearanceSettings, CustomTheme, ThemeAccent, ThemeContrastReport, ThemeDensity,
+    ThemeImportPreview, ThemeMotion, ThemeRadius, ThemeSelection, ThemeTextScale, ThemeTokens,
+    ThemeUiScale,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -287,6 +290,18 @@ fn render_ipc_ts_file() -> String {
         ProcessTrackingMode::decl(),
         LocalActivityTrackingConfig::decl(),
         LocalActivityTrackingStatus::decl(),
+        ThemeDensity::decl(),
+        ThemeRadius::decl(),
+        ThemeUiScale::decl(),
+        ThemeTextScale::decl(),
+        ThemeMotion::decl(),
+        ThemeAccent::decl(),
+        ThemeSelection::decl(),
+        ThemeTokens::decl(),
+        CustomTheme::decl(),
+        AppearanceSettings::decl(),
+        ThemeContrastReport::decl(),
+        ThemeImportPreview::decl(),
     ];
 
     let mut out = String::from(
@@ -297,8 +312,11 @@ fn render_ipc_ts_file() -> String {
 
     for decl in decls {
         out.push_str("export ");
-        out.push_str(&decl);
-        out.push_str("\n\n");
+        for line in decl.lines() {
+            out.push_str(line.trim_end());
+            out.push('\n');
+        }
+        out.push('\n');
     }
 
     out.push_str(

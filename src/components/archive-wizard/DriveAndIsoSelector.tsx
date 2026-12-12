@@ -234,7 +234,7 @@ export function DriveAndIsoSelector({
   return (
     <>
       {!selectedGame ? (
-        <section className="space-y-3 rounded-md border border-white/[0.08] bg-[#111318] p-5">
+        <section className="space-y-3 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-5">
           <p className="text-sm text-zinc-300">{t("views.archive.selectGamePrompt")}</p>
           <div className="flex flex-wrap gap-2">
             {games.map((g) => (
@@ -242,7 +242,7 @@ export function DriveAndIsoSelector({
                 key={`${g.store}-${g.storeAppId}`}
                 type="button"
                 onClick={() => onSelectGame(g)}
-                className="rounded-sm border border-white/15 bg-[#090A0D] px-3 py-2 text-xs font-medium text-zinc-200 hover:border-amber-500"
+                className="rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-3 py-2 text-xs font-medium text-zinc-200 hover:border-amber-500"
               >
                 {g.title} ({formatBytes(g.sizeBytes)})
               </button>
@@ -266,7 +266,7 @@ export function DriveAndIsoSelector({
               <button
                 type="button"
                 onClick={() => onSelectGame(null)}
-                className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#090A0D] px-3 py-2 text-xs font-medium text-zinc-200 hover:border-amber-400"
+                className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-3 py-2 text-xs font-medium text-zinc-200 hover:border-amber-400"
               >
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                 {t("views.archive.changeGameButton")}
@@ -294,7 +294,7 @@ export function DriveAndIsoSelector({
                   );
                   if (found) onSelectGame(found);
                 }}
-                className="rounded-sm border border-white/15 bg-[#090A0D] px-2.5 py-1 text-xs text-white"
+                className="rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-2.5 py-1 text-xs text-white"
               >
                 {games.map((g) => (
                   <option
@@ -311,7 +311,7 @@ export function DriveAndIsoSelector({
       )}
 
       {advising && (
-        <div className="rounded-md border border-amber-500/30 bg-[#111318] p-3.5">
+        <div className="rounded-md border border-amber-500/30 bg-[color:var(--surface-panel)] p-3.5">
           <MiniProgressBar
             {...formatTaskProgressText(
               t,
@@ -323,7 +323,7 @@ export function DriveAndIsoSelector({
       )}
 
       {bestFit && (
-        <section className="space-y-4 rounded-md border border-white/[0.08] bg-[#111318] p-4">
+        <section className="space-y-4 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-white">
               {t("views.archive.advisorTitle")}
@@ -337,13 +337,13 @@ export function DriveAndIsoSelector({
           </div>
 
           <div className="grid gap-3 font-mono sm:grid-cols-2">
-            <div className="rounded-sm border border-white/10 bg-[#090A0D] p-3">
+            <div className="rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-3">
               <p className="text-xs text-zinc-400">{t("views.archive.originalSize")}</p>
               <p className="text-base font-bold text-white">
                 {formatBytes(bestFit.advisor.originalBytes)}
               </p>
             </div>
-            <div className="rounded-sm border border-white/10 bg-[#090A0D] p-3">
+            <div className="rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-3">
               <p className="text-xs text-zinc-400">
                 {t("views.archive.estimatedSize", {
                   ratio: (displayEffectiveRatio * 100).toFixed(1),
@@ -423,7 +423,7 @@ export function DriveAndIsoSelector({
                   type="button"
                   disabled={refreshingDrives || Boolean(activeJobId)}
                   onClick={onRefreshDrives}
-                  className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-2.5 py-1 text-xs font-medium text-zinc-200 hover:border-amber-400 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-2.5 py-1 text-xs font-medium text-zinc-200 hover:border-amber-400 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <RefreshCw
                     className={`h-3.5 w-3.5 ${refreshingDrives ? "animate-spin" : ""}`}
@@ -443,8 +443,8 @@ export function DriveAndIsoSelector({
                       cand.isRecommendedBestFit
                         ? "border-emerald-500 bg-emerald-500/10"
                         : eligible
-                          ? "border-white/15 bg-[#090A0D]"
-                          : "border-white/[0.06] bg-[#090A0D]/50 opacity-65"
+                          ? "border-white/15 bg-[color:var(--surface-base)]"
+                          : "border-white/[0.06] bg-[color:var(--surface-base)]/50 opacity-65"
                     }`}
                   >
                     <div className="min-w-0 space-y-0.5">
@@ -568,7 +568,7 @@ export function DriveAndIsoSelector({
       {selectedGame && (
         <form
           onSubmit={onStartSingle}
-          className="space-y-4 rounded-md border border-white/[0.08] bg-[#111318] p-5"
+          className="space-y-4 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-5"
         >
           {/* Destination Folder — always visible on main form */}
           <div className="space-y-1.5">
@@ -588,7 +588,7 @@ export function DriveAndIsoSelector({
                   value={outputDir}
                   onChange={(e) => setOutputDir(e.target.value)}
                   placeholder={t("views.archive.outputDirPlaceholder")}
-                  className="min-w-60 flex-1 rounded-sm border border-white/15 bg-[#090A0D] px-3 py-2 font-mono text-xs text-white placeholder:text-zinc-500"
+                  className="min-w-60 flex-1 rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-3 py-2 font-mono text-xs text-white placeholder:text-zinc-500"
                 />
                 <button
                   type="button"
@@ -602,14 +602,14 @@ export function DriveAndIsoSelector({
                   <button
                     type="button"
                     onClick={() => setEditingOutputDir(false)}
-                    className="rounded-sm border border-white/15 bg-[#181B22] px-3 py-2 text-xs font-medium text-zinc-200 hover:border-amber-400"
+                    className="rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-3 py-2 text-xs font-medium text-zinc-200 hover:border-amber-400"
                   >
                     {t("views.archive.doneEditOutputDirButton")}
                   </button>
                 )}
               </div>
             ) : (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-3 py-2">
                 <span className="min-w-0 flex-1 truncate font-mono text-xs text-zinc-200" title={outputDir}>
                   {outputDir}
                 </span>
@@ -625,7 +625,7 @@ export function DriveAndIsoSelector({
                   <button
                     type="button"
                     onClick={() => setEditingOutputDir(true)}
-                    className="inline-flex items-center gap-1 rounded-sm border border-white/15 bg-[#181B22] px-2.5 py-1 text-xs font-medium text-zinc-300 hover:border-amber-400 hover:text-white"
+                    className="inline-flex items-center gap-1 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-2.5 py-1 text-xs font-medium text-zinc-300 hover:border-amber-400 hover:text-white"
                   >
                     <Pencil className="h-3 w-3" aria-hidden="true" />
                     {t("views.archive.editOutputDirInlineButton")}
@@ -640,7 +640,7 @@ export function DriveAndIsoSelector({
             className={`space-y-2.5 rounded-sm border p-3.5 transition-colors ${
               selectedDriveOverflow
                 ? "border-rose-500/60 bg-rose-950/25"
-                : "border-white/10 bg-[#090A0D]"
+                : "border-white/10 bg-[color:var(--surface-base)]"
             }`}
           >
             <div className="flex flex-wrap items-start justify-between gap-2">
@@ -660,7 +660,7 @@ export function DriveAndIsoSelector({
                     <span className="font-semibold text-zinc-100">
                       {t("views.archive.parityTitle")}
                     </span>
-                    <span className="rounded-sm border border-white/10 bg-[#111318] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                    <span className="rounded-sm border border-white/10 bg-[color:var(--surface-panel)] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
                       {t("views.archive.parityTechTag")}
                     </span>
                   </div>
@@ -679,7 +679,7 @@ export function DriveAndIsoSelector({
                       ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
                       : parityAutoReason === "tight_space"
                         ? "border border-amber-500/40 bg-amber-500/15 text-amber-200"
-                        : "border border-white/10 bg-[#111318] text-zinc-400"
+                        : "border border-white/10 bg-[color:var(--surface-panel)] text-zinc-400"
                   }`}
                 >
                   {parityAutoReason === "auto_enabled"
@@ -753,7 +753,7 @@ export function DriveAndIsoSelector({
           />
 
           {/* Collapsible Advanced Options: Optical Disc / Split ISO */}
-          <div className="rounded-sm border border-white/10 bg-[#090A0D]">
+          <div className="rounded-sm border border-white/10 bg-[color:var(--surface-base)]">
             <button
               type="button"
               aria-expanded={showAdvancedOptical}
@@ -796,7 +796,7 @@ export function DriveAndIsoSelector({
                         className={`flex items-center gap-2 rounded-sm border px-3 py-2 text-left text-xs ${
                           !emitIso
                             ? "border-amber-500 bg-amber-500/15 text-amber-200"
-                            : "border-white/10 bg-[#111318] text-zinc-300"
+                            : "border-white/10 bg-[color:var(--surface-panel)] text-zinc-300"
                         }`}
                       >
                         <Archive className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -808,7 +808,7 @@ export function DriveAndIsoSelector({
                         className={`flex items-center gap-2 rounded-sm border px-3 py-2 text-left text-xs ${
                           emitIso
                             ? "border-amber-500 bg-amber-500/15 text-amber-200"
-                            : "border-white/10 bg-[#111318] text-zinc-300"
+                            : "border-white/10 bg-[color:var(--surface-panel)] text-zinc-300"
                         }`}
                       >
                         <Disc className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -824,7 +824,7 @@ export function DriveAndIsoSelector({
                         <select
                           value={preset === "single_drive" ? "dvd5" : preset}
                           onChange={(e) => setPreset(e.target.value as MediaPreset)}
-                          className="w-full rounded-sm border border-white/10 bg-[#111318] px-3 py-2 text-sm text-white"
+                          className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-panel)] px-3 py-2 text-sm text-white"
                         >
                           {OPTICAL_PRESET_ORDER.map((p) => (
                             <option key={p} value={p}>
@@ -842,7 +842,7 @@ export function DriveAndIsoSelector({
                             min={1}
                             value={customMb}
                             onChange={(e) => setCustomMb(Number(e.target.value) || 1)}
-                            className="w-full rounded-sm border border-white/10 bg-[#111318] px-3 py-2 font-mono text-sm text-white"
+                            className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-panel)] px-3 py-2 font-mono text-sm text-white"
                           />
                         </label>
                       )}

@@ -109,7 +109,7 @@ export const GameListRow = memo(function GameListRow({
       data-focused={focused ? "true" : undefined}
       onMouseEnter={() => onHoverKey(cardKey)}
       onFocus={() => onHoverKey(cardKey)}
-      className="game-poster-card flex items-center justify-between gap-3 rounded-md border bg-[#111318] px-3 py-2"
+      className="game-poster-card flex items-center justify-between gap-3 rounded-md border bg-[color:var(--surface-panel)] px-3 py-2"
     >
       <button
         type="button"
@@ -120,7 +120,7 @@ export const GameListRow = memo(function GameListRow({
         className="flex min-w-0 flex-1 items-center gap-3 text-left focus:outline-none"
       >
         {/* Thumbnail */}
-        <div className="h-14 w-10 shrink-0 overflow-hidden rounded-xs border border-white/10 bg-[#181B22]">
+        <div className="h-14 w-10 shrink-0 overflow-hidden rounded-xs border border-white/10 bg-[color:var(--surface-plate)]">
           {coverUrl && !imgFailed ? (
             <img
               src={coverUrl}
@@ -153,7 +153,7 @@ export const GameListRow = memo(function GameListRow({
         {/* Store badges */}
         <div
           data-testid="card-store-badges"
-          className="hidden items-center gap-1 rounded-sm border border-white/[0.06] bg-[#090A0D] px-1.5 py-1 sm:flex"
+          className="hidden items-center gap-1 rounded-sm border border-white/[0.06] bg-[color:var(--surface-base)] px-1.5 py-1 sm:flex"
         >
           {badges.map((badge) => (
             <span
@@ -236,7 +236,7 @@ export const GameListRow = memo(function GameListRow({
             onOpenDetail({ group, displayCopy: game });
           }}
           aria-label={displayTitle}
-          className="rounded-sm border border-white/10 bg-[#181B22] p-1.5 text-zinc-400 hover:border-amber-400/50 hover:text-white"
+          className="rounded-sm border border-white/10 bg-[color:var(--surface-plate)] p-1.5 text-zinc-400 hover:border-amber-400/50 hover:text-white"
         >
           <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
         </button>

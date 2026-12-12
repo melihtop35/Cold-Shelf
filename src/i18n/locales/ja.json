@@ -2346,5 +2346,79 @@
     "sectionChanged": "現在のセクション: {{section}}",
     "statusFiltersGroup": "ステータスフィルター",
     "storeFiltersGroup": "ストアフィルター"
+  },
+  "appearance": {
+    "title": "外観",
+    "hint": "テーマは色・余白・サイズ・モーションだけを変更します。インポートしたテーマは検証済みの色トークンで、コードを実行したりファイルを読み込んだりしません。",
+    "themes": "テーマ",
+    "presets": {
+      "obsidian": "オブシディアン",
+      "midnight": "ミッドナイト",
+      "emerald": "エメラルド",
+      "crimson": "クリムゾン",
+      "high-contrast": "ハイコントラスト"
+    },
+    "accent": "アクセントカラー",
+    "accents": {
+      "theme_default": "テーマの既定",
+      "amber": "アンバー",
+      "orange": "オレンジ",
+      "rose": "ローズ",
+      "violet": "バイオレット",
+      "sky": "スカイ",
+      "teal": "ティール",
+      "emerald": "エメラルド",
+      "lime": "ライム"
+    },
+    "density": "密度",
+    "densities": {
+      "compact": "コンパクト",
+      "normal": "標準",
+      "comfortable": "ゆったり"
+    },
+    "radius": "角の形",
+    "radii": {
+      "sharp": "シャープ",
+      "normal": "標準",
+      "round": "丸み"
+    },
+    "uiScale": "インターフェースのサイズ",
+    "textScale": "文字サイズ",
+    "scales": {
+      "small": "小",
+      "default": "標準",
+      "large": "大",
+      "extra_large": "特大"
+    },
+    "motion": "モーション",
+    "motions": {
+      "full": "すべて",
+      "reduced": "控えめ",
+      "off": "オフ"
+    },
+    "consoleFollowsDesktop": "コンソールモードでデスクトップのテーマを使用",
+    "editing": "編集対象",
+    "editTargets": {
+      "desktop": "デスクトップ",
+      "console": "コンソールモード"
+    },
+    "import": "テーマをインポート",
+    "export": "テーマをエクスポート",
+    "reset": "外観をリセット",
+    "delete": "{{name}} を削除",
+    "deleted": "テーマ「{{name}}」を削除しました。",
+    "importPreviewTitle": "「{{name}}」をインポートしますか？",
+    "importBy": "作成者: {{author}}",
+    "importReplaces": "同じ名前のテーマが既にあり、置き換えられます。",
+    "importConfirm": "テーマを追加",
+    "imported": "テーマ「{{name}}」を追加しました。",
+    "exported": "テーマを保存しました: {{path}}",
+    "contrast": {
+      "text": "テキスト",
+      "muted": "補助テキスト",
+      "focus": "フォーカスリング",
+      "consoleFocus": "コンソールのフォーカス",
+      "accent": "アクセント"
+    }
   }
 }

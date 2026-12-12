@@ -1,3 +1,4 @@
+import { DEFAULT_APPEARANCE } from "../theme/presets";
 import { version } from "../../package.json";
 import {
   PHYSICAL_SPECS,
@@ -198,6 +199,7 @@ let mockSettings: AppSettings = {
   hapticIntensity: "balanced",
   uiSoundVolume: 0.5,
   controllerGlyphStyle: "auto",
+  appearance: DEFAULT_APPEARANCE,
 };
 
 let mockDedupExclusions: string[] = [];

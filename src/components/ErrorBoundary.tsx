@@ -67,7 +67,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     return (
       <div
         role="alert"
-        className="rounded-md border border-rose-500/40 bg-[#111318] p-6 text-[#E6E8EE] shadow-lg"
+        className="rounded-md border border-rose-500/40 bg-[color:var(--surface-panel)] p-6 text-[color:var(--text-primary)] shadow-lg"
       >
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-3">
@@ -104,7 +104,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           </button>
 
           {this.state.showDetails && (
-            <pre className="mt-2 max-h-48 overflow-auto rounded-sm border border-white/10 bg-[#090A0D] p-3 font-mono text-[11px] text-rose-300">
+            <pre className="mt-2 max-h-48 overflow-auto rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-3 font-mono text-[11px] text-rose-300">
               {this.state.errorMessage}
               {this.state.errorStack ? `\n\n${this.state.errorStack}` : ""}
             </pre>

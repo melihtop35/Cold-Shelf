@@ -213,6 +213,11 @@ pub struct AppSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub metadata_field_sources: Option<coldshelf_core::MetadataFieldSources>,
+    #[serde(
+        default,
+        deserialize_with = "coldshelf_core::themes::deserialize_appearance_lenient"
+    )]
+    pub appearance: coldshelf_core::AppearanceSettings,
 }
 
 impl AppSettings {
@@ -260,6 +265,7 @@ impl Default for AppSettings {
             ui_sound_volume: default_ui_sound_volume(),
             controller_glyph_style: ControllerGlyphStyle::Auto,
             metadata_field_sources: None,
+            appearance: coldshelf_core::AppearanceSettings::default(),
         }
     }
 }
@@ -489,6 +495,7 @@ impl AppState {
         updated.scheduled_backup_retention.validate()?;
         updated.periodic_verification.validate()?;
         coldshelf_core::validate_emulator_profiles(&updated.emulator_profiles)?;
+        coldshelf_core::themes::validate_appearance_settings(&updated.appearance)?;
         let mut guard = self.settings.lock().map_err(|e| e.to_string())?;
         updated.linked_accounts = guard.linked_accounts.clone();
         if keep_manual_games {
@@ -692,6 +699,64 @@ mod tests {
         assert_eq!(parsed.periodic_verification.max_archives_per_run, 3);
         assert!(!parsed.periodic_verification.include_parity_scan);
         assert!(parsed.emulator_profiles.is_empty());
+        assert_eq!(parsed.appearance, coldshelf_core::AppearanceSettings::default());
+    }
+
+    #[test]
+    fn damaged_appearance_block_does_not_reset_other_settings() {
+        let json = r#"{
+            "language": "de",
+            "steamPaths": [],
+            "gogPaths": [],
+            "epicPaths": [],
+            "manualGames": [],
+            "tempDir": "/tmp/coldshelf",
+            "defaultCompressionLevel": 6,
+            "appearance": { "desktop": { "themeId": "custom-gone" }, "customThemes": "nope" }
+        }"#;
+        let parsed: AppSettings = serde_json::from_str(json).unwrap();
+        assert_eq!(parsed.language, "de");
+        assert_eq!(parsed.appearance.desktop.theme_id, "obsidian");
+    }
+
+    #[test]
+    fn invalid_appearance_is_rejected_by_persist_settings() {
+        let dir = std::env::temp_dir().join(format!(
+            "coldshelf-theme-settings-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let state = AppState {
+            settings: Mutex::new(AppSettings::default()),
+            settings_path: dir.join("settings.json"),
+            catalog_path: dir.join("catalog.sqlite"),
+            cache_dir: dir.join("cache"),
+            cancel_tokens: Mutex::new(HashMap::new()),
+            metadata_enrichment_running: Arc::new(AtomicBool::new(false)),
+            metadata_enrichment_generation: Arc::new(AtomicU64::new(0)),
+            installed_scan_cache: Mutex::new(None),
+            watcher_control: Arc::new(WatcherControl::default()),
+            quitting: Arc::new(AtomicBool::new(false)),
+            launch_restore_intent: Mutex::new(None),
+            activity_tracking_error: Arc::new(Mutex::new(None)),
+            scheduled_backup_error: Arc::new(Mutex::new(None)),
+            periodic_verification_running: Arc::new(AtomicBool::new(false)),
+            periodic_verification_error: Arc::new(Mutex::new(None)),
+        };
+        let mut invalid = AppSettings::default();
+        invalid.appearance.console.theme_id = "custom-missing".to_owned();
+        assert!(state.persist_frontend_settings(invalid).is_err());
+        assert!(!state.settings_path.exists());
+
+        let mut valid = AppSettings::default();
+        valid.appearance.desktop.theme_id = "high-contrast".to_owned();
+        valid.appearance.console_follows_desktop = false;
+        let saved = state.persist_frontend_settings(valid).unwrap();
+        assert_eq!(saved.appearance.desktop.theme_id, "high-contrast");
+        let persisted: AppSettings =
+            serde_json::from_str(&fs::read_to_string(&state.settings_path).unwrap()).unwrap();
+        assert!(!persisted.appearance.console_follows_desktop);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

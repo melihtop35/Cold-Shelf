@@ -696,7 +696,7 @@ export function BoxArt3DViewer({
               key={preset}
               type="button"
               onClick={() => handleCameraPreset(preset)}
-              className="rounded-sm border border-white/10 bg-[#181B22] px-2 py-1 font-mono text-[10px] text-zinc-300 hover:border-amber-400 hover:text-white"
+              className="rounded-sm border border-white/10 bg-[color:var(--surface-plate)] px-2 py-1 font-mono text-[10px] text-zinc-300 hover:border-amber-400 hover:text-white"
             >
               {t(`views.print.viewer3d.angles.${preset}`)}
             </button>
@@ -714,7 +714,7 @@ export function BoxArt3DViewer({
                 className={`inline-flex items-center gap-1 rounded-sm border px-2.5 py-1 text-[11px] font-semibold ${
                   isCaseOpen
                     ? "border-amber-400 bg-amber-500 text-zinc-950"
-                    : "border-white/15 bg-[#181B22] text-zinc-200 hover:border-amber-400"
+                    : "border-white/15 bg-[color:var(--surface-plate)] text-zinc-200 hover:border-amber-400"
                 }`}
               >
                 <FolderOpen className="h-3 w-3" aria-hidden="true" />
@@ -722,7 +722,7 @@ export function BoxArt3DViewer({
                   ? t("views.print.viewer3d.closeCase")
                   : t("views.print.viewer3d.openCase")}
               </button>
-              <label className="inline-flex items-center gap-1.5 rounded-sm border border-white/10 bg-[#181B22] px-2 py-1 text-[10px] text-zinc-200">
+              <label className="inline-flex items-center gap-1.5 rounded-sm border border-white/10 bg-[color:var(--surface-plate)] px-2 py-1 text-[10px] text-zinc-200">
                 <span>{t("views.print.viewer3d.openAngleLabel")}</span>
                 <input
                   type="range"
@@ -744,7 +744,7 @@ export function BoxArt3DViewer({
                 className={`inline-flex items-center gap-1 rounded-sm border px-2.5 py-1 text-[11px] font-semibold disabled:opacity-40 ${
                   discPopped
                     ? "border-emerald-400 bg-emerald-500 text-zinc-950"
-                    : "border-white/15 bg-[#181B22] text-zinc-200 hover:border-emerald-400"
+                    : "border-white/15 bg-[color:var(--surface-plate)] text-zinc-200 hover:border-emerald-400"
                 }`}
               >
                 <Disc3 className="h-3 w-3" aria-hidden="true" />
@@ -762,7 +762,7 @@ export function BoxArt3DViewer({
               className={`inline-flex items-center gap-1 rounded-sm border px-2.5 py-1 text-[11px] font-semibold ${
                 isFlipped
                   ? "border-amber-400 bg-amber-500 text-zinc-950"
-                  : "border-white/15 bg-[#181B22] text-zinc-200 hover:border-amber-400"
+                  : "border-white/15 bg-[color:var(--surface-plate)] text-zinc-200 hover:border-amber-400"
               }`}
             >
               <FlipHorizontal2 className="h-3 w-3" aria-hidden="true" />
@@ -771,7 +771,7 @@ export function BoxArt3DViewer({
           )}
 
           {design.template === "papercraft_insert" && (
-            <label className="inline-flex items-center gap-2 rounded-sm border border-white/10 bg-[#181B22] px-2.5 py-1 text-[11px] text-zinc-200">
+            <label className="inline-flex items-center gap-2 rounded-sm border border-white/10 bg-[color:var(--surface-plate)] px-2.5 py-1 text-[11px] text-zinc-200">
               <span>{t("views.print.viewer3d.foldAngle")}</span>
               <input
                 type="range"
@@ -794,7 +794,7 @@ export function BoxArt3DViewer({
               className={`inline-flex items-center gap-1 rounded-sm border px-2.5 py-1 text-[11px] font-semibold ${
                 appliedStickers
                   ? "border-emerald-400 bg-emerald-500 text-zinc-950"
-                  : "border-white/15 bg-[#181B22] text-zinc-200 hover:border-emerald-400"
+                  : "border-white/15 bg-[color:var(--surface-plate)] text-zinc-200 hover:border-emerald-400"
               }`}
             >
               <Layers className="h-3 w-3" aria-hidden="true" />
@@ -810,7 +810,7 @@ export function BoxArt3DViewer({
             className={`inline-flex items-center gap-1 rounded-sm border px-2 py-1 text-[10px] ${
               autoRotate
                 ? "border-amber-400/60 bg-amber-500/20 text-amber-300"
-                : "border-white/10 bg-[#181B22] text-zinc-400 hover:text-white"
+                : "border-white/10 bg-[color:var(--surface-plate)] text-zinc-400 hover:text-white"
             }`}
           >
             <RotateCw className="h-3 w-3" aria-hidden="true" />
@@ -821,7 +821,7 @@ export function BoxArt3DViewer({
           <div
             role="group"
             aria-label={t("views.print.viewer3d.lightingGroupLabel")}
-            className="inline-flex items-center rounded-sm border border-white/10 bg-[#090A0D] p-0.5"
+            className="inline-flex items-center rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-0.5"
           >
             <Sun className="mx-1 h-3 w-3 text-amber-400" aria-hidden="true" />
             {LIGHTING_PRESET_IDS.map((presetId) => (
@@ -844,7 +844,7 @@ export function BoxArt3DViewer({
           <button
             type="button"
             onClick={() => handleCameraPreset("hero")}
-            className="inline-flex items-center gap-1 rounded-sm border border-white/10 bg-[#181B22] px-2 py-1 text-[10px] text-zinc-300 hover:text-white"
+            className="inline-flex items-center gap-1 rounded-sm border border-white/10 bg-[color:var(--surface-plate)] px-2 py-1 text-[10px] text-zinc-300 hover:text-white"
             title={t("views.print.viewer3d.resetCamera")}
           >
             <RotateCcw className="h-3 w-3" aria-hidden="true" />
@@ -854,7 +854,7 @@ export function BoxArt3DViewer({
             type="button"
             disabled={!webglSupported || snapshotBusy}
             onClick={() => void handleSaveSnapshot()}
-            className="inline-flex items-center gap-1 rounded-sm border border-white/10 bg-[#181B22] px-2 py-1 text-[10px] text-zinc-300 hover:border-emerald-400 hover:text-white disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded-sm border border-white/10 bg-[color:var(--surface-plate)] px-2 py-1 text-[10px] text-zinc-300 hover:border-emerald-400 hover:text-white disabled:opacity-40"
           >
             <Camera className="h-3 w-3 text-emerald-400" aria-hidden="true" />
             {t("views.print.viewer3d.snapshot")}
@@ -873,7 +873,7 @@ export function BoxArt3DViewer({
       ) : (
         <div
           data-testid="threejs-3d-fallback"
-          className="flex h-[400px] w-full flex-col items-center justify-center gap-2 rounded-sm border border-white/10 bg-[#090A0D] p-6 text-center"
+          className="flex h-[400px] w-full flex-col items-center justify-center gap-2 rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-6 text-center"
         >
           <p className="text-sm font-bold text-white">{design.title}</p>
           <p className="font-mono text-xs text-amber-400">

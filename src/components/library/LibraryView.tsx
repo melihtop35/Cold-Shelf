@@ -710,7 +710,7 @@ export function LibraryView({
       {showManualForm && (
         <form
           onSubmit={handleAddManual}
-          className="grid gap-3 rounded-md border border-amber-500/35 bg-[#111318] p-4 sm:grid-cols-2"
+          className="grid gap-3 rounded-md border border-amber-500/35 bg-[color:var(--surface-panel)] p-4 sm:grid-cols-2"
         >
           <h2 className="text-sm font-semibold text-white sm:col-span-2">
             {t("views.library.manualFormTitle")}
@@ -721,7 +721,7 @@ export function LibraryView({
               required
               value={manualTitle}
               onChange={(e) => setManualTitle(e.target.value)}
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 text-sm text-white"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-3 py-2 text-sm text-white"
             />
           </label>
           <label className="space-y-1 text-xs text-zinc-300">
@@ -730,7 +730,7 @@ export function LibraryView({
               required
               value={manualPath}
               onChange={(e) => setManualPath(e.target.value)}
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 text-sm text-white"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-3 py-2 text-sm text-white"
             />
           </label>
           <label className="space-y-1 text-xs text-zinc-300">
@@ -738,7 +738,7 @@ export function LibraryView({
             <input
               value={manualExe}
               onChange={(e) => setManualExe(e.target.value)}
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 text-sm text-white"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-3 py-2 text-sm text-white"
             />
           </label>
           <label className="space-y-1 text-xs text-zinc-300">
@@ -746,7 +746,7 @@ export function LibraryView({
             <input
               value={manualVersion}
               onChange={(e) => setManualVersion(e.target.value)}
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 text-sm text-white"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-3 py-2 text-sm text-white"
             />
           </label>
           {manualError && (
@@ -779,7 +779,7 @@ export function LibraryView({
       {filtered.length === 0 && loading && groupedGames.length === 0 ? (
         <div
           role="status"
-          className="mx-auto flex max-w-xl flex-col items-center justify-center gap-3 rounded-md border border-dashed border-white/15 bg-[#111318] p-10 text-center text-sm text-zinc-300"
+          className="mx-auto flex max-w-xl flex-col items-center justify-center gap-3 rounded-md border border-dashed border-white/15 bg-[color:var(--surface-panel)] p-10 text-center text-sm text-zinc-300"
         >
           <div className="flex items-center gap-2">
             <LoaderCircle className="h-4 w-4 animate-spin text-amber-400" aria-hidden="true" />
@@ -795,7 +795,7 @@ export function LibraryView({
           />
         </div>
       ) : filtered.length === 0 ? (
-        <div className="rounded-md border border-dashed border-white/15 bg-[#111318] p-10 text-center">
+        <div className="rounded-md border border-dashed border-white/15 bg-[color:var(--surface-panel)] p-10 text-center">
           <p className="text-sm font-semibold text-white">
             {t("views.library.emptyTitle")}
           </p>
@@ -876,7 +876,7 @@ export function LibraryView({
               <button
                 type="button"
                 onClick={() => setVisibleCount((prev) => prev + VISIBLE_CARDS_STEP)}
-                className="rounded-sm border border-white/15 bg-[#181B22] px-4 py-2 font-mono text-xs font-semibold text-zinc-200 hover:border-amber-400 hover:text-white"
+                className="rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-4 py-2 font-mono text-xs font-semibold text-zinc-200 hover:border-amber-400 hover:text-white"
               >
                 {t("views.library.loadMoreGames", { remaining: remainingCount })}
               </button>

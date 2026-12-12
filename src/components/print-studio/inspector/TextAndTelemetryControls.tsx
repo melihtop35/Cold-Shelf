@@ -27,7 +27,7 @@ export function TextAndTelemetryControls({
                 onChangeDesign({ editionBadge: e.target.value || null })
               }
               placeholder="COLLECTOR'S EDITION"
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2 py-1 text-xs text-white"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2 py-1 text-xs text-white"
             />
           </label>
           <label className="space-y-1 text-[11px] text-zinc-400">
@@ -37,7 +37,7 @@ export function TextAndTelemetryControls({
               onChange={(e) =>
                 onChangeDesign({ ageRating: e.target.value || null })
               }
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2 py-1 text-xs text-white"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2 py-1 text-xs text-white"
             >
               <option value="">{t("views.print.noneOption")}</option>
               {[
@@ -70,7 +70,7 @@ export function TextAndTelemetryControls({
                   .filter(Boolean),
               })
             }
-            className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 text-xs text-white"
+            className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2.5 py-1.5 text-xs text-white"
           />
         </label>
       </div>
@@ -85,7 +85,7 @@ export function TextAndTelemetryControls({
           <input
             value={design.title}
             onChange={(e) => onChangeDesign({ title: e.target.value })}
-            className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 text-xs text-white"
+            className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2.5 py-1.5 text-xs text-white"
           />
         </label>
         <label className="block space-y-1 text-[11px] text-zinc-400">
@@ -93,7 +93,7 @@ export function TextAndTelemetryControls({
           <input
             value={design.subtitle ?? ""}
             onChange={(e) => onChangeDesign({ subtitle: e.target.value || null })}
-            className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 text-xs text-white"
+            className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2.5 py-1.5 text-xs text-white"
           />
         </label>
         <div className="grid grid-cols-2 gap-2">
@@ -102,7 +102,7 @@ export function TextAndTelemetryControls({
             <input
               value={design.catalogNumber}
               onChange={(e) => onChangeDesign({ catalogNumber: e.target.value })}
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 font-mono text-xs text-white"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2.5 py-1.5 font-mono text-xs text-white"
             />
           </label>
           <label className="space-y-1 text-[11px] text-zinc-400">
@@ -112,7 +112,7 @@ export function TextAndTelemetryControls({
               onChange={(e) =>
                 onChangeDesign({ releaseYear: e.target.value || null })
               }
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 font-mono text-xs text-white"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2.5 py-1.5 font-mono text-xs text-white"
             />
           </label>
         </div>
@@ -123,7 +123,7 @@ export function TextAndTelemetryControls({
             onChange={(e) =>
               onChangeDesign({ developer: e.target.value || null })
             }
-            className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 text-xs text-white"
+            className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2.5 py-1.5 text-xs text-white"
           />
         </label>
         <label className="block space-y-1 text-[11px] text-zinc-400">
@@ -138,7 +138,7 @@ export function TextAndTelemetryControls({
                   .filter(Boolean),
               })
             }
-            className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 text-xs text-white"
+            className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2.5 py-1.5 text-xs text-white"
           />
         </label>
         <label className="block space-y-1 text-[11px] text-zinc-400">
@@ -149,7 +149,7 @@ export function TextAndTelemetryControls({
             onChange={(e) =>
               onChangeDesign({ description: e.target.value || null })
             }
-            className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 text-xs text-white"
+            className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2.5 py-1.5 text-xs text-white"
           />
         </label>
         <div className="grid grid-cols-2 gap-2">
@@ -158,7 +158,7 @@ export function TextAndTelemetryControls({
             <input
               value={design.buildVersion}
               onChange={(e) => onChangeDesign({ buildVersion: e.target.value })}
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 font-mono text-xs text-white"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2.5 py-1.5 font-mono text-xs text-white"
             />
           </label>
           <label className="space-y-1 text-[11px] text-zinc-400">
@@ -168,7 +168,7 @@ export function TextAndTelemetryControls({
               onChange={(e) =>
                 onChangeDesign({ mediaLabel: e.target.value || null })
               }
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 font-mono text-xs text-white"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2.5 py-1.5 font-mono text-xs text-white"
             />
           </label>
         </div>
@@ -179,7 +179,7 @@ export function TextAndTelemetryControls({
             onChange={(e) =>
               onChangeDesign({ coverImagePath: e.target.value || null })
             }
-            className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 font-mono text-xs text-white"
+            className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2.5 py-1.5 font-mono text-xs text-white"
           />
         </label>
       </div>

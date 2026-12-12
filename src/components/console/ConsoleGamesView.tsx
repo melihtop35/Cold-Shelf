@@ -849,7 +849,7 @@ export function ConsoleGamesView({
             alt=""
             className="console-backdrop-img console-slide-kenburns h-full w-full object-cover opacity-35 blur-[1px]"
           />
-          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_72%_24%,transparent_0%,rgba(7,8,11,0.78)_68%,#07080B_100%),linear-gradient(180deg,rgba(7,8,11,0.7)_0%,rgba(7,8,11,0.42)_36%,#07080B_88%)]" />
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_72%_24%,transparent_0%,color-mix(in_srgb,var(--console-bg)_78%,transparent)_68%,var(--console-bg)_100%),linear-gradient(180deg,color-mix(in_srgb,var(--console-bg)_70%,transparent)_0%,color-mix(in_srgb,var(--console-bg)_42%,transparent)_36%,var(--console-bg)_88%)]" />
         </div>
       ) : (
         gridBackdropUrl && (
@@ -863,7 +863,7 @@ export function ConsoleGamesView({
               alt=""
               className="console-backdrop-img h-full w-full scale-105 object-cover opacity-20 blur-[2px]"
             />
-            <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_75%_20%,transparent_0%,#07080B_75%),linear-gradient(180deg,rgba(7,8,11,0.55)_0%,#07080B_82%)]" />
+            <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_75%_20%,transparent_0%,var(--console-bg)_75%),linear-gradient(180deg,color-mix(in_srgb,var(--console-bg)_55%,transparent)_0%,var(--console-bg)_82%)]" />
           </div>
         )
       )}
@@ -1015,7 +1015,7 @@ export function ConsoleGamesView({
                 }));
                 triggerFeedback("view_switch");
               }}
-              className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#07080B] px-2.5 py-1.5 font-mono text-xs font-bold uppercase text-zinc-200 hover:border-amber-400/70"
+              className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[color:var(--console-bg)] px-2.5 py-1.5 font-mono text-xs font-bold uppercase text-zinc-200 hover:border-amber-400/70"
             >
               <GamepadGlyph
                 button="dpad_up"
@@ -1035,7 +1035,7 @@ export function ConsoleGamesView({
                   setKeyboardOpen(true);
                   triggerFeedback("confirm");
                 }}
-                className="inline-flex min-w-52 items-center justify-between gap-2 rounded-sm border border-white/15 bg-[#07080B] px-3 py-1.5 text-left text-xs text-zinc-200 hover:border-amber-400/70"
+                className="inline-flex min-w-52 items-center justify-between gap-2 rounded-sm border border-white/15 bg-[color:var(--console-bg)] px-3 py-1.5 text-left text-xs text-zinc-200 hover:border-amber-400/70"
               >
                 <span className="inline-flex items-center gap-2 truncate">
                   <Keyboard className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden="true" />
@@ -1068,7 +1068,7 @@ export function ConsoleGamesView({
             <div
               role="group"
               aria-label={t("console.viewModes.label")}
-              className="inline-flex items-center rounded-sm border border-white/12 bg-[#07080B] p-0.5"
+              className="inline-flex items-center rounded-sm border border-white/12 bg-[color:var(--console-bg)] p-0.5"
             >
               <GamepadGlyph
                 button="view"
@@ -1114,7 +1114,7 @@ export function ConsoleGamesView({
         {gamepadEnabled && <p className="mb-2 text-xs text-zinc-400">{t("personalGame.consoleHint")}</p>}
         <ConsolePersonalFilters groups={groupedGames} filters={filters} setFilters={setFilters} />
         <button type="button" disabled={filtered.length === 0} onClick={() => setBulkOpen(true)}
-          className="mt-2 rounded-sm border border-white/15 bg-[#090A0D] px-3 py-2 text-xs text-zinc-200 disabled:opacity-50">
+          className="mt-2 rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-3 py-2 text-xs text-zinc-200 disabled:opacity-50">
           {t("personalGame.bulk.title")}
         </button>
       </div>

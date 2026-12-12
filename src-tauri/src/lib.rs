@@ -395,6 +395,8 @@ pub fn run() {
             commands::game_actions::run_game_launch_action_cmd,
             commands::game_actions::pick_game_action_executable_cmd,
             commands::game_actions::pick_game_action_working_dir_cmd,
+            commands::themes::pick_theme_import_cmd,
+            commands::themes::export_theme_cmd,
             commands::emulators::list_emulator_presets_cmd,
             commands::emulators::preview_emulator_profile_scan_cmd,
             commands::emulators::pick_emulator_executable_cmd,

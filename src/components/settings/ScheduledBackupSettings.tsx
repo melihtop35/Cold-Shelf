@@ -139,7 +139,7 @@ export function ScheduledBackupSettings({ settings, onSettingsSaved }: {
   const insufficientSpace = Boolean(status?.insufficientSpace);
 
   return (
-    <section className="space-y-3 rounded-md border border-white/[0.08] bg-[#111318] p-5">
+    <section className="space-y-3 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-white">{t("scheduledBackup.title")}</h2>
         <span className="rounded-sm border border-amber-400/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
@@ -361,7 +361,7 @@ export function ScheduledBackupSettings({ settings, onSettingsSaved }: {
                       setRetentionConfirmPending(false);
                       setRetentionPreview(null);
                     }}
-                    className="w-full rounded-sm border border-white/15 bg-[#111318] px-2 py-1 text-xs text-white"
+                    className="w-full rounded-sm border border-white/15 bg-[color:var(--surface-panel)] px-2 py-1 text-xs text-white"
                   />
                 </label>
                 <label className="space-y-1 text-[11px] text-zinc-300">
@@ -375,7 +375,7 @@ export function ScheduledBackupSettings({ settings, onSettingsSaved }: {
                       setRetentionConfirmPending(false);
                       setRetentionPreview(null);
                     }}
-                    className="w-full rounded-sm border border-white/15 bg-[#111318] px-2 py-1 text-xs text-white"
+                    className="w-full rounded-sm border border-white/15 bg-[color:var(--surface-panel)] px-2 py-1 text-xs text-white"
                   />
                 </label>
               </div>

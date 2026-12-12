@@ -310,7 +310,7 @@ export function LocalActivity({ gameKey, installed }: { gameKey: string; install
                       trackingMode: e.target.value as ProcessTrackingMode,
                     }))
                   }
-                  className="mt-1 block w-full rounded-sm border border-white/15 bg-[#090A0D] px-2.5 py-1.5 text-xs text-white"
+                  className="mt-1 block w-full rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-2.5 py-1.5 text-xs text-white"
                 >
                   <option value="automatic">{t("activitySetup.modes.automatic")}</option>
                   <option value="direct_only">{t("activitySetup.modes.directOnly")}</option>
@@ -377,7 +377,7 @@ export function LocalActivity({ gameKey, installed }: { gameKey: string; install
                     {draftConfig.additionalExecutables.map((exe) => (
                       <li
                         key={exe}
-                        className="flex items-center justify-between gap-2 rounded-sm border border-white/10 bg-[#090A0D] px-2 py-1 font-mono text-[11px] text-zinc-200"
+                        className="flex items-center justify-between gap-2 rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2 py-1 font-mono text-[11px] text-zinc-200"
                       >
                         <span className="break-all">{exe}</span>
                         <button
@@ -410,7 +410,7 @@ export function LocalActivity({ gameKey, installed }: { gameKey: string; install
                     value={ignoredInput}
                     onChange={(e) => setIgnoredInput(e.target.value)}
                     placeholder={t("activitySetup.ignoredPlaceholder")}
-                    className="min-w-0 flex-1 rounded-sm border border-white/15 bg-[#090A0D] px-2 py-1 font-mono text-xs text-white"
+                    className="min-w-0 flex-1 rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-2 py-1 font-mono text-xs text-white"
                   />
                   <button
                     type="button"
@@ -433,7 +433,7 @@ export function LocalActivity({ gameKey, installed }: { gameKey: string; install
                     {draftConfig.ignoredExecutables.map((exe) => (
                       <li
                         key={exe}
-                        className="flex items-center justify-between gap-2 rounded-sm border border-white/10 bg-[#090A0D] px-2 py-1 font-mono text-[11px] text-zinc-300"
+                        className="flex items-center justify-between gap-2 rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2 py-1 font-mono text-[11px] text-zinc-300"
                       >
                         <span className="break-all">{exe}</span>
                         <button

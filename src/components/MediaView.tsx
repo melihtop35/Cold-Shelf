@@ -289,7 +289,7 @@ export function MediaView({
     <div className="space-y-5">
       <form
         onSubmit={handleInspect}
-        className="flex flex-wrap items-end gap-3 rounded-md border border-white/[0.08] bg-[#111318] p-4"
+        className="flex flex-wrap items-end gap-3 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-4"
       >
         <label className="min-w-64 flex-1 space-y-1 text-xs text-zinc-300">
           <span>{t("views.media.inspectLabel")}</span>
@@ -298,7 +298,7 @@ export function MediaView({
             value={inspectPath}
             onChange={(e) => setInspectPath(e.target.value)}
             placeholder={t("views.media.inspectPlaceholder")}
-            className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 font-mono text-sm text-white placeholder:text-zinc-500"
+            className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-3 py-2 font-mono text-sm text-white placeholder:text-zinc-500"
           />
         </label>
         <button
@@ -310,7 +310,7 @@ export function MediaView({
         <button
           type="button"
           onClick={onRefresh}
-          className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-amber-400"
+          className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-amber-400"
         >
           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
           {t("common.refresh")}
@@ -318,7 +318,7 @@ export function MediaView({
       </form>
 
       {activeOp && (
-        <div className="rounded-md border border-amber-500/35 bg-[#111318] p-3.5">
+        <div className="rounded-md border border-amber-500/35 bg-[color:var(--surface-panel)] p-3.5">
           <MiniProgressBar
             {...formatTaskProgressText(
               t,
@@ -374,7 +374,7 @@ export function MediaView({
             })}
           </p>
           {activeOp === "delete" && (
-            <div className="rounded-sm border border-rose-500/35 bg-[#090A0D] p-2.5">
+            <div className="rounded-sm border border-rose-500/35 bg-[color:var(--surface-base)] p-2.5">
               <MiniProgressBar
                 {...formatTaskProgressText(
                   t,
@@ -404,7 +404,7 @@ export function MediaView({
               type="button"
               disabled={busyAction}
               onClick={() => setPendingDelete(null)}
-              className="rounded-sm border border-white/15 bg-[#181B22] px-3 py-1.5 text-zinc-200"
+              className="rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-3 py-1.5 text-zinc-200"
             >
               {t("views.media.deleteCancelButton")}
             </button>
@@ -426,7 +426,7 @@ export function MediaView({
       )}
 
       {inspected && (
-        <article className="space-y-4 rounded-md border border-amber-500/40 bg-[#111318] p-4">
+        <article className="space-y-4 rounded-md border border-amber-500/40 bg-[color:var(--surface-panel)] p-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="space-y-1">
               <h3 className="text-sm font-semibold text-white">{inspected.manifest.game.title}</h3>
@@ -443,7 +443,7 @@ export function MediaView({
               <button
                 type="button"
                 onClick={() => handleVerify(inspected.path)}
-                className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3 py-2 text-xs font-medium text-zinc-200"
+                className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-3 py-2 text-xs font-medium text-zinc-200"
               >
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
                 {t("views.media.verifyButton")}
@@ -453,7 +453,7 @@ export function MediaView({
                   type="button"
                   disabled={busyAction}
                   onClick={() => void handleScanHealth(inspected.path)}
-                  className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3 py-2 text-xs font-medium text-zinc-200 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-3 py-2 text-xs font-medium text-zinc-200 disabled:opacity-50"
                 >
                   {activeOp === "scan_health" ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" aria-hidden="true" />
@@ -491,7 +491,7 @@ export function MediaView({
           {(activeOp === "scan_health" || activeOp === "repair") && (
             <div
               data-testid="media-inspect-progress"
-              className="rounded-sm border border-amber-500/35 bg-[#090A0D] p-3"
+              className="rounded-sm border border-amber-500/35 bg-[color:var(--surface-base)] p-3"
             >
               <MiniProgressBar
                 {...formatTaskProgressText(
@@ -522,10 +522,10 @@ export function MediaView({
           />
 
           {healthReport && (
-            <div className="space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-3 text-xs">
+            <div className="space-y-2 rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-3 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-white">{t("views.media.healthTitle")}</span>
-                <span className="rounded-sm border border-white/15 bg-[#181B22] px-2 py-0.5 font-mono text-[11px] text-amber-300">
+                <span className="rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-2 py-0.5 font-mono text-[11px] text-amber-300">
                   {t(`views.media.healthStatus.${healthReport.status}`)}
                 </span>
               </div>
@@ -548,7 +548,7 @@ export function MediaView({
           )}
 
           {!inspected.path.toLowerCase().endsWith(".iso") && installedGames.length > 0 && (
-            <div className="space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-3 text-xs">
+            <div className="space-y-2 rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-3 text-xs">
               <p className="font-semibold text-white">{t("views.media.syncBackTitle")}</p>
               <div className="flex flex-wrap items-end gap-2">
                 <label className="min-w-52 flex-1 space-y-1 text-zinc-300">
@@ -556,7 +556,7 @@ export function MediaView({
                   <select
                     value={syncGameKey}
                     onChange={(e) => setSyncGameKey(e.target.value)}
-                    className="w-full rounded-sm border border-white/15 bg-[#111318] px-2.5 py-1.5 text-xs text-white"
+                    className="w-full rounded-sm border border-white/15 bg-[color:var(--surface-panel)] px-2.5 py-1.5 text-xs text-white"
                   >
                     <option value="">{t("views.media.syncGamePlaceholder")}</option>
                     {installedGames.map((g) => {
@@ -573,7 +573,7 @@ export function MediaView({
                   type="button"
                   disabled={busyAction || !selectedSyncGame}
                   onClick={() => void handlePreviewSync(inspected.path)}
-                  className="rounded-sm border border-white/15 bg-[#181B22] px-3 py-1.5 text-xs text-zinc-200 disabled:opacity-50"
+                  className="rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-3 py-1.5 text-xs text-zinc-200 disabled:opacity-50"
                 >
                   {t("views.media.previewSyncButton")}
                 </button>
@@ -614,7 +614,7 @@ export function MediaView({
       )}
 
       {inspectedVault && (
-        <article className="space-y-3 rounded-md border border-amber-500/40 bg-[#111318] p-4">
+        <article className="space-y-3 rounded-md border border-amber-500/40 bg-[color:var(--surface-panel)] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-white">{inspectedVault.vaultLabel}</h3>
@@ -628,7 +628,7 @@ export function MediaView({
             {inspectedVault.games.map((g) => (
               <div
                 key={g.archiveId}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 text-xs"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-3 py-2 text-xs"
               >
                 <div>
                   <p className="font-semibold text-white">{g.title}</p>
@@ -643,14 +643,14 @@ export function MediaView({
                       setInspectPath(g.fullPath);
                       void inspectArchivePath(g.fullPath);
                     }}
-                    className="rounded-sm border border-white/15 bg-[#181B22] px-2.5 py-1 text-zinc-200"
+                    className="rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-2.5 py-1 text-zinc-200"
                   >
                     {t("views.media.inspectArchiveAction")}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleVerify(g.fullPath)}
-                    className="rounded-sm border border-white/15 bg-[#181B22] px-2.5 py-1 text-zinc-200"
+                    className="rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-2.5 py-1 text-zinc-200"
                   >
                     {t("views.media.verifyButton")}
                   </button>
@@ -684,7 +684,7 @@ export function MediaView({
       )}
 
       {devices.length === 0 ? (
-        <div className="rounded-md border border-dashed border-white/15 bg-[#111318] p-8 text-center text-xs text-zinc-400">
+        <div className="rounded-md border border-dashed border-white/15 bg-[color:var(--surface-panel)] p-8 text-center text-xs text-zinc-400">
           {t("views.media.noDevices")}
         </div>
       ) : (
@@ -706,7 +706,7 @@ export function MediaView({
                 key={dev.mountPath}
                 className={`flex flex-col justify-between rounded-md border p-4 ${
                   eligible
-                    ? "border-emerald-500/35 bg-[#111318]"
+                    ? "border-emerald-500/35 bg-[color:var(--surface-panel)]"
                     : "border-white/[0.06] bg-[#0D0F14] opacity-80"
                 }`}
               >
@@ -732,7 +732,7 @@ export function MediaView({
                       className={`rounded-sm border px-2 py-0.5 font-mono text-[11px] font-medium ${
                         eligible
                           ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                          : "border-white/10 bg-[#181B22] text-zinc-400"
+                          : "border-white/10 bg-[color:var(--surface-plate)] text-zinc-400"
                       }`}
                     >
                       {t(`views.media.eligibility.${dev.eligibility}`)}
@@ -740,7 +740,7 @@ export function MediaView({
                   </div>
 
                   <div>
-                    <div className="h-2 w-full overflow-hidden rounded-sm bg-[#181B22]">
+                    <div className="h-2 w-full overflow-hidden rounded-sm bg-[color:var(--surface-plate)]">
                       <div
                         className={`h-full ${eligible ? "bg-emerald-500" : "bg-zinc-600"}`}
                         style={{ width: `${usedPct}%` }}
@@ -780,14 +780,14 @@ export function MediaView({
                             setInspectPath(archiveTargetPath);
                             void inspectArchivePath(archiveTargetPath);
                           }}
-                          className="rounded-sm border border-white/15 bg-[#090A0D] px-3 py-1.5 text-xs text-zinc-200"
+                          className="rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-3 py-1.5 text-xs text-zinc-200"
                         >
                           {t("views.media.inspectArchiveAction")}
                         </button>
                         <button
                           type="button"
                           onClick={() => handleVerify(archiveTargetPath)}
-                          className="rounded-sm border border-white/15 bg-[#090A0D] px-3 py-1.5 text-xs text-zinc-200"
+                          className="rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-3 py-1.5 text-xs text-zinc-200"
                         >
                           {t("views.media.verifyButton")}
                         </button>
@@ -817,7 +817,7 @@ export function MediaView({
                           <button
                             type="button"
                             onClick={() => onPreviewRitual(dev)}
-                            className="inline-flex items-center gap-1 rounded-sm border border-amber-500/40 bg-[#090A0D] px-3 py-1.5 text-xs font-medium text-amber-200"
+                            className="inline-flex items-center gap-1 rounded-sm border border-amber-500/40 bg-[color:var(--surface-base)] px-3 py-1.5 text-xs font-medium text-amber-200"
                           >
                             <Sparkles className="h-3 w-3" aria-hidden="true" />
                             {t("ritual.previewButton")}
@@ -846,7 +846,7 @@ export function MediaView({
                           return (
                             <div
                               key={`${arch.archiveId}-${archiveTargetPath}-${idx}`}
-                              className="flex flex-wrap items-center justify-between gap-2 rounded-sm bg-[#090A0D] px-2.5 py-1.5 text-xs"
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-sm bg-[color:var(--surface-base)] px-2.5 py-1.5 text-xs"
                             >
                               <div className="min-w-0 flex-1">
                                 <p className="truncate font-semibold text-zinc-100">
@@ -864,7 +864,7 @@ export function MediaView({
                                     void inspectArchivePath(archiveTargetPath);
                                   }}
                                   aria-label={`${t("views.media.inspectArchiveAction")} ${arch.gameTitle} (${storeLabel})`}
-                                  className="rounded-sm border border-white/15 bg-[#181B22] px-2 py-0.5 text-[11px] text-zinc-200"
+                                  className="rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-2 py-0.5 text-[11px] text-zinc-200"
                                 >
                                   {t("views.media.inspectArchiveAction")}
                                 </button>
@@ -872,7 +872,7 @@ export function MediaView({
                                   type="button"
                                   onClick={() => handleVerify(archiveTargetPath)}
                                   aria-label={`${t("views.media.verifyButton")} ${arch.gameTitle} (${storeLabel})`}
-                                  className="rounded-sm border border-white/15 bg-[#181B22] px-2 py-0.5 text-[11px] text-zinc-200"
+                                  className="rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-2 py-0.5 text-[11px] text-zinc-200"
                                 >
                                   {t("views.media.verifyButton")}
                                 </button>
@@ -909,7 +909,7 @@ export function MediaView({
                         <button
                           type="button"
                           onClick={() => onPreviewRitual(dev)}
-                          className="inline-flex items-center gap-1 rounded-sm border border-amber-500/40 bg-[#090A0D] px-3 py-1.5 text-xs font-medium text-amber-200"
+                          className="inline-flex items-center gap-1 rounded-sm border border-amber-500/40 bg-[color:var(--surface-base)] px-3 py-1.5 text-xs font-medium text-amber-200"
                         >
                           <Sparkles className="h-3 w-3" aria-hidden="true" />
                           {t("ritual.previewButton")}
@@ -938,7 +938,7 @@ export function MediaView({
                         {dev.vault.games.map((g) => (
                           <div
                             key={g.archiveId}
-                            className="flex items-center justify-between gap-2 rounded-sm bg-[#090A0D] px-2.5 py-1 text-xs"
+                            className="flex items-center justify-between gap-2 rounded-sm bg-[color:var(--surface-base)] px-2.5 py-1 text-xs"
                           >
                             <span className="truncate text-zinc-100">{g.title}</span>
                             <div className="flex shrink-0 items-center gap-1.5">
@@ -948,7 +948,7 @@ export function MediaView({
                                   setInspectPath(g.fullPath);
                                   void inspectArchivePath(g.fullPath);
                                 }}
-                                className="rounded-sm border border-white/15 bg-[#181B22] px-2 py-0.5 text-[11px] text-zinc-200"
+                                className="rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-2 py-0.5 text-[11px] text-zinc-200"
                               >
                                 {t("views.media.inspectArchiveAction")}
                               </button>
@@ -983,7 +983,7 @@ export function MediaView({
                         <button
                           type="button"
                           onClick={() => onPreviewRitual(dev)}
-                          className="inline-flex items-center gap-1 rounded-sm border border-amber-500/40 bg-[#090A0D] px-3 py-1.5 text-xs font-medium text-amber-200"
+                          className="inline-flex items-center gap-1 rounded-sm border border-amber-500/40 bg-[color:var(--surface-base)] px-3 py-1.5 text-xs font-medium text-amber-200"
                         >
                           <Sparkles className="h-3 w-3" aria-hidden="true" />
                           {t("ritual.previewButton")}

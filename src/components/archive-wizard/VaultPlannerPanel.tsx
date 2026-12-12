@@ -63,7 +63,7 @@ export function CompanionBundleSuggestions({
           return (
             <div
               key={sc.id}
-              className="flex flex-col justify-between space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-3 text-xs"
+              className="flex flex-col justify-between space-y-2 rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-3 text-xs"
             >
               <div className="space-y-1">
                 <div className="flex items-center justify-between gap-2">
@@ -173,7 +173,7 @@ export function VaultPlannerPanel({
     <div className="space-y-5">
       <form
         onSubmit={onStartVault}
-        className="space-y-4 rounded-md border border-white/[0.08] bg-[#111318] p-5"
+        className="space-y-4 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-5"
       >
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-1 text-xs text-zinc-300">
@@ -184,7 +184,7 @@ export function VaultPlannerPanel({
                   type="button"
                   disabled={refreshingDrives || Boolean(activeJobId)}
                   onClick={onRefreshDrives}
-                  className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-amber-400 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-amber-400 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <RefreshCw
                     className={`h-3 w-3 ${refreshingDrives ? "animate-spin" : ""}`}
@@ -198,7 +198,7 @@ export function VaultPlannerPanel({
               id="vault-drive-select"
               value={vaultDriveMount}
               onChange={(e) => onChangeVaultDriveMount(e.target.value)}
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 text-sm text-white"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-3 py-2 text-sm text-white"
             >
               {eligibleDevices.map((d) => (
                 <option key={d.mountPath} value={d.mountPath}>
@@ -215,13 +215,13 @@ export function VaultPlannerPanel({
               value={vaultLabel}
               onChange={(e) => onChangeVaultLabel(e.target.value)}
               placeholder={t("views.archive.vaultNamePlaceholder")}
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 text-sm text-white placeholder:text-zinc-500"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-3 py-2 text-sm text-white placeholder:text-zinc-500"
             />
           </label>
         </div>
 
         {planningBundles && (
-          <div className="rounded-sm border border-amber-500/30 bg-[#090A0D] p-3">
+          <div className="rounded-sm border border-amber-500/30 bg-[color:var(--surface-base)] p-3">
             <MiniProgressBar
               {...formatTaskProgressText(
                 t,
@@ -239,7 +239,7 @@ export function VaultPlannerPanel({
               return (
                 <div
                   key={scenario.id}
-                  className="flex flex-col justify-between space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-3.5 text-xs"
+                  className="flex flex-col justify-between space-y-2 rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-3.5 text-xs"
                 >
                   <div className="space-y-1">
                     <div className="flex items-center justify-between gap-2">
@@ -287,7 +287,7 @@ export function VaultPlannerPanel({
           className={`space-y-2 rounded-sm border p-3 transition-colors ${
             enableParity && isVaultOverflow
               ? "border-rose-500/60 bg-rose-950/25"
-              : "border-white/10 bg-[#090A0D]"
+              : "border-white/10 bg-[color:var(--surface-base)]"
           }`}
         >
           <div className="flex flex-wrap items-start justify-between gap-2">
@@ -307,7 +307,7 @@ export function VaultPlannerPanel({
                   <span className="font-semibold text-zinc-100">
                     {t("views.archive.parityTitle")}
                   </span>
-                  <span className="rounded-sm border border-white/10 bg-[#111318] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                  <span className="rounded-sm border border-white/10 bg-[color:var(--surface-panel)] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
                     {t("views.archive.parityTechTag")}
                   </span>
                 </div>
@@ -353,7 +353,7 @@ export function VaultPlannerPanel({
           )}
         </div>
 
-        <div className="space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-3">
+        <div className="space-y-2 rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-3">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-semibold text-white">
               {t("views.archive.customizeSelectionTitle")}
@@ -397,7 +397,7 @@ export function VaultPlannerPanel({
                   className={`flex items-center justify-between gap-2 rounded-sm border px-2.5 py-1.5 text-xs ${
                     checked
                       ? "border-amber-500/50 bg-amber-500/10 text-white"
-                      : "border-white/10 bg-[#111318] text-zinc-300"
+                      : "border-white/10 bg-[color:var(--surface-panel)] text-zinc-300"
                   }`}
                 >
                   <span className="flex items-center gap-2 truncate">

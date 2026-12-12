@@ -69,7 +69,7 @@ export function ArchiveFoldersSettings({ settings, onSettingsSaved }: ArchiveFol
   }
 
   return (
-    <section className="space-y-3 rounded-md border border-white/[0.08] bg-[#111318] p-5">
+    <section className="space-y-3 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-5">
       <h2 className="text-base font-semibold text-white">{t("views.settings.archiveFoldersTitle")}</h2>
       <p className="text-xs text-zinc-400">{t("views.settings.archiveFoldersHint")}</p>
       <p className="rounded-sm border border-white/[0.08] bg-[#0B0D12] p-2.5 text-[11px] leading-relaxed text-zinc-300">

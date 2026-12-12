@@ -15,7 +15,7 @@ export const StatsHeroStrip = memo(function StatsHeroStrip({ stats }: StatsHeroS
       aria-label={t("stats.gamesOnShelf")}
       className="grid gap-3 md:grid-cols-3"
     >
-      <div className="rounded-md border border-white/[0.08] bg-[#111318] px-4 py-3 transition-colors hover:border-amber-500/40">
+      <div className="rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] px-4 py-3 transition-colors hover:border-amber-500/40">
         <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-wider text-zinc-400">
           <span>{t("stats.gamesOnShelf")}</span>
           <Disc3 className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
@@ -33,7 +33,7 @@ export const StatsHeroStrip = memo(function StatsHeroStrip({ stats }: StatsHeroS
         </div>
       </div>
 
-      <div className="rounded-md border border-white/[0.08] bg-[#111318] px-4 py-3 transition-colors hover:border-emerald-500/40">
+      <div className="rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] px-4 py-3 transition-colors hover:border-emerald-500/40">
         <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-wider text-zinc-400">
           <span>{t("stats.compressionSavings")}</span>
           <HardDrive className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
@@ -52,14 +52,14 @@ export const StatsHeroStrip = memo(function StatsHeroStrip({ stats }: StatsHeroS
         </div>
       </div>
 
-      <div className="rounded-md border border-white/[0.08] bg-[#111318] px-4 py-3 transition-colors hover:border-emerald-500/40">
+      <div className="rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] px-4 py-3 transition-colors hover:border-emerald-500/40">
         <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-wider text-zinc-400">
           <span>{t("stats.shelfHealth")}</span>
           <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
         </div>
         <div className="mt-1.5 flex items-center gap-3">
           <p className="font-mono text-xl font-bold text-white">{stats.healthPct}%</p>
-          <div className="h-1.5 flex-1 overflow-hidden rounded-sm bg-[#181B22]">
+          <div className="h-1.5 flex-1 overflow-hidden rounded-sm bg-[color:var(--surface-plate)]">
             <div
               className="h-full bg-emerald-500 transition-[width] duration-300"
               style={{ width: `${stats.healthPct}%` }}

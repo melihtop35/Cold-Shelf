@@ -33,7 +33,7 @@ export function ConsolePersonalFilters({ groups, filters, setFilters }: {
   const status = filters.personalStatus ?? "all";
   const tag = filters.personalTag ?? "";
   const collection = filters.personalCollection ?? "";
-  const className = "rounded-sm border border-white/15 bg-[#090A0D] px-3 py-2 text-xs text-zinc-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400";
+  const className = "rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-3 py-2 text-xs text-zinc-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400";
   return (
     <div className="flex flex-wrap items-center gap-2">
       <button type="button" className={`${className} ${filters.personalFavorite ? "border-amber-400 bg-amber-400/15 text-amber-200" : ""}`} aria-pressed={filters.personalFavorite ?? false}

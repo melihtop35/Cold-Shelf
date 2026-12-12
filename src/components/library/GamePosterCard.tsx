@@ -234,7 +234,7 @@ export const GamePosterCard = memo(function GamePosterCard({
         ensurePaletteOnInteract();
         onHoverKey(cardKey);
       }}
-      className="game-poster-card group relative flex flex-col overflow-hidden rounded-md border bg-[#111318]"
+      className="game-poster-card group relative flex flex-col overflow-hidden rounded-md border bg-[color:var(--surface-panel)]"
     >
       <button
         type="button"
@@ -243,14 +243,14 @@ export const GamePosterCard = memo(function GamePosterCard({
           onSelectKey(cardKey);
           onOpenDetail({ group, displayCopy: game });
         }}
-        className="relative aspect-[2/3] w-full overflow-hidden bg-[#181B22] text-left focus:outline-none"
+        className="relative aspect-[2/3] w-full overflow-hidden bg-[color:var(--surface-plate)] text-left focus:outline-none"
       >
         {/* Top-right vector store emblem badge pill (single & multi-store) */}
         <div
           data-testid="card-store-badges"
           title={storeTooltip}
           aria-label={storeTooltip}
-          className="pointer-events-none absolute right-2 top-2 z-20 flex items-center gap-1 rounded-sm border border-white/10 bg-[#090A0D]/85 px-1.5 py-1 backdrop-blur-sm"
+          className="pointer-events-none absolute right-2 top-2 z-20 flex items-center gap-1 rounded-sm border border-white/10 bg-[color:var(--surface-base)]/85 px-1.5 py-1 backdrop-blur-sm"
         >
           {badges.map((badge) => {
             const isActiveCopy = badge.store === game.store;
@@ -280,7 +280,7 @@ export const GamePosterCard = memo(function GamePosterCard({
         </div>
         {group.copies.some((copy) => copy.gamePassCatalog) &&
           (game.status.installed || game.status.archivedOnShelf || game.status.ownedCloudOnly) && (
-            <span className="absolute left-2 top-2 z-20 rounded-sm border border-emerald-500/45 bg-[#090A0D]/90 px-1.5 py-1 font-mono text-[10px] text-emerald-200">
+            <span className="absolute left-2 top-2 z-20 rounded-sm border border-emerald-500/45 bg-[color:var(--surface-base)]/90 px-1.5 py-1 font-mono text-[10px] text-emerald-200">
               {t("views.library.copyStatusGamePass")}
             </span>
           )}
@@ -319,7 +319,7 @@ export const GamePosterCard = memo(function GamePosterCard({
             />
           )
         ) : (
-          <div className="flex h-full w-full flex-col justify-between bg-gradient-to-b from-[#181B22] to-[#0B0D11] p-3">
+          <div className="flex h-full w-full flex-col justify-between bg-gradient-to-b from-[color:var(--surface-plate)] to-[#0B0D11] p-3">
             <span className="font-mono text-[10px] uppercase tracking-widest text-amber-400/90">
               {t(`stores.${game.store}`)}
             </span>

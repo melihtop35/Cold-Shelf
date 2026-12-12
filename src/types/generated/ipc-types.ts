@@ -161,7 +161,7 @@ export type HapticIntensity = "subtle" | "balanced" | "strong";
 
 export type ControllerGlyphStyle = "auto" | "playstation" | "xbox";
 
-export type AppSettings = { language: string, steamPaths: Array<string>, gogPaths: Array<string>, epicPaths: Array<string>, amazonPaths: Array<string>, eaPaths: Array<string>, ubisoftPaths: Array<string>, manualGames: Array<ManualGameSpec>, emulatorProfiles: Array<EmulatorProfile>, tempDir: string, archiveFolders: Array<string>, defaultCompressionLevel: number, linkedAccounts: Array<LinkedAccountInfo>, dynamicAmbientLighting: boolean, uiSoundEffects: boolean, printOutputDir: string | null, saveBackupsDir?: string, hideDuplicates: boolean, fuzzyDuplicateMatching: boolean, storePriorityOrder: Array<StoreKind>, includeXboxGamePass: boolean, runInBackground: boolean, localPlaytimeTracking: boolean, scheduledBackupDir: string | null, scheduledBackupRetention: ScheduledBackupRetentionPolicy, periodicVerification: PeriodicVerificationPolicy, libraryViewMode: LibraryViewMode, consoleViewMode: ConsoleViewMode, uiMode: UiMode, consoleFullscreen: boolean, hapticFeedbackEnabled: boolean, hapticIntensity: HapticIntensity, uiSoundVolume: number, controllerGlyphStyle: ControllerGlyphStyle, metadataFieldSources?: MetadataFieldSources | null, };
+export type AppSettings = { language: string, steamPaths: Array<string>, gogPaths: Array<string>, epicPaths: Array<string>, amazonPaths: Array<string>, eaPaths: Array<string>, ubisoftPaths: Array<string>, manualGames: Array<ManualGameSpec>, emulatorProfiles: Array<EmulatorProfile>, tempDir: string, archiveFolders: Array<string>, defaultCompressionLevel: number, linkedAccounts: Array<LinkedAccountInfo>, dynamicAmbientLighting: boolean, uiSoundEffects: boolean, printOutputDir: string | null, saveBackupsDir?: string, hideDuplicates: boolean, fuzzyDuplicateMatching: boolean, storePriorityOrder: Array<StoreKind>, includeXboxGamePass: boolean, runInBackground: boolean, localPlaytimeTracking: boolean, scheduledBackupDir: string | null, scheduledBackupRetention: ScheduledBackupRetentionPolicy, periodicVerification: PeriodicVerificationPolicy, libraryViewMode: LibraryViewMode, consoleViewMode: ConsoleViewMode, uiMode: UiMode, consoleFullscreen: boolean, hapticFeedbackEnabled: boolean, hapticIntensity: HapticIntensity, uiSoundVolume: number, controllerGlyphStyle: ControllerGlyphStyle, metadataFieldSources?: MetadataFieldSources | null, appearance: AppearanceSettings, };
 
 export type ExtraFileEntry = { relativePath: string, fileName: string, sizeBytes: number, mimeType: string, blake3: string, note?: string, };
 
@@ -416,6 +416,50 @@ export type ProcessTrackingMode = "automatic" | "direct_only" | "launcher_to_chi
 export type LocalActivityTrackingConfig = { gameKey: string, trackingMode: ProcessTrackingMode, primaryExecutable?: string | null, additionalExecutables: Array<string>, launcherExecutable?: string | null, ignoredExecutables: Array<string>, allowExternalChildren: boolean, };
 
 export type LocalActivityTrackingStatus = { config: LocalActivityTrackingConfig, validationWarnings: Array<string>, pollIntervalSeconds: number, maxGapSeconds: number, };
+
+export type ThemeDensity = "compact" | "normal" | "comfortable";
+
+export type ThemeRadius = "sharp" | "normal" | "round";
+
+export type ThemeUiScale = "small" | "default" | "large" | "extra_large";
+
+export type ThemeTextScale = "small" | "default" | "large" | "extra_large";
+
+export type ThemeMotion = "full" | "reduced" | "off";
+
+export type ThemeAccent = "theme_default" | "amber" | "orange" | "rose" | "violet" | "sky" | "teal" | "emerald" | "lime";
+
+export type ThemeSelection = { themeId: string, accent: ThemeAccent, density: ThemeDensity, radius: ThemeRadius, uiScale: ThemeUiScale, textScale: ThemeTextScale, motion: ThemeMotion, };
+
+export type ThemeTokens = {
+/**
+ * Base accent (500 step); lighter/darker steps are derived.
+ */
+accent: string, surfaceBase: string, surfacePanel: string, surfacePlate: string,
+/**
+ * Primary text (neutral 50 step).
+ */
+textPrimary: string,
+/**
+ * Secondary/hint text (neutral 400 step).
+ */
+textMuted: string,
+/**
+ * Keyboard and gamepad focus indicator.
+ */
+focusRing: string,
+/**
+ * Console-mode focused card highlight.
+ */
+consoleFocus: string, };
+
+export type CustomTheme = { id: string, name: string, author?: string | null, tokens: ThemeTokens, };
+
+export type AppearanceSettings = { desktop: ThemeSelection, consoleFollowsDesktop: boolean, console: ThemeSelection, customThemes: Array<CustomTheme>, };
+
+export type ThemeContrastReport = { textOnSurface: number, mutedOnSurface: number, focusOnSurface: number, consoleFocusOnSurface: number, accentOnSurface: number, };
+
+export type ThemeImportPreview = { theme: CustomTheme, contrast: ThemeContrastReport, replacesExisting: boolean, };
 
 export type JobProgressEvent = JobProgressPayload;
 export type VolumeSwapEvent = VolumeSwapRequiredPayload;

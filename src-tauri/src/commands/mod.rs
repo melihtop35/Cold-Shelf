@@ -8,6 +8,7 @@ pub mod media;
 pub mod restore;
 pub mod saves;
 pub mod storage;
+pub mod themes;
 pub mod vault;
 
 use crate::diagnostics::append_log;

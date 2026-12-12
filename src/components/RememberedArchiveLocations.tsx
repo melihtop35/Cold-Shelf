@@ -62,7 +62,7 @@ export function RememberedArchiveLocations({ path, archiveId, discovered, disabl
         })}
       </p>
     )}
-    {locations?.map((location) => <div key={location.path} className="space-y-1 rounded-sm border border-white/[0.06] bg-[#090A0D]/70 p-2 break-all">
+    {locations?.map((location) => <div key={location.path} className="space-y-1 rounded-sm border border-white/[0.06] bg-[color:var(--surface-base)]/70 p-2 break-all">
       <div className="flex flex-wrap items-center gap-1.5">
         {location.location && (
           <span className="rounded-sm border border-white/15 bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-semibold text-zinc-200">

@@ -860,7 +860,7 @@ export function ArchiveWizard({
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex rounded-sm border border-white/10 bg-[#090A0D] p-1">
+        <div className="flex rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-1">
           <button
             type="button"
             onClick={() => setWizardMode("single")}
@@ -890,7 +890,7 @@ export function ArchiveWizard({
         <button
           type="button"
           onClick={onBackToLibrary}
-          className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-amber-400"
+          className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-amber-400"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
           {t("views.archive.backToLibraryButton")}
@@ -977,7 +977,7 @@ export function ArchiveWizard({
                     setOutputDir(folder.mountPath);
                   }
                 }}
-                className="mr-2 mb-1 inline-flex cursor-pointer items-center gap-2 rounded-sm border border-white/15 bg-[#181B22] px-3 py-2 text-xs text-zinc-200 transition-all duration-150 hover:-translate-y-0.5 hover:border-amber-400 hover:bg-amber-500/10 hover:text-white hover:shadow-lg hover:shadow-amber-500/10 active:translate-y-0 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400">
+                className="mr-2 mb-1 inline-flex cursor-pointer items-center gap-2 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-3 py-2 text-xs text-zinc-200 transition-all duration-150 hover:-translate-y-0.5 hover:border-amber-400 hover:bg-amber-500/10 hover:text-white hover:shadow-lg hover:shadow-amber-500/10 active:translate-y-0 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400">
                 <FolderOpen className="h-4 w-4 text-amber-400" aria-hidden="true" />
                 {folder.mountPath}
               </button>

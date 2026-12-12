@@ -315,18 +315,18 @@ export function MediaRitualOverlay({
       role="dialog"
       aria-modal="true"
       aria-labelledby="ritual-title"
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain bg-[#090A0D]/95 p-3 sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain bg-[color:var(--surface-base)]/95 p-3 sm:p-6"
     >
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgb(var(--ambient-glow)/0.18),transparent_60%)]"
       />
 
-      <div className="relative z-10 grid max-h-[calc(100dvh-1.5rem)] w-full max-w-4xl items-center gap-8 overflow-y-auto rounded-md border border-amber-500/45 bg-[#111318] p-5 shadow-2xl sm:p-8 md:grid-cols-[260px_1fr]">
+      <div className="relative z-10 grid max-h-[calc(100dvh-1.5rem)] w-full max-w-4xl items-center gap-8 overflow-y-auto rounded-md border border-amber-500/45 bg-[color:var(--surface-panel)] p-5 shadow-2xl sm:p-8 md:grid-cols-[260px_1fr]">
         {/* Static Elevated Case Card */}
         <div className="mx-auto w-60">
           {isMultiCollection && collageTiles.length > 0 ? (
-            <div className="flex h-80 overflow-hidden rounded-md border-2 border-amber-500/60 bg-[#090A0D] shadow-[0_24px_48px_-12px_rgb(var(--ambient-glow)/0.45)]">
+            <div className="flex h-80 overflow-hidden rounded-md border-2 border-amber-500/60 bg-[color:var(--surface-base)] shadow-[0_24px_48px_-12px_rgb(var(--ambient-glow)/0.45)]">
               {/* Molded Plastic Left Hinge Edge */}
               <div
                 className="flex h-full w-3 shrink-0 flex-col items-center justify-between border-r border-black/40 py-3"
@@ -341,7 +341,7 @@ export function MediaRitualOverlay({
                 {/* Combined Multi-Game Collage Grid */}
                 <div
                   data-testid="ritual-vault-collage"
-                  className="absolute inset-0 grid gap-[2px] bg-[#090A0D]"
+                  className="absolute inset-0 grid gap-[2px] bg-[color:var(--surface-base)]"
                   style={{
                     gridTemplateColumns: `repeat(${collageLayout.cols}, minmax(0, 1fr))`,
                     gridTemplateRows: `repeat(${collageLayout.rows}, minmax(0, 1fr))`,
@@ -389,7 +389,7 @@ export function MediaRitualOverlay({
                 />
 
                 {/* Header Strip */}
-                <div className="relative z-10 flex items-center justify-between gap-2 border-b border-amber-500/35 bg-[#090A0D]/80 px-3 py-2 font-mono text-[10px] font-bold tracking-widest text-amber-400">
+                <div className="relative z-10 flex items-center justify-between gap-2 border-b border-amber-500/35 bg-[color:var(--surface-base)]/80 px-3 py-2 font-mono text-[10px] font-bold tracking-widest text-amber-400">
                   <span className="truncate">{t("ritual.catalogBadge")}</span>
                   <span className="shrink-0">{device.label}</span>
                 </div>
@@ -407,7 +407,7 @@ export function MediaRitualOverlay({
                 </div>
 
                 {/* Footer */}
-                <div className="relative z-10 flex items-center justify-between gap-2 border-t border-white/15 bg-[#090A0D]/90 px-3 py-2 font-mono text-[11px] text-zinc-200">
+                <div className="relative z-10 flex items-center justify-between gap-2 border-t border-white/15 bg-[color:var(--surface-base)]/90 px-3 py-2 font-mono text-[11px] text-zinc-200">
                   <span className="truncate">
                     {selectedCollectionEntry?.title ?? collectionLabel}
                   </span>
@@ -549,7 +549,7 @@ export function MediaRitualOverlay({
               </div>
             </div>
           ) : (
-            <div className="flex h-80 flex-col justify-between rounded-md border-2 border-amber-500/60 bg-[#090A0D] p-5 shadow-[0_24px_48px_-12px_rgb(var(--ambient-glow)/0.45)]">
+            <div className="flex h-80 flex-col justify-between rounded-md border-2 border-amber-500/60 bg-[color:var(--surface-base)] p-5 shadow-[0_24px_48px_-12px_rgb(var(--ambient-glow)/0.45)]">
               <div className="flex items-center justify-between font-mono text-[10px] font-bold tracking-widest text-amber-400">
                 <span>{t("ritual.catalogBadge")}</span>
                 <span>{device.label}</span>
@@ -620,7 +620,7 @@ export function MediaRitualOverlay({
               type="button"
               onClick={onDismiss}
               aria-label={t("ritual.dismissCta")}
-              className="rounded-sm border border-white/15 bg-[#090A0D] p-2 text-zinc-400 hover:text-white"
+              className="rounded-sm border border-white/15 bg-[color:var(--surface-base)] p-2 text-zinc-400 hover:text-white"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -642,7 +642,7 @@ export function MediaRitualOverlay({
                     className={`flex w-full items-center justify-between gap-2 rounded-sm border px-3 py-2 text-left text-xs transition-colors ${
                       selected
                         ? "border-amber-500 bg-amber-500/15 text-white"
-                        : "border-white/10 bg-[#090A0D] text-zinc-300 hover:border-white/25"
+                        : "border-white/10 bg-[color:var(--surface-base)] text-zinc-300 hover:border-white/25"
                     }`}
                   >
                     <span className="flex min-w-0 items-center gap-2">
@@ -676,7 +676,7 @@ export function MediaRitualOverlay({
                 <span className="rounded-sm border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 font-semibold text-emerald-300">
                   {t("ritual.parityProtected")}
                 </span>
-                <span className="rounded-sm border border-white/15 bg-[#090A0D] px-3 py-1 text-zinc-300">
+                <span className="rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-3 py-1 text-zinc-300">
                   {t("ritual.sizeSummary", {
                     raw: formatBytes(singleManifest.originalSizeBytes),
                     compressed: formatBytes(singleManifest.compressedSizeBytes),
@@ -699,7 +699,7 @@ export function MediaRitualOverlay({
             <button
               type="button"
               onClick={() => onVerifyHealth(restoreTargetPath)}
-              className="inline-flex items-center gap-2 rounded-sm border border-white/15 bg-[#090A0D] px-4 py-3 text-xs font-semibold text-zinc-200 hover:border-emerald-400"
+              className="inline-flex items-center gap-2 rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-4 py-3 text-xs font-semibold text-zinc-200 hover:border-emerald-400"
             >
               <ShieldCheck className="h-4 w-4 text-emerald-400" aria-hidden="true" />
               {isPureVault ? t("ritual.verifyVaultCta") : t("ritual.verifyHealthCta")}
@@ -707,7 +707,7 @@ export function MediaRitualOverlay({
             <button
               type="button"
               onClick={onDismiss}
-              className="rounded-sm border border-white/10 bg-[#181B22] px-4 py-3 text-xs font-medium text-zinc-300 hover:text-white"
+              className="rounded-sm border border-white/10 bg-[color:var(--surface-plate)] px-4 py-3 text-xs font-medium text-zinc-300 hover:text-white"
             >
               {t("ritual.dismissCta")}
             </button>

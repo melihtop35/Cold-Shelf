@@ -154,7 +154,7 @@ export function ShareDesignModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-lg rounded-md border border-white/15 bg-[#111318] shadow-2xl">
+      <div className="w-full max-w-lg rounded-md border border-white/15 bg-[color:var(--surface-panel)] shadow-2xl">
         <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3">
           <div className="flex items-center gap-2">
             <Share2 className="h-4 w-4 text-amber-400" aria-hidden="true" />
@@ -172,7 +172,7 @@ export function ShareDesignModal({
           </button>
         </div>
 
-        <div className="grid grid-cols-2 border-b border-white/[0.08] bg-[#090A0D] p-1.5">
+        <div className="grid grid-cols-2 border-b border-white/[0.08] bg-[color:var(--surface-base)] p-1.5">
           <button
             type="button"
             onClick={() => {
@@ -208,7 +208,7 @@ export function ShareDesignModal({
         <div className="space-y-4 p-4 text-xs">
           {tab === "export" ? (
             <>
-              <div className="space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-3">
+              <div className="space-y-2 rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-3">
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h4 className="font-bold text-white">
@@ -258,7 +258,7 @@ export function ShareDesignModal({
                       rows={3}
                       value={shareCodeResult.code}
                       aria-label={t("views.print.share.shortCodeTitle")}
-                      className="w-full rounded-sm border border-white/10 bg-[#111318] p-2 font-mono text-[11px] text-amber-200"
+                      className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-panel)] p-2 font-mono text-[11px] text-amber-200"
                     />
                     {shareCodeResult.hasLocalOnlyAssets && (
                       <div className="flex items-start gap-2 rounded-sm border border-amber-500/40 bg-amber-500/10 p-2.5 text-[11px] text-amber-200">
@@ -279,7 +279,7 @@ export function ShareDesignModal({
                 )}
               </div>
 
-              <div className="space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-3">
+              <div className="space-y-2 rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-3">
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h4 className="font-bold text-white">
@@ -312,7 +312,7 @@ export function ShareDesignModal({
             </>
           ) : (
             <>
-              <label className="flex items-center gap-2 rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 text-[11px] text-zinc-300">
+              <label className="flex items-center gap-2 rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-3 py-2 text-[11px] text-zinc-300">
                 <input
                   type="checkbox"
                   checked={bindToSelectedGame}
@@ -322,7 +322,7 @@ export function ShareDesignModal({
                 <span>{t("views.print.share.bindToCurrentGame")}</span>
               </label>
 
-              <div className="space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-3">
+              <div className="space-y-2 rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-3">
                 <h4 className="font-bold text-white">
                   {t("views.print.share.importCodeTitle")}
                 </h4>
@@ -332,7 +332,7 @@ export function ShareDesignModal({
                   onChange={(e) => setImportCode(e.target.value)}
                   placeholder="CS1-..."
                   aria-label={t("views.print.share.importCodeTitle")}
-                  className="w-full rounded-sm border border-white/10 bg-[#111318] p-2 font-mono text-[11px] text-white placeholder:text-zinc-600"
+                  className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-panel)] p-2 font-mono text-[11px] text-white placeholder:text-zinc-600"
                 />
                 <button
                   type="button"
@@ -345,7 +345,7 @@ export function ShareDesignModal({
                 </button>
               </div>
 
-              <div className="flex items-center justify-between gap-2 rounded-sm border border-white/10 bg-[#090A0D] p-3">
+              <div className="flex items-center justify-between gap-2 rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-3">
                 <div>
                   <h4 className="font-bold text-white">
                     {t("views.print.share.importCsboxTitle")}

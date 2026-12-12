@@ -2346,5 +2346,79 @@
     "sectionChanged": "Active section: {{section}}",
     "statusFiltersGroup": "Status filters",
     "storeFiltersGroup": "Store filters"
+  },
+  "appearance": {
+    "title": "Appearance",
+    "hint": "Themes only change colors, spacing, size and motion. Imported themes are validated color tokens; they never run code or load files.",
+    "themes": "Theme",
+    "presets": {
+      "obsidian": "Obsidian",
+      "midnight": "Midnight",
+      "emerald": "Emerald",
+      "crimson": "Crimson",
+      "high-contrast": "High Contrast"
+    },
+    "accent": "Accent color",
+    "accents": {
+      "theme_default": "Theme default",
+      "amber": "Amber",
+      "orange": "Orange",
+      "rose": "Rose",
+      "violet": "Violet",
+      "sky": "Sky",
+      "teal": "Teal",
+      "emerald": "Emerald",
+      "lime": "Lime"
+    },
+    "density": "Density",
+    "densities": {
+      "compact": "Compact",
+      "normal": "Normal",
+      "comfortable": "Comfortable"
+    },
+    "radius": "Corners",
+    "radii": {
+      "sharp": "Sharp",
+      "normal": "Normal",
+      "round": "Round"
+    },
+    "uiScale": "Interface size",
+    "textScale": "Text size",
+    "scales": {
+      "small": "Small",
+      "default": "Default",
+      "large": "Large",
+      "extra_large": "Extra large"
+    },
+    "motion": "Motion",
+    "motions": {
+      "full": "Full",
+      "reduced": "Reduced",
+      "off": "Off"
+    },
+    "consoleFollowsDesktop": "Console mode uses the desktop theme",
+    "editing": "Editing",
+    "editTargets": {
+      "desktop": "Desktop",
+      "console": "Console mode"
+    },
+    "import": "Import theme",
+    "export": "Export theme",
+    "reset": "Reset appearance",
+    "delete": "Delete {{name}}",
+    "deleted": "Theme “{{name}}” deleted.",
+    "importPreviewTitle": "Import “{{name}}”?",
+    "importBy": "by {{author}}",
+    "importReplaces": "A theme with this name already exists and will be replaced.",
+    "importConfirm": "Add theme",
+    "imported": "Theme “{{name}}” added.",
+    "exported": "Theme saved to {{path}}",
+    "contrast": {
+      "text": "Text",
+      "muted": "Muted text",
+      "focus": "Focus ring",
+      "consoleFocus": "Console focus",
+      "accent": "Accent"
+    }
   }
 }

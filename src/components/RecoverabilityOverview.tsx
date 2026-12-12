@@ -185,10 +185,10 @@ export function RecoverabilityOverview({
           : { tone: "unverified", label: t("recoverability.badges.notVerified") };
 
   return (
-    <section className="space-y-3 rounded-sm border border-white/10 bg-[#090A0D] p-3 text-xs">
+    <section className="space-y-3 rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-3 text-xs">
       <h4 className="font-semibold text-white">{t("views.media.recoverability.title")}</h4>
 
-      <div data-recoverability-section="integrity" className="space-y-2 rounded-sm border border-white/10 bg-[#111318] p-2.5">
+      <div data-recoverability-section="integrity" className="space-y-2 rounded-sm border border-white/10 bg-[color:var(--surface-panel)] p-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h5 className="font-semibold text-white">{t("recoverability.sections.integrity")}</h5>
           <SectionBadge tone={integrityBadge.tone} label={integrityBadge.label} />
@@ -250,7 +250,7 @@ export function RecoverabilityOverview({
             <>
               {copies.result.copies.length === 0 && <p>{t("archiveCopies.none")}</p>}
               {copies.result.copies.length > 0 && copies.result.summary && (
-                <div className="space-y-1 rounded-sm border border-white/10 bg-[#090A0D] p-2 text-[11px]">
+                <div className="space-y-1 rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-2 text-[11px]">
                   <p className="text-zinc-200">
                     {t("archiveCopies.summaryLine", {
                       copies: copies.result.summary.totalCopies,
@@ -272,7 +272,7 @@ export function RecoverabilityOverview({
                 </div>
               )}
               {copies.result.copies.map((copy) => (
-                <div key={copy.path} className="space-y-1 rounded-sm border border-white/[0.06] bg-[#090A0D]/70 p-2 break-all">
+                <div key={copy.path} className="space-y-1 rounded-sm border border-white/[0.06] bg-[color:var(--surface-base)]/70 p-2 break-all">
                   <div className="flex flex-wrap items-center gap-1.5">
                     {copy.location && (
                       <span className="rounded-sm border border-white/15 bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-semibold text-zinc-200">
@@ -342,7 +342,7 @@ export function RecoverabilityOverview({
         </div>
       </div>
 
-      <div data-recoverability-section="saves" className="space-y-1.5 rounded-sm border border-white/10 bg-[#111318] p-2.5">
+      <div data-recoverability-section="saves" className="space-y-1.5 rounded-sm border border-white/10 bg-[color:var(--surface-panel)] p-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h5 className="font-semibold text-white">{t("recoverability.sections.saves")}</h5>
           <SectionBadge tone={savesBadge.tone} label={savesBadge.label} />
@@ -372,7 +372,7 @@ export function RecoverabilityOverview({
         {saves.state === "error" && <p role="alert">{t("views.media.recoverability.savesError")}: {saves.message}</p>}
       </div>
 
-      <div data-recoverability-section="dependencies" className="space-y-1.5 rounded-sm border border-white/10 bg-[#111318] p-2.5">
+      <div data-recoverability-section="dependencies" className="space-y-1.5 rounded-sm border border-white/10 bg-[color:var(--surface-panel)] p-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h5 className="font-semibold text-white">{t("recoverability.sections.dependencies")}</h5>
           <SectionBadge tone={dependencyBadge.tone} label={dependencyBadge.label} />
@@ -392,7 +392,7 @@ export function RecoverabilityOverview({
         <p className="text-amber-200">{t("views.media.recoverability.limitations")}</p>
       </div>
 
-      <div data-recoverability-section="restore-steps" className="space-y-1.5 rounded-sm border border-white/10 bg-[#111318] p-2.5">
+      <div data-recoverability-section="restore-steps" className="space-y-1.5 rounded-sm border border-white/10 bg-[color:var(--surface-panel)] p-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h5 className="font-semibold text-white">{t("recoverability.sections.restoreSteps")}</h5>
           <SectionBadge tone={restoreBadge.tone} label={restoreBadge.label} />
@@ -406,7 +406,7 @@ export function RecoverabilityOverview({
         )}
       </div>
 
-      <div data-recoverability-section="offline-play" className="space-y-1.5 rounded-sm border border-white/10 bg-[#111318] p-2.5">
+      <div data-recoverability-section="offline-play" className="space-y-1.5 rounded-sm border border-white/10 bg-[color:var(--surface-panel)] p-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h5 className="font-semibold text-white">{t("recoverability.sections.offlinePlay")}</h5>
           <SectionBadge tone={offlineBadge.tone} label={offlineBadge.label} />

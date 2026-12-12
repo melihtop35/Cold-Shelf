@@ -187,8 +187,8 @@ export function FixMetadataModal({ game, onClose, onApplied }: FixMetadataModalP
       aria-label={t("fixMatch.modalTitle")}
       className="fixed inset-0 z-50 flex items-center justify-center overscroll-contain bg-black/80 p-4"
     >
-      <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-md border border-white/15 bg-[#111318] shadow-2xl">
-        <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] bg-[#090A0D] px-5 py-3.5">
+      <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-md border border-white/15 bg-[color:var(--surface-panel)] shadow-2xl">
+        <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] bg-[color:var(--surface-base)] px-5 py-3.5">
           <div className="min-w-0">
             <h2 className="flex items-center gap-2 text-sm font-bold text-white">
               <Sparkles className="h-4 w-4 text-amber-400" aria-hidden="true" />
@@ -202,7 +202,7 @@ export function FixMetadataModal({ game, onClose, onApplied }: FixMetadataModalP
             type="button"
             onClick={onClose}
             aria-label={t("drawer.close")}
-            className="inline-flex items-center gap-1 rounded-sm border border-white/15 bg-[#181B22] px-2.5 py-1 font-mono text-xs text-zinc-200 hover:border-amber-400"
+            className="inline-flex items-center gap-1 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-2.5 py-1 font-mono text-xs text-zinc-200 hover:border-amber-400"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
             {t("drawer.close")}
@@ -227,7 +227,7 @@ export function FixMetadataModal({ game, onClose, onApplied }: FixMetadataModalP
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t("fixMatch.searchPlaceholder")}
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] py-1.5 pl-8 pr-3 text-xs text-white placeholder:text-zinc-500"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] py-1.5 pl-8 pr-3 text-xs text-white placeholder:text-zinc-500"
             />
           </div>
           <button
@@ -278,7 +278,7 @@ export function FixMetadataModal({ game, onClose, onApplied }: FixMetadataModalP
           {showFilterHelp && (
             <div
               data-testid="fix-match-filter-help"
-              className="rounded-sm border border-amber-500/25 bg-[#090A0D] p-2.5 text-[11px] text-zinc-300"
+              className="rounded-sm border border-amber-500/25 bg-[color:var(--surface-base)] p-2.5 text-[11px] text-zinc-300"
             >
               <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                 {FIX_MATCH_FILTER_CHIPS.map((chip) => (
@@ -338,7 +338,7 @@ export function FixMetadataModal({ game, onClose, onApplied }: FixMetadataModalP
 
         <div className="flex-1 space-y-2.5 overflow-y-auto overscroll-contain p-5">
           {(loading || applyingId !== null) && (
-            <div className="rounded-sm border border-amber-500/30 bg-[#090A0D] p-2.5">
+            <div className="rounded-sm border border-amber-500/30 bg-[color:var(--surface-base)] p-2.5">
               <MiniProgressBar
                 label={
                   applyingId !== null
@@ -368,7 +368,7 @@ export function FixMetadataModal({ game, onClose, onApplied }: FixMetadataModalP
                   <button
                     type="button"
                     onClick={() => handleUpdateQueryAndMaybeResearch(clearFilterTokens(query))}
-                    className="rounded-sm border border-white/15 bg-[#181B22] px-3 py-1 font-mono text-[11px] text-zinc-200 hover:border-amber-400"
+                    className="rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-3 py-1 font-mono text-[11px] text-zinc-200 hover:border-amber-400"
                   >
                     {t("searchFilters.clearAll")}
                   </button>
@@ -409,7 +409,7 @@ export function FixMetadataModal({ game, onClose, onApplied }: FixMetadataModalP
                 className="flex items-center justify-between gap-3 rounded-sm border border-white/[0.08] bg-[#0D0F14] p-3"
               >
                 <div className="flex min-w-0 items-center gap-3">
-                  <div className="h-16 w-11 shrink-0 overflow-hidden rounded-sm border border-white/10 bg-[#181B22]">
+                  <div className="h-16 w-11 shrink-0 overflow-hidden rounded-sm border border-white/10 bg-[color:var(--surface-plate)]">
                     {activeThumbUrl ? (
                       <img
                         src={activeThumbUrl}

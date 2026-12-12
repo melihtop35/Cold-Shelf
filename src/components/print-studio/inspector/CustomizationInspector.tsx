@@ -37,7 +37,7 @@ export function CustomizationInspector({
   const { t } = useTranslation();
 
   return (
-    <aside className="flex flex-col gap-3 rounded-md border border-white/[0.08] bg-[#111318] p-3.5 lg:max-h-[780px]">
+    <aside className="flex flex-col gap-3 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-3.5 lg:max-h-[780px]">
       <button
         type="button"
         onClick={onAutoDesignReset}
@@ -48,7 +48,7 @@ export function CustomizationInspector({
       </button>
 
       {/* 4-Tab Inspector Switcher */}
-      <div className="grid grid-cols-4 gap-1 rounded-sm border border-white/[0.08] bg-[#090A0D] p-1">
+      <div className="grid grid-cols-4 gap-1 rounded-sm border border-white/[0.08] bg-[color:var(--surface-base)] p-1">
         {INSPECTOR_TABS.map(([tabId, Icon]) => (
           <button
             key={tabId}

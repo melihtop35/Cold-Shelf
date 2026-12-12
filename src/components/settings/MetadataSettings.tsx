@@ -98,13 +98,13 @@ export function MetadataSettings({
   }
 
   return (
-    <section className="space-y-4 rounded-md border border-white/[0.08] bg-[#111318] p-4 lg:col-span-2">
+    <section className="space-y-4 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-4 lg:col-span-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-white">
           {t("views.settings.accounts.steamGridTitle")}
         </h3>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-sm border border-white/10 bg-[#181B22] px-2 py-0.5 font-mono text-[11px] text-zinc-300">
+          <span className="rounded-sm border border-white/10 bg-[color:var(--surface-plate)] px-2 py-0.5 font-mono text-[11px] text-zinc-300">
             {steamGridConfigured
               ? t("views.settings.accounts.steamGridSaved")
               : t("views.settings.accounts.steamGridMissing")}
@@ -133,7 +133,7 @@ export function MetadataSettings({
           value={steamGridKey}
           onChange={(e) => setSteamGridKey(e.target.value)}
           placeholder={t("views.settings.accounts.steamGridKeyLabel")}
-          className="min-w-64 flex-1 rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 font-mono text-xs text-white"
+          className="min-w-64 flex-1 rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-3 py-2 font-mono text-xs text-white"
         />
         <button
           type="button"
@@ -172,7 +172,7 @@ export function MetadataSettings({
                     setPolicySaved(false);
                     setFieldSources((prev) => ({ ...prev, [fieldKey]: value }));
                   }}
-                  className="mt-1 block w-full rounded-sm border border-white/15 bg-[#090A0D] px-2.5 py-1.5 text-xs text-white"
+                  className="mt-1 block w-full rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-2.5 py-1.5 text-xs text-white"
                 >
                   {SOURCE_OPTIONS.map((opt) => (
                     <option key={opt} value={opt}>

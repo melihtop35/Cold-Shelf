@@ -42,7 +42,7 @@ export function ArchiveProgressPanel({
   return (
     <>
       {isIndeterminatePhase && activeJobId && (
-        <div className="space-y-2.5 rounded-md border border-amber-500/35 bg-[#111318] p-4 font-mono">
+        <div className="space-y-2.5 rounded-md border border-amber-500/35 bg-[color:var(--surface-panel)] p-4 font-mono">
           {(jobLabel || onCancelJob) && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               {jobLabel && <span className="text-xs font-bold text-white">{jobLabel}</span>}
@@ -71,7 +71,7 @@ export function ArchiveProgressPanel({
       )}
 
       {progress && activeJobId && progress.totalBytes > 0 && (
-        <div className="space-y-2 rounded-md border border-amber-500/35 bg-[#111318] p-4 font-mono">
+        <div className="space-y-2 rounded-md border border-amber-500/35 bg-[color:var(--surface-panel)] p-4 font-mono">
           {(jobLabel || onCancelJob) && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               {jobLabel && <span className="text-xs font-bold text-white">{jobLabel}</span>}
@@ -94,7 +94,7 @@ export function ArchiveProgressPanel({
             </span>
             <span>{pct}%</span>
           </div>
-          <div className="h-2 w-full overflow-hidden rounded-sm bg-[#181B22]">
+          <div className="h-2 w-full overflow-hidden rounded-sm bg-[color:var(--surface-plate)]">
             <div
               className="h-full bg-amber-500 transition-[width] duration-200 cold-progress-shimmer"
               style={{ width: `${pct}%` }}

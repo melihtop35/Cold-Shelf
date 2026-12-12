@@ -264,7 +264,7 @@ export function EmulatorProfilesSettings({
   return (
     <section
       data-testid="emulator-profiles-section"
-      className="space-y-4 rounded-md border border-white/[0.08] bg-[#111318] p-5"
+      className="space-y-4 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -311,7 +311,7 @@ export function EmulatorProfilesSettings({
               <div
                 key={profile.id}
                 data-testid={`emulator-profile-card-${profile.id}`}
-                className="space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-3 text-xs"
+                className="space-y-2 rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-3 text-xs"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
@@ -355,7 +355,7 @@ export function EmulatorProfilesSettings({
                       type="button"
                       disabled={busy}
                       onClick={() => openEditProfileForm(profile)}
-                      className="inline-flex items-center gap-1 rounded-sm border border-white/15 bg-[#181B22] px-2 py-1 text-[11px] text-zinc-200 hover:border-amber-400"
+                      className="inline-flex items-center gap-1 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-2 py-1 text-[11px] text-zinc-200 hover:border-amber-400"
                     >
                       <Pencil className="h-3 w-3" aria-hidden="true" />
                       {t("emulatorProfiles.editButton")}
@@ -392,7 +392,7 @@ export function EmulatorProfilesSettings({
       {formOpen && (
         <form
           onSubmit={(e) => void handleSaveProfile(e)}
-          className="space-y-3 rounded-sm border border-amber-500/30 bg-[#090A0D] p-4 text-xs"
+          className="space-y-3 rounded-sm border border-amber-500/30 bg-[color:var(--surface-base)] p-4 text-xs"
         >
           <h3 className="font-semibold text-white">
             {editingId
@@ -407,7 +407,7 @@ export function EmulatorProfilesSettings({
                 aria-label={t("emulatorProfiles.presetLabel")}
                 value={presetId}
                 onChange={(e) => applyPresetDefaults(e.target.value as EmulatorPresetId)}
-                className="w-full rounded-sm border border-white/10 bg-[#111318] px-2.5 py-2 text-xs text-white"
+                className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-panel)] px-2.5 py-2 text-xs text-white"
               >
                 {safePresets.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -423,7 +423,7 @@ export function EmulatorProfilesSettings({
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full rounded-sm border border-white/10 bg-[#111318] px-2.5 py-2 text-xs text-white"
+                className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-panel)] px-2.5 py-2 text-xs text-white"
               />
             </label>
           </div>
@@ -453,7 +453,7 @@ export function EmulatorProfilesSettings({
               required
               value={platformLabel}
               onChange={(e) => setPlatformLabel(e.target.value)}
-              className="w-full rounded-sm border border-white/10 bg-[#111318] px-2.5 py-2 text-xs text-white"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-panel)] px-2.5 py-2 text-xs text-white"
             />
           </label>
 
@@ -465,7 +465,7 @@ export function EmulatorProfilesSettings({
                   required
                   value={executablePath}
                   onChange={(e) => setExecutablePath(e.target.value)}
-                  className="min-w-0 flex-1 rounded-sm border border-white/10 bg-[#111318] px-2.5 py-2 font-mono text-xs text-white"
+                  className="min-w-0 flex-1 rounded-sm border border-white/10 bg-[color:var(--surface-panel)] px-2.5 py-2 font-mono text-xs text-white"
                 />
                 <button
                   type="button"
@@ -474,7 +474,7 @@ export function EmulatorProfilesSettings({
                       if (picked) setExecutablePath(picked);
                     });
                   }}
-                  className="inline-flex items-center gap-1 rounded-sm border border-white/15 bg-[#181B22] px-2.5 py-2 text-zinc-200 hover:border-amber-400"
+                  className="inline-flex items-center gap-1 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-2.5 py-2 text-zinc-200 hover:border-amber-400"
                 >
                   <FolderOpen className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
                   {t("emulatorProfiles.browseButton")}
@@ -492,7 +492,7 @@ export function EmulatorProfilesSettings({
                     required={Boolean(activePreset?.requiresCore || launchArgsText.includes("{core}"))}
                     value={corePath}
                     onChange={(e) => setCorePath(e.target.value)}
-                    className="min-w-0 flex-1 rounded-sm border border-white/10 bg-[#111318] px-2.5 py-2 font-mono text-xs text-white"
+                    className="min-w-0 flex-1 rounded-sm border border-white/10 bg-[color:var(--surface-panel)] px-2.5 py-2 font-mono text-xs text-white"
                   />
                   <button
                     type="button"
@@ -501,7 +501,7 @@ export function EmulatorProfilesSettings({
                         if (picked) setCorePath(picked);
                       });
                     }}
-                    className="inline-flex items-center gap-1 rounded-sm border border-white/15 bg-[#181B22] px-2.5 py-2 text-zinc-200 hover:border-amber-400"
+                    className="inline-flex items-center gap-1 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-2.5 py-2 text-zinc-200 hover:border-amber-400"
                   >
                     <FolderOpen className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
                     {t("emulatorProfiles.browseButton")}
@@ -519,7 +519,7 @@ export function EmulatorProfilesSettings({
                   value={workingDir}
                   onChange={(e) => setWorkingDir(e.target.value)}
                   placeholder={t("emulatorProfiles.workingDirPlaceholder")}
-                  className="min-w-0 flex-1 rounded-sm border border-white/10 bg-[#111318] px-2.5 py-2 font-mono text-xs text-white placeholder:text-zinc-500"
+                  className="min-w-0 flex-1 rounded-sm border border-white/10 bg-[color:var(--surface-panel)] px-2.5 py-2 font-mono text-xs text-white placeholder:text-zinc-500"
                 />
                 <button
                   type="button"
@@ -528,7 +528,7 @@ export function EmulatorProfilesSettings({
                       if (picked) setWorkingDir(picked);
                     });
                   }}
-                  className="inline-flex items-center gap-1 rounded-sm border border-white/15 bg-[#181B22] px-2.5 py-2 text-zinc-200 hover:border-amber-400"
+                  className="inline-flex items-center gap-1 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-2.5 py-2 text-zinc-200 hover:border-amber-400"
                 >
                   <FolderOpen className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
                   {t("emulatorProfiles.browseButton")}
@@ -556,7 +556,7 @@ export function EmulatorProfilesSettings({
                 {romFolders.map((folder) => (
                   <div
                     key={folder}
-                    className="flex items-center justify-between gap-2 rounded-sm border border-white/10 bg-[#111318] px-2.5 py-1.5 font-mono text-[11px]"
+                    className="flex items-center justify-between gap-2 rounded-sm border border-white/10 bg-[color:var(--surface-panel)] px-2.5 py-1.5 font-mono text-[11px]"
                   >
                     <span className="break-all text-zinc-200">{folder}</span>
                     <button
@@ -578,7 +578,7 @@ export function EmulatorProfilesSettings({
               <input
                 value={extensionsText}
                 onChange={(e) => setExtensionsText(e.target.value)}
-                className="w-full rounded-sm border border-white/10 bg-[#111318] px-2.5 py-2 font-mono text-xs text-white"
+                className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-panel)] px-2.5 py-2 font-mono text-xs text-white"
               />
             </label>
 
@@ -599,7 +599,7 @@ export function EmulatorProfilesSettings({
               rows={3}
               value={launchArgsText}
               onChange={(e) => setLaunchArgsText(e.target.value)}
-              className="w-full rounded-sm border border-white/10 bg-[#111318] p-2 font-mono text-xs text-white"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-panel)] p-2 font-mono text-xs text-white"
             />
             <span className="block text-[11px] text-zinc-500">
               {t("emulatorProfiles.launchArgsHint")}

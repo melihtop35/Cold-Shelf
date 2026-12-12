@@ -477,7 +477,7 @@ export function RestoreWizard({
     <div className="space-y-5">
       <RestoreOperations />
       {activeJobId && (!progress || progress.totalBytes === 0) && (
-        <div className="space-y-2.5 rounded-md border border-emerald-500/35 bg-[#111318] p-4 font-mono">
+        <div className="space-y-2.5 rounded-md border border-emerald-500/35 bg-[color:var(--surface-panel)] p-4 font-mono">
           <div className="flex flex-wrap items-center justify-between gap-2">
             {liftedJob?.label && (
               <span className="text-xs font-bold text-white">{liftedJob.label}</span>
@@ -505,7 +505,7 @@ export function RestoreWizard({
       )}
 
       {progress && activeJobId && progress.totalBytes > 0 && (
-        <div className="space-y-2 rounded-md border border-emerald-500/35 bg-[#111318] p-4 font-mono">
+        <div className="space-y-2 rounded-md border border-emerald-500/35 bg-[color:var(--surface-panel)] p-4 font-mono">
           <div className="flex flex-wrap items-center justify-between gap-2">
             {liftedJob?.label && (
               <span className="text-xs font-bold text-white">{liftedJob.label}</span>
@@ -526,7 +526,7 @@ export function RestoreWizard({
             </span>
             <span>{pct}%</span>
           </div>
-          <div className="h-2 w-full overflow-hidden rounded-sm bg-[#181B22]">
+          <div className="h-2 w-full overflow-hidden rounded-sm bg-[color:var(--surface-plate)]">
             <div
               className="h-full bg-emerald-500 transition-[width] duration-200 cold-progress-shimmer"
               style={{ width: `${pct}%` }}
@@ -560,7 +560,7 @@ export function RestoreWizard({
               value={swapPathInput}
               onChange={(e) => setSwapPathInput(e.target.value)}
               placeholder={t("common.browseHint")}
-              className="min-w-64 flex-1 rounded-sm border border-amber-500/40 bg-[#090A0D] px-3 py-2 font-mono text-sm text-white"
+              className="min-w-64 flex-1 rounded-sm border border-amber-500/40 bg-[color:var(--surface-base)] px-3 py-2 font-mono text-sm text-white"
             />
             <button
               type="submit"
@@ -651,7 +651,7 @@ export function RestoreWizard({
 
       <form
         onSubmit={handleStart}
-        className="space-y-4 rounded-md border border-white/[0.08] bg-[#111318] p-5"
+        className="space-y-4 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-5"
       >
         <div className="flex flex-wrap items-end gap-3">
           <label className="min-w-64 flex-1 space-y-1 text-xs text-zinc-300">
@@ -664,13 +664,13 @@ export function RestoreWizard({
                 userEditedTargetRef.current = false;
               }}
               placeholder={t("views.restore.sourcePlaceholder")}
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 font-mono text-sm text-white placeholder:text-zinc-500"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-3 py-2 font-mono text-sm text-white placeholder:text-zinc-500"
             />
           </label>
           <button
             type="button"
             onClick={handleLoadManifest}
-            className="cursor-pointer rounded-sm border border-white/20 bg-[#181B22] px-4 py-2 text-xs font-semibold text-zinc-100 shadow-xs transition-all duration-150 hover:border-amber-400/80 hover:bg-amber-500/15 hover:text-white hover:shadow-[0_0_12px_rgba(245,158,11,0.16)] active:translate-y-px"
+            className="cursor-pointer rounded-sm border border-white/20 bg-[color:var(--surface-plate)] px-4 py-2 text-xs font-semibold text-zinc-100 shadow-xs transition-all duration-150 hover:border-amber-400/80 hover:bg-amber-500/15 hover:text-white hover:shadow-[0_0_12px_rgba(245,158,11,0.16)] active:translate-y-px"
           >
             {t("views.restore.loadManifestButton")}
           </button>
@@ -712,13 +712,13 @@ export function RestoreWizard({
                   setTargetDir(e.target.value);
                 }}
                 placeholder={t("views.restore.targetPlaceholder")}
-                className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 font-mono text-sm text-white placeholder:text-zinc-500"
+                className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-3 py-2 font-mono text-sm text-white placeholder:text-zinc-500"
               />
             </label>
             <button
               type="button"
               onClick={() => void handleBrowseTargetDir()}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-white/20 bg-[#181B22] px-3 py-2 text-xs font-semibold text-zinc-100 shadow-xs transition-all duration-150 hover:border-amber-400/80 hover:bg-amber-500/15 hover:text-white hover:shadow-[0_0_12px_rgba(245,158,11,0.16)] active:translate-y-px"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-white/20 bg-[color:var(--surface-plate)] px-3 py-2 text-xs font-semibold text-zinc-100 shadow-xs transition-all duration-150 hover:border-amber-400/80 hover:bg-amber-500/15 hover:text-white hover:shadow-[0_0_12px_rgba(245,158,11,0.16)] active:translate-y-px"
             >
               <FolderOpen className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
               {t("views.restore.browseTargetButton")}
@@ -731,7 +731,7 @@ export function RestoreWizard({
                   userEditedTargetRef.current = false;
                   void detectStoreTargetForManifest(manifest, true);
                 }}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-white/20 bg-[#181B22] px-3 py-2 text-xs font-semibold text-zinc-100 shadow-xs transition-all duration-150 enabled:hover:border-emerald-400/80 enabled:hover:bg-emerald-500/15 enabled:hover:text-white enabled:hover:shadow-[0_0_12px_rgba(16,185,129,0.16)] enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-white/20 bg-[color:var(--surface-plate)] px-3 py-2 text-xs font-semibold text-zinc-100 shadow-xs transition-all duration-150 enabled:hover:border-emerald-400/80 enabled:hover:bg-emerald-500/15 enabled:hover:text-white enabled:hover:shadow-[0_0_12px_rgba(16,185,129,0.16)] enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <RefreshCw
                   className={`h-3.5 w-3.5 text-emerald-400 ${resolvingTarget ? "animate-spin" : ""}`}
@@ -780,7 +780,7 @@ export function RestoreWizard({
                 <button
                   type="button"
                   onClick={() => void handleBrowseTargetDir()}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-white/20 bg-[#181B22] px-3 py-1.5 font-semibold text-zinc-100 shadow-xs transition-all duration-150 hover:border-amber-400/80 hover:bg-amber-500/15 hover:text-white active:translate-y-px"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-white/20 bg-[color:var(--surface-plate)] px-3 py-1.5 font-semibold text-zinc-100 shadow-xs transition-all duration-150 hover:border-amber-400/80 hover:bg-amber-500/15 hover:text-white active:translate-y-px"
                 >
                   <FolderOpen className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
                   {t("views.restore.chooseAnotherFolderButton")}
@@ -829,7 +829,7 @@ export function RestoreWizard({
                         className={`inline-flex cursor-pointer items-center gap-1.5 rounded-sm border px-2.5 py-1.5 font-mono text-[11px] shadow-xs transition-all duration-150 active:translate-y-px ${
                           selected
                             ? "border-emerald-400 bg-emerald-500/20 font-semibold text-white shadow-[0_0_12px_rgba(16,185,129,0.18)] hover:bg-emerald-500/25"
-                            : "border-white/15 bg-[#181B22] text-zinc-200 hover:border-amber-400/80 hover:bg-amber-500/15 hover:text-white"
+                            : "border-white/15 bg-[color:var(--surface-plate)] text-zinc-200 hover:border-amber-400/80 hover:bg-amber-500/15 hover:text-white"
                         }`}
                       >
                         <HardDrive className="h-3 w-3 text-amber-400" aria-hidden="true" />
@@ -898,7 +898,7 @@ export function RestoreWizard({
             {targetDir.trim() || t("views.restore.targetPlaceholder")}
           </p>
 
-          <div className="space-y-1.5 rounded-sm border border-white/10 bg-[#090A0D]/70 p-2.5 text-zinc-200">
+          <div className="space-y-1.5 rounded-sm border border-white/10 bg-[color:var(--surface-base)]/70 p-2.5 text-zinc-200">
             <p className="font-semibold text-amber-100">
               {t("gameRestorePreview.recoveryStrategyLabel")}
             </p>
@@ -942,7 +942,7 @@ export function RestoreWizard({
             type="button"
             disabled={Boolean(activeJobId) || previewing || !sourcePath.trim() || !targetDir.trim()}
             onClick={() => void handlePreviewGameRestore()}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-amber-400/35 bg-[#181B22] px-3 py-2 text-xs font-semibold text-amber-100 shadow-xs transition-all duration-150 enabled:hover:border-amber-400 enabled:hover:bg-amber-500/20 enabled:hover:text-white enabled:hover:shadow-[0_0_12px_rgba(245,158,11,0.18)] enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-amber-400/35 bg-[color:var(--surface-plate)] px-3 py-2 text-xs font-semibold text-amber-100 shadow-xs transition-all duration-150 enabled:hover:border-amber-400 enabled:hover:bg-amber-500/20 enabled:hover:text-white enabled:hover:shadow-[0_0_12px_rgba(245,158,11,0.18)] enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-45"
           >
             {previewing && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
             {t(previewing ? "gameRestorePreview.loading" : "gameRestorePreview.action")}
@@ -967,7 +967,7 @@ export function RestoreWizard({
               <ul className="max-h-40 list-inside list-disc overflow-auto break-all">{gamePreview.conflicts.map((path) => <li key={path}>{path}</li>)}</ul>
               {gamePreview.conflictCount > gamePreview.conflicts.length && <p>{t("gameRestorePreview.truncated", { count: gamePreview.conflicts.length })}</p>}
               {gamePreview.recovery && (
-                <div className="space-y-1 rounded-sm border border-white/10 bg-[#090A0D]/70 p-2 text-[11px] text-zinc-200">
+                <div className="space-y-1 rounded-sm border border-white/10 bg-[color:var(--surface-base)]/70 p-2 text-[11px] text-zinc-200">
                   <p className="font-mono">
                     {t("gameRestorePreview.spaceSummary", {
                       required: formatBytes(gamePreview.recovery.requiredBytes),

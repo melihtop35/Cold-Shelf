@@ -2346,5 +2346,79 @@
     "sectionChanged": "Etkin bölüm: {{section}}",
     "statusFiltersGroup": "Durum filtreleri",
     "storeFiltersGroup": "Mağaza filtreleri"
+  },
+  "appearance": {
+    "title": "Görünüm",
+    "hint": "Temalar yalnızca renkleri, boşlukları, boyutu ve hareketi değiştirir. İçe aktarılan temalar doğrulanmış renk değerleridir; kod çalıştırmaz veya dosya yüklemez.",
+    "themes": "Tema",
+    "presets": {
+      "obsidian": "Obsidyen",
+      "midnight": "Gece Yarısı",
+      "emerald": "Zümrüt",
+      "crimson": "Kızıl",
+      "high-contrast": "Yüksek Kontrast"
+    },
+    "accent": "Vurgu rengi",
+    "accents": {
+      "theme_default": "Tema varsayılanı",
+      "amber": "Kehribar",
+      "orange": "Turuncu",
+      "rose": "Gül",
+      "violet": "Mor",
+      "sky": "Gök mavisi",
+      "teal": "Deniz mavisi",
+      "emerald": "Zümrüt",
+      "lime": "Limon"
+    },
+    "density": "Yoğunluk",
+    "densities": {
+      "compact": "Sıkı",
+      "normal": "Normal",
+      "comfortable": "Ferah"
+    },
+    "radius": "Köşeler",
+    "radii": {
+      "sharp": "Keskin",
+      "normal": "Normal",
+      "round": "Yuvarlak"
+    },
+    "uiScale": "Arayüz boyutu",
+    "textScale": "Yazı boyutu",
+    "scales": {
+      "small": "Küçük",
+      "default": "Varsayılan",
+      "large": "Büyük",
+      "extra_large": "Çok büyük"
+    },
+    "motion": "Hareket",
+    "motions": {
+      "full": "Tam",
+      "reduced": "Azaltılmış",
+      "off": "Kapalı"
+    },
+    "consoleFollowsDesktop": "Konsol modu masaüstü temasını kullansın",
+    "editing": "Düzenlenen",
+    "editTargets": {
+      "desktop": "Masaüstü",
+      "console": "Konsol modu"
+    },
+    "import": "Tema içe aktar",
+    "export": "Temayı dışa aktar",
+    "reset": "Görünümü sıfırla",
+    "delete": "{{name}} temasını sil",
+    "deleted": "“{{name}}” teması silindi.",
+    "importPreviewTitle": "“{{name}}” içe aktarılsın mı?",
+    "importBy": "Hazırlayan: {{author}}",
+    "importReplaces": "Bu adda bir tema zaten var ve değiştirilecek.",
+    "importConfirm": "Temayı ekle",
+    "imported": "“{{name}}” teması eklendi.",
+    "exported": "Tema kaydedildi: {{path}}",
+    "contrast": {
+      "text": "Metin",
+      "muted": "Soluk metin",
+      "focus": "Odak halkası",
+      "consoleFocus": "Konsol odağı",
+      "accent": "Vurgu"
+    }
   }
 }

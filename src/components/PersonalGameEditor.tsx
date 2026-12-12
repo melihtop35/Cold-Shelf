@@ -50,7 +50,7 @@ export function PersonalGameEditor({ keys, onSaved, onEditText }: {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   return (
-    <section className="space-y-3 rounded-sm border border-white/10 bg-[#111318] p-4">
+    <section className="space-y-3 rounded-sm border border-white/10 bg-[color:var(--surface-panel)] p-4">
       <button type="button" aria-expanded={expanded} onClick={() => setExpanded((current) => !current)}
         className="text-sm font-bold text-white">{t("personalGame.title")}</button>
       {expanded && <PersonalGameForm keys={keys} onSaved={onSaved} onEditText={onEditText} />}
@@ -204,7 +204,7 @@ function PersonalGameForm({ keys, onSaved, onEditText }: {
     );
   }
 
-  const inputClass = "w-full rounded-sm border border-white/15 bg-[#090A0D] px-2 py-1.5 text-sm text-white";
+  const inputClass = "w-full rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-2 py-1.5 text-sm text-white";
   function textField(label: string, value: string, onChange: (value: string) => void, multiline = false) {
     if (onEditText) {
       return (

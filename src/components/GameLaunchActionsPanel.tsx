@@ -411,7 +411,7 @@ export function GameLaunchActionsPanel({
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
                 placeholder={t("gameActions.labelPlaceholder")}
-                className="mt-1 block w-full rounded-sm border border-white/15 bg-[#090A0D] px-2.5 py-1.5 text-xs text-white"
+                className="mt-1 block w-full rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-2.5 py-1.5 text-xs text-white"
               />
             </label>
             <label className="block text-xs text-zinc-300">
@@ -421,7 +421,7 @@ export function GameLaunchActionsPanel({
                 min={0}
                 value={sortOrder}
                 onChange={(e) => setSortOrder(Number(e.target.value) || 0)}
-                className="mt-1 block w-full rounded-sm border border-white/15 bg-[#090A0D] px-2.5 py-1.5 text-xs text-white"
+                className="mt-1 block w-full rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-2.5 py-1.5 text-xs text-white"
               />
             </label>
           </div>
@@ -438,7 +438,7 @@ export function GameLaunchActionsPanel({
                 value={executablePath}
                 onChange={(e) => setExecutablePath(e.target.value)}
                 placeholder={t("gameActions.executablePlaceholder")}
-                className="min-w-0 flex-1 rounded-sm border border-white/15 bg-[#090A0D] px-2.5 py-1.5 font-mono text-xs text-white"
+                className="min-w-0 flex-1 rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-2.5 py-1.5 font-mono text-xs text-white"
               />
               <button
                 type="button"
@@ -462,7 +462,7 @@ export function GameLaunchActionsPanel({
                 value={workingDir}
                 onChange={(e) => setWorkingDir(e.target.value)}
                 placeholder={t("gameActions.workingDirPlaceholder")}
-                className="min-w-0 flex-1 rounded-sm border border-white/15 bg-[#090A0D] px-2.5 py-1.5 font-mono text-xs text-white"
+                className="min-w-0 flex-1 rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-2.5 py-1.5 font-mono text-xs text-white"
               />
               <button
                 type="button"
@@ -485,7 +485,7 @@ export function GameLaunchActionsPanel({
               value={argsText}
               onChange={(e) => setArgsText(e.target.value)}
               placeholder={t("gameActions.argsPlaceholder")}
-              className="mt-1 block w-full rounded-sm border border-white/15 bg-[#090A0D] px-2.5 py-1.5 font-mono text-xs text-white"
+              className="mt-1 block w-full rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-2.5 py-1.5 font-mono text-xs text-white"
             />
             <p className="mt-1 block text-[11px] text-zinc-400">
               {t("gameActions.argsHint")}

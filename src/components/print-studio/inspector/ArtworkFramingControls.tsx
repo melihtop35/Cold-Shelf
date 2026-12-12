@@ -78,10 +78,10 @@ export function ArtworkFramingControls({
                 className={`flex flex-col items-center gap-1 rounded-sm border p-1.5 text-center transition-colors ${
                   isSel
                     ? "border-amber-400 bg-amber-500/15 text-white"
-                    : "border-white/10 bg-[#090A0D] text-zinc-400 hover:border-white/25 hover:text-zinc-200"
+                    : "border-white/10 bg-[color:var(--surface-base)] text-zinc-400 hover:border-white/25 hover:text-zinc-200"
                 }`}
               >
-                <div className="flex h-11 w-full items-center justify-center overflow-hidden rounded-xs bg-[#181B22]">
+                <div className="flex h-11 w-full items-center justify-center overflow-hidden rounded-xs bg-[color:var(--surface-plate)]">
                   {thumb ? (
                     <img src={thumb} alt="" className="h-full w-full object-cover" />
                   ) : (
@@ -141,7 +141,7 @@ export function ArtworkFramingControls({
           <button
             type="button"
             onClick={() => fileUploadRef.current?.click()}
-            className="inline-flex items-center justify-center gap-1 rounded-sm border border-white/15 bg-[#181B22] px-2 py-1.5 text-[11px] text-zinc-200 hover:border-amber-400"
+            className="inline-flex items-center justify-center gap-1 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-2 py-1.5 text-[11px] text-zinc-200 hover:border-amber-400"
           >
             <Upload className="h-3 w-3" aria-hidden="true" />
             {t("views.print.slotBar.upload")}
@@ -153,7 +153,7 @@ export function ArtworkFramingControls({
             value={urlInput}
             onChange={(e) => setUrlInput(e.target.value)}
             placeholder={t("views.print.fields.imageUrlPlaceholder")}
-            className="min-w-0 flex-1 rounded-sm border border-white/10 bg-[#090A0D] px-2 py-1 font-mono text-[10px] text-white placeholder:text-zinc-600"
+            className="min-w-0 flex-1 rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2 py-1 font-mono text-[10px] text-white placeholder:text-zinc-600"
           />
           <button
             type="button"
@@ -162,7 +162,7 @@ export function ArtworkFramingControls({
               onImportImageUrl(urlInput.trim(), activeSlot);
               setUrlInput("");
             }}
-            className="inline-flex items-center gap-1 rounded-sm border border-white/15 bg-[#181B22] px-2 py-1 text-[10px] text-zinc-200 hover:border-emerald-400 disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-2 py-1 text-[10px] text-zinc-200 hover:border-emerald-400 disabled:opacity-40"
           >
             <Link2 className="h-3 w-3" aria-hidden="true" />
             {t("views.print.actions.importUrl")}
@@ -282,7 +282,7 @@ export function ArtworkFramingControls({
         <div className="flex flex-wrap gap-1.5">
           <div
             role="group"
-            className="inline-flex rounded-sm border border-white/10 bg-[#090A0D] p-0.5 text-[10px]"
+            className="inline-flex rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-0.5 text-[10px]"
           >
             {(["cover", "contain"] as const).map((mode) => {
               const isActive = (activeTransform.fitMode || "cover") === mode;
@@ -321,7 +321,7 @@ export function ArtworkFramingControls({
             className={`inline-flex items-center gap-1 rounded-sm border px-2 py-1 text-[10px] ${
               activeTransform.flipX
                 ? "border-amber-400 bg-amber-500/20 text-amber-300"
-                : "border-white/10 bg-[#090A0D] text-zinc-300"
+                : "border-white/10 bg-[color:var(--surface-base)] text-zinc-300"
             }`}
           >
             <FlipHorizontal2 className="h-3 w-3" aria-hidden="true" />
@@ -339,7 +339,7 @@ export function ArtworkFramingControls({
             className={`inline-flex items-center gap-1 rounded-sm border px-2 py-1 text-[10px] ${
               activeTransform.flipY
                 ? "border-amber-400 bg-amber-500/20 text-amber-300"
-                : "border-white/10 bg-[#090A0D] text-zinc-300"
+                : "border-white/10 bg-[color:var(--surface-base)] text-zinc-300"
             }`}
           >
             <FlipVertical2 className="h-3 w-3" aria-hidden="true" />
@@ -528,7 +528,7 @@ export function MediaGalleryControls({
             className={`rounded-sm px-2 py-0.5 text-[10px] font-medium ${
               galleryFilter === f
                 ? "bg-amber-500 font-bold text-zinc-950"
-                : "border border-white/10 bg-[#090A0D] text-zinc-400 hover:text-white"
+                : "border border-white/10 bg-[color:var(--surface-base)] text-zinc-400 hover:text-white"
             }`}
           >
             {t(`views.print.galleryFilters.${f}`)}
@@ -537,7 +537,7 @@ export function MediaGalleryControls({
       </div>
 
       {filteredGallery.length === 0 ? (
-        <div className="rounded-sm border border-dashed border-white/15 bg-[#090A0D] p-4 text-center text-xs text-zinc-400">
+        <div className="rounded-sm border border-dashed border-white/15 bg-[color:var(--surface-base)] p-4 text-center text-xs text-zinc-400">
           {galleryLoading
             ? t("views.print.hydratingMetadata")
             : galleryFilter === "all" ? t("views.print.galleryEmpty") : t("views.print.galleryCategoryEmpty")}
@@ -559,12 +559,12 @@ export function MediaGalleryControls({
             return (
               <div
                 key={asset.url ?? asset.localPath ?? asset.id}
-                className="flex flex-col justify-between overflow-hidden rounded-sm border border-white/10 bg-[#090A0D]"
+                className="flex flex-col justify-between overflow-hidden rounded-sm border border-white/10 bg-[color:var(--surface-base)]"
               >
                 <button
                   type="button"
                   onClick={() => onPickGalleryAsset(asset, activeSlot)}
-                  className="group relative aspect-video w-full overflow-hidden bg-[#181B22] text-left"
+                  className="group relative aspect-video w-full overflow-hidden bg-[color:var(--surface-plate)] text-left"
                 >
                   <GalleryImage asset={asset} onDimensions={(width, height) => {
                     if (!width || !height) return;

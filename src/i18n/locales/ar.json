@@ -2346,5 +2346,79 @@
     "sectionChanged": "القسم النشط: {{section}}",
     "statusFiltersGroup": "عوامل تصفية الحالة",
     "storeFiltersGroup": "عوامل تصفية المتجر"
+  },
+  "appearance": {
+    "title": "المظهر",
+    "hint": "تغيّر السمات الألوان والمسافات والحجم والحركة فقط. السمات المستوردة هي قيم ألوان تم التحقق منها؛ لا تنفّذ أي شيفرة ولا تحمّل ملفات.",
+    "themes": "السمة",
+    "presets": {
+      "obsidian": "سبج",
+      "midnight": "منتصف الليل",
+      "emerald": "زمرد",
+      "crimson": "قرمزي",
+      "high-contrast": "تباين عالٍ"
+    },
+    "accent": "لون التمييز",
+    "accents": {
+      "theme_default": "افتراضي السمة",
+      "amber": "كهرماني",
+      "orange": "برتقالي",
+      "rose": "وردي",
+      "violet": "بنفسجي",
+      "sky": "سماوي",
+      "teal": "أزرق مخضر",
+      "emerald": "زمردي",
+      "lime": "ليموني"
+    },
+    "density": "الكثافة",
+    "densities": {
+      "compact": "مضغوطة",
+      "normal": "عادية",
+      "comfortable": "مريحة"
+    },
+    "radius": "الزوايا",
+    "radii": {
+      "sharp": "حادة",
+      "normal": "عادية",
+      "round": "مستديرة"
+    },
+    "uiScale": "حجم الواجهة",
+    "textScale": "حجم النص",
+    "scales": {
+      "small": "صغير",
+      "default": "افتراضي",
+      "large": "كبير",
+      "extra_large": "كبير جدًا"
+    },
+    "motion": "الحركة",
+    "motions": {
+      "full": "كاملة",
+      "reduced": "مخفّضة",
+      "off": "متوقفة"
+    },
+    "consoleFollowsDesktop": "يستخدم وضع الكونسول سمة سطح المكتب",
+    "editing": "قيد التعديل",
+    "editTargets": {
+      "desktop": "سطح المكتب",
+      "console": "وضع الكونسول"
+    },
+    "import": "استيراد سمة",
+    "export": "تصدير السمة",
+    "reset": "إعادة تعيين المظهر",
+    "delete": "حذف {{name}}",
+    "deleted": "تم حذف السمة “{{name}}”.",
+    "importPreviewTitle": "استيراد “{{name}}”؟",
+    "importBy": "بواسطة {{author}}",
+    "importReplaces": "توجد سمة بهذا الاسم وسيتم استبدالها.",
+    "importConfirm": "إضافة السمة",
+    "imported": "تمت إضافة السمة “{{name}}”.",
+    "exported": "تم حفظ السمة في {{path}}",
+    "contrast": {
+      "text": "النص",
+      "muted": "النص الخافت",
+      "focus": "حلقة التركيز",
+      "consoleFocus": "تركيز الكونسول",
+      "accent": "التمييز"
+    }
   }
 }

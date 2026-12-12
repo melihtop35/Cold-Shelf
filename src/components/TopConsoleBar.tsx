@@ -83,7 +83,7 @@ export const TopConsoleBar = memo(function TopConsoleBar({
   }
 
   return (
-    <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] bg-[#090A0D]/98 px-4 py-2.5">
+    <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] bg-[color:var(--surface-base)]/98 px-4 py-2.5">
       {/* Left Hardware Wordmark */}
       <div className="flex items-center gap-2.5">
         <div className="flex h-8 w-8 items-center justify-center rounded-sm border border-amber-500/40 bg-amber-500/10 text-amber-400">
@@ -106,14 +106,14 @@ export const TopConsoleBar = memo(function TopConsoleBar({
       {/* Center Console Tabs with LB/RB Indicators */}
       <nav
         aria-label={t("nav.ariaLabel")}
-        className="flex flex-wrap items-center gap-1 rounded-md border border-white/[0.08] bg-[#111318] p-1"
+        className="flex flex-wrap items-center gap-1 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-1"
       >
         <button
           type="button"
           onClick={() => stepTab(-1)}
           aria-label={t("topBar.prevTabAria")}
           title={t("topBar.prevTabHint")}
-          className="hidden rounded-sm border border-white/10 bg-[#181B22] px-1.5 py-1 font-mono text-[10px] font-semibold text-zinc-400 hover:text-amber-300 sm:inline-block"
+          className="hidden rounded-sm border border-white/10 bg-[color:var(--surface-plate)] px-1.5 py-1 font-mono text-[10px] font-semibold text-zinc-400 hover:text-amber-300 sm:inline-block"
         >
           {t("topBar.prevTabHint")}
         </button>
@@ -128,8 +128,8 @@ export const TopConsoleBar = memo(function TopConsoleBar({
               aria-current={active ? "page" : undefined}
               className={`inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-semibold transition-colors ${
                 active
-                  ? "border-b-2 border-amber-500 bg-[#181B22] text-white"
-                  : "border-b-2 border-transparent text-zinc-400 hover:bg-[#181B22]/60 hover:text-zinc-100"
+                  ? "border-b-2 border-amber-500 bg-[color:var(--surface-plate)] text-white"
+                  : "border-b-2 border-transparent text-zinc-400 hover:bg-[color:var(--surface-plate)]/60 hover:text-zinc-100"
               }`}
             >
               <Icon
@@ -146,7 +146,7 @@ export const TopConsoleBar = memo(function TopConsoleBar({
           onClick={() => stepTab(1)}
           aria-label={t("topBar.nextTabAria")}
           title={t("topBar.nextTabHint")}
-          className="hidden rounded-sm border border-white/10 bg-[#181B22] px-1.5 py-1 font-mono text-[10px] font-semibold text-zinc-400 hover:text-amber-300 sm:inline-block"
+          className="hidden rounded-sm border border-white/10 bg-[color:var(--surface-plate)] px-1.5 py-1 font-mono text-[10px] font-semibold text-zinc-400 hover:text-amber-300 sm:inline-block"
         >
           {t("topBar.nextTabHint")}
         </button>
@@ -270,7 +270,7 @@ export const TopConsoleBar = memo(function TopConsoleBar({
           className={`hidden items-center gap-1.5 rounded-sm border px-2.5 py-1 font-mono text-[11px] md:inline-flex ${
             eligibleDriveCount > 0
               ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
-              : "border-white/10 bg-[#111318] text-zinc-400"
+              : "border-white/10 bg-[color:var(--surface-panel)] text-zinc-400"
           }`}
         >
           <HardDrive className="h-3 w-3" aria-hidden="true" />

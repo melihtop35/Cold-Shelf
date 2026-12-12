@@ -26,6 +26,7 @@ pub mod save_discovery;
 pub mod storage;
 pub mod stores;
 pub mod syncback;
+pub mod themes;
 pub mod vault;
 pub mod vault_planner;
 
@@ -70,6 +71,11 @@ pub use print_studio::{
     TriFoldEnvelopeSpec, UsbConnectorKind, UsbCradleSpec,
 };
 pub use syncback::{apply_sync_back, compute_sync_diff, SyncBackPlan, SyncBackResult};
+pub use themes::{
+    AppearanceSettings, CustomTheme, ThemeAccent, ThemeContrastReport, ThemeDensity,
+    ThemeImportPreview, ThemeMotion, ThemeRadius, ThemeSelection, ThemeTextScale, ThemeTokens,
+    ThemeUiScale,
+};
 pub use vault::{
     find_vault_root_for_archive, inspect_vault, load_vault_manifest, pack_games_into_vault,
     remove_game_from_vault, write_vault_manifest_atomic, VaultGameRecord, VaultGameSummary,

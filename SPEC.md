@@ -515,3 +515,18 @@ ColdShelf allows users to configure standalone `EmulatorProfile` definitions (`c
 - Playnite `.dll` extensions and scripts execute user/plugin code and are not sandboxed or permission-bounded in a way ColdShelf can safely inherit. A future ecosystem implementation must not load or execute imported code, themes or scripts, and must not expose files, process, network or account secrets beyond an explicit reviewed API.
 - Theme or extension system compatibility requires independent demand evidence, threat modeling, permission declarations, signed/versioned manifests, compatibility support and maintenance ownership. None are implied by this assessment.
 - The Phase 3 external-launcher bridge remains disabled. Existing ColdShelf store/manual/emulator launch handoffs and Phase 2.25 alternative launch actions are independent future surfaces, not a Playnite plugin contract.
+
+## 18. ColdShelf Theme File Format (`coldshelf-theme` v1)
+
+- Theme files (`*.coldshelf-theme.json`) are UTF-8 JSON objects with exactly these fields:
+  - `format` (`"coldshelf-theme"`), `formatVersion` (`1`), `name` (1–48 chars) and an optional `author` (≤ 64 chars). Name and author have no leading or trailing whitespace and no control characters.
+  - `tokens`: eight `#rrggbb` colors (`accent`, `surfaceBase`, `surfacePanel`, `surfacePlate`, `textPrimary`, `textMuted`, `focusRing`, `consoleFocus`).
+  - `integrity`: `{ "algorithm": "sha256", "digest": <hex> }`.
+
+  Unknown fields are rejected.
+- The digest is SHA-256 over the compact canonical JSON `{format, formatVersion, name, author, tokens}` in that field order, with `author: null` when absent. It detects corruption or edits; it is not a publisher signature.
+- Files larger than 64 KiB, other format versions, failed digests, and tokens that break the WCAG gates are rejected before preview:
+  - text and muted text ≥ 4.5:1 on every surface;
+  - focus, console focus and accent ≥ 3:1 on `surfaceBase`;
+  - surface relative luminance ≤ 0.08.
+- Themes carry no code, CSS, URLs, fonts or images and are never written into game archives or vaults. Imported themes are stored only in application settings (`appearance.customThemes`, at most 16). See [THEMING.md](./THEMING.md).

@@ -301,7 +301,7 @@ export function ArchiveHealthDashboard({
   }
 
   return (
-    <details className="rounded-md border border-white/10 bg-[#111318] p-3 text-xs text-zinc-300">
+    <details className="rounded-md border border-white/10 bg-[color:var(--surface-panel)] p-3 text-xs text-zinc-300">
       <summary className="cursor-pointer font-semibold text-white">
         {t("archiveDashboard.title")}
       </summary>
@@ -309,7 +309,7 @@ export function ArchiveHealthDashboard({
         <p>{t("archiveDashboard.hint")}</p>
 
         {periodicStatus && (periodicStatus.enabled || periodicStatus.lastRunAt != null) && (
-          <p className="rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 text-[11px] text-zinc-400">
+          <p className="rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2.5 py-1.5 text-[11px] text-zinc-400">
             {t("archiveDashboard.periodicSummaryLine", {
               state: t(
                 periodicStatus.enabled
@@ -338,7 +338,7 @@ export function ArchiveHealthDashboard({
         </button>
 
         {running && (
-          <div data-testid="dashboard-scan-progress" className="rounded-sm border border-white/10 bg-[#090A0D] p-2">
+          <div data-testid="dashboard-scan-progress" className="rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-2">
             <MiniProgressBar
               label={t("archiveDashboard.scanning")}
               current={scanCheckedCount}
@@ -349,7 +349,7 @@ export function ArchiveHealthDashboard({
         )}
 
         {rows.length > 0 && (
-          <div className="space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-2.5">
+          <div className="space-y-2 rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-2.5">
             <div data-testid="dashboard-health-summary" className="flex flex-wrap gap-2 text-[11px]">
               <span className="rounded-sm border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-emerald-200">
                 {t("archiveDashboard.summary.healthy", { count: summary.healthy })}
@@ -508,7 +508,7 @@ export function ArchiveHealthDashboard({
               </div>
 
               {confirmRepairKey === key && (
-                <div className="space-y-2 rounded-sm border border-amber-400/40 bg-[#090A0D] p-2.5">
+                <div className="space-y-2 rounded-sm border border-amber-400/40 bg-[color:var(--surface-base)] p-2.5">
                   <p className="text-amber-100">{t("archiveDashboard.repairConfirmPrompt")}</p>
                   <div className="flex flex-wrap gap-2">
                     <button
@@ -532,7 +532,7 @@ export function ArchiveHealthDashboard({
               )}
 
               {isVerifying && (
-                <div data-testid="dashboard-verify-progress" className="rounded-sm border border-cyan-500/35 bg-[#090A0D] p-2.5">
+                <div data-testid="dashboard-verify-progress" className="rounded-sm border border-cyan-500/35 bg-[color:var(--surface-base)] p-2.5">
                   <MiniProgressBar
                     {...formatTaskProgressText(
                       t,
@@ -546,7 +546,7 @@ export function ArchiveHealthDashboard({
               )}
 
               {isCheckingParity && (
-                <div data-testid="dashboard-parity-progress" className="rounded-sm border border-amber-500/35 bg-[#090A0D] p-2.5">
+                <div data-testid="dashboard-parity-progress" className="rounded-sm border border-amber-500/35 bg-[color:var(--surface-base)] p-2.5">
                   <MiniProgressBar
                     {...formatTaskProgressText(
                       t,
@@ -560,7 +560,7 @@ export function ArchiveHealthDashboard({
               )}
 
               {isRepairing && (
-                <div data-testid="dashboard-repair-progress" className="rounded-sm border border-amber-500/35 bg-[#090A0D] p-2.5">
+                <div data-testid="dashboard-repair-progress" className="rounded-sm border border-amber-500/35 bg-[color:var(--surface-base)] p-2.5">
                   <MiniProgressBar
                     {...formatTaskProgressText(
                       t,

@@ -872,7 +872,7 @@ export function PrintStudioView({
             <button
               type="button"
               onClick={onReturnToShelf}
-              className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#090A0D] px-3 py-1.5 font-medium text-zinc-200 hover:border-white/30 hover:text-white"
+              className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-3 py-1.5 font-medium text-zinc-200 hover:border-white/30 hover:text-white"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               {t("views.print.backToShelfAction")}
@@ -937,7 +937,7 @@ export function PrintStudioView({
 
         <div className="min-w-0 space-y-2.5">
           {(selectedGame || gameSavedDesigns.length > 0) && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-white/[0.08] bg-[#111318] px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] px-3 py-2 text-xs">
               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                 <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                   {t("views.print.variantsBar.label", { count: gameSavedDesigns.length })}
@@ -968,7 +968,7 @@ export function PrintStudioView({
                       className={`inline-flex items-center gap-1.5 rounded-sm border px-2 py-1 text-[11px] font-medium transition-colors ${
                         isActive
                           ? "border-amber-400 bg-amber-500/20 text-amber-200"
-                          : "border-white/10 bg-[#090A0D] text-zinc-300 hover:border-white/25 hover:text-white"
+                          : "border-white/10 bg-[color:var(--surface-base)] text-zinc-300 hover:border-white/25 hover:text-white"
                       }`}
                     >
                       <span
@@ -990,7 +990,7 @@ export function PrintStudioView({
                 <button
                   type="button"
                   onClick={() => setShareModalOpen(true)}
-                  className="inline-flex items-center gap-1 rounded-sm border border-white/15 bg-[#090A0D] px-2.5 py-1 text-[11px] font-semibold text-zinc-200 hover:border-amber-400 hover:text-amber-300"
+                  className="inline-flex items-center gap-1 rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-2.5 py-1 text-[11px] font-semibold text-zinc-200 hover:border-amber-400 hover:text-amber-300"
                 >
                   <Share2 className="h-3 w-3" aria-hidden="true" />
                   {t("views.print.actions.shareOrImport")}
@@ -1069,14 +1069,14 @@ export function PrintStudioView({
       {/* Persistent Export Bar */}
       <form
         onSubmit={(e) => void handleExportPdf(e)}
-        className="flex flex-wrap items-end justify-between gap-3 rounded-md border border-white/[0.08] bg-[#111318] p-4"
+        className="flex flex-wrap items-end justify-between gap-3 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-4"
       >
         <label className="min-w-[280px] flex-1 space-y-1 text-xs text-zinc-300">
           <span>{t("views.print.sections.output")}</span>
           <input
             value={outputDir}
             onChange={(e) => setOutputDir(e.target.value)}
-            className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 font-mono text-xs text-white"
+            className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-3 py-2 font-mono text-xs text-white"
           />
         </label>
 
@@ -1085,7 +1085,7 @@ export function PrintStudioView({
             type="button"
             disabled={busy}
             onClick={() => void handleSaveDraft()}
-            className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:border-amber-400 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:border-amber-400 disabled:opacity-50"
           >
             <Save className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
             {t("views.print.actions.saveDraft")}
@@ -1147,7 +1147,7 @@ export function PrintStudioView({
               <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                 {t("views.print.stl.sectionTitle")}
               </span>
-              <div className="inline-flex rounded-sm border border-white/10 bg-[#090A0D] p-0.5 text-[11px]">
+              <div className="inline-flex rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-0.5 text-[11px]">
                 <button
                   type="button"
                   aria-pressed={effectiveStlMode === "snap_in_adapter"}
@@ -1189,7 +1189,7 @@ export function PrintStudioView({
 
               {lastStlExport && (
                 <>
-                  <span className="rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 font-mono text-[11px] text-zinc-300">
+                  <span className="rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2.5 py-1.5 font-mono text-[11px] text-zinc-300">
                     {t("views.print.stl.telemetry", {
                       w: lastStlExport.bboxWidthMm.toFixed(1),
                       d: lastStlExport.bboxDepthMm.toFixed(1),
@@ -1213,7 +1213,7 @@ export function PrintStudioView({
       </form>
 
       {(busy || galleryLoading || hydrating) && (
-        <div className="rounded-md border border-amber-500/30 bg-[#111318] p-3">
+        <div className="rounded-md border border-amber-500/30 bg-[color:var(--surface-panel)] p-3">
           <MiniProgressBar
             label={
               busy

@@ -156,7 +156,7 @@ export function PeriodicVerificationSettings({
   return (
     <section
       data-testid="periodic-verification-settings"
-      className="space-y-3 rounded-md border border-white/[0.08] bg-[#111318] p-5"
+      className="space-y-3 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-white">{t("periodicVerification.title")}</h2>
@@ -188,7 +188,7 @@ export function PeriodicVerificationSettings({
             value={draftIntervalDays}
             disabled={busy}
             onChange={(e) => setDraftIntervalDays(e.target.value)}
-            className="w-full rounded-sm border border-white/15 bg-[#090A0D] px-2.5 py-1.5 text-xs text-white"
+            className="w-full rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-2.5 py-1.5 text-xs text-white"
           />
         </label>
         <label className="space-y-1 text-xs text-zinc-300">
@@ -200,7 +200,7 @@ export function PeriodicVerificationSettings({
             value={draftMaxArchives}
             disabled={busy}
             onChange={(e) => setDraftMaxArchives(e.target.value)}
-            className="w-full rounded-sm border border-white/15 bg-[#090A0D] px-2.5 py-1.5 text-xs text-white"
+            className="w-full rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-2.5 py-1.5 text-xs text-white"
           />
         </label>
       </div>
@@ -286,7 +286,7 @@ export function PeriodicVerificationSettings({
       </div>
 
       {confirmEnablePending && !savedPolicy.enabled && (
-        <div className="space-y-2 rounded-sm border border-amber-400/40 bg-[#090A0D] p-3 text-xs text-zinc-200">
+        <div className="space-y-2 rounded-sm border border-amber-400/40 bg-[color:var(--surface-base)] p-3 text-xs text-zinc-200">
           <p>{t("periodicVerification.confirmEnablePrompt")}</p>
           <div className="flex flex-wrap gap-2">
             <button
@@ -325,7 +325,7 @@ export function PeriodicVerificationSettings({
       )}
 
       {status && (
-        <div className="space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-3 text-xs text-zinc-300">
+        <div className="space-y-2 rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-3 text-xs text-zinc-300">
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-zinc-400">
             {status.lastRunAt != null && (
               <span>

@@ -22,7 +22,7 @@ export const ConsoleHudFooter = memo(function ConsoleHudFooter({
   return (
     <footer
       aria-label={t("hud.ariaLabel")}
-      className="fixed inset-x-0 bottom-0 z-30 flex h-9 items-center justify-between gap-4 border-t border-white/[0.08] bg-[#090A0D]/98 px-4 font-mono text-[11px] text-zinc-400"
+      className="fixed inset-x-0 bottom-0 z-30 flex h-9 items-center justify-between gap-4 border-t border-white/[0.08] bg-[color:var(--surface-base)]/98 px-4 font-mono text-[11px] text-zinc-400"
     >
       <div className="flex items-center gap-3 overflow-x-auto whitespace-nowrap">
         <span className="inline-flex items-center gap-1.5 text-amber-400">

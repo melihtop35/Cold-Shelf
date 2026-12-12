@@ -289,7 +289,7 @@ export function GameRecoverabilityOverview({
   return (
     <section
       aria-label={t("recoverability.panelTitle")}
-      className="space-y-3 rounded-sm border border-white/10 bg-[#111318] p-3.5 text-xs text-zinc-200"
+      className="space-y-3 rounded-sm border border-white/10 bg-[color:var(--surface-panel)] p-3.5 text-xs text-zinc-200"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="space-y-0.5">
@@ -330,7 +330,7 @@ export function GameRecoverabilityOverview({
             type="button"
             aria-expanded={open}
             onClick={() => setOpen((current) => !current)}
-            className="inline-flex items-center gap-1 rounded-sm border border-white/15 bg-[#181B22] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-amber-400"
+            className="inline-flex items-center gap-1 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-amber-400"
           >
             {open
               ? <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
@@ -362,7 +362,7 @@ export function GameRecoverabilityOverview({
               <select
                 value={activeArchive?.archiveId ?? ""}
                 onChange={(event) => setLocalArchiveId(event.target.value)}
-                className="mt-1 block w-full rounded-sm border border-white/15 bg-[#090A0D] p-1.5 font-mono text-xs text-zinc-200"
+                className="mt-1 block w-full rounded-sm border border-white/15 bg-[color:var(--surface-base)] p-1.5 font-mono text-xs text-zinc-200"
               >
                 {game.shelfArchives.map((archive) => (
                   <option key={archive.archiveId} value={archive.archiveId}>
@@ -377,7 +377,7 @@ export function GameRecoverabilityOverview({
           {/* 1. Archive integrity */}
           <div
             data-recoverability-section="integrity"
-            className="space-y-1.5 rounded-sm border border-white/10 bg-[#090A0D] p-2.5"
+            className="space-y-1.5 rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-2.5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="font-semibold text-white">{t("recoverability.sections.integrity")}</h4>
@@ -433,7 +433,7 @@ export function GameRecoverabilityOverview({
               <button
                 type="button"
                 onClick={() => onInspectArchivePath(activeArchive.archivePath)}
-                className="rounded-sm border border-white/20 bg-[#181B22] px-2.5 py-1 text-[11px] font-medium text-amber-200 hover:border-amber-400"
+                className="rounded-sm border border-white/20 bg-[color:var(--surface-plate)] px-2.5 py-1 text-[11px] font-medium text-amber-200 hover:border-amber-400"
               >
                 {t("recoverability.openInMediaButton")}
               </button>
@@ -443,7 +443,7 @@ export function GameRecoverabilityOverview({
           {/* 2. Save inclusion */}
           <div
             data-recoverability-section="saves"
-            className="space-y-1.5 rounded-sm border border-white/10 bg-[#090A0D] p-2.5"
+            className="space-y-1.5 rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-2.5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="font-semibold text-white">{t("recoverability.sections.saves")}</h4>
@@ -533,7 +533,7 @@ export function GameRecoverabilityOverview({
           {/* 3. Launcher and license dependencies */}
           <div
             data-recoverability-section="dependencies"
-            className="space-y-1.5 rounded-sm border border-white/10 bg-[#090A0D] p-2.5"
+            className="space-y-1.5 rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-2.5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="font-semibold text-white">
@@ -570,7 +570,7 @@ export function GameRecoverabilityOverview({
           {/* 4. Known restore steps */}
           <div
             data-recoverability-section="restore-steps"
-            className="space-y-1.5 rounded-sm border border-white/10 bg-[#090A0D] p-2.5"
+            className="space-y-1.5 rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-2.5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="font-semibold text-white">
@@ -598,7 +598,7 @@ export function GameRecoverabilityOverview({
           {/* 5. Offline-play verification */}
           <div
             data-recoverability-section="offline-play"
-            className="space-y-1.5 rounded-sm border border-white/10 bg-[#090A0D] p-2.5"
+            className="space-y-1.5 rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-2.5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="font-semibold text-white">

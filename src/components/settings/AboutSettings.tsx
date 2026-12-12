@@ -38,7 +38,7 @@ export function AboutSettings({ appInfo }: AboutSettingsProps) {
   }, []);
 
   return (
-    <section className="space-y-3 rounded-md border border-white/[0.08] bg-[#111318] p-5">
+    <section className="space-y-3 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-base font-semibold text-white">
@@ -49,7 +49,7 @@ export function AboutSettings({ appInfo }: AboutSettingsProps) {
           </p>
         </div>
         {appInfo && (
-          <span className="rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1 font-mono text-[11px] text-zinc-300">
+          <span className="rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2.5 py-1 font-mono text-[11px] text-zinc-300">
             v{appInfo.version} · {t("app.coreLabel", { version: appInfo.coreVersion })}
           </span>
         )}
@@ -81,7 +81,7 @@ export function AboutSettings({ appInfo }: AboutSettingsProps) {
             onClick={() => {
               void getLogFilePath().then((path) => revealPathInFolder(path));
             }}
-            className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-amber-400 hover:text-white"
+            className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-amber-400 hover:text-white"
           >
             <FileText className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
             {t("views.settings.openLogButton")}

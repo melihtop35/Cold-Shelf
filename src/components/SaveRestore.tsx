@@ -49,7 +49,7 @@ export function SaveRestore({ path, disabled, expectedArchiveId, onBusyChange, o
   }, [path, expectedArchiveId]);
 
   const secondaryButtonClass =
-    "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-sm border border-white/20 bg-[#181B22] px-3 py-2 text-xs font-semibold text-zinc-100 shadow-xs transition-all duration-150 enabled:hover:border-amber-400/80 enabled:hover:bg-amber-500/15 enabled:hover:text-white enabled:hover:shadow-[0_0_12px_rgba(245,158,11,0.16)] enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-45";
+    "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-sm border border-white/20 bg-[color:var(--surface-plate)] px-3 py-2 text-xs font-semibold text-zinc-100 shadow-xs transition-all duration-150 enabled:hover:border-amber-400/80 enabled:hover:bg-amber-500/15 enabled:hover:text-white enabled:hover:shadow-[0_0_12px_rgba(245,158,11,0.16)] enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-45";
 
   async function run(action: () => Promise<void>) {
     setBusy(true); setError(null);
@@ -59,7 +59,7 @@ export function SaveRestore({ path, disabled, expectedArchiveId, onBusyChange, o
     setSkipped(false);
     setRestoredSets((previous) => { const next = new Set(previous); next.delete(i); return next; });
   }
-  return <section className="space-y-3 rounded-md border border-white/10 bg-[#111318] p-4">
+  return <section className="space-y-3 rounded-md border border-white/10 bg-[color:var(--surface-panel)] p-4">
     <h3 className="text-sm font-semibold text-white">{t("saveProtection.restoreTitle")}</h3>
     <p className="text-xs text-amber-200">{t("integratedSaveRestore.notice")}</p>
     <p className="text-xs text-zinc-400">{t("saveProtection.restoreHint")}</p>
@@ -67,7 +67,7 @@ export function SaveRestore({ path, disabled, expectedArchiveId, onBusyChange, o
       setPreview(null); setCloudReviewed(false); setResult(null); setIndex(null); setTarget(null); setSets(null); setRestoredSets(new Set()); setSkipped(false); setSets(await listSaveSets(path, expectedArchiveId));
     })} className={secondaryButtonClass}>{t("saveProtection.list")}</button>
     {sets && (sets.length === 0 ? <p className="text-xs text-zinc-400">{t("saveProtection.noSets")}</p> : <div className="space-y-2">
-      {sets.map((set, i) => <label key={i} className={`flex select-none items-start gap-2 rounded-sm border px-2.5 py-2 text-xs transition-colors ${busy || disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"} ${index === i ? "border-emerald-400/60 bg-emerald-500/10 text-white" : "border-white/10 bg-[#090A0D]/70 text-zinc-300 hover:border-amber-400/50 hover:bg-white/[0.04] hover:text-white"}`}>
+      {sets.map((set, i) => <label key={i} className={`flex select-none items-start gap-2 rounded-sm border px-2.5 py-2 text-xs transition-colors ${busy || disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"} ${index === i ? "border-emerald-400/60 bg-emerald-500/10 text-white" : "border-white/10 bg-[color:var(--surface-base)]/70 text-zinc-300 hover:border-amber-400/50 hover:bg-white/[0.04] hover:text-white"}`}>
         <input type="radio" name="save-set" checked={index === i} disabled={busy || disabled} onChange={() => { setIndex(i); setTarget(null); setPreview(null); setCloudReviewed(false); setResult(null); markIncomplete(i); }} className="mt-0.5 cursor-pointer accent-amber-500 disabled:cursor-not-allowed" />
         <span className="break-all">{set.source} · {t("saveProtection.fileCount", { count: set.fileCount })}{restoredSets.has(i) && ` · ${t("integratedSaveRestore.done")}`}</span>
       </label>)}

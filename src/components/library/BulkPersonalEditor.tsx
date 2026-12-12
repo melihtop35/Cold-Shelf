@@ -151,12 +151,12 @@ export function BulkPersonalEditor({ groups, onSaved, onClose, consoleKeyboard }
     }
   }
 
-  const input = "rounded-sm border border-white/15 bg-[#090A0D] px-2 py-1.5 text-sm text-white";
+  const input = "rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-2 py-1.5 text-sm text-white";
   const canPreview = selected.size > 0 && Object.values(fields).some(Boolean);
   return (
     <div role="dialog" aria-modal="true" aria-label={t("personalGame.bulk.title")}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
-      <div ref={ref} className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-md border border-white/15 bg-[#111318] p-5 text-sm text-white">
+      <div ref={ref} className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-md border border-white/15 bg-[color:var(--surface-panel)] p-5 text-sm text-white">
         <h2 className="text-lg font-bold">{t("personalGame.bulk.title")}</h2>
         {error && <p role="alert" className="text-amber-300">{error}</p>}
         {preview ? (
@@ -196,7 +196,7 @@ export function BulkPersonalEditor({ groups, onSaved, onClose, consoleKeyboard }
                 <button
                   type="button"
                   onClick={() => setVisibleCount((prev) => prev + BULK_VISIBLE_STEP)}
-                  className="mt-1 w-full rounded-sm border border-white/15 bg-[#181B22] px-3 py-1.5 font-mono text-xs text-zinc-200 hover:border-amber-400 hover:text-white"
+                  className="mt-1 w-full rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-3 py-1.5 font-mono text-xs text-zinc-200 hover:border-amber-400 hover:text-white"
                 >
                   {t("views.library.loadMoreGames", {
                     remaining: preparedGroups.length - visibleCount,

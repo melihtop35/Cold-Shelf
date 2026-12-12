@@ -104,7 +104,7 @@ function SavedDesignCard({
       className={`space-y-2 rounded-sm border p-2.5 transition-colors ${
         isEditing
           ? "border-amber-500/60 bg-amber-500/10"
-          : "border-white/[0.08] bg-[#090A0D]"
+          : "border-white/[0.08] bg-[color:var(--surface-base)]"
       }`}
     >
       <div className="flex items-start justify-between gap-2">
@@ -323,7 +323,7 @@ export function SavedDesignsGallery({
   if (designs.length === 0) {
     return (
       <div className="p-2">
-        <div className="rounded-sm border border-dashed border-white/15 bg-[#090A0D] p-5 text-center text-xs text-zinc-400">
+        <div className="rounded-sm border border-dashed border-white/15 bg-[color:var(--surface-base)] p-5 text-center text-xs text-zinc-400">
           {t("views.print.savedEmpty")}
         </div>
       </div>
@@ -345,7 +345,7 @@ export function SavedDesignsGallery({
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t("views.print.savedGallery.searchPlaceholder")}
             aria-label={t("views.print.savedGallery.searchPlaceholder")}
-            className="w-full rounded-sm border border-white/10 bg-[#090A0D] py-1 pl-7 pr-6 text-[11px] text-white placeholder:text-zinc-500"
+            className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] py-1 pl-7 pr-6 text-[11px] text-white placeholder:text-zinc-500"
           />
           {search && (
             <button
@@ -364,7 +364,7 @@ export function SavedDesignsGallery({
             value={templateFilter}
             aria-label={t("views.print.savedGallery.allTemplates")}
             onChange={(e) => setTemplateFilter(e.target.value as "all" | BoxArtTemplate)}
-            className="min-w-0 rounded-sm border border-white/10 bg-[#090A0D] px-1.5 py-1 text-[10px] text-zinc-200"
+            className="min-w-0 rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-1.5 py-1 text-[10px] text-zinc-200"
           >
             <option value="all">{t("views.print.savedGallery.allTemplates")}</option>
             {ALL_TEMPLATES.map((tpl) => (
@@ -380,7 +380,7 @@ export function SavedDesignsGallery({
             value={sortBy}
             aria-label={t("views.print.savedGallery.sortNewest")}
             onChange={(e) => setSortBy(e.target.value as SavedDesignSortMode)}
-            className="min-w-0 rounded-sm border border-white/10 bg-[#090A0D] px-1.5 py-1 text-[10px] text-zinc-200"
+            className="min-w-0 rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-1.5 py-1 text-[10px] text-zinc-200"
           >
             <option value="newest">{t("views.print.savedGallery.sortNewest")}</option>
             <option value="oldest">{t("views.print.savedGallery.sortOldest")}</option>
@@ -399,7 +399,7 @@ export function SavedDesignsGallery({
                 className={`rounded-sm border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
                   onlySelectedGame
                     ? "border-amber-400 bg-amber-500/20 text-amber-200"
-                    : "border-white/10 bg-[#090A0D] text-zinc-400 hover:text-white"
+                    : "border-white/10 bg-[color:var(--surface-base)] text-zinc-400 hover:text-white"
                 }`}
               >
                 {t("views.print.savedGallery.onlyCurrentGame")}
@@ -412,7 +412,7 @@ export function SavedDesignsGallery({
               className={`rounded-sm border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
                 onlyWithPdf
                   ? "border-emerald-400 bg-emerald-500/20 text-emerald-200"
-                  : "border-white/10 bg-[#090A0D] text-zinc-400 hover:text-white"
+                  : "border-white/10 bg-[color:var(--surface-base)] text-zinc-400 hover:text-white"
               }`}
             >
               {t("views.print.savedGallery.onlyWithPdf")}
@@ -439,7 +439,7 @@ export function SavedDesignsGallery({
         </div>
 
         {/* Display Mode Switcher */}
-        <div className="grid grid-cols-3 gap-1 rounded-sm border border-white/[0.06] bg-[#090A0D] p-0.5">
+        <div className="grid grid-cols-3 gap-1 rounded-sm border border-white/[0.06] bg-[color:var(--surface-base)] p-0.5">
           {(
             [
               ["cards", LayoutGrid, "viewCards"],
@@ -468,7 +468,7 @@ export function SavedDesignsGallery({
       {/* Scrollable Results */}
       <div className="flex-1 space-y-2 overflow-y-auto overscroll-contain p-2">
         {filteredEntries.length === 0 ? (
-          <div className="space-y-2 rounded-sm border border-dashed border-white/15 bg-[#090A0D] p-4 text-center text-xs text-zinc-400">
+          <div className="space-y-2 rounded-sm border border-dashed border-white/15 bg-[color:var(--surface-base)] p-4 text-center text-xs text-zinc-400">
             <p>{t("views.print.savedFilterEmpty")}</p>
             <button
               type="button"
@@ -489,7 +489,7 @@ export function SavedDesignsGallery({
                   className={`flex items-center justify-between gap-1.5 rounded-sm border px-2 py-1.5 ${
                     isEditing
                       ? "border-amber-500/60 bg-amber-500/10"
-                      : "border-white/[0.08] bg-[#090A0D]"
+                      : "border-white/[0.08] bg-[color:var(--surface-base)]"
                   }`}
                 >
                   <div className="flex min-w-0 items-center gap-1.5">

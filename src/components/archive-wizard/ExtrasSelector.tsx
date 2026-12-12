@@ -126,7 +126,7 @@ export function ExtrasSelector({
   }
 
   return (
-    <div className="rounded-sm border border-white/10 bg-[#090A0D]">
+    <div className="rounded-sm border border-white/10 bg-[color:var(--surface-base)]">
       <button
         type="button"
         aria-expanded={expanded}
@@ -146,7 +146,7 @@ export function ExtrasSelector({
               })}
             </span>
           ) : (
-            <span className="rounded-sm border border-white/10 bg-[#111318] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+            <span className="rounded-sm border border-white/10 bg-[color:var(--surface-panel)] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
               {t("views.archive.extrasEmptyBadge")}
             </span>
           )}
@@ -178,7 +178,7 @@ export function ExtrasSelector({
               type="button"
               disabled={busy}
               onClick={() => void handlePickFolder()}
-              className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-amber-400 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-amber-400 disabled:opacity-50"
             >
               <FolderPlus className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
               {t("views.archive.extrasPickFolderButton")}
@@ -189,7 +189,7 @@ export function ExtrasSelector({
               className={`inline-flex items-center gap-1.5 rounded-sm border px-2.5 py-1.5 text-xs font-medium ${
                 showPasteInput
                   ? "border-amber-500/40 bg-amber-500/10 text-amber-200"
-                  : "border-white/10 bg-[#111318] text-zinc-400 hover:text-zinc-200"
+                  : "border-white/10 bg-[color:var(--surface-panel)] text-zinc-400 hover:text-zinc-200"
               }`}
             >
               <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -220,13 +220,13 @@ export function ExtrasSelector({
                   }
                 }}
                 placeholder={t("views.archive.extrasPlaceholder")}
-                className="min-w-56 flex-1 rounded-sm border border-white/10 bg-[#111318] px-3 py-1.5 font-mono text-xs text-white placeholder:text-zinc-500"
+                className="min-w-56 flex-1 rounded-sm border border-white/10 bg-[color:var(--surface-panel)] px-3 py-1.5 font-mono text-xs text-white placeholder:text-zinc-500"
               />
               <button
                 type="button"
                 disabled={busy || !extraInput.trim()}
                 onClick={() => void handleAddPath()}
-                className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-amber-400 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-amber-400 disabled:opacity-50"
               >
                 {t("views.archive.extrasAddButton")}
               </button>
@@ -253,12 +253,12 @@ export function ExtrasSelector({
               {extras.map((item) => (
                 <div
                   key={item.path}
-                  className="rounded-sm border border-white/10 bg-[#111318] px-2.5 py-1.5 text-xs"
+                  className="rounded-sm border border-white/10 bg-[color:var(--surface-panel)] px-2.5 py-1.5 text-xs"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2">
                       <CategoryIcon category={item.category} />
-                      <span className="shrink-0 rounded-sm border border-white/10 bg-[#090A0D] px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                      <span className="shrink-0 rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
                         {t(`views.archive.extrasCategories.${item.category}`, {
                           defaultValue: item.category,
                         })}
@@ -294,7 +294,7 @@ export function ExtrasSelector({
                       onChange={(event) => onChangeNote(item.path, event.target.value)}
                       maxLength={2000}
                       rows={2}
-                      className="mt-2 w-full resize-y rounded-sm border border-white/10 bg-[#090A0D] p-2 text-xs text-zinc-200 placeholder:text-zinc-500"
+                      className="mt-2 w-full resize-y rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-2 text-xs text-zinc-200 placeholder:text-zinc-500"
                     />
                   )}
                 </div>

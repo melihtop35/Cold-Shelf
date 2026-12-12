@@ -1,3 +1,4 @@
+import { DEFAULT_APPEARANCE } from "../theme/presets";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
@@ -51,6 +52,7 @@ const BASE_SETTINGS: AppSettings = {
   hapticIntensity: "balanced",
   uiSoundVolume: 0.5,
   controllerGlyphStyle: "auto",
+  appearance: DEFAULT_APPEARANCE,
 };
 
 describe("artworkCache invalidation and Settings clear metadata cache", () => {

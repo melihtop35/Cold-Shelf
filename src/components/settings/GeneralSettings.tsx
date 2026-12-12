@@ -75,7 +75,7 @@ export function GeneralSettings({
 
   return (
     <div className="space-y-6">
-      <section className="rounded-md border border-white/[0.08] bg-[#111318] p-5">
+      <section className="rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-5">
         <h2 className="text-base font-semibold text-white">
           {t("views.settings.languageSection")}
         </h2>
@@ -85,8 +85,8 @@ export function GeneralSettings({
         </div>
       </section>
 
-      <section className="space-y-4 rounded-md border border-white/[0.08] bg-[#111318] p-5">
-        {onToggleLocalPlaytime && <label className="flex items-start justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#090A0D] p-3">
+      <section className="space-y-4 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-5">
+        {onToggleLocalPlaytime && <label className="flex items-start justify-between gap-4 rounded-sm border border-white/[0.06] bg-[color:var(--surface-base)] p-3">
           <div><span className="block text-sm font-medium text-white">{t("localActivity.setting")}</span>
             <span className="text-xs text-zinc-400">{t("localActivity.hint")}</span>
             {localActivityError && <span role="alert" className="block text-xs text-amber-300">{localActivityError}</span>}</div>
@@ -102,7 +102,7 @@ export function GeneralSettings({
             {t("views.settings.libraryHeroHint")}
           </p>
         </div>
-        <label className="flex items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#090A0D] p-3">
+        <label className="flex items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[color:var(--surface-base)] p-3">
           <span className="text-sm font-medium text-white">
             {t("views.settings.libraryHeroModeLabel")}
           </span>
@@ -115,7 +115,7 @@ export function GeneralSettings({
                 onLibraryHeroRotationModeChange(mode);
               }
             }}
-            className="rounded-sm border border-white/15 bg-[#181B22] px-3 py-2 text-sm text-zinc-200"
+            className="rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-3 py-2 text-sm text-zinc-200"
           >
             <option value="random">{t("views.settings.libraryHeroRandom")}</option>
             <option value="sequential">{t("views.settings.libraryHeroSequential")}</option>
@@ -123,7 +123,7 @@ export function GeneralSettings({
         </label>
 
         {onLibraryViewModeChange && (
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#090A0D] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[color:var(--surface-base)] p-3">
             <span className="text-sm font-medium text-white">
               {t("views.library.viewModes.label")}
             </span>
@@ -136,7 +136,7 @@ export function GeneralSettings({
                   className={`rounded-sm px-3 py-1.5 text-xs font-semibold transition-colors ${
                     libraryViewMode === mode
                       ? "bg-amber-500 text-zinc-950"
-                      : "border border-white/10 bg-[#181B22] text-zinc-300 hover:text-white"
+                      : "border border-white/10 bg-[color:var(--surface-plate)] text-zinc-300 hover:text-white"
                   }`}
                 >
                   {t(`views.library.viewModes.${mode}`)}
@@ -147,7 +147,7 @@ export function GeneralSettings({
         )}
 
         {onUiModeChange && (
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#090A0D] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[color:var(--surface-base)] p-3">
             <div>
               <span className="block text-sm font-medium text-white">
                 {t("settingsExperience.uiModeLabel")}
@@ -165,7 +165,7 @@ export function GeneralSettings({
                   className={`rounded-sm px-3 py-1.5 text-xs font-semibold transition-colors ${
                     uiMode === mode
                       ? "bg-amber-500 text-zinc-950"
-                      : "border border-white/10 bg-[#181B22] text-zinc-300 hover:text-white"
+                      : "border border-white/10 bg-[color:var(--surface-plate)] text-zinc-300 hover:text-white"
                   }`}
                 >
                   {t(`settingsExperience.uiModes.${mode}`)}
@@ -176,7 +176,7 @@ export function GeneralSettings({
         )}
 
         {onToggleConsoleFullscreen && (
-          <label className="flex items-start justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#090A0D] p-3">
+          <label className="flex items-start justify-between gap-4 rounded-sm border border-white/[0.06] bg-[color:var(--surface-base)] p-3">
             <div>
               <span className="block text-sm font-medium text-white">
                 {t("console.settings.fullscreenLabel")}
@@ -197,7 +197,7 @@ export function GeneralSettings({
         )}
       </section>
 
-      <section className="space-y-4 rounded-md border border-white/[0.08] bg-[#111318] p-5">
+      <section className="space-y-4 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-5">
         <div>
           <h2 className="text-base font-semibold text-white">
             {t("views.settings.dedupSection")}
@@ -205,7 +205,7 @@ export function GeneralSettings({
           <p className="mt-1 text-xs text-zinc-400">{t("views.settings.dedupHint")}</p>
         </div>
 
-        <label className="flex items-start justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#090A0D] p-3">
+        <label className="flex items-start justify-between gap-4 rounded-sm border border-white/[0.06] bg-[color:var(--surface-base)] p-3">
           <div>
             <span className="block text-sm font-medium text-white">
               {t("views.settings.hideDuplicatesLabel")}
@@ -224,7 +224,7 @@ export function GeneralSettings({
           />
         </label>
 
-        <label className="flex items-start justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#090A0D] p-3">
+        <label className="flex items-start justify-between gap-4 rounded-sm border border-white/[0.06] bg-[color:var(--surface-base)] p-3">
           <div>
             <span className="block text-sm font-medium text-white">
               {t("views.settings.fuzzyMatchingLabel")}
@@ -244,7 +244,7 @@ export function GeneralSettings({
           />
         </label>
 
-        <div className="space-y-2 rounded-sm border border-white/[0.06] bg-[#090A0D] p-3">
+        <div className="space-y-2 rounded-sm border border-white/[0.06] bg-[color:var(--surface-base)] p-3">
           <div>
             <span className="block text-sm font-medium text-white">
               {t("views.settings.storePriorityLabel")}
@@ -257,7 +257,7 @@ export function GeneralSettings({
             {orderedStores.map((store, idx) => (
               <li
                 key={store}
-                className="flex items-center justify-between rounded-sm border border-white/[0.06] bg-[#111318] px-2.5 py-1.5 text-xs"
+                className="flex items-center justify-between rounded-sm border border-white/[0.06] bg-[color:var(--surface-panel)] px-2.5 py-1.5 text-xs"
               >
                 <div className="flex items-center gap-2 text-zinc-200">
                   <span className="w-4 font-mono text-[10px] text-zinc-500">{idx + 1}.</span>
@@ -289,7 +289,7 @@ export function GeneralSettings({
           </ul>
         </div>
 
-        <label className="flex items-start justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#090A0D] p-3">
+        <label className="flex items-start justify-between gap-4 rounded-sm border border-white/[0.06] bg-[color:var(--surface-base)] p-3">
           <div>
             <span className="block text-sm font-medium text-white">
               {t("views.settings.includeXboxGamePassLabel")}
@@ -308,7 +308,7 @@ export function GeneralSettings({
           />
         </label>
 
-        <label className="flex items-start justify-between gap-4 rounded-sm border border-white/[0.06] bg-[#090A0D] p-3">
+        <label className="flex items-start justify-between gap-4 rounded-sm border border-white/[0.06] bg-[color:var(--surface-base)] p-3">
           <div>
             <span className="block text-sm font-medium text-white">
               {t("views.settings.runInBackgroundLabel")}
@@ -334,7 +334,7 @@ export function GeneralSettings({
           <button
             type="button"
             onClick={onResetSplitOverrides}
-            className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-amber-400 hover:text-white"
+            className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-amber-400 hover:text-white"
           >
             <RotateCcw className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
             {t("views.settings.resetSplitOverridesButton")}

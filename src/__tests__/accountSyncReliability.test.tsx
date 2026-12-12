@@ -1,3 +1,4 @@
+import { DEFAULT_APPEARANCE } from "../theme/presets";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -59,6 +60,7 @@ function makeSettings(linkedAccounts: LinkedAccountInfo[]): AppSettings {
     hapticIntensity: "balanced",
     uiSoundVolume: 0.5,
     controllerGlyphStyle: "auto",
+    appearance: DEFAULT_APPEARANCE,
   };
 }
 

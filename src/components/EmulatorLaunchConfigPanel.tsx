@@ -130,7 +130,7 @@ export function EmulatorLaunchConfigPanel({ game }: EmulatorLaunchConfigPanelPro
   }
 
   return (
-    <section className="space-y-3 rounded-sm border border-white/10 bg-[#111318] p-3 text-xs">
+    <section className="space-y-3 rounded-sm border border-white/10 bg-[color:var(--surface-panel)] p-3 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="space-y-0.5">
           <p className="font-semibold text-zinc-100">
@@ -162,7 +162,7 @@ export function EmulatorLaunchConfigPanel({ game }: EmulatorLaunchConfigPanelPro
               aria-label={t("emulatorLaunch.profileOverrideLabel")}
               value={profileId}
               onChange={(e) => setProfileId(e.target.value)}
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-2 text-xs text-white"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2.5 py-2 text-xs text-white"
             >
               <option value="">
                 {t("emulatorLaunch.defaultProfileOption", { profile: emu.profileName })}
@@ -182,7 +182,7 @@ export function EmulatorLaunchConfigPanel({ game }: EmulatorLaunchConfigPanelPro
               value={customArgsText}
               onChange={(e) => setCustomArgsText(e.target.value)}
               placeholder={t("emulatorLaunch.customArgsPlaceholder")}
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] p-2 font-mono text-xs text-white placeholder:text-zinc-500"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-2 font-mono text-xs text-white placeholder:text-zinc-500"
             />
           </label>
 
@@ -193,7 +193,7 @@ export function EmulatorLaunchConfigPanel({ game }: EmulatorLaunchConfigPanelPro
                 <input
                   value={coreOverride}
                   onChange={(e) => setCoreOverride(e.target.value)}
-                  className="min-w-0 flex-1 rounded-sm border border-white/10 bg-[#090A0D] px-2 py-1.5 font-mono text-xs text-white"
+                  className="min-w-0 flex-1 rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2 py-1.5 font-mono text-xs text-white"
                 />
                 <button
                   type="button"
@@ -202,7 +202,7 @@ export function EmulatorLaunchConfigPanel({ game }: EmulatorLaunchConfigPanelPro
                       if (picked) setCoreOverride(picked);
                     });
                   }}
-                  className="rounded-sm border border-white/15 bg-[#181B22] px-2 py-1.5 text-zinc-200 hover:border-amber-400"
+                  className="rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-2 py-1.5 text-zinc-200 hover:border-amber-400"
                 >
                   <FolderOpen className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
                 </button>
@@ -215,7 +215,7 @@ export function EmulatorLaunchConfigPanel({ game }: EmulatorLaunchConfigPanelPro
                 <input
                   value={workingDirOverride}
                   onChange={(e) => setWorkingDirOverride(e.target.value)}
-                  className="min-w-0 flex-1 rounded-sm border border-white/10 bg-[#090A0D] px-2 py-1.5 font-mono text-xs text-white"
+                  className="min-w-0 flex-1 rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2 py-1.5 font-mono text-xs text-white"
                 />
                 <button
                   type="button"
@@ -224,7 +224,7 @@ export function EmulatorLaunchConfigPanel({ game }: EmulatorLaunchConfigPanelPro
                       if (picked) setWorkingDirOverride(picked);
                     });
                   }}
-                  className="rounded-sm border border-white/15 bg-[#181B22] px-2 py-1.5 text-zinc-200 hover:border-amber-400"
+                  className="rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-2 py-1.5 text-zinc-200 hover:border-amber-400"
                 >
                   <FolderOpen className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
                 </button>
@@ -239,7 +239,7 @@ export function EmulatorLaunchConfigPanel({ game }: EmulatorLaunchConfigPanelPro
                 value={romOverride}
                 onChange={(e) => setRomOverride(e.target.value)}
                 placeholder={emu.romPath}
-                className="min-w-0 flex-1 rounded-sm border border-white/10 bg-[#090A0D] px-2 py-1.5 font-mono text-xs text-white placeholder:text-zinc-500"
+                className="min-w-0 flex-1 rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2 py-1.5 font-mono text-xs text-white placeholder:text-zinc-500"
               />
               <button
                 type="button"
@@ -248,7 +248,7 @@ export function EmulatorLaunchConfigPanel({ game }: EmulatorLaunchConfigPanelPro
                     if (picked) setRomOverride(picked);
                   });
                 }}
-                className="rounded-sm border border-white/15 bg-[#181B22] px-2 py-1.5 text-zinc-200 hover:border-amber-400"
+                className="rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-2 py-1.5 text-zinc-200 hover:border-amber-400"
               >
                 <FolderOpen className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
               </button>
@@ -288,7 +288,7 @@ export function EmulatorLaunchConfigPanel({ game }: EmulatorLaunchConfigPanelPro
           {resolvedPreview && (
             <div
               data-testid="emulator-launch-preview"
-              className="space-y-1 rounded-sm border border-emerald-500/35 bg-[#090A0D] p-2.5 font-mono text-[11px] text-emerald-200"
+              className="space-y-1 rounded-sm border border-emerald-500/35 bg-[color:var(--surface-base)] p-2.5 font-mono text-[11px] text-emerald-200"
             >
               <p className="break-all">
                 {t("emulatorLaunch.previewExecutable", { path: resolvedPreview.executable })}

@@ -69,7 +69,7 @@ export function TemplatePaletteControls({
               casePlasticColor: defaultCasePlasticColor(tpl),
             });
           }}
-          className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-2 text-xs text-white"
+          className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2.5 py-2 text-xs text-white"
         >
           {ALL_TEMPLATES.map((tpl) => (
             <option key={tpl} value={tpl}>
@@ -121,7 +121,7 @@ export function TemplatePaletteControls({
                 className={`rounded-sm border px-2 py-1.5 text-left text-[10px] font-semibold transition-colors ${
                   design.mediaHolder === holder
                     ? "border-amber-400 bg-amber-500 text-zinc-950"
-                    : "border-white/10 bg-[#090A0D] text-zinc-300 hover:border-amber-400"
+                    : "border-white/10 bg-[color:var(--surface-base)] text-zinc-300 hover:border-amber-400"
                 }`}
               >
                 {t(`views.print.mediaHolders.${holder}`)}
@@ -144,12 +144,12 @@ export function TemplatePaletteControls({
           )}
 
           {design.mediaHolder === "modular_usb" && (
-            <div className="space-y-2 rounded-sm border border-white/10 bg-[#090A0D] p-2.5">
+            <div className="space-y-2 rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-2.5">
               <div className="flex items-center justify-between gap-2 text-[11px]">
                 <span className="text-zinc-300">
                   {t("views.print.fields.usbConnector")}
                 </span>
-                <div className="inline-flex rounded-sm border border-white/10 bg-[#111318] p-0.5">
+                <div className="inline-flex rounded-sm border border-white/10 bg-[color:var(--surface-panel)] p-0.5">
                   {(["usb_a", "usb_c"] as const).map((conn: UsbConnectorKind) => (
                     <button
                       key={conn}
@@ -256,7 +256,7 @@ export function TemplatePaletteControls({
               key={preset.id}
               type="button"
               onClick={() => onChangeDesign(preset.patch)}
-              className="flex items-center gap-1.5 rounded-sm border border-white/10 bg-[#090A0D] px-2 py-1.5 text-left text-[10px] font-medium text-zinc-200 hover:border-amber-400"
+              className="flex items-center gap-1.5 rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2 py-1.5 text-left text-[10px] font-medium text-zinc-200 hover:border-amber-400"
             >
               <span
                 className="h-3 w-3 shrink-0 rounded-xs border border-white/20"
@@ -278,7 +278,7 @@ export function TemplatePaletteControls({
         <select
           value={design.paletteMode}
           onChange={(e) => onSelectPaletteMode(e.target.value as PaletteMode)}
-          className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2.5 py-1.5 text-xs text-white"
+          className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2.5 py-1.5 text-xs text-white"
         >
           {(
             ["auto_artwork", "tactile_obsidian", "archival_paper", "custom"] as PaletteMode[]
@@ -298,7 +298,7 @@ export function TemplatePaletteControls({
           ).map(([key, labelKey]) => (
             <label
               key={key}
-              className="flex flex-col items-center gap-1 rounded-sm border border-white/10 bg-[#090A0D] p-1.5"
+              className="flex flex-col items-center gap-1 rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-1.5"
             >
               <input
                 type="color"
@@ -359,7 +359,7 @@ export function TemplatePaletteControls({
             <select
               value={design.finishStyle}
               onChange={(e) => onChangeDesign({ finishStyle: e.target.value })}
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2 py-1.5 text-xs text-white"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2 py-1.5 text-xs text-white"
             >
               {(["glossy", "matte", "metallic", "holographic"] as const).map((fs) => (
                 <option key={fs} value={fs}>
@@ -373,7 +373,7 @@ export function TemplatePaletteControls({
             <select
               value={design.fontFamily}
               onChange={(e) => onChangeDesign({ fontFamily: e.target.value })}
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2 py-1.5 text-xs text-white"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2 py-1.5 text-xs text-white"
             >
               {(["sans", "mono", "serif", "display"] as const).map((ff) => (
                 <option key={ff} value={ff}>
@@ -398,7 +398,7 @@ export function TemplatePaletteControls({
               onChange={(e) =>
                 onChangeDesign({ frontStyle: e.target.value as FrontCoverStyle })
               }
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2 py-1.5 text-xs text-white"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2 py-1.5 text-xs text-white"
             >
               <option value="full_bleed">
                 {t("views.print.frontStyles.full_bleed")}
@@ -415,7 +415,7 @@ export function TemplatePaletteControls({
               onChange={(e) =>
                 onChangeDesign({ frontOverlayStyle: e.target.value })
               }
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2 py-1.5 text-xs text-white"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2 py-1.5 text-xs text-white"
             >
               {(["gradient", "solid_bar", "minimal", "none"] as const).map((ov) => (
                 <option key={ov} value={ov}>
@@ -449,7 +449,7 @@ export function TemplatePaletteControls({
             <select
               value={design.borderFrame}
               onChange={(e) => onChangeDesign({ borderFrame: e.target.value })}
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2 py-1.5 text-xs text-white"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2 py-1.5 text-xs text-white"
             >
               {(["none", "thin", "double", "retro_corner"] as const).map((bf) => (
                 <option key={bf} value={bf}>
@@ -463,7 +463,7 @@ export function TemplatePaletteControls({
             <select
               value={design.backPattern}
               onChange={(e) => onChangeDesign({ backPattern: e.target.value })}
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2 py-1.5 text-xs text-white"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2 py-1.5 text-xs text-white"
             >
               {(["none", "grid", "scanlines", "dots"] as const).map((bp) => (
                 <option key={bp} value={bp}>
@@ -481,7 +481,7 @@ export function TemplatePaletteControls({
             onChange={(e) =>
               onChangeDesign({ spineAlignment: e.target.value as SpineAlignment })
             }
-            className="w-full rounded-sm border border-white/10 bg-[#090A0D] px-2 py-1.5 text-xs text-white"
+            className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-2 py-1.5 text-xs text-white"
           >
             <option value="center">
               {t("views.print.spineAlignments.center")}

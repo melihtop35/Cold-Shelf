@@ -386,18 +386,33 @@
 Engineering & host benchmark update (2026-12-12, `0.71.0`): Added isolated `coldshelf benchmark` CLI (`100` / `500` / `2,500` synthetic games in `tempfile::tempdir()`), Linux/SteamOS mount safety (`unescape_linux_proc_mount`, `is_linux_system_mount`, `classify_linux_fs_drive_type`, `apply_linux_mount_safety`), frontend `useDeferredValue` search + Console Mode `60 + 48` progressive windowing + `BulkPersonalEditor` `80 + 80` windowing, reusable `useFocusTrap` across all modals/drawers, skip-to-main link, polite section announcer, `TopConsoleBar`/`LibraryFilterBar` ARIA names/pressed states, `ConsoleKeyboardModal` generic text placeholder, expanded `prefers-reduced-motion` + high-DPI/narrow-viewport responsiveness, and Steam Deck/Nintendo + non-standard controller mapping diagnostics across all 10 locales. On Windows 11 (`AMD Ryzen 5 5600X`, `31.9 GiB` RAM, `--release`), `coldshelf benchmark --sizes 100,500,2500 --json` measured `2,500` games (`2,375` deduplicated groups) at `10.04 ms` cold catalog load, `7.70 ms` warm load, `16.75 ms` exact dedup, `18.72 ms` fuzzy dedup, and `~66.8 MiB` RSS. Automated accessibility/focus-trap/performance/Linux-storage tests passed alongside full frontend + Windows Rust CI; low-end hardware, live screen-reader audio, physical controller buttons, real removable media, and real Steam Deck hardware workflows remain `NOT RUN` / `PARTIAL` in [MANUAL_TESTING.md](./MANUAL_TESTING.md), so this phase stays open.
 
 ### Phase 2.29 — Open-Source Theme & UI Ecosystem Evaluation
-- [ ] Evaluate whether Playnite's open-source desktop and console theme concepts can be adapted legally and safely to ColdShelf without importing theme code or third-party assets.
+- [x] Evaluate whether Playnite's open-source desktop and console theme concepts can be adapted legally and safely to ColdShelf without importing theme code or third-party assets.
   - Inventory representative open-source Playnite themes and theme architecture only for research; record source repository, license, asset dependencies, target Playnite version and maintained/unmaintained status.
   - Separate visual concepts (layout, hierarchy, navigation, card proportions, typography) from implementation assets (XAML, DLL/plugin code, scripts, binaries, proprietary artwork and copyrighted fonts).
   - Do not import or execute Playnite theme code, `.dll` plugins or scripts. Any reusable source must be license-compatible, explicitly attributed and independently rewritten for React 19/Tailwind CSS; direct copying of incompatible or unclear-licensed implementation remains prohibited.
-- [ ] Define a native ColdShelf theme contract for desktop and console layouts before any theme system implementation.
+- [x] Define a native ColdShelf theme contract for desktop and console layouts before any theme system implementation.
   - Explore first-party theme presets for library, console, detail, settings and print-related surfaces, with a bounded token system for color, density, radius, typography, artwork framing, animation and gamepad focus behavior.
   - Keep archive/export logic, metadata providers, authentication, IPC bridges and filesystem/process permissions outside theme code; themes may style UI only and must not receive runtime/plugin execution privileges.
   - Preserve existing localization, keyboard/gamepad navigation, high-DPI behavior, reduced-motion preferences, WCAG contrast targets and both desktop and console interaction models.
-- [ ] Establish implementation and safety gates before committing to user-installable themes.
+- [x] Establish implementation and safety gates before committing to user-installable themes.
   - Require threat modeling and permission limits, format versioning, signed or integrity-checked packages, asset size/type/path validation, deterministic parsing and explicit opt-in installation.
   - Evaluate package maintenance, upgrade compatibility, third-party updates, crash isolation, screen-reader regressions and user-owned `Fix Match`, personal metadata and settings preservation.
   - External theme repositories and Playnite themes remain optional inspiration only; this phase does not authorize importing a theme, creating an extension marketplace or adding a Phase 3 external-launcher bridge.
+
+Theme system update (2026-12-12, `0.72.0`):
+
+- **Research:** 12 MIT-licensed Playnite themes and Playnite's theme architecture were inventoried in [THEMING.md](./THEMING.md), with each theme's repository, license, Theme API version, asset and extension dependencies, and maintenance status. Visual concepts were kept separate from XAML, `.pthm`, DLL, script, font and media assets. No Playnite code or asset was imported or executed.
+- **Native contract:** `coldshelf_core::themes` defines theme contract v1: eight color tokens plus density, radius, UI scale, text scale, motion and an accent override. Separate desktop and console selections are stored under `AppSettings.appearance`, and up to 16 custom themes are allowed.
+- **Presets and theme engine:** There are five first-party presets: Obsidian (the default, visually unchanged), Midnight, Emerald, Crimson and High Contrast. The `src/theme/` engine drives Tailwind v4 variables. The desktop appearance panel is in Settings, and Console Settings has a controller-friendly theme section. All 10 locales are covered.
+- **Theme files:** Import and export use data-only `coldshelf-theme` v1 files. Imports enforce a 64 KiB cap, a strict schema, a SHA-256 integrity check and WCAG contrast and luminance gates. An explicit preview and confirmation come before saving. A damaged appearance block falls back to the defaults without resetting other settings.
+- **Automated validation:** Rust contract and IPC tests and Vitest engine and component tests pass.
+- **Not done:** Signed packages, asset packages, a marketplace and Playnite theme import remain unauthorized. Live screen-reader and visual checks of the non-default themes are tracked as `NOT RUN` in [MANUAL_TESTING.md](./MANUAL_TESTING.md).
+
+### Phase 2.30 — Comprehensive Code-Based User Theming & SDK *(PLANNED)*
+- [ ] **Custom CSS / Style Packages:** Support CSS-based themes so authors can customize layout, shadows, animations, and typography beyond the v1 color token contract (with CSS sanitization/scoping).
+- [ ] **Asset Packages:** Allow theme packages to bundle custom fonts, icons, and background images or videos with strict size, format, and path validation.
+- [ ] **Plugin / Component SDK:** Introduce a sandboxed, CSP-constrained UI component SDK in a later stage so authors can build custom interface components without filesystem, IPC, or process execution access.
+- [ ] **Security & Threat Model Gate:** Complete a dedicated threat model, permission review, and integrity/signing design before enabling any code-based theme or asset package execution.
 
 ---
 

@@ -107,7 +107,7 @@ export const LibraryFilterBar = memo(function LibraryFilterBar({
   }
 
   return (
-    <div className="space-y-2.5 rounded-md border border-white/[0.08] bg-[#111318] p-3">
+    <div className="space-y-2.5 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
           <div role="group" aria-label={t("a11y.statusFiltersGroup")} className="flex flex-wrap items-center gap-1.5">
@@ -122,7 +122,7 @@ export const LibraryFilterBar = memo(function LibraryFilterBar({
                   className={`rounded-sm px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                     active
                       ? "bg-amber-500 text-zinc-950"
-                      : "border border-white/10 bg-[#181B22] text-zinc-300 hover:text-white"
+                      : "border border-white/10 bg-[color:var(--surface-plate)] text-zinc-300 hover:text-white"
                   }`}
                 >
                   {t(`views.library.statusTabs.${tab}`)}
@@ -166,7 +166,7 @@ export const LibraryFilterBar = memo(function LibraryFilterBar({
               aria-label={t("views.library.searchPlaceholder")}
               onChange={(e) => onChangeSearch(e.target.value)}
               placeholder={t("views.library.searchPlaceholder")}
-              className="w-full rounded-sm border border-white/10 bg-[#090A0D] py-1.5 pl-8 pr-7 text-xs text-white placeholder:text-zinc-500"
+              className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] py-1.5 pl-8 pr-7 text-xs text-white placeholder:text-zinc-500"
             />
             <button
               type="button"
@@ -186,7 +186,7 @@ export const LibraryFilterBar = memo(function LibraryFilterBar({
           <button
             type="button"
             onClick={onToggleSort}
-            className="rounded-sm border border-white/10 bg-[#181B22] px-2.5 py-1.5 font-mono text-[11px] text-zinc-300 hover:text-white"
+            className="rounded-sm border border-white/10 bg-[color:var(--surface-plate)] px-2.5 py-1.5 font-mono text-[11px] text-zinc-300 hover:text-white"
           >
             {sortBy === "title" ? t("views.library.sortByTitle")
               : sortBy === "size" ? t("views.library.sortBySize")
@@ -197,7 +197,7 @@ export const LibraryFilterBar = memo(function LibraryFilterBar({
             <div
               role="group"
               aria-label={t("views.library.viewModes.label")}
-              className="inline-flex items-center rounded-sm border border-white/10 bg-[#090A0D] p-0.5"
+              className="inline-flex items-center rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-0.5"
             >
               {gamepadState.hasGamepad && (
                 <GamepadGlyph
@@ -226,7 +226,7 @@ export const LibraryFilterBar = memo(function LibraryFilterBar({
                     className={`inline-flex items-center gap-1 rounded-[3px] px-2 py-1 text-[11px] font-semibold transition-colors ${
                       active
                         ? "bg-amber-500 text-zinc-950"
-                        : "text-zinc-400 hover:bg-[#181B22] hover:text-white"
+                        : "text-zinc-400 hover:bg-[color:var(--surface-plate)] hover:text-white"
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -239,7 +239,7 @@ export const LibraryFilterBar = memo(function LibraryFilterBar({
           <button
             type="button"
             onClick={onToggleManualForm}
-            className="inline-flex items-center gap-1 rounded-sm border border-white/10 bg-[#181B22] px-2.5 py-1.5 text-xs text-zinc-200 hover:border-amber-500/40"
+            className="inline-flex items-center gap-1 rounded-sm border border-white/10 bg-[color:var(--surface-plate)] px-2.5 py-1.5 text-xs text-zinc-200 hover:border-amber-500/40"
           >
             <FolderPlus className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
             {t("views.library.addManualButton")}
@@ -256,7 +256,7 @@ export const LibraryFilterBar = memo(function LibraryFilterBar({
             type="button"
             disabled={metadataSyncing}
             onClick={onSyncMetadata}
-            className="inline-flex items-center gap-1 rounded-sm border border-white/10 bg-[#181B22] px-2.5 py-1.5 text-xs text-zinc-200 hover:border-emerald-500/40 disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded-sm border border-white/10 bg-[color:var(--surface-plate)] px-2.5 py-1.5 text-xs text-zinc-200 hover:border-emerald-500/40 disabled:opacity-50"
           >
             <Sparkles className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
             {t("views.library.syncMetadataButton")}
@@ -267,7 +267,7 @@ export const LibraryFilterBar = memo(function LibraryFilterBar({
             aria-busy={loading}
             title={loading ? t("views.library.loadingLibrary") : t("common.refresh")}
             onClick={onRefresh}
-            className="inline-flex items-center gap-1 rounded-sm border border-white/10 bg-[#181B22] px-2.5 py-1.5 text-xs text-zinc-200 hover:text-white disabled:cursor-wait disabled:opacity-60"
+            className="inline-flex items-center gap-1 rounded-sm border border-white/10 bg-[color:var(--surface-plate)] px-2.5 py-1.5 text-xs text-zinc-200 hover:text-white disabled:cursor-wait disabled:opacity-60"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
@@ -310,7 +310,7 @@ export const LibraryFilterBar = memo(function LibraryFilterBar({
       {showFilterHelp && (
         <div
           data-testid="library-filter-help"
-          className="space-y-2 rounded-sm border border-amber-500/25 bg-[#090A0D] p-2.5 text-[11px] text-zinc-300"
+          className="space-y-2 rounded-sm border border-amber-500/25 bg-[color:var(--surface-base)] p-2.5 text-[11px] text-zinc-300"
         >
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">

@@ -86,6 +86,8 @@ import {
   getCachedAmbientPalette,
   invalidateAmbientPalettePaths,
 } from "./utils/ambientPalette";
+import { applyAppearance } from "./theme/applyTheme";
+import { DEFAULT_APPEARANCE } from "./theme/presets";
 import {
   clearArtworkCache,
   invalidateArtworkPaths,
@@ -144,6 +146,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   hapticIntensity: "balanced",
   uiSoundVolume: 0.5,
   controllerGlyphStyle: "auto",
+  appearance: DEFAULT_APPEARANCE,
 };
 
 const EMPTY_STATS: CatalogStats = {
@@ -260,6 +263,11 @@ export function App() {
       document.documentElement.dataset.uiMode = uiMode;
     }
   }, [uiMode]);
+
+  useLayoutEffect(() => {
+    if (typeof document === "undefined") return;
+    applyAppearance(document.documentElement, settings.appearance ?? DEFAULT_APPEARANCE, uiMode);
+  }, [settings.appearance, uiMode]);
 
   const persistSettingsPatch = useCallback((patch: Partial<AppSettings>) => {
     const next = { ...settingsRef.current, ...patch };
@@ -1203,10 +1211,10 @@ export function App() {
           onExitConsoleMode={() => handleSetUiMode("desktop")}
         />
       ) : (
-        <div className="cold-ambient-shell flex min-h-screen flex-col bg-[#090A0D] text-[#E6E8EE]">
+        <div className="cold-ambient-shell flex min-h-screen flex-col bg-[color:var(--surface-base)] text-[color:var(--text-primary)]">
           <a
             href="#main-content"
-            className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-sm focus:border focus:border-amber-400 focus:bg-[#090A0D] focus:px-3 focus:py-2 focus:text-xs focus:font-bold focus:text-amber-300"
+            className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-sm focus:border focus:border-amber-400 focus:bg-[color:var(--surface-base)] focus:px-3 focus:py-2 focus:text-xs focus:font-bold focus:text-amber-300"
           >
             {t("a11y.skipToMain")}
           </a>
@@ -1400,7 +1408,7 @@ export function App() {
               className="fixed inset-0 z-40 flex justify-end overscroll-contain bg-black/75"
             >
               <div ref={drawerRef} className="flex h-full w-full max-w-4xl flex-col border-l border-white/15 bg-[#0D0F14] shadow-2xl">
-                <div className="flex items-center justify-between gap-4 border-b border-white/[0.08] bg-[#090A0D] px-6 py-4">
+                <div className="flex items-center justify-between gap-4 border-b border-white/[0.08] bg-[color:var(--surface-base)] px-6 py-4">
                   <div>
                     <h2 className="text-base font-bold text-white">
                       {drawerMode === "archive"
@@ -1416,7 +1424,7 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => setDrawerMode(null)}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-white/20 bg-[#181B22] px-3 py-1.5 font-mono text-xs font-semibold text-zinc-100 shadow-xs transition-all duration-150 hover:border-amber-400 hover:bg-amber-500/15 hover:text-white active:translate-y-px"
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-white/20 bg-[color:var(--surface-plate)] px-3 py-1.5 font-mono text-xs font-semibold text-zinc-100 shadow-xs transition-all duration-150 hover:border-amber-400 hover:bg-amber-500/15 hover:text-white active:translate-y-px"
                   >
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
                     {(drawerMode === "archive" && archiveJob?.status === "running") ||

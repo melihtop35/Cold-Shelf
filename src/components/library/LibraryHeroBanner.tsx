@@ -53,7 +53,7 @@ export const LibraryHeroBanner = memo(function LibraryHeroBanner({
   return (
     <section
       aria-label={displayTitle}
-      className="relative overflow-hidden rounded-md border border-white/[0.1] bg-[#111318]"
+      className="relative overflow-hidden rounded-md border border-white/[0.1] bg-[color:var(--surface-panel)]"
     >
       {heroArtUrl && !heroFailed ? (
         <img
@@ -72,7 +72,7 @@ export const LibraryHeroBanner = memo(function LibraryHeroBanner({
       )}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,#090A0D_0%,rgba(9,10,13,0.85)_55%,transparent_100%),linear-gradient(0deg,#090A0D_0%,transparent_42%)]"
+        className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,var(--surface-base)_0%,color-mix(in_srgb,var(--surface-base)_85%,transparent)_55%,transparent_100%),linear-gradient(0deg,var(--surface-base)_0%,transparent_42%)]"
       />
 
       <div className="relative z-10 flex flex-col justify-between gap-4 p-6 md:min-h-[220px]">
@@ -119,7 +119,7 @@ export const LibraryHeroBanner = memo(function LibraryHeroBanner({
               {focusedMergedMeta.genres.slice(0, 3).map((genre) => (
                 <span
                   key={genre}
-                  className="rounded-sm border border-white/10 bg-[#181B22]/90 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-zinc-300"
+                  className="rounded-sm border border-white/10 bg-[color:var(--surface-plate)]/90 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-zinc-300"
                 >
                   {genre}
                 </span>
@@ -181,7 +181,7 @@ export const LibraryHeroBanner = memo(function LibraryHeroBanner({
             <button
               type="button"
               disabled
-              className="rounded-sm border border-white/10 bg-[#181B22] px-4 py-2 text-xs text-zinc-500"
+              className="rounded-sm border border-white/10 bg-[color:var(--surface-plate)] px-4 py-2 text-xs text-zinc-500"
             >
               {t("views.library.archiveDisabledHint")}
             </button>
@@ -203,7 +203,7 @@ export const LibraryHeroBanner = memo(function LibraryHeroBanner({
           <button
             type="button"
             onClick={() => onPrintBoxArt(focusedGame)}
-            className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22]/90 px-3 py-2 text-xs font-medium text-zinc-200 hover:border-amber-400"
+            className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[color:var(--surface-plate)]/90 px-3 py-2 text-xs font-medium text-zinc-200 hover:border-amber-400"
           >
             <Printer className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
             {t("views.shelf.printArtAction")}
@@ -212,7 +212,7 @@ export const LibraryHeroBanner = memo(function LibraryHeroBanner({
           <button
             type="button"
             onClick={() => onOpenFixMatch(focusedGame)}
-            className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22]/90 px-3 py-2 text-xs font-medium text-zinc-200 hover:border-emerald-400"
+            className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[color:var(--surface-plate)]/90 px-3 py-2 text-xs font-medium text-zinc-200 hover:border-emerald-400"
           >
             <Sparkles className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
             {t("views.library.fixMatchButton")}

@@ -25,7 +25,7 @@ export function AutostartSettings() {
   }
 
   return (
-    <section className="space-y-2 rounded-md border border-white/[0.08] bg-[#111318] p-5">
+    <section className="space-y-2 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-5">
       <label className="flex items-start justify-between gap-4">
         <span>
           <span className="block text-sm font-medium text-white">{t("autostart.setting")}</span>

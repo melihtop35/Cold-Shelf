@@ -339,7 +339,7 @@ export function GameDetailModal({
         />
 
         {/* Hero Banner Header */}
-        <div className="relative min-h-[190px] overflow-hidden border-b border-white/[0.08] bg-[#111318]">
+        <div className="relative min-h-[190px] overflow-hidden border-b border-white/[0.08] bg-[color:var(--surface-panel)]">
           {heroUrl && !heroFailed ? (
             <img
               src={heroUrl}
@@ -387,7 +387,7 @@ export function GameDetailModal({
             type="button"
             onClick={onClose}
             aria-label={t("drawer.close")}
-            className={`absolute right-4 top-4 z-20 inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#090A0D]/90 px-3 py-1.5 font-mono text-xs font-semibold text-zinc-200 transition-colors hover:text-white ${storeTheme.closeButtonHoverClass}`}
+            className={`absolute right-4 top-4 z-20 inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[color:var(--surface-base)]/90 px-3 py-1.5 font-mono text-xs font-semibold text-zinc-200 transition-colors hover:text-white ${storeTheme.closeButtonHoverClass}`}
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
             {t("drawer.close")}
@@ -395,7 +395,7 @@ export function GameDetailModal({
 
           <div className="relative z-10 flex flex-col gap-5 px-4 pb-6 pt-16 sm:flex-row sm:items-end sm:px-6">
             {/* Vertical Poster Frame with anti-crop landscape fallback */}
-            <div className={`relative aspect-[2/3] w-28 shrink-0 overflow-hidden rounded-sm border bg-[#181B22] shadow-xl transition-colors duration-200 sm:w-36 ${storeTheme.posterBorderClass}`}>
+            <div className={`relative aspect-[2/3] w-28 shrink-0 overflow-hidden rounded-sm border bg-[color:var(--surface-plate)] shadow-xl transition-colors duration-200 sm:w-36 ${storeTheme.posterBorderClass}`}>
               {coverUrl && !coverFailed ? (
                 isLandscapeCover ? (
                   <>
@@ -427,7 +427,7 @@ export function GameDetailModal({
                   />
                 )
               ) : (
-                <div className="flex h-full w-full flex-col justify-between bg-gradient-to-b from-[#181B22] to-[#090A0D] p-2.5">
+                <div className="flex h-full w-full flex-col justify-between bg-gradient-to-b from-[color:var(--surface-plate)] to-[color:var(--surface-base)] p-2.5">
                   <span className={`font-mono text-[9px] uppercase tracking-wider ${storeTheme.accentTextClass}`}>
                     {t(`stores.${game.store}`)}
                   </span>
@@ -485,7 +485,7 @@ export function GameDetailModal({
                   {displayMeta.genres.map((genre) => (
                     <span
                       key={genre}
-                      className="rounded-sm border border-white/10 bg-[#181B22]/90 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-zinc-300"
+                      className="rounded-sm border border-white/10 bg-[color:var(--surface-plate)]/90 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-zinc-300"
                     >
                       {genre}
                     </span>
@@ -520,7 +520,7 @@ export function GameDetailModal({
                     ? "text-emerald-300 border-emerald-500/40 bg-emerald-500/10"
                     : copy.status.archivedOnShelf
                       ? "text-amber-300 border-amber-500/40 bg-amber-500/10"
-                      : "text-zinc-400 border-white/10 bg-[#090A0D]";
+                      : "text-zinc-400 border-white/10 bg-[color:var(--surface-base)]";
                   const copyTheme = getStoreButtonTheme(copy.store);
                   return (
                     <button
@@ -533,7 +533,7 @@ export function GameDetailModal({
                       className={`inline-flex items-center gap-2 rounded-sm border px-3 py-1.5 text-xs font-medium transition-colors ${
                         active
                           ? copyTheme.activeTabClass
-                          : "border-white/10 bg-[#111318] text-zinc-300 hover:border-white/25 hover:text-white"
+                          : "border-white/10 bg-[color:var(--surface-panel)] text-zinc-300 hover:border-white/25 hover:text-white"
                       }`}
                     >
                       <StoreIcon store={copy.store} size={14} />
@@ -597,7 +597,7 @@ export function GameDetailModal({
           )}
 
           {/* Hardware & Store Telemetry Grid */}
-          <div className={`grid gap-3 rounded-sm border bg-[#111318] p-4 font-mono text-xs transition-colors duration-200 sm:grid-cols-2 lg:grid-cols-3 ${storeTheme.telemetryBorderClass}`}>
+          <div className={`grid gap-3 rounded-sm border bg-[color:var(--surface-panel)] p-4 font-mono text-xs transition-colors duration-200 sm:grid-cols-2 lg:grid-cols-3 ${storeTheme.telemetryBorderClass}`}>
             <div>
               <span className="block text-[10px] uppercase tracking-wider text-zinc-500">
                 {t("gameDetail.storeLabel")}
@@ -701,7 +701,7 @@ export function GameDetailModal({
                   {archives.length > 1 && (
                     <label className="block text-xs text-zinc-300">
                       {t("gameDetail.extrasArchive")}
-                      <select value={extrasPath} onChange={(event) => setExtrasPath(event.target.value)} className="mt-1 block w-full rounded-sm border border-white/15 bg-[#111318] p-2 text-zinc-200">
+                      <select value={extrasPath} onChange={(event) => setExtrasPath(event.target.value)} className="mt-1 block w-full rounded-sm border border-white/15 bg-[color:var(--surface-panel)] p-2 text-zinc-200">
                         {archives.map((archive) => (
                           <option key={archive.archivePath} value={archive.archivePath}>
                             {archive.vaultLabel ?? archive.shelfId ?? localizeMediaLabel(t, archive.mediaLabel)} — {archive.archivePath}
@@ -763,7 +763,7 @@ export function GameDetailModal({
         </div>
 
         {/* Footer Action Bar */}
-        <div className="flex flex-wrap items-stretch gap-2 border-t border-white/[0.08] bg-[#090A0D] px-4 py-4 sm:px-6">
+        <div className="flex flex-wrap items-stretch gap-2 border-t border-white/[0.08] bg-[color:var(--surface-base)] px-4 py-4 sm:px-6">
           {canOpenStoreOrLaunch && (
             <button
               type="button"
@@ -814,7 +814,7 @@ export function GameDetailModal({
               onClose();
               onPrintBoxArt(game);
             }}
-            className={`${footerActionClass} border border-white/15 bg-[#181B22] font-medium text-zinc-200 hover:border-amber-400`}
+            className={`${footerActionClass} border border-white/15 bg-[color:var(--surface-plate)] font-medium text-zinc-200 hover:border-amber-400`}
           >
             <Printer className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden="true" />
             <span>{t("views.shelf.printArtAction")}</span>
@@ -826,7 +826,7 @@ export function GameDetailModal({
               onClose();
               onFixMatch(game);
             }}
-            className={`${footerActionClass} border border-white/15 bg-[#181B22] font-medium text-zinc-200 hover:border-emerald-400`}
+            className={`${footerActionClass} border border-white/15 bg-[color:var(--surface-plate)] font-medium text-zinc-200 hover:border-emerald-400`}
           >
             <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
             <span>{t("views.library.fixMatchButton")}</span>
@@ -836,7 +836,7 @@ export function GameDetailModal({
             <button
               type="button"
               onClick={() => void handleOpenInstallFolder()}
-              className={`${footerActionClass} border border-white/15 bg-[#181B22] font-medium text-zinc-200 hover:border-white/30`}
+              className={`${footerActionClass} border border-white/15 bg-[color:var(--surface-plate)] font-medium text-zinc-200 hover:border-white/30`}
             >
               <FolderOpen className="h-3.5 w-3.5 shrink-0 text-zinc-300" aria-hidden="true" />
               <span>{t("gameDetail.openFolderButton")}</span>
@@ -848,7 +848,7 @@ export function GameDetailModal({
               type="button"
               disabled={splitting}
               onClick={() => void handleSplitDuplicate()}
-              className={`${footerActionClass} border border-white/10 bg-[#111318] text-zinc-300 hover:border-amber-400/50 hover:text-amber-200 disabled:opacity-50`}
+              className={`${footerActionClass} border border-white/10 bg-[color:var(--surface-panel)] text-zinc-300 hover:border-amber-400/50 hover:text-amber-200 disabled:opacity-50`}
             >
               <Scissors className="h-3.5 w-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
               <span>{splitting ? t("gameDetail.splittingLabel") : t("gameDetail.splitDuplicateButton")}</span>

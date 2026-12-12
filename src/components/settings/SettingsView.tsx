@@ -34,6 +34,7 @@ import { AutostartSettings } from "./AutostartSettings";
 import { PeriodicVerificationSettings } from "./PeriodicVerificationSettings";
 import { ScheduledBackupSettings } from "./ScheduledBackupSettings";
 import { EmulatorProfilesSettings } from "./EmulatorProfilesSettings";
+import { AppearanceSettings } from "./AppearanceSettings";
 import { GeneralSettings } from "./GeneralSettings";
 import { MetadataSettings } from "./MetadataSettings";
 import { StorePathsSettings } from "./StorePathsSettings";
@@ -251,7 +252,7 @@ export function SettingsView({
             className={`rounded-sm px-4 py-2 text-xs font-bold uppercase tracking-wider ${
               tab === "general"
                 ? "bg-amber-500 text-zinc-950"
-                : "border border-white/10 bg-[#111318] text-zinc-300 hover:text-white"
+                : "border border-white/10 bg-[color:var(--surface-panel)] text-zinc-300 hover:text-white"
             }`}
           >
             {t("views.settings.tabGeneral")}
@@ -262,7 +263,7 @@ export function SettingsView({
             className={`rounded-sm px-4 py-2 text-xs font-bold uppercase tracking-wider ${
               tab === "accounts"
                 ? "bg-amber-500 text-zinc-950"
-                : "border border-white/10 bg-[#111318] text-zinc-300 hover:text-white"
+                : "border border-white/10 bg-[color:var(--surface-panel)] text-zinc-300 hover:text-white"
             }`}
           >
             {t("views.settings.tabAccounts")}
@@ -353,52 +354,55 @@ export function SettingsView({
             />
             <AboutSettings appInfo={appInfo} />
           </div>
-          <GeneralSettings
-            hideDuplicates={settings.hideDuplicates ?? true}
-            fuzzyDuplicateMatching={settings.fuzzyDuplicateMatching ?? true}
-            includeXboxGamePass={settings.includeXboxGamePass ?? false}
-            runInBackground={settings.runInBackground ?? true}
-            localPlaytimeTracking={settings.localPlaytimeTracking}
-            localActivityError={activitySettingsError}
-            onToggleLocalPlaytime={(value) => {
-              setActivitySettingsError(null);
-              void persistDedupUpdate({ localPlaytimeTracking: value })
-                .catch((error: unknown) => setActivitySettingsError(String(error)));
-            }}
-            storePriorityOrder={settings.storePriorityOrder ?? DEFAULT_STORE_PRIORITY_ORDER}
-            libraryHeroRotationMode={libraryHeroRotationMode}
-            uiMode={settings.uiMode ?? "desktop"}
-            consoleFullscreen={settings.consoleFullscreen ?? false}
-            libraryViewMode={settings.libraryViewMode ?? "grid"}
-            splitOverrideCount={splitOverrideCount}
-            resetNotice={resetNotice}
-            onToggleHideDuplicates={(value) => {
-              void persistDedupUpdate({ hideDuplicates: value });
-            }}
-            onToggleFuzzyMatching={(value) => {
-              void persistDedupUpdate({ fuzzyDuplicateMatching: value });
-            }}
-            onToggleXboxGamePass={(value) => {
-              void persistDedupUpdate({ includeXboxGamePass: value });
-              onLibraryChanged();
-            }}
-            onToggleRunInBackground={(value) => {
-              void persistDedupUpdate({ runInBackground: value });
-            }}
-            onUiModeChange={onUiModeChange}
-            onToggleConsoleFullscreen={(value) => {
-              void persistDedupUpdate({ consoleFullscreen: value });
-            }}
-            onLibraryViewModeChange={(mode) => {
-              void persistDedupUpdate({ libraryViewMode: mode });
-            }}
-            onLanguageChange={(language) => {
-              void persistDedupUpdate({ language });
-            }}
-            onLibraryHeroRotationModeChange={handleLibraryHeroRotationModeChange}
-            onMoveStorePriority={handleMoveStorePriority}
-            onResetSplitOverrides={() => void handleResetSplitOverrides()}
-          />
+          <div className="space-y-6">
+            <AppearanceSettings settings={settings} onSettingsSaved={onSettingsSaved} />
+            <GeneralSettings
+              hideDuplicates={settings.hideDuplicates ?? true}
+              fuzzyDuplicateMatching={settings.fuzzyDuplicateMatching ?? true}
+              includeXboxGamePass={settings.includeXboxGamePass ?? false}
+              runInBackground={settings.runInBackground ?? true}
+              localPlaytimeTracking={settings.localPlaytimeTracking}
+              localActivityError={activitySettingsError}
+              onToggleLocalPlaytime={(value) => {
+                setActivitySettingsError(null);
+                void persistDedupUpdate({ localPlaytimeTracking: value })
+                  .catch((error: unknown) => setActivitySettingsError(String(error)));
+              }}
+              storePriorityOrder={settings.storePriorityOrder ?? DEFAULT_STORE_PRIORITY_ORDER}
+              libraryHeroRotationMode={libraryHeroRotationMode}
+              uiMode={settings.uiMode ?? "desktop"}
+              consoleFullscreen={settings.consoleFullscreen ?? false}
+              libraryViewMode={settings.libraryViewMode ?? "grid"}
+              splitOverrideCount={splitOverrideCount}
+              resetNotice={resetNotice}
+              onToggleHideDuplicates={(value) => {
+                void persistDedupUpdate({ hideDuplicates: value });
+              }}
+              onToggleFuzzyMatching={(value) => {
+                void persistDedupUpdate({ fuzzyDuplicateMatching: value });
+              }}
+              onToggleXboxGamePass={(value) => {
+                void persistDedupUpdate({ includeXboxGamePass: value });
+                onLibraryChanged();
+              }}
+              onToggleRunInBackground={(value) => {
+                void persistDedupUpdate({ runInBackground: value });
+              }}
+              onUiModeChange={onUiModeChange}
+              onToggleConsoleFullscreen={(value) => {
+                void persistDedupUpdate({ consoleFullscreen: value });
+              }}
+              onLibraryViewModeChange={(mode) => {
+                void persistDedupUpdate({ libraryViewMode: mode });
+              }}
+              onLanguageChange={(language) => {
+                void persistDedupUpdate({ language });
+              }}
+              onLibraryHeroRotationModeChange={handleLibraryHeroRotationModeChange}
+              onMoveStorePriority={handleMoveStorePriority}
+              onResetSplitOverrides={() => void handleResetSplitOverrides()}
+            />
+          </div>
         </div>
       ) : (
         <AccountsSettings

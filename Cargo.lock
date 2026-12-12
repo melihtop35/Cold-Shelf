@@ -790,7 +790,7 @@ dependencies = [
 
 [[package]]
 name = "coldshelf-app"
-version = "0.71.0"
+version = "0.72.0"
 dependencies = [
  "blake3",
  "chrono",
@@ -819,7 +819,7 @@ dependencies = [
 
 [[package]]
 name = "coldshelf-cli"
-version = "0.71.0"
+version = "0.72.0"
 dependencies = [
  "chrono",
  "clap",
@@ -832,7 +832,7 @@ dependencies = [
 
 [[package]]
 name = "coldshelf-core"
-version = "0.71.0"
+version = "0.72.0"
 dependencies = [
  "aes-gcm",
  "blake3",

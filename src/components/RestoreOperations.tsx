@@ -189,7 +189,7 @@ export function RestoreOperations() {
                 },
               )}
             </p>
-            <span className="rounded-sm border border-amber-400/35 bg-[#090A0D]/70 px-1.5 py-0.5 font-mono text-[10px] text-amber-200">
+            <span className="rounded-sm border border-amber-400/35 bg-[color:var(--surface-base)]/70 px-1.5 py-0.5 font-mono text-[10px] text-amber-200">
               {t("restoreOperations.stageLabel", {
                 stage: t(`restoreOperations.stages.${operation.stage}`, {
                   defaultValue: operation.stage,

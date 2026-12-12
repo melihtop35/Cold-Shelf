@@ -18,7 +18,7 @@ export function LanguageSwitcher({ className = "", onLanguageChange }: LanguageS
 
   return (
     <label
-      className={`relative inline-flex min-w-36 items-center gap-2 rounded-sm border border-white/15 bg-[#181B22] pl-3 text-sm text-zinc-200 ${className}`}
+      className={`relative inline-flex min-w-36 items-center gap-2 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] pl-3 text-sm text-zinc-200 ${className}`}
     >
       <Languages className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden="true" />
       <select
@@ -32,7 +32,7 @@ export function LanguageSwitcher({ className = "", onLanguageChange }: LanguageS
         className="w-full appearance-none bg-transparent py-2 pl-0 pr-8 font-medium text-zinc-200 outline-none"
       >
         {SUPPORTED_LANGUAGES.map(({ code, label }) => (
-          <option key={code} value={code} className="bg-[#181B22] text-zinc-200">
+          <option key={code} value={code} className="bg-[color:var(--surface-plate)] text-zinc-200">
             {label}
           </option>
         ))}

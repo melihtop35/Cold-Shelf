@@ -152,7 +152,7 @@ export const GameShowcaseCard = memo(function GameShowcaseCard({
       data-focused={focused ? "true" : undefined}
       onMouseEnter={() => onHoverKey(cardKey)}
       onFocus={() => onHoverKey(cardKey)}
-      className="game-poster-card group flex flex-col overflow-hidden rounded-md border bg-[#111318]"
+      className="game-poster-card group flex flex-col overflow-hidden rounded-md border bg-[color:var(--surface-panel)]"
     >
       <button
         type="button"
@@ -163,7 +163,7 @@ export const GameShowcaseCard = memo(function GameShowcaseCard({
         className="relative flex flex-1 flex-col text-left focus:outline-none"
       >
         {/* Wide 16:9 hero artwork stage */}
-        <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#181B22]">
+        <div className="relative aspect-[16/9] w-full overflow-hidden bg-[color:var(--surface-plate)]">
           {bannerUrl && !bannerFailed ? (
             <img
               ref={imgRef}
@@ -176,7 +176,7 @@ export const GameShowcaseCard = memo(function GameShowcaseCard({
               className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
             />
           ) : (
-            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#181B22] via-[#111318] to-[#090A0D]">
+            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[color:var(--surface-plate)] via-[color:var(--surface-panel)] to-[color:var(--surface-base)]">
               <span className="font-mono text-xs uppercase tracking-[0.2em] text-zinc-600">
                 {t(`stores.${game.store}`)}
               </span>
@@ -184,13 +184,13 @@ export const GameShowcaseCard = memo(function GameShowcaseCard({
           )}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#111318] via-[#090A0D]/35 to-transparent"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[color:var(--surface-panel)] via-[color:var(--surface-base)]/35 to-transparent"
           />
 
           {/* Top-right store badges */}
           <div
             data-testid="card-store-badges"
-            className="pointer-events-none absolute right-2.5 top-2.5 z-10 flex items-center gap-1 rounded-sm border border-white/10 bg-[#090A0D]/85 px-1.5 py-1 backdrop-blur-sm"
+            className="pointer-events-none absolute right-2.5 top-2.5 z-10 flex items-center gap-1 rounded-sm border border-white/10 bg-[color:var(--surface-base)]/85 px-1.5 py-1 backdrop-blur-sm"
           >
             {badges.map((badge) => (
               <span
@@ -241,7 +241,7 @@ export const GameShowcaseCard = memo(function GameShowcaseCard({
               </div>
             </div>
             {game.sizeBytes > 0 && (
-              <span className="shrink-0 rounded-sm border border-white/10 bg-[#090A0D]/85 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-zinc-200">
+              <span className="shrink-0 rounded-sm border border-white/10 bg-[color:var(--surface-base)]/85 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-zinc-200">
                 {formatBytes(game.sizeBytes)}
               </span>
             )}
@@ -276,7 +276,7 @@ export const GameShowcaseCard = memo(function GameShowcaseCard({
               {mergedMeta.genres.slice(0, 3).map((genre) => (
                 <span
                   key={genre}
-                  className="rounded-xs border border-white/10 bg-[#181B22] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-zinc-300"
+                  className="rounded-xs border border-white/10 bg-[color:var(--surface-plate)] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-zinc-300"
                 >
                   {genre}
                 </span>
@@ -303,7 +303,7 @@ export const GameShowcaseCard = memo(function GameShowcaseCard({
               }}
               aria-label={`${t("views.shelf.printArtAction")}: ${displayTitle}`}
               title={t("views.shelf.printArtAction")}
-              className="rounded-sm border border-white/10 bg-[#181B22] px-2 py-1 font-mono text-[10px] text-zinc-300 hover:border-amber-400 hover:text-white"
+              className="rounded-sm border border-white/10 bg-[color:var(--surface-plate)] px-2 py-1 font-mono text-[10px] text-zinc-300 hover:border-amber-400 hover:text-white"
             >
               <Printer className="h-3 w-3" aria-hidden="true" />
             </button>

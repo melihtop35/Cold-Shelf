@@ -27,7 +27,7 @@ export const ConsoleActionRail = memo(function ConsoleActionRail({
   return (
     <footer
       aria-label={t("hud.ariaLabel")}
-      className="fixed inset-x-0 bottom-0 z-30 flex h-11 items-center justify-between gap-4 border-t border-white/[0.08] bg-[#07080B]/95 px-6 backdrop-blur-md"
+      className="fixed inset-x-0 bottom-0 z-30 flex h-11 items-center justify-between gap-4 border-t border-white/[0.08] bg-[color:var(--console-bg)]/95 px-6 backdrop-blur-md"
     >
       <div className="flex items-center gap-5 overflow-x-auto whitespace-nowrap">
         {hints.map((hint, idx) => (

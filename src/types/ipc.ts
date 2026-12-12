@@ -88,6 +88,8 @@ import type {
   StudioSnapshotResult,
   SyncBackPlan,
   SyncBackResult,
+  ThemeImportPreview,
+  ThemeTokens,
   UnifiedGameEntry,
   VaultArchiveJobRequest,
   VaultBundlePlan,
@@ -486,6 +488,24 @@ export async function getSettings(): Promise<AppSettings> {
 
 export async function saveSettings(settings: AppSettings): Promise<AppSettings> {
   return invokeOrDevMock("save_settings", { settings }, (m) => m.saveSettings(settings));
+}
+
+/** Opens a JSON picker and returns a validated, unsaved theme import preview. */
+export async function pickThemeImport(): Promise<ThemeImportPreview | null> {
+  return invokeOrDevMock("pick_theme_import_cmd", undefined, () => {
+    throw new Error("Importing a theme requires the desktop application.");
+  });
+}
+
+/** Validates tokens and writes a `.coldshelf-theme.json` file chosen by the user. */
+export async function exportTheme(
+  name: string,
+  author: string | null,
+  tokens: ThemeTokens,
+): Promise<string | null> {
+  return invokeOrDevMock("export_theme_cmd", { name, author, tokens }, () => {
+    throw new Error("Exporting a theme requires the desktop application.");
+  });
 }
 
 export async function getUnifiedLibrary(): Promise<UnifiedGameEntry[]> {

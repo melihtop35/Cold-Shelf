@@ -53,14 +53,14 @@ export function ExtrasViewer({ volumeOnePath, extras }: ExtrasViewerProps) {
 
   if (extras.length === 0) {
     return (
-      <div className="rounded-sm border border-dashed border-white/15 bg-[#090A0D] p-4 text-xs text-zinc-400">
+      <div className="rounded-sm border border-dashed border-white/15 bg-[color:var(--surface-base)] p-4 text-xs text-zinc-400">
         {t("views.restore.extrasEmpty")}
       </div>
     );
   }
 
   return (
-    <div className="space-y-3 rounded-md border border-white/10 bg-[#111318] p-4">
+    <div className="space-y-3 rounded-md border border-white/10 bg-[color:var(--surface-panel)] p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs font-semibold text-white">
           <BookOpen className="h-4 w-4 text-amber-400" aria-hidden="true" />
@@ -76,7 +76,7 @@ export function ExtrasViewer({ volumeOnePath, extras }: ExtrasViewerProps) {
             disabled={index <= 0}
             onClick={() => setIndex((i) => Math.max(0, i - 1))}
             aria-label={t("views.restore.prevExtra")}
-            className="inline-flex cursor-pointer items-center justify-center rounded-sm border border-white/20 bg-[#181B22] px-2.5 py-1.5 text-xs text-zinc-100 shadow-xs transition-all duration-150 enabled:hover:border-amber-400/80 enabled:hover:bg-amber-500/15 enabled:hover:text-white enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex cursor-pointer items-center justify-center rounded-sm border border-white/20 bg-[color:var(--surface-plate)] px-2.5 py-1.5 text-xs text-zinc-100 shadow-xs transition-all duration-150 enabled:hover:border-amber-400/80 enabled:hover:bg-amber-500/15 enabled:hover:text-white enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40"
           >
             <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -85,7 +85,7 @@ export function ExtrasViewer({ volumeOnePath, extras }: ExtrasViewerProps) {
             disabled={index >= extras.length - 1}
             onClick={() => setIndex((i) => Math.min(extras.length - 1, i + 1))}
             aria-label={t("views.restore.nextExtra")}
-            className="inline-flex cursor-pointer items-center justify-center rounded-sm border border-white/20 bg-[#181B22] px-2.5 py-1.5 text-xs text-zinc-100 shadow-xs transition-all duration-150 enabled:hover:border-amber-400/80 enabled:hover:bg-amber-500/15 enabled:hover:text-white enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex cursor-pointer items-center justify-center rounded-sm border border-white/20 bg-[color:var(--surface-plate)] px-2.5 py-1.5 text-xs text-zinc-100 shadow-xs transition-all duration-150 enabled:hover:border-amber-400/80 enabled:hover:bg-amber-500/15 enabled:hover:text-white enabled:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40"
           >
             <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -93,7 +93,7 @@ export function ExtrasViewer({ volumeOnePath, extras }: ExtrasViewerProps) {
       </div>
 
       {active && (
-        <div className="flex items-center justify-between rounded-sm border border-white/10 bg-[#090A0D] px-3 py-1.5 font-mono text-xs">
+        <div className="flex items-center justify-between rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-3 py-1.5 font-mono text-xs">
           <span className="truncate font-medium text-amber-300">{active.fileName}</span>
           <span className="shrink-0 text-zinc-400">{formatBytes(active.sizeBytes)}</span>
         </div>
@@ -114,7 +114,7 @@ export function ExtrasViewer({ volumeOnePath, extras }: ExtrasViewerProps) {
         <img
           src={preview.dataUrl}
           alt={active?.fileName ?? t("views.restore.extraFallback")}
-          className="max-h-80 w-full rounded-sm border border-white/10 bg-[#090A0D] object-contain"
+          className="max-h-80 w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] object-contain"
         />
       ) : preview?.mimeType === "application/pdf" && preview.dataUrl ? (
         <div className="space-y-1.5">
@@ -126,11 +126,11 @@ export function ExtrasViewer({ volumeOnePath, extras }: ExtrasViewerProps) {
           <p className="text-[11px] text-zinc-400">{t("views.restore.pdfPreviewHint")}</p>
         </div>
       ) : preview?.textContent !== null && preview?.textContent !== undefined ? (
-        <pre className="max-h-72 overflow-auto rounded-sm border border-white/10 bg-[#090A0D] p-3 font-mono text-xs whitespace-pre-wrap text-zinc-200">
+        <pre className="max-h-72 overflow-auto rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-3 font-mono text-xs whitespace-pre-wrap text-zinc-200">
           {preview.textContent}
         </pre>
       ) : (
-        <div className="flex items-center gap-2 rounded-sm border border-white/10 bg-[#090A0D] p-4 text-xs text-zinc-300">
+        <div className="flex items-center gap-2 rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-4 text-xs text-zinc-300">
           <FileText className="h-4 w-4 text-zinc-400" aria-hidden="true" />
           <span>{active?.mimeType}</span>
         </div>

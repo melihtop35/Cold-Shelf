@@ -45,7 +45,7 @@ export function GamePickerSidebar({
   }, [savedDesigns]);
 
   return (
-    <aside className="flex flex-col rounded-md border border-white/[0.08] bg-[#111318] lg:max-h-[780px]">
+    <aside className="flex flex-col rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] lg:max-h-[780px]">
       <div className="grid grid-cols-2 border-b border-white/[0.08] p-1.5">
         <button
           type="button"
@@ -85,7 +85,7 @@ export function GamePickerSidebar({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t("views.print.searchPlaceholder")}
-                className="w-full rounded-sm border border-white/10 bg-[#090A0D] py-1.5 pl-8 pr-2.5 text-xs text-white placeholder:text-zinc-500"
+                className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] py-1.5 pl-8 pr-2.5 text-xs text-white placeholder:text-zinc-500"
               />
             </div>
           </div>
@@ -103,7 +103,7 @@ export function GamePickerSidebar({
                   className={`flex w-full items-center justify-between gap-2 rounded-sm border px-2.5 py-2 text-left transition-colors ${
                     active
                       ? "border-amber-500/60 bg-amber-500/15 text-white"
-                      : "border-white/[0.05] bg-[#090A0D]/70 text-zinc-300 hover:border-white/15 hover:text-white"
+                      : "border-white/[0.05] bg-[color:var(--surface-base)]/70 text-zinc-300 hover:border-white/15 hover:text-white"
                   }`}
                 >
                   <div className="min-w-0">

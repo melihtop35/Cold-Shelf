@@ -11,7 +11,7 @@ export function CloudConnectBanner({
   const { t } = useTranslation();
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-white/[0.08] bg-[#111318] px-4 py-3">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] px-4 py-3">
       <div className="flex items-center gap-3">
         <Cloud className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
         <div>

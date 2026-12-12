@@ -226,7 +226,7 @@ export function ConsoleGameSheet({
             type="button"
             onClick={onClose}
             aria-label={t("drawer.close")}
-            className="absolute right-4 top-4 z-10 rounded-sm border border-white/20 bg-[#090A0D]/80 p-2 text-zinc-200 hover:border-amber-400 hover:text-white"
+            className="absolute right-4 top-4 z-10 rounded-sm border border-white/20 bg-[color:var(--surface-base)]/80 p-2 text-zinc-200 hover:border-amber-400 hover:text-white"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>

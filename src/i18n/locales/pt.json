@@ -2346,5 +2346,79 @@
     "sectionChanged": "Seção ativa: {{section}}",
     "statusFiltersGroup": "Filtros de status",
     "storeFiltersGroup": "Filtros de loja"
+  },
+  "appearance": {
+    "title": "Aparência",
+    "hint": "Os temas alteram apenas cores, espaçamento, tamanho e animações. Temas importados são valores de cor validados; nunca executam código nem carregam arquivos.",
+    "themes": "Tema",
+    "presets": {
+      "obsidian": "Obsidiana",
+      "midnight": "Meia-noite",
+      "emerald": "Esmeralda",
+      "crimson": "Carmesim",
+      "high-contrast": "Alto contraste"
+    },
+    "accent": "Cor de destaque",
+    "accents": {
+      "theme_default": "Padrão do tema",
+      "amber": "Âmbar",
+      "orange": "Laranja",
+      "rose": "Rosa",
+      "violet": "Violeta",
+      "sky": "Céu",
+      "teal": "Verde-azulado",
+      "emerald": "Esmeralda",
+      "lime": "Lima"
+    },
+    "density": "Densidade",
+    "densities": {
+      "compact": "Compacta",
+      "normal": "Normal",
+      "comfortable": "Espaçosa"
+    },
+    "radius": "Cantos",
+    "radii": {
+      "sharp": "Retos",
+      "normal": "Normais",
+      "round": "Arredondados"
+    },
+    "uiScale": "Tamanho da interface",
+    "textScale": "Tamanho do texto",
+    "scales": {
+      "small": "Pequeno",
+      "default": "Padrão",
+      "large": "Grande",
+      "extra_large": "Muito grande"
+    },
+    "motion": "Animações",
+    "motions": {
+      "full": "Completas",
+      "reduced": "Reduzidas",
+      "off": "Desativadas"
+    },
+    "consoleFollowsDesktop": "O modo console usa o tema da área de trabalho",
+    "editing": "Editando",
+    "editTargets": {
+      "desktop": "Área de trabalho",
+      "console": "Modo console"
+    },
+    "import": "Importar tema",
+    "export": "Exportar tema",
+    "reset": "Redefinir aparência",
+    "delete": "Excluir {{name}}",
+    "deleted": "Tema “{{name}}” excluído.",
+    "importPreviewTitle": "Importar “{{name}}”?",
+    "importBy": "por {{author}}",
+    "importReplaces": "Já existe um tema com este nome e ele será substituído.",
+    "importConfirm": "Adicionar tema",
+    "imported": "Tema “{{name}}” adicionado.",
+    "exported": "Tema salvo em {{path}}",
+    "contrast": {
+      "text": "Texto",
+      "muted": "Texto suave",
+      "focus": "Anel de foco",
+      "consoleFocus": "Foco do console",
+      "accent": "Destaque"
+    }
   }
 }

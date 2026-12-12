@@ -43,7 +43,7 @@ export const STORE_THEME: Record<StoreKind, StoreButtonTheme> = {
     textHex: "#e6f4ff",
     accentHex: "#66c0f4",
     buttonClass:
-      "border border-[#66c0f4]/60 bg-[#1b2838] text-[#e6f4ff] hover:bg-[#2a475e] hover:border-[#66c0f4] active:bg-[#141f2d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#66c0f4] focus-visible:ring-offset-2 focus-visible:ring-offset-[#090A0D] disabled:opacity-50 disabled:pointer-events-none",
+      "border border-[#66c0f4]/60 bg-[#1b2838] text-[#e6f4ff] hover:bg-[#2a475e] hover:border-[#66c0f4] active:bg-[#141f2d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#66c0f4] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--surface-base)] disabled:opacity-50 disabled:pointer-events-none",
     badgeClass: "border-[#66c0f4]/35 bg-[#1b2838]/90 text-[#c7e6ff]",
     focusRingClass: "focus-visible:ring-[#66c0f4]",
     topBarClass: "bg-gradient-to-r from-[#1b2838] via-[#66c0f4] to-[#2a475e]",
@@ -62,7 +62,7 @@ export const STORE_THEME: Record<StoreKind, StoreButtonTheme> = {
     textHex: "#ffffff",
     accentHex: "#c084fc",
     buttonClass:
-      "border border-[#c084fc]/55 bg-[#7e22ce] text-white hover:bg-[#9333ea] active:bg-[#6b21a8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c084fc] focus-visible:ring-offset-2 focus-visible:ring-offset-[#090A0D] disabled:opacity-50 disabled:pointer-events-none",
+      "border border-[#c084fc]/55 bg-[#7e22ce] text-white hover:bg-[#9333ea] active:bg-[#6b21a8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c084fc] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--surface-base)] disabled:opacity-50 disabled:pointer-events-none",
     badgeClass: "border-[#a855f7]/40 bg-[#7e22ce]/25 text-[#e9d5ff]",
     focusRingClass: "focus-visible:ring-[#c084fc]",
     topBarClass: "bg-gradient-to-r from-[#6b21a8] via-[#c084fc] to-[#7e22ce]",
@@ -81,7 +81,7 @@ export const STORE_THEME: Record<StoreKind, StoreButtonTheme> = {
     textHex: "#ffffff",
     accentHex: "#e4e4e7",
     buttonClass:
-      "border border-white/40 bg-[#202020] text-white hover:bg-[#2f2f2f] hover:border-white/65 active:bg-[#171717] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[#090A0D] disabled:opacity-50 disabled:pointer-events-none",
+      "border border-white/40 bg-[#202020] text-white hover:bg-[#2f2f2f] hover:border-white/65 active:bg-[#171717] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--surface-base)] disabled:opacity-50 disabled:pointer-events-none",
     badgeClass: "border-white/25 bg-[#202020]/90 text-zinc-100",
     focusRingClass: "focus-visible:ring-white/80",
     topBarClass: "bg-gradient-to-r from-zinc-600 via-white to-zinc-500",
@@ -100,7 +100,7 @@ export const STORE_THEME: Record<StoreKind, StoreButtonTheme> = {
     textHex: "#180404",
     accentHex: "#ff4747",
     buttonClass:
-      "border border-[#ff8585]/60 bg-[#ff4747] text-[#180404] hover:bg-[#ff6666] active:bg-[#e63939] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff7070] focus-visible:ring-offset-2 focus-visible:ring-offset-[#090A0D] disabled:opacity-50 disabled:pointer-events-none",
+      "border border-[#ff8585]/60 bg-[#ff4747] text-[#180404] hover:bg-[#ff6666] active:bg-[#e63939] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff7070] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--surface-base)] disabled:opacity-50 disabled:pointer-events-none",
     badgeClass: "border-[#ff4747]/40 bg-[#ff4747]/15 text-[#ff9a9a]",
     focusRingClass: "focus-visible:ring-[#ff7070]",
     topBarClass: "bg-gradient-to-r from-[#b91c1c] via-[#ff4747] to-[#fb7185]",
@@ -119,7 +119,7 @@ export const STORE_THEME: Record<StoreKind, StoreButtonTheme> = {
     textHex: "#ffffff",
     accentHex: "#60a5fa",
     buttonClass:
-      "border border-[#60a5fa]/55 bg-[#0066eb] text-white hover:bg-[#0052cc] active:bg-[#0041a8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#60a5fa] focus-visible:ring-offset-2 focus-visible:ring-offset-[#090A0D] disabled:opacity-50 disabled:pointer-events-none",
+      "border border-[#60a5fa]/55 bg-[#0066eb] text-white hover:bg-[#0052cc] active:bg-[#0041a8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#60a5fa] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--surface-base)] disabled:opacity-50 disabled:pointer-events-none",
     badgeClass: "border-[#0070ff]/40 bg-[#0070ff]/20 text-[#93c5fd]",
     focusRingClass: "focus-visible:ring-[#60a5fa]",
     topBarClass: "bg-gradient-to-r from-[#0041a8] via-[#0070ff] to-[#60a5fa]",
@@ -138,7 +138,7 @@ export const STORE_THEME: Record<StoreKind, StoreButtonTheme> = {
     textHex: "#160d00",
     accentHex: "#ff9900",
     buttonClass:
-      "border border-[#ffd27d]/60 bg-[#ff9900] text-[#160d00] hover:bg-[#ffad33] active:bg-[#e08600] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffb84d] focus-visible:ring-offset-2 focus-visible:ring-offset-[#090A0D] disabled:opacity-50 disabled:pointer-events-none",
+      "border border-[#ffd27d]/60 bg-[#ff9900] text-[#160d00] hover:bg-[#ffad33] active:bg-[#e08600] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffb84d] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--surface-base)] disabled:opacity-50 disabled:pointer-events-none",
     badgeClass: "border-[#ff9900]/40 bg-[#ff9900]/15 text-[#ffd180]",
     focusRingClass: "focus-visible:ring-[#ffb84d]",
     topBarClass: "bg-gradient-to-r from-[#b45309] via-[#ff9900] to-[#00a8e1]",
@@ -157,7 +157,7 @@ export const STORE_THEME: Record<StoreKind, StoreButtonTheme> = {
     textHex: "#ffffff",
     accentHex: "#4ade80",
     buttonClass:
-      "border border-[#4ade80]/45 bg-[#107c10] text-white hover:bg-[#128712] active:bg-[#0b5a0b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4ade80] focus-visible:ring-offset-2 focus-visible:ring-offset-[#090A0D] disabled:opacity-50 disabled:pointer-events-none",
+      "border border-[#4ade80]/45 bg-[#107c10] text-white hover:bg-[#128712] active:bg-[#0b5a0b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4ade80] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--surface-base)] disabled:opacity-50 disabled:pointer-events-none",
     badgeClass: "border-[#22c55e]/35 bg-[#107c10]/25 text-[#bbf7d0]",
     focusRingClass: "focus-visible:ring-[#4ade80]",
     topBarClass: "bg-gradient-to-r from-[#0b5a0b] via-[#107c10] to-[#4ade80]",
@@ -176,7 +176,7 @@ export const STORE_THEME: Record<StoreKind, StoreButtonTheme> = {
     textHex: "#ffffff",
     accentHex: "#38bdf8",
     buttonClass:
-      "border border-[#38bdf8]/45 bg-[#003791] text-white hover:bg-[#0070d1] active:bg-[#002b73] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38bdf8] focus-visible:ring-offset-2 focus-visible:ring-offset-[#090A0D] disabled:opacity-50 disabled:pointer-events-none",
+      "border border-[#38bdf8]/45 bg-[#003791] text-white hover:bg-[#0070d1] active:bg-[#002b73] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38bdf8] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--surface-base)] disabled:opacity-50 disabled:pointer-events-none",
     badgeClass: "border-[#0070d1]/40 bg-[#003791]/35 text-[#bae6fd]",
     focusRingClass: "focus-visible:ring-[#38bdf8]",
     topBarClass: "bg-gradient-to-r from-[#003791] via-[#0070d1] to-[#38bdf8]",
@@ -195,7 +195,7 @@ export const STORE_THEME: Record<StoreKind, StoreButtonTheme> = {
     textHex: "#181204",
     accentHex: "#fbbf24",
     buttonClass:
-      "border border-[#fde68a]/60 bg-[#f59e0b] text-[#181204] hover:bg-[#fbbf24] active:bg-[#d97706] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fbbf24] focus-visible:ring-offset-2 focus-visible:ring-offset-[#090A0D] disabled:opacity-50 disabled:pointer-events-none",
+      "border border-[#fde68a]/60 bg-[#f59e0b] text-[#181204] hover:bg-[#fbbf24] active:bg-[#d97706] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fbbf24] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--surface-base)] disabled:opacity-50 disabled:pointer-events-none",
     badgeClass: "border-amber-400/40 bg-amber-500/15 text-amber-200",
     focusRingClass: "focus-visible:ring-[#fbbf24]",
     topBarClass: "bg-gradient-to-r from-amber-700 via-amber-400 to-amber-500",

@@ -64,7 +64,7 @@ export function ApplicationBackupSettings() {
   }
 
   return (
-    <section className="space-y-3 rounded-md border border-white/[0.08] bg-[#111318] p-5">
+    <section className="space-y-3 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-5">
       <h2 className="text-base font-semibold text-white">{t("appBackup.title")}</h2>
       <p className="text-xs text-zinc-400">{t("appBackup.hint")}</p>
       <BackupScopeCard />

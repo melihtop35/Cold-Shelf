@@ -825,7 +825,7 @@ export function ShelfView({
             {statusNotice}
           </div>
         )}
-        <div className="rounded-md border border-dashed border-white/15 bg-[#111318] p-10 text-center">
+        <div className="rounded-md border border-dashed border-white/15 bg-[color:var(--surface-panel)] p-10 text-center">
           <Disc3 className="mx-auto h-10 w-10 text-zinc-600" aria-hidden="true" />
           <p className="mt-3 text-sm font-semibold text-white">{t("views.shelf.emptyTitle")}</p>
           <p className="mt-1 text-xs text-zinc-400">{t("views.shelf.emptyBody")}</p>
@@ -876,7 +876,7 @@ export function ShelfView({
           <div
             role="group"
             aria-label={t("views.shelf.viewModeSpines")}
-            className="inline-flex rounded-sm border border-white/10 bg-[#111318] p-0.5 text-[11px]"
+            className="inline-flex rounded-sm border border-white/10 bg-[color:var(--surface-panel)] p-0.5 text-[11px]"
           >
             <button
               type="button"
@@ -964,7 +964,7 @@ export function ShelfView({
         <section
           ref={inspectorRef}
           aria-label={selectedGame.title}
-          className="shelf-inspector grid gap-6 rounded-md border border-[rgb(var(--ambient-primary)/0.4)] bg-[#111318] p-6 lg:grid-cols-[270px_1fr]"
+          className="shelf-inspector grid gap-6 rounded-md border border-[rgb(var(--ambient-primary)/0.4)] bg-[color:var(--surface-panel)] p-6 lg:grid-cols-[270px_1fr]"
         >
           <div className="flex flex-col items-center gap-3">
             <div
@@ -1188,7 +1188,7 @@ export function ShelfView({
             <button
               type="button"
               onClick={() => setFlipped((f) => !f)}
-              className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[#181B22] px-3.5 py-1.5 font-mono text-xs font-medium text-zinc-200 hover:border-amber-400"
+              className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-3.5 py-1.5 font-mono text-xs font-medium text-zinc-200 hover:border-amber-400"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               {flipped ? t("views.shelf.flipToFront") : t("views.shelf.flipToBack")}
@@ -1206,7 +1206,7 @@ export function ShelfView({
                     className={`inline-flex items-center gap-1 rounded-sm border px-2 py-0.5 text-[10px] font-semibold ${
                       selectedBundle.activeSaved
                         ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
-                        : "border-white/15 bg-[#090A0D] text-zinc-400"
+                        : "border-white/15 bg-[color:var(--surface-base)] text-zinc-400"
                     }`}
                   >
                     <Sparkles className="h-3 w-3" aria-hidden="true" />
@@ -1228,7 +1228,7 @@ export function ShelfView({
                       setSelectedArchive({ gameKey: `${selectedGame.store}:${selectedGame.storeAppId}`, archiveId: event.target.value });
                       setStatusNotice(null);
                       setErrorNotice(null);
-                    }} className="mt-1 block max-w-full rounded border border-white/15 bg-[#090A0D] p-1 text-zinc-200">
+                    }} className="mt-1 block max-w-full rounded border border-white/15 bg-[color:var(--surface-base)] p-1 text-zinc-200">
                     {selectedGame.shelfArchives.map((archive) => <option value={archive.archiveId} key={archive.archiveId}>
                       {formatLocaleDate(archive.archivedAt, i18n.language)} · {archive.archivePath}
                     </option>)}
@@ -1248,25 +1248,25 @@ export function ShelfView({
                 type="button"
                 onClick={() => setInspectorOpen(false)}
                 aria-label={t("views.shelf.closeInspector")}
-                className="rounded-sm border border-white/15 bg-[#090A0D] p-1.5 text-zinc-400 hover:text-white"
+                className="rounded-sm border border-white/15 bg-[color:var(--surface-base)] p-1.5 text-zinc-400 hover:text-white"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
 
             <div className="grid gap-3 font-mono sm:grid-cols-3">
-              <div className="rounded-sm border border-white/10 bg-[#090A0D] p-3 text-xs">
+              <div className="rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-3 text-xs">
                 <p className="text-zinc-500">{t("views.shelf.rawVsCompressed")}</p>
                 <p className="mt-1 font-semibold text-white">
                   {formatBytes(activeArchive.originalSizeBytes)} →{" "}
                   {formatBytes(activeArchive.compressedSizeBytes)}
                 </p>
               </div>
-              <div className="rounded-sm border border-white/10 bg-[#090A0D] p-3 text-xs">
+              <div className="rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-3 text-xs">
                 <p className="text-zinc-500">{t("views.shelf.compressionRatio")}</p>
                 <p className="mt-1 font-semibold text-emerald-400">{ratioPct}%</p>
               </div>
-              <div className="rounded-sm border border-white/10 bg-[#090A0D] p-3 text-xs">
+              <div className="rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-3 text-xs">
                 <p className="text-zinc-500">{t("views.shelf.archivedDate")}</p>
                 <p className="mt-1 font-semibold text-white">
                   {formatLocaleDate(activeArchive.archivedAt, i18n.language)}
@@ -1276,7 +1276,7 @@ export function ShelfView({
 
             {/* Saved Box Art Variants Switcher */}
             {selectedBundle.savedList.length > 0 && (
-              <div className="rounded-sm border border-white/10 bg-[#090A0D] p-3 text-xs">
+              <div className="rounded-sm border border-white/10 bg-[color:var(--surface-base)] p-3 text-xs">
                 <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                   {t("views.shelf.designVariantsLabel")} ({selectedBundle.savedList.length})
                 </p>
@@ -1294,7 +1294,7 @@ export function ShelfView({
                         className={`inline-flex items-center gap-1.5 rounded-sm border px-2.5 py-1 text-[11px] font-medium transition-colors ${
                           isActive
                             ? "border-amber-500 bg-amber-500/20 text-amber-200"
-                            : "border-white/10 bg-[#181B22] text-zinc-300 hover:border-white/25"
+                            : "border-white/10 bg-[color:var(--surface-plate)] text-zinc-300 hover:border-white/25"
                         }`}
                       >
                         <span
@@ -1314,7 +1314,7 @@ export function ShelfView({
                     className={`rounded-sm border px-2.5 py-1 text-[11px] font-medium transition-colors ${
                       selectedBundle.isDefaultOverride
                         ? "border-amber-500 bg-amber-500/20 text-amber-200"
-                        : "border-white/10 bg-[#181B22] text-zinc-400 hover:border-white/25 hover:text-zinc-200"
+                        : "border-white/10 bg-[color:var(--surface-plate)] text-zinc-400 hover:border-white/25 hover:text-zinc-200"
                     }`}
                   >
                     {t("views.shelf.defaultDesignOption")}
@@ -1332,7 +1332,7 @@ export function ShelfView({
                   {vaultSiblings.map((sib) => (
                     <span
                       key={`${sib.store}:${sib.storeAppId}`}
-                      className="rounded-sm border border-amber-500/30 bg-[#090A0D] px-2 py-0.5 text-[11px] text-zinc-200"
+                      className="rounded-sm border border-amber-500/30 bg-[color:var(--surface-base)] px-2 py-0.5 text-[11px] text-zinc-200"
                     >
                       {sib.title}
                     </span>
@@ -1374,7 +1374,7 @@ export function ShelfView({
               <button
                 type="button"
                 onClick={() => onInspectMediaPath(activeArchive.archivePath)}
-                className="inline-flex items-center gap-2 rounded-sm border border-white/15 bg-[#181B22] px-4 py-2 text-xs font-medium text-zinc-200 hover:border-emerald-400"
+                className="inline-flex items-center gap-2 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-4 py-2 text-xs font-medium text-zinc-200 hover:border-emerald-400"
               >
                 <ShieldCheck className="h-4 w-4 text-emerald-400" aria-hidden="true" />
                 {t("views.shelf.healthCheckAction")}
@@ -1385,7 +1385,7 @@ export function ShelfView({
                 className={`inline-flex items-center gap-2 rounded-sm border px-4 py-2 text-xs font-medium ${
                   inspect3d
                     ? "border-amber-400 bg-amber-500/20 text-amber-300"
-                    : "border-white/15 bg-[#181B22] text-zinc-200 hover:border-amber-400"
+                    : "border-white/15 bg-[color:var(--surface-plate)] text-zinc-200 hover:border-amber-400"
                 }`}
               >
                 <Box className="h-4 w-4 text-amber-400" aria-hidden="true" />
@@ -1420,7 +1420,7 @@ export function ShelfView({
                     </p>
                   </div>
                 </div>
-                <label className="flex cursor-pointer items-center gap-2 rounded-sm border border-white/10 bg-[#090A0D] px-3 py-2 text-zinc-200">
+                <label className="flex cursor-pointer items-center gap-2 rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-3 py-2 text-zinc-200">
                   <input
                     type="checkbox"
                     disabled={deleting}
@@ -1433,7 +1433,7 @@ export function ShelfView({
                 {deleting && (
                   <div
                     data-testid="shelf-delete-progress"
-                    className="rounded-sm border border-rose-500/35 bg-[#090A0D] p-2.5"
+                    className="rounded-sm border border-rose-500/35 bg-[color:var(--surface-base)] p-2.5"
                   >
                     <MiniProgressBar
                       {...formatTaskProgressText(
@@ -1471,7 +1471,7 @@ export function ShelfView({
                       setDeleteConfirmOpen(false);
                       setDeleteFilesFromDisk(false);
                     }}
-                    className="rounded-sm border border-white/15 bg-[#181B22] px-3 py-1.5 text-zinc-200 hover:border-white/30"
+                    className="rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-3 py-1.5 text-zinc-200 hover:border-white/30"
                   >
                     {t("views.shelf.deleteCancelButton")}
                   </button>
@@ -1483,7 +1483,7 @@ export function ShelfView({
       )}
 
       {inspectorOpen && inspect3d && selectedDesign && (
-        <section className="rounded-md border border-white/10 bg-[#111318] p-4">
+        <section className="rounded-md border border-white/10 bg-[color:var(--surface-panel)] p-4">
           <BoxArt3DViewer
             design={selectedDesign}
             coverUrl={coverUrl}
