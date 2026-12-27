@@ -1770,7 +1770,85 @@
           "playstation": "实验性测试版（未通过真实 PSN 账户验证）：仅限主机目录，无法在 PC 上安装或归档。使用内置客户端凭据和 NPSSO。"
         }
       },
-      "archiveFoldersBoundaryNote": "所有扫描和验证均在本地运行。ColdShelf 无法验证外部同步客户端（Nextcloud、OneDrive、Dropbox 等）管理的远程上传或冲突，且不支持直接将 NAS/SMB/NFS 共享作为归档写入目标。"
+      "archiveFoldersBoundaryNote": "所有扫描和验证均在本地运行。ColdShelf 无法验证外部同步客户端（Nextcloud、OneDrive、Dropbox 等）管理的远程上传或冲突，且不支持直接将 NAS/SMB/NFS 共享作为归档写入目标。",
+      "categoriesAriaLabel": "设置分类",
+      "searchPlaceholder": "搜索设置...",
+      "searchClear": "清除搜索",
+      "searchResultsTitle": "搜索结果",
+      "searchResultsCount": "找到 {{count}} 项设置",
+      "searchEmpty": "未找到与“{{query}}”匹配的设置。",
+      "searchOpenCategory": "打开{{category}}",
+      "groups": {
+        "app": "应用程序",
+        "games": "游戏与商店",
+        "system": "数据与系统"
+      },
+      "categories": {
+        "general": {
+          "label": "常规",
+          "description": "语言、界面模式、启动行为与活动记录。"
+        },
+        "appearance": {
+          "label": "外观与输入",
+          "description": "主题、文字缩放、环境光、音效、震动与手柄按键提示。"
+        },
+        "library": {
+          "label": "游戏库与元数据",
+          "description": "默认视图、重复游戏合并、商店优先级、元数据来源与缓存。"
+        },
+        "accounts": {
+          "label": "商店账户",
+          "description": "应用内安全登录、同步状态与系统密钥环会话。"
+        },
+        "emulators": {
+          "label": "模拟器",
+          "description": "配置本地模拟器配置文件、ROM 文件夹和扫描预览。"
+        },
+        "paths": {
+          "label": "文件夹与路径",
+          "description": "归档文件夹、应用目录以及自定义游戏库根目录。"
+        },
+        "backups": {
+          "label": "备份与完整性",
+          "description": "应用备份、定时备份、保留策略与定期校验。"
+        },
+        "about": {
+          "label": "关于与诊断",
+          "description": "应用版本、更新检查、项目链接与诊断日志。"
+        }
+      },
+      "startupSection": "界面与启动",
+      "startupHint": "控制桌面或主机模式、全屏启动、开机自启与系统托盘行为。",
+      "activitySection": "活动记录",
+      "atmosphereAudioSection": "氛围与音效",
+      "atmosphereAudioHint": "自适应环境光与界面提示音设置会立即生效。",
+      "controllerHapticsSection": "手柄与触觉反馈",
+      "controllerHapticsHint": "为手柄调整震动反馈与屏幕按键提示图标。",
+      "libraryDisplaySection": "游戏库显示",
+      "libraryDisplayHint": "默认桌面布局以及精选横幅轮换方式。",
+      "catalogMetadataSection": "目录与元数据缓存",
+      "catalogMetadataHint": "管理可选目录发现，刷新或清除已缓存的元数据与封面。",
+      "appDirsSection": "应用目录",
+      "appDirsHint": "选择临时暂存目录、打印工作室 PDF 输出目录和存档备份目录。",
+      "storeRootsSection": "自定义商店库根目录",
+      "storeRootsHint": "为每个商店添加可选扫描目录（每行一个路径）。留空则使用自动检测。",
+      "unsavedPathsHint": "您有未保存的文件夹或路径更改。",
+      "discardChanges": "放弃更改",
+      "browseFolder": "浏览",
+      "about": {
+        "appVersionLabel": "应用版本",
+        "coreVersionLabel": "核心引擎",
+        "specVersionLabel": "归档规范",
+        "platformLabel": "平台",
+        "updatesTitle": "软件更新",
+        "updatesHint": "检查此安装是否有更新的 ColdShelf 版本可用。",
+        "updatesReadyHint": "此安装包类型支持自动更新检查。",
+        "updatesDesktopOnlyHint": "更新检查仅在已安装的桌面应用中运行。",
+        "diagnosticsTitle": "诊断与日志",
+        "diagnosticsHint": "打开本地日志文件夹以查看诊断详情或将其附加到问题报告中。",
+        "resourcesTitle": "项目与归属",
+        "resourcesHint": "访问作者网站了解项目详情、版本发布与联系方式。"
+      }
     }
   },
   "progress": {
@@ -1982,6 +2060,13 @@
         "xbox": "Xbox / XInput",
         "playstation": "PlayStation",
         "generic": "通用"
+      },
+      "categoriesAriaLabel": "主机设置分类",
+      "categories": {
+        "experience": "显示与输入",
+        "appearance": "主题与缩放",
+        "system": "系统与语言",
+        "backups": "存储与备份"
       }
     },
     "quickDrawer": {

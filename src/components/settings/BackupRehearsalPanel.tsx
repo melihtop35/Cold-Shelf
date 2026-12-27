@@ -5,7 +5,7 @@ export function BackupRehearsalPanel({ rehearsal }: { rehearsal: BackupRecoveryR
   const { t } = useTranslation();
 
   return (
-    <div className="space-y-2 rounded-sm border border-emerald-500/35 bg-[#0B0D12] p-3 text-xs text-zinc-200">
+    <div className="@container space-y-2 rounded-sm border border-emerald-500/35 bg-[color:var(--surface-base)] p-3 text-xs text-zinc-200">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="font-semibold text-emerald-300">
           {t("backupRehearsal.passedBanner")}
@@ -17,7 +17,7 @@ export function BackupRehearsalPanel({ rehearsal }: { rehearsal: BackupRecoveryR
         </span>
       </div>
 
-      <div className="grid gap-1.5 text-[11px] text-zinc-300 sm:grid-cols-2">
+      <div className="grid gap-1.5 text-[11px] text-zinc-300 @lg:grid-cols-2">
         <p>
           {t("backupRehearsal.integrityCheck")}:{" "}
           <span className={rehearsal.sqliteIntegrityOk ? "text-emerald-300" : "text-rose-300"}>

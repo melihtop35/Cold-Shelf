@@ -264,14 +264,14 @@ export function EmulatorProfilesSettings({
   return (
     <section
       data-testid="emulator-profiles-section"
-      className="space-y-4 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-5"
+      className="@container space-y-4 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="flex items-center gap-2 text-base font-semibold text-white">
+          <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
             <Gamepad2 className="h-4 w-4 text-amber-400" aria-hidden="true" />
             {t("emulatorProfiles.sectionTitle")}
-          </h2>
+          </h3>
           <p className="mt-1 text-xs text-zinc-400">{t("emulatorProfiles.sectionHint")}</p>
         </div>
         <button
@@ -400,7 +400,7 @@ export function EmulatorProfilesSettings({
               : t("emulatorProfiles.createFormTitle")}
           </h3>
 
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 @xl:grid-cols-2">
             <label className="block space-y-1 text-zinc-300">
               <span>{t("emulatorProfiles.presetLabel")}</span>
               <select
@@ -460,7 +460,7 @@ export function EmulatorProfilesSettings({
           <div className="space-y-1 text-zinc-300">
             <label className="block space-y-1">
               <span>{t("emulatorProfiles.executableLabel")}</span>
-              <div className="flex gap-2">
+              <div className="flex flex-col gap-2 @md:flex-row">
                 <input
                   required
                   value={executablePath}
@@ -487,7 +487,7 @@ export function EmulatorProfilesSettings({
             <div className="space-y-1 text-zinc-300">
               <label className="block space-y-1">
                 <span>{t("emulatorProfiles.corePathLabel")}</span>
-                <div className="flex gap-2">
+                <div className="flex flex-col gap-2 @md:flex-row">
                   <input
                     required={Boolean(activePreset?.requiresCore || launchArgsText.includes("{core}"))}
                     value={corePath}
@@ -514,7 +514,7 @@ export function EmulatorProfilesSettings({
           <div className="space-y-1 text-zinc-300">
             <label className="block space-y-1">
               <span>{t("emulatorProfiles.workingDirLabel")}</span>
-              <div className="flex gap-2">
+              <div className="flex flex-col gap-2 @md:flex-row">
                 <input
                   value={workingDir}
                   onChange={(e) => setWorkingDir(e.target.value)}
@@ -572,7 +572,7 @@ export function EmulatorProfilesSettings({
             )}
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 @xl:grid-cols-2">
             <label className="block space-y-1 text-zinc-300">
               <span>{t("emulatorProfiles.extensionsLabel")}</span>
               <input

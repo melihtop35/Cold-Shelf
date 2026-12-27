@@ -1770,7 +1770,85 @@
           "playstation": "実験的ベータ（実 PSN アカウント未検証）：コンソールカタログ専用で PC へのインストールやアーカイブはできません。埋め込み資格情報と NPSSO を使用します。"
         }
       },
-      "archiveFoldersBoundaryNote": "すべてのスキャンと検証はローカルで実行されます。ColdShelf は外部同期クライアント（Nextcloud、OneDrive、Dropbox 等）によるリモート送信や競合を検証できず、NAS/SMB/NFS 共有への直接書き込みはサポートされません。"
+      "archiveFoldersBoundaryNote": "すべてのスキャンと検証はローカルで実行されます。ColdShelf は外部同期クライアント（Nextcloud、OneDrive、Dropbox 等）によるリモート送信や競合を検証できず、NAS/SMB/NFS 共有への直接書き込みはサポートされません。",
+      "categoriesAriaLabel": "設定カテゴリ",
+      "searchPlaceholder": "設定を検索...",
+      "searchClear": "検索をクリア",
+      "searchResultsTitle": "検索結果",
+      "searchResultsCount": "{{count}} 件の設定が見つかりました",
+      "searchEmpty": "「{{query}}」に一致する設定はありません。",
+      "searchOpenCategory": "{{category}} を開く",
+      "groups": {
+        "app": "アプリケーション",
+        "games": "ゲームとストア",
+        "system": "データとシステム"
+      },
+      "categories": {
+        "general": {
+          "label": "一般",
+          "description": "言語、UI モード、起動時の動作、プレイ時間記録。"
+        },
+        "appearance": {
+          "label": "外観と入力",
+          "description": "テーマ、文字サイズ、アンビエント照明、サウンド、振動、コントローラー表示。"
+        },
+        "library": {
+          "label": "ライブラリとメタデータ",
+          "description": "既定のレイアウト、重複グループ化、ストア優先順位、ソースとキャッシュ。"
+        },
+        "accounts": {
+          "label": "ストアアカウント",
+          "description": "アプリ内ログイン、同期状態、OS キーリングのセッション管理。"
+        },
+        "emulators": {
+          "label": "エミュレーター",
+          "description": "ローカルエミュレーターのプロファイル、ROM フォルダー、スキャンプレビュー。"
+        },
+        "paths": {
+          "label": "フォルダーとパス",
+          "description": "アーカイブフォルダー、アプリ用ディレクトリ、カスタムライブラリパス。"
+        },
+        "backups": {
+          "label": "バックアップと整合性",
+          "description": "アプリバックアップ、定期バックアップ、保持ポリシー、定期検証。"
+        },
+        "about": {
+          "label": "情報と診断",
+          "description": "バージョン情報、更新確認、リンク、診断ログ。"
+        }
+      },
+      "startupSection": "インターフェースと起動",
+      "startupHint": "デスクトップ/コンソールモード、全画面、自動起動、トレイ動作を設定します。",
+      "activitySection": "アクティビティ記録",
+      "atmosphereAudioSection": "演出とサウンド",
+      "atmosphereAudioHint": "アダプティブ照明と UI サウンドは即座に適用されます。",
+      "controllerHapticsSection": "コントローラーとハプティクス",
+      "controllerHapticsHint": "振動フィードバックと画面のボタン表記を調整します。",
+      "libraryDisplaySection": "ライブラリ表示",
+      "libraryDisplayHint": "デスクトップの既定レイアウトとスポットライトバナーの切り替え順。",
+      "catalogMetadataSection": "カタログとメタデータキャッシュ",
+      "catalogMetadataHint": "任意のカタログ表示と、メタデータおよびアートワークキャッシュの更新・消去。",
+      "appDirsSection": "アプリ用ディレクトリ",
+      "appDirsHint": "一時作業ファイル、印刷スタジオ PDF、セーブバックアップの保存先を選択します。",
+      "storeRootsSection": "カスタムストアライブラリパス",
+      "storeRootsHint": "ストアごとの追加スキャンフォルダー（1行に1パス）。自動検出する場合は空のままにしてください。",
+      "unsavedPathsHint": "保存されていないフォルダーまたはパスの変更があります。",
+      "discardChanges": "破棄",
+      "browseFolder": "参照",
+      "about": {
+        "appVersionLabel": "アプリバージョン",
+        "coreVersionLabel": "コアエンジン",
+        "specVersionLabel": "アーカイブ仕様",
+        "platformLabel": "プラットフォーム",
+        "updatesTitle": "ソフトウェア更新",
+        "updatesHint": "このインストール向けに新しい ColdShelf リリースがあるか確認します。",
+        "updatesReadyHint": "このパッケージ形式は自動更新チェックに対応しています。",
+        "updatesDesktopOnlyHint": "更新チェックはインストール済みのデスクトップアプリ内で実行されます。",
+        "diagnosticsTitle": "診断とログ",
+        "diagnosticsHint": "ローカルのログフォルダーを開いて詳細を確認したりレポートに添付したりできます。",
+        "resourcesTitle": "プロジェクトとクレジット",
+        "resourcesHint": "プロジェクトの詳細、リリース情報、連絡先は制作者の Web サイトをご覧ください。"
+      }
     }
   },
   "progress": {
@@ -1982,6 +2060,13 @@
         "xbox": "Xbox / XInput",
         "playstation": "PlayStation",
         "generic": "汎用"
+      },
+      "categoriesAriaLabel": "コンソール設定カテゴリ",
+      "categories": {
+        "experience": "表示と入力",
+        "appearance": "テーマと倍率",
+        "system": "システムと言語",
+        "backups": "ストレージとバックアップ"
       }
     },
     "quickDrawer": {

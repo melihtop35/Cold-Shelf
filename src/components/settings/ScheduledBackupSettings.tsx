@@ -139,9 +139,9 @@ export function ScheduledBackupSettings({ settings, onSettingsSaved }: {
   const insufficientSpace = Boolean(status?.insufficientSpace);
 
   return (
-    <section className="space-y-3 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-5">
+    <section className="@container space-y-3 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-white">{t("scheduledBackup.title")}</h2>
+        <h3 className="text-sm font-semibold text-white">{t("scheduledBackup.title")}</h3>
         <span className="rounded-sm border border-amber-400/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
           {t("appBackup.encryption.unencryptedBadge")}
         </span>
@@ -278,7 +278,7 @@ export function ScheduledBackupSettings({ settings, onSettingsSaved }: {
       )}
 
       {settings.scheduledBackupDir && (
-        <div className="space-y-2 rounded-sm border border-white/[0.08] bg-[#0B0D12] p-3 text-xs">
+        <div className="space-y-2 rounded-sm border border-white/[0.08] bg-[color:var(--surface-base)] p-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <p className="font-semibold text-zinc-200">{t("scheduledBackupRetention.title")}</p>
@@ -349,7 +349,7 @@ export function ScheduledBackupSettings({ settings, onSettingsSaved }: {
 
           {editingRetention && (
             <div className="space-y-2 border-t border-white/[0.08] pt-2">
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid gap-2 @lg:grid-cols-2">
                 <label className="space-y-1 text-[11px] text-zinc-300">
                   <span>{t("scheduledBackupRetention.maxCountLabel")}</span>
                   <input
@@ -444,7 +444,7 @@ export function ScheduledBackupSettings({ settings, onSettingsSaved }: {
       )}
 
       {availableBackups.length > 0 && (
-        <div className="space-y-2 rounded-sm border border-white/[0.08] bg-[#0B0D12] p-3 text-xs">
+        <div className="space-y-2 rounded-sm border border-white/[0.08] bg-[color:var(--surface-base)] p-3 text-xs">
           <p className="font-semibold text-zinc-200">
             {t("scheduledBackup.retainedListTitle", {
               count: status?.backupCount ?? availableBackups.length,

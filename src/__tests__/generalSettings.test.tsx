@@ -4,29 +4,13 @@ import "../i18n";
 import i18n from "../i18n";
 import { AboutSettings } from "../components/settings/AboutSettings";
 import { GeneralSettings } from "../components/settings/GeneralSettings";
-import { DEFAULT_STORE_PRIORITY_ORDER } from "../types/ipc";
 import { UPDATE_CHECK_REQUEST_EVENT } from "../utils/updates";
 
 const mocks = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 
 function renderGeneralSettings(onLanguageChange = vi.fn()) {
-  return render(
-    <GeneralSettings
-      hideDuplicates
-      fuzzyDuplicateMatching
-      storePriorityOrder={[...DEFAULT_STORE_PRIORITY_ORDER]}
-      libraryHeroRotationMode="random"
-      splitOverrideCount={0}
-      resetNotice={null}
-      onToggleHideDuplicates={vi.fn()}
-      onToggleFuzzyMatching={vi.fn()}
-      onLanguageChange={onLanguageChange}
-      onLibraryHeroRotationModeChange={vi.fn()}
-      onMoveStorePriority={vi.fn()}
-      onResetSplitOverrides={vi.fn()}
-    />,
-  );
+  return render(<GeneralSettings onLanguageChange={onLanguageChange} />);
 }
 
 function renderAboutSettings() {

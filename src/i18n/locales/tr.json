@@ -1770,7 +1770,85 @@
           "playstation": "Deneysel Beta (canlı PSN hesabı olmadan test edilmedi): yalnızca konsol kataloğu içindir; PC'ye yüklenemez veya arşivlenemez. Gömülü istemci kimliği ve NPSSO kullanır; kısmi sonuçlarda önbellek korunur."
         }
       },
-      "archiveFoldersBoundaryNote": "Tüm arşiv tarama ve doğrulama işlemleri yerel olarak çalışır. ColdShelf, harici eşitleme istemcilerinin (Nextcloud, OneDrive, Dropbox vb.) yönettiği uzak yüklemeleri veya çakışmaları doğrulayamaz; doğrudan NAS/SMB/NFS paylaşımları arşiv yazma hedefi olarak desteklenmez."
+      "archiveFoldersBoundaryNote": "Tüm arşiv tarama ve doğrulama işlemleri yerel olarak çalışır. ColdShelf, harici eşitleme istemcilerinin (Nextcloud, OneDrive, Dropbox vb.) yönettiği uzak yüklemeleri veya çakışmaları doğrulayamaz; doğrudan NAS/SMB/NFS paylaşımları arşiv yazma hedefi olarak desteklenmez.",
+      "categoriesAriaLabel": "Ayar kategorileri",
+      "searchPlaceholder": "Ayarlarda ara...",
+      "searchClear": "Aramayı temizle",
+      "searchResultsTitle": "Arama sonuçları",
+      "searchResultsCount": "{{count}} eşleşen ayar",
+      "searchEmpty": "\"{{query}}\" ile eşleşen ayar bulunamadı.",
+      "searchOpenCategory": "{{category}} aç",
+      "groups": {
+        "app": "Uygulama",
+        "games": "Oyunlar ve Mağazalar",
+        "system": "Veri ve Sistem"
+      },
+      "categories": {
+        "general": {
+          "label": "Genel",
+          "description": "Dil, arayüz modu, başlangıç davranışı ve etkinlik takibi."
+        },
+        "appearance": {
+          "label": "Görünüm ve Giriş",
+          "description": "Temalar, yazı ölçeği, ortam ışığı, ses, titreşim ve kumanda simgeleri."
+        },
+        "library": {
+          "label": "Kütüphane ve Metadata",
+          "description": "Varsayılan görünüm, yinelenen gruplama, mağaza önceliği, metadata kaynakları ve önbellek."
+        },
+        "accounts": {
+          "label": "Mağaza Hesapları",
+          "description": "Dijital mağazalar için uygulama içi giriş, eşitleme durumu ve anahtar kasası oturumları."
+        },
+        "emulators": {
+          "label": "Emülatörler",
+          "description": "Yerel emülatör profillerini, ROM klasörlerini ve tarama önizlemelerini yapılandırın."
+        },
+        "paths": {
+          "label": "Klasörler ve Yollar",
+          "description": "Arşiv klasörleri, uygulama dizinleri ve özel oyun kütüphanesi kök yolları."
+        },
+        "backups": {
+          "label": "Yedekler ve Bütünlük",
+          "description": "Uygulama yedeği, zamanlanmış yedekler, saklama politikası ve periyodik doğrulama."
+        },
+        "about": {
+          "label": "Hakkında ve Tanılama",
+          "description": "Uygulama sürümü, güncelleme kontrolü, bağlantılar ve tanı günlüğü."
+        }
+      },
+      "startupSection": "Arayüz ve Başlangıç",
+      "startupHint": "Masaüstü veya konsol modunu, tam ekran başlatmayı, otomatik başlatmayı ve sistem tepsisini yönetin.",
+      "activitySection": "Etkinlik Takibi",
+      "atmosphereAudioSection": "Atmosfer ve Ses",
+      "atmosphereAudioHint": "Uyarlanabilir aydınlatma ve arayüz ses ayarları anında uygulanır.",
+      "controllerHapticsSection": "Kumanda ve Titreşim",
+      "controllerHapticsHint": "Kumandanız için titreşim geri bildirimini ve ekran tuş simgelerini ayarlayın.",
+      "libraryDisplaySection": "Kütüphane Görünümü",
+      "libraryDisplayHint": "Varsayılan masaüstü düzeni ve vitrin banner dönüş davranışı.",
+      "catalogMetadataSection": "Katalog ve Metadata Önbelleği",
+      "catalogMetadataHint": "İsteğe bağlı katalog taramasını yönetin; önbellekteki metadata ve görselleri yenileyin veya temizleyin.",
+      "appDirsSection": "Uygulama Dizinleri",
+      "appDirsHint": "Geçici çalışma dosyalarının, Baskı Stüdyosu PDF'lerinin ve kayıt yedeklerinin saklanacağı klasörleri seçin.",
+      "storeRootsSection": "Özel Mağaza Kütüphane Kökleri",
+      "storeRootsHint": "Mağaza başına taranacak isteğe bağlı ek klasörler (satır başına bir yol). Otomatik algılama için boş bırakın.",
+      "unsavedPathsHint": "Kaydedilmemiş klasör veya yol değişiklikleriniz var.",
+      "discardChanges": "Vazgeç",
+      "browseFolder": "Gözat",
+      "about": {
+        "appVersionLabel": "Uygulama Sürümü",
+        "coreVersionLabel": "Çekirdek Motor",
+        "specVersionLabel": "Arşiv Standardı",
+        "platformLabel": "Platform",
+        "updatesTitle": "Yazılım Güncellemeleri",
+        "updatesHint": "Bu kurulum için daha yeni bir ColdShelf sürümünün olup olmadığını kontrol edin.",
+        "updatesReadyHint": "Bu paket türü için otomatik güncelleme kontrolü destekleniyor.",
+        "updatesDesktopOnlyHint": "Güncelleme kontrolü yalnızca kurulu masaüstü uygulamasında çalışır.",
+        "diagnosticsTitle": "Tanılama ve Günlükler",
+        "diagnosticsHint": "Tanılama ayrıntılarını incelemek veya hata bildirimine eklemek için yerel günlük klasörünü açın.",
+        "resourcesTitle": "Proje ve Sahiplik",
+        "resourcesHint": "Proje ayrıntıları, sürümler ve iletişim bilgileri için geliştiricinin web sitesini ziyaret edin."
+      }
     }
   },
   "progress": {
@@ -1982,6 +2060,13 @@
         "xbox": "Xbox / XInput",
         "playstation": "PlayStation",
         "generic": "Genel"
+      },
+      "categoriesAriaLabel": "Konsol ayar kategorileri",
+      "categories": {
+        "experience": "Ekran ve Giriş",
+        "appearance": "Tema ve Ölçek",
+        "system": "Sistem ve Dil",
+        "backups": "Depolama ve Yedek"
       }
     },
     "quickDrawer": {

@@ -1770,7 +1770,85 @@
           "playstation": "Experimental Beta (untested without a live PSN account): console catalog only, cannot be installed or archived on PC. Uses embedded client credentials + NPSSO; partial results retain cached titles."
         }
       },
-      "archiveFoldersBoundaryNote": "All archive scanning and verification run locally. ColdShelf cannot verify remote uploads or conflicts managed by external sync clients (such as Nextcloud, OneDrive, or Dropbox), and direct NAS/SMB/NFS shares are not supported as archive write targets."
+      "archiveFoldersBoundaryNote": "All archive scanning and verification run locally. ColdShelf cannot verify remote uploads or conflicts managed by external sync clients (such as Nextcloud, OneDrive, or Dropbox), and direct NAS/SMB/NFS shares are not supported as archive write targets.",
+      "categoriesAriaLabel": "Settings categories",
+      "searchPlaceholder": "Search settings...",
+      "searchClear": "Clear search",
+      "searchResultsTitle": "Search results",
+      "searchResultsCount": "{{count}} matching setting(s)",
+      "searchEmpty": "No settings matched \"{{query}}\".",
+      "searchOpenCategory": "Open {{category}}",
+      "groups": {
+        "app": "Application",
+        "games": "Games & Stores",
+        "system": "Data & System"
+      },
+      "categories": {
+        "general": {
+          "label": "General",
+          "description": "Language, interface mode, startup behavior, and activity tracking."
+        },
+        "appearance": {
+          "label": "Appearance & Input",
+          "description": "Themes, text scaling, ambient lighting, audio, haptics, and controller prompts."
+        },
+        "library": {
+          "label": "Library & Metadata",
+          "description": "Default view layout, duplicate grouping, store priority, metadata sources, and cache."
+        },
+        "accounts": {
+          "label": "Store Accounts",
+          "description": "Direct in-app sign-in, sync status, and OS Keyring sessions for your digital stores."
+        },
+        "emulators": {
+          "label": "Emulators",
+          "description": "Configure local emulator profiles, ROM folders, and discovery previews."
+        },
+        "paths": {
+          "label": "Folders & Paths",
+          "description": "Archive folders, app directories, and custom game library roots."
+        },
+        "backups": {
+          "label": "Backups & Integrity",
+          "description": "Application backup, scheduled backups, retention policy, and periodic verification."
+        },
+        "about": {
+          "label": "About & Diagnostics",
+          "description": "Application version, update checks, project links, and diagnostics log."
+        }
+      },
+      "startupSection": "Interface & Startup",
+      "startupHint": "Control desktop or console mode, fullscreen launch, autostart, and system tray behavior.",
+      "activitySection": "Activity Tracking",
+      "atmosphereAudioSection": "Atmosphere & Audio",
+      "atmosphereAudioHint": "Adaptive lighting and subtle UI chime settings applied immediately.",
+      "controllerHapticsSection": "Controller & Haptics",
+      "controllerHapticsHint": "Tune vibration feedback and on-screen button prompt icons for your controller.",
+      "libraryDisplaySection": "Library Display",
+      "libraryDisplayHint": "Default desktop layout and spotlight banner rotation behavior.",
+      "catalogMetadataSection": "Catalog & Metadata Cache",
+      "catalogMetadataHint": "Control optional catalog discovery and refresh or clear cached metadata and artwork.",
+      "appDirsSection": "Application Directories",
+      "appDirsHint": "Choose where temporary staging files, Print Studio PDFs, and save backups are stored.",
+      "storeRootsSection": "Custom Store Library Roots",
+      "storeRootsHint": "Optional extra folders to scan per store (one path per line). Leave empty for automatic detection.",
+      "unsavedPathsHint": "You have unsaved folder or path changes.",
+      "discardChanges": "Discard",
+      "browseFolder": "Browse",
+      "about": {
+        "appVersionLabel": "App Version",
+        "coreVersionLabel": "Core Engine",
+        "specVersionLabel": "Archive Spec",
+        "platformLabel": "Platform",
+        "updatesTitle": "Software Updates",
+        "updatesHint": "Check whether a newer ColdShelf release is available for this installation.",
+        "updatesReadyHint": "Automatic update checks are supported for this package type.",
+        "updatesDesktopOnlyHint": "Update checks run inside the installed desktop application.",
+        "diagnosticsTitle": "Diagnostics & Logs",
+        "diagnosticsHint": "Open the local log folder to inspect diagnostic details or attach logs to a report.",
+        "resourcesTitle": "Project & Attribution",
+        "resourcesHint": "Visit the creator's website for project details, releases, and contact info."
+      }
     }
   },
   "progress": {
@@ -1982,6 +2060,13 @@
         "xbox": "Xbox / XInput",
         "playstation": "PlayStation",
         "generic": "Generic"
+      },
+      "categoriesAriaLabel": "Console settings categories",
+      "categories": {
+        "experience": "Display & Input",
+        "appearance": "Theme & Scale",
+        "system": "System & Language",
+        "backups": "Storage & Backups"
       }
     },
     "quickDrawer": {

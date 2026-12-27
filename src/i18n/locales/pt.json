@@ -1770,7 +1770,85 @@
           "playstation": "Beta experimental (não testado sem conta PSN real): apenas catálogo de console; sem instalação ou arquivamento no PC. Usa credenciais embutidas e NPSSO."
         }
       },
-      "archiveFoldersBoundaryNote": "Toda a verificação é executada localmente. O ColdShelf não verifica envios remotos nem conflitos de clientes externos (Nextcloud, OneDrive, Dropbox) e não suporta compartilhamentos NAS/SMB/NFS diretos como destino."
+      "archiveFoldersBoundaryNote": "Toda a verificação é executada localmente. O ColdShelf não verifica envios remotos nem conflitos de clientes externos (Nextcloud, OneDrive, Dropbox) e não suporta compartilhamentos NAS/SMB/NFS diretos como destino.",
+      "categoriesAriaLabel": "Categorias de configurações",
+      "searchPlaceholder": "Pesquisar configurações...",
+      "searchClear": "Limpar pesquisa",
+      "searchResultsTitle": "Resultados da pesquisa",
+      "searchResultsCount": "{{count}} configuração(ões) encontrada(s)",
+      "searchEmpty": "Nenhuma configuração correspondeu a \"{{query}}\".",
+      "searchOpenCategory": "Abrir {{category}}",
+      "groups": {
+        "app": "Aplicativo",
+        "games": "Jogos e lojas",
+        "system": "Dados e sistema"
+      },
+      "categories": {
+        "general": {
+          "label": "Geral",
+          "description": "Idioma, modo de interface, inicialização e acompanhamento de atividade."
+        },
+        "appearance": {
+          "label": "Aparência e entrada",
+          "description": "Temas, escala de texto, iluminação ambiente, áudio, vibração e ícones do controle."
+        },
+        "library": {
+          "label": "Biblioteca e metadados",
+          "description": "Visualização padrão, agrupamento de duplicados, prioridade de lojas, fontes e cache."
+        },
+        "accounts": {
+          "label": "Contas das lojas",
+          "description": "Login integrado, status de sincronização e sessões no chaveiro do sistema."
+        },
+        "emulators": {
+          "label": "Emuladores",
+          "description": "Configure perfis locais de emuladores, pastas de ROMs e prévias de varredura."
+        },
+        "paths": {
+          "label": "Pastas e caminhos",
+          "description": "Pastas de arquivo, diretórios do aplicativo e caminhos personalizados das lojas."
+        },
+        "backups": {
+          "label": "Backups e integridade",
+          "description": "Backup do aplicativo, backups agendados, retenção e verificação periódica."
+        },
+        "about": {
+          "label": "Sobre e diagnóstico",
+          "description": "Versão do aplicativo, verificação de atualizações, links e log de diagnóstico."
+        }
+      },
+      "startupSection": "Interface e inicialização",
+      "startupHint": "Controle o modo desktop ou console, tela cheia, início automático e bandeja do sistema.",
+      "activitySection": "Acompanhamento de atividade",
+      "atmosphereAudioSection": "Atmosfera e áudio",
+      "atmosphereAudioHint": "A iluminação adaptativa e os sons da interface são aplicados imediatamente.",
+      "controllerHapticsSection": "Controle e vibração",
+      "controllerHapticsHint": "Ajuste o feedback tátil e os ícones de botões exibidos para o seu controle.",
+      "libraryDisplaySection": "Exibição da biblioteca",
+      "libraryDisplayHint": "Layout padrão no desktop e rotação do banner em destaque.",
+      "catalogMetadataSection": "Catálogo e cache de metadados",
+      "catalogMetadataHint": "Controle o catálogo opcional e atualize ou limpe o cache de metadados e artes.",
+      "appDirsSection": "Diretórios do aplicativo",
+      "appDirsHint": "Escolha onde arquivos temporários, PDFs do Estúdio de Impressão e backups de saves são armazenados.",
+      "storeRootsSection": "Caminhos personalizados de bibliotecas",
+      "storeRootsHint": "Pastas extras opcionais por loja (um caminho por linha). Deixe em branco para detecção automática.",
+      "unsavedPathsHint": "Você tem alterações não salvas em pastas ou caminhos.",
+      "discardChanges": "Descartar",
+      "browseFolder": "Procurar",
+      "about": {
+        "appVersionLabel": "Versão do app",
+        "coreVersionLabel": "Motor principal",
+        "specVersionLabel": "Especificação",
+        "platformLabel": "Plataforma",
+        "updatesTitle": "Atualizações de software",
+        "updatesHint": "Verifique se há uma versão mais recente do ColdShelf para esta instalação.",
+        "updatesReadyHint": "A verificação automática de atualizações é suportada para este tipo de pacote.",
+        "updatesDesktopOnlyHint": "As verificações de atualização ocorrem dentro do aplicativo de desktop instalado.",
+        "diagnosticsTitle": "Diagnóstico e logs",
+        "diagnosticsHint": "Abra a pasta local de logs para inspecionar detalhes ou anexá-los a um relatório.",
+        "resourcesTitle": "Projeto e autoria",
+        "resourcesHint": "Visite o site do criador para detalhes do projeto, lançamentos e contato."
+      }
     }
   },
   "progress": {
@@ -1982,6 +2060,13 @@
         "xbox": "Xbox / XInput",
         "playstation": "PlayStation",
         "generic": "Genérico"
+      },
+      "categoriesAriaLabel": "Categorias de configurações do console",
+      "categories": {
+        "experience": "Tela e entrada",
+        "appearance": "Tema e escala",
+        "system": "Sistema e idioma",
+        "backups": "Armazenamento e backups"
       }
     },
     "quickDrawer": {

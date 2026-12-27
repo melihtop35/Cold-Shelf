@@ -1770,7 +1770,85 @@
           "playstation": "Experimentelle Beta (ohne Live-PSN-Konto ungetestet): nur Konsolenkatalog, keine PC-Installation oder Archivierung. Verwendet eingebettete Client-Daten und NPSSO."
         }
       },
-      "archiveFoldersBoundaryNote": "Alle Scans und Prüfungen laufen lokal. ColdShelf kann Remote-Uploads oder Konflikte externer Sync-Clients (Nextcloud, OneDrive, Dropbox) nicht prüfen; direkte NAS/SMB/NFS-Freigaben werden nicht als Ziel unterstützt."
+      "archiveFoldersBoundaryNote": "Alle Scans und Prüfungen laufen lokal. ColdShelf kann Remote-Uploads oder Konflikte externer Sync-Clients (Nextcloud, OneDrive, Dropbox) nicht prüfen; direkte NAS/SMB/NFS-Freigaben werden nicht als Ziel unterstützt.",
+      "categoriesAriaLabel": "Einstellungskategorien",
+      "searchPlaceholder": "Einstellungen durchsuchen...",
+      "searchClear": "Suche löschen",
+      "searchResultsTitle": "Suchergebnisse",
+      "searchResultsCount": "{{count}} passende Einstellung(en)",
+      "searchEmpty": "Keine Einstellungen für \"{{query}}\" gefunden.",
+      "searchOpenCategory": "{{category}} öffnen",
+      "groups": {
+        "app": "Anwendung",
+        "games": "Spiele & Stores",
+        "system": "Daten & System"
+      },
+      "categories": {
+        "general": {
+          "label": "Allgemein",
+          "description": "Sprache, Oberflächenmodus, Startverhalten und Aktivitätserfassung."
+        },
+        "appearance": {
+          "label": "Erscheinungsbild & Eingabe",
+          "description": "Designs, Textgröße, Umgebungslicht, Audio, Haptik und Controller-Symbole."
+        },
+        "library": {
+          "label": "Bibliothek & Metadaten",
+          "description": "Standardansicht, Duplikatgruppierung, Store-Priorität, Quellen und Cache."
+        },
+        "accounts": {
+          "label": "Store-Konten",
+          "description": "Direkte Anmeldung in der App, Synchronisationsstatus und System-Schlüsselbund."
+        },
+        "emulators": {
+          "label": "Emulatoren",
+          "description": "Lokale Emulator-Profile, ROM-Ordner und Scan-Vorschauen verwalten."
+        },
+        "paths": {
+          "label": "Ordner & Pfade",
+          "description": "Archivordner, Anwendungsverzeichnisse und benutzerdefinierte Store-Pfade."
+        },
+        "backups": {
+          "label": "Sicherungen & Integrität",
+          "description": "App-Sicherung, geplante Sicherungen, Aufbewahrungsregeln und regelmäßige Prüfung."
+        },
+        "about": {
+          "label": "Info & Diagnose",
+          "description": "Anwendungsversion, Updatesuche, Links und Diagnoseprotokoll."
+        }
+      },
+      "startupSection": "Oberfläche & Start",
+      "startupHint": "Desktop- oder Konsolenmodus, Vollbildstart, Autostart und Infobereich verwalten.",
+      "activitySection": "Aktivitätserfassung",
+      "atmosphereAudioSection": "Atmosphäre & Audio",
+      "atmosphereAudioHint": "Adaptives Umgebungslicht und UI-Töne werden sofort übernommen.",
+      "controllerHapticsSection": "Controller & Haptik",
+      "controllerHapticsHint": "Vibrationsfeedback und angezeigte Tastensymbole für deinen Controller anpassen.",
+      "libraryDisplaySection": "Bibliotheksanzeige",
+      "libraryDisplayHint": "Standardlayout am Desktop und Rotation des Spotlight-Banners.",
+      "catalogMetadataSection": "Katalog & Metadaten-Cache",
+      "catalogMetadataHint": "Optionalen Katalog steuern sowie Metadaten- und Artwork-Cache aktualisieren oder leeren.",
+      "appDirsSection": "Anwendungsverzeichnisse",
+      "appDirsHint": "Speicherorte für temporäre Dateien, Print-Studio-PDFs und Spielstand-Sicherungen festlegen.",
+      "storeRootsSection": "Benutzerdefinierte Store-Bibliothekspfade",
+      "storeRootsHint": "Optionale zusätzliche Ordner pro Store (ein Pfad pro Zeile). Leer lassen für automatische Erkennung.",
+      "unsavedPathsHint": "Du hast ungespeicherte Ordner- oder Pfadänderungen.",
+      "discardChanges": "Verwerfen",
+      "browseFolder": "Durchsuchen",
+      "about": {
+        "appVersionLabel": "App-Version",
+        "coreVersionLabel": "Kern-Engine",
+        "specVersionLabel": "Archiv-Spezifikation",
+        "platformLabel": "Plattform",
+        "updatesTitle": "Software-Updates",
+        "updatesHint": "Prüfe, ob eine neuere ColdShelf-Version für diese Installation verfügbar ist.",
+        "updatesReadyHint": "Automatische Update-Prüfungen werden für diesen Pakettyp unterstützt.",
+        "updatesDesktopOnlyHint": "Update-Prüfungen laufen innerhalb der installierten Desktop-Anwendung.",
+        "diagnosticsTitle": "Diagnose & Protokolle",
+        "diagnosticsHint": "Öffne den lokalen Protokollordner, um Details zu prüfen oder einem Bericht anzuhängen.",
+        "resourcesTitle": "Projekt & Urheberschaft",
+        "resourcesHint": "Besuche die Website des Entwicklers für Projektdetails, Releases und Kontakt."
+      }
     }
   },
   "progress": {
@@ -1982,6 +2060,13 @@
         "xbox": "Xbox / XInput",
         "playstation": "PlayStation",
         "generic": "Generisch"
+      },
+      "categoriesAriaLabel": "Konsolen-Einstellungskategorien",
+      "categories": {
+        "experience": "Anzeige & Eingabe",
+        "appearance": "Design & Skalierung",
+        "system": "System & Sprache",
+        "backups": "Speicher & Sicherungen"
       }
     },
     "quickDrawer": {

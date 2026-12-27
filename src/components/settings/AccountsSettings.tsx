@@ -232,7 +232,7 @@ export function AccountsSettings({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="@container space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-500/30 bg-amber-500/10 p-4">
         <div className="flex items-center gap-2 text-xs text-amber-200">
           <KeyRound className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
@@ -322,7 +322,7 @@ export function AccountsSettings({
         </div>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 @3xl:grid-cols-2">
         {DIRECT_STORES.map((store) => {
           const info = findAccount(store);
           const connected = Boolean(info?.linked);
@@ -620,13 +620,13 @@ export function AccountsSettings({
       </div>
 
       {/* Collapsible Advanced / Manual Token fallback */}
-      <details className="rounded-md border border-white/[0.08] bg-[#0D0F14] p-4">
+      <details className="rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-4">
         <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-semibold text-zinc-400 hover:text-zinc-200">
           <span>{t("views.settings.accounts.advancedToggle")}</span>
           <ChevronDown className="h-4 w-4" aria-hidden="true" />
         </summary>
 
-        <div className="mt-4 grid gap-4 lg:grid-cols-3">
+        <div className="mt-4 grid gap-4 @2xl:grid-cols-2 @4xl:grid-cols-3">
           {/* Manual Steam */}
           <div className="space-y-2 rounded-sm border border-white/[0.06] bg-[color:var(--surface-panel)] p-3">
             <h4 className="text-xs font-bold text-white">{t("stores.steam")}</h4>

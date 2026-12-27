@@ -852,6 +852,9 @@ describe("Phase 2.10 Stability, StrictMode Cleanup & Fix Match Flows", () => {
     const nav = screen.getByRole("navigation", { name: /Primary navigation/i });
     await user.click(within(nav).getByRole("button", { name: /Settings & Accounts/i }));
 
+    const settingsNav = await screen.findByRole("navigation", { name: /Settings categories/i });
+    await user.click(within(settingsNav).getByRole("button", { name: /Library & Metadata/i }));
+
     const hideSwitch = await screen.findByRole("switch", {
       name: /Hide Duplicate Games Across Stores/i,
     });

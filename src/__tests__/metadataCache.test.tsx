@@ -131,7 +131,10 @@ describe("artworkCache invalidation and Settings clear metadata cache", () => {
       />,
     );
 
-    const btn = screen.getByRole("button", { name: /Clear Cache & Re-match/i });
+    const btnLibrary = screen.getByRole("button", { name: /Library & Metadata/i });
+    fireEvent.click(btnLibrary);
+
+    const btn = await screen.findByRole("button", { name: /Clear Cache & Re-match/i });
     fireEvent.click(btn);
 
     await waitFor(() => expect(onClear).toHaveBeenCalledWith(true));

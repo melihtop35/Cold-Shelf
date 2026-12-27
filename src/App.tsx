@@ -12,7 +12,7 @@ import { MediaRitualOverlay } from "./components/MediaRitualOverlay";
 import { MediaView } from "./components/MediaView";
 import { PrintStudioView } from "./components/PrintStudioView";
 import { RestoreWizard } from "./components/RestoreWizard";
-import { SettingsView } from "./components/settings";
+import { SettingsView, type SettingsCategoryId } from "./components/settings";
 import { UpdateNotice } from "./components/UpdateNotice";
 import { ShelfView } from "./components/ShelfView";
 import { NAV_ORDER, TopConsoleBar, type NavSection } from "./components/TopConsoleBar";
@@ -193,7 +193,7 @@ export function App() {
   const [selectedPrintDesignId, setSelectedPrintDesignId] = useState<string | null>(null);
   const [printStudioOrigin, setPrintStudioOrigin] = useState<"shelf" | "other">("other");
   const [shelfDesignVersion, setShelfDesignVersion] = useState(0);
-  const [settingsTab, setSettingsTab] = useState<"general" | "accounts">("general");
+  const [settingsTab, setSettingsTab] = useState<SettingsCategoryId>("general");
   const [initialInspectPath, setInitialInspectPath] = useState("");
   const [ritualDevice, setRitualDevice] = useState<StorageDeviceDto | null>(null);
   const [quitConfirmJobs, setQuitConfirmJobs] = useState<number | null>(null);

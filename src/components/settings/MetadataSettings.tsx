@@ -98,7 +98,7 @@ export function MetadataSettings({
   }
 
   return (
-    <section className="space-y-4 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-4 lg:col-span-2">
+    <section className="@container space-y-4 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-white">
           {t("views.settings.accounts.steamGridTitle")}
@@ -127,13 +127,13 @@ export function MetadataSettings({
       <p className="text-xs text-zinc-400">
         {t("views.settings.accounts.steamGridHint")}
       </p>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-col gap-2 @lg:flex-row">
         <input
           type="password"
           value={steamGridKey}
           onChange={(e) => setSteamGridKey(e.target.value)}
           placeholder={t("views.settings.accounts.steamGridKeyLabel")}
-          className="min-w-64 flex-1 rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-3 py-2 font-mono text-xs text-white"
+          className="min-w-0 w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-3 py-2 font-mono text-xs text-white @lg:flex-1"
         />
         <button
           type="button"
@@ -161,7 +161,7 @@ export function MetadataSettings({
               {t("metadataSources.hint")}
             </p>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-3 @lg:grid-cols-2 @3xl:grid-cols-3">
             {FIELD_KEYS.map((fieldKey) => (
               <label key={fieldKey} className="block text-xs text-zinc-300">
                 <span>{t(`metadataSources.fields.${fieldKey}`)}</span>

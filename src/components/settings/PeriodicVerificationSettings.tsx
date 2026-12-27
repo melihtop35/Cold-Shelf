@@ -156,10 +156,10 @@ export function PeriodicVerificationSettings({
   return (
     <section
       data-testid="periodic-verification-settings"
-      className="space-y-3 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-5"
+      className="@container space-y-3 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-white">{t("periodicVerification.title")}</h2>
+        <h3 className="text-sm font-semibold text-white">{t("periodicVerification.title")}</h3>
         <span
           className={`rounded-sm border px-2 py-0.5 text-[11px] font-semibold ${
             savedPolicy.enabled
@@ -178,7 +178,7 @@ export function PeriodicVerificationSettings({
         <p>{t("periodicVerification.expectationsBody")}</p>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 @lg:grid-cols-2">
         <label className="space-y-1 text-xs text-zinc-300">
           <span className="block">{t("periodicVerification.intervalDaysLabel")}</span>
           <input

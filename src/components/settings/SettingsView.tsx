@@ -1,12 +1,7 @@
-import { RefreshCw, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ArrowRight, Search, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { normalizeAppLanguage } from "../../i18n";
-import {
-  getLibraryHeroRotationMode,
-  setLibraryHeroRotationMode,
-  type LibraryHeroRotationMode,
-} from "../../utils/libraryHero";
 import {
   DEFAULT_STORE_PRIORITY_ORDER,
   defaultPrintOutputDir,
@@ -20,29 +15,42 @@ import {
   type AppInfo,
   type AppSettings,
   type ClearMetadataCacheResult,
-  type ControllerGlyphStyle,
-  type HapticIntensity,
   type OAuthConfigUrls,
   type StoreKind,
   type UiMode,
 } from "../../types/ipc";
-import { AccountsSettings } from "./AccountsSettings";
+import {
+  getLibraryHeroRotationMode,
+  setLibraryHeroRotationMode,
+  type LibraryHeroRotationMode,
+} from "../../utils/libraryHero";
 import { AboutSettings } from "./AboutSettings";
-import { ArchiveFoldersSettings } from "./ArchiveFoldersSettings";
+import { AccountsSettings } from "./AccountsSettings";
+import { AppearanceSettings } from "./AppearanceSettings";
 import { ApplicationBackupSettings } from "./ApplicationBackupSettings";
-import { AutostartSettings } from "./AutostartSettings";
+import { ArchiveFoldersSettings } from "./ArchiveFoldersSettings";
+import { EmulatorProfilesSettings } from "./EmulatorProfilesSettings";
+import { ExperienceSettings } from "./ExperienceSettings";
+import { GeneralSettings } from "./GeneralSettings";
+import { LibrarySettings } from "./LibrarySettings";
+import { MetadataSettings } from "./MetadataSettings";
 import { PeriodicVerificationSettings } from "./PeriodicVerificationSettings";
 import { ScheduledBackupSettings } from "./ScheduledBackupSettings";
-import { EmulatorProfilesSettings } from "./EmulatorProfilesSettings";
-import { AppearanceSettings } from "./AppearanceSettings";
-import { GeneralSettings } from "./GeneralSettings";
-import { MetadataSettings } from "./MetadataSettings";
+import {
+  SETTINGS_CATEGORIES,
+  SETTINGS_GROUPS,
+  SETTINGS_SEARCH_INDEX,
+  type SettingsCategoryId,
+} from "./settingsCategories";
+import { SettingsCategoryHeader } from "./SettingsPrimitives";
 import { StorePathsSettings } from "./StorePathsSettings";
+
+export type { SettingsCategoryId } from "./settingsCategories";
 
 interface SettingsViewProps {
   appInfo?: AppInfo | null;
   settings: AppSettings;
-  initialTab?: "general" | "accounts";
+  initialTab?: SettingsCategoryId;
   accountSyncProgress?: Partial<Record<StoreKind, AccountSyncProgress>>;
   onSettingsSaved: (updated: AppSettings) => void;
   onUiModeChange?: (mode: UiMode) => void;
@@ -50,6 +58,14 @@ interface SettingsViewProps {
   onRefreshMetadata?: () => void;
   onClearMetadataCache?: (includeLocked?: boolean) => Promise<ClearMetadataCacheResult | void>;
 }
+
+const splitLines = (raw: string) =>
+  raw
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+const joinLines = (items: string[]) => items.join("\n");
 
 export function SettingsView({
   appInfo,
@@ -64,39 +80,35 @@ export function SettingsView({
 }: SettingsViewProps) {
   const { t, i18n } = useTranslation();
   const currentLang = normalizeAppLanguage(i18n.resolvedLanguage ?? i18n.language);
-  const [tab, setTab] = useState<"general" | "accounts">(initialTab ?? "general");
+  const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>(
+    initialTab ?? "general",
+  );
+  const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
     if (initialTab) {
-      setTab(initialTab);
+      setActiveCategory(initialTab);
     }
   }, [initialTab]);
 
-  const [steamText, setSteamText] = useState(settings.steamPaths.join("\n"));
-  const [gogText, setGogText] = useState(settings.gogPaths.join("\n"));
-  const [epicText, setEpicText] = useState(settings.epicPaths.join("\n"));
-  const [amazonText, setAmazonText] = useState(settings.amazonPaths.join("\n"));
-  const [eaText, setEaText] = useState(settings.eaPaths.join("\n"));
-  const [ubisoftText, setUbisoftText] = useState(settings.ubisoftPaths.join("\n"));
+  // Paths draft state (explicit Save / Discard flow)
+  const [steamText, setSteamText] = useState(joinLines(settings.steamPaths));
+  const [gogText, setGogText] = useState(joinLines(settings.gogPaths));
+  const [epicText, setEpicText] = useState(joinLines(settings.epicPaths));
+  const [amazonText, setAmazonText] = useState(joinLines(settings.amazonPaths));
+  const [eaText, setEaText] = useState(joinLines(settings.eaPaths));
+  const [ubisoftText, setUbisoftText] = useState(joinLines(settings.ubisoftPaths));
   const [tempDir, setTempDir] = useState(settings.tempDir);
   const [printOutputDir, setPrintOutputDir] = useState(settings.printOutputDir ?? "");
+  const [defaultPrintDirPath, setDefaultPrintDirPath] = useState("");
   const [saveBackupsDir, setSaveBackupsDir] = useState(settings.saveBackupsDir ?? "");
   const [defaultSaveBackupsDirPath, setDefaultSaveBackupsDirPath] = useState("");
-  const [ambientLighting, setAmbientLighting] = useState(settings.dynamicAmbientLighting ?? true);
-  const [soundEffects, setSoundEffects] = useState(settings.uiSoundEffects ?? true);
-  const [soundVolume, setSoundVolume] = useState(settings.uiSoundVolume ?? 0.65);
-  const [hapticsEnabled, setHapticsEnabled] = useState(settings.hapticFeedbackEnabled ?? true);
-  const [hapticIntensity, setHapticIntensity] = useState<HapticIntensity>(
-    settings.hapticIntensity ?? "balanced",
-  );
-  const [glyphStyle, setGlyphStyle] = useState<ControllerGlyphStyle>(
-    settings.controllerGlyphStyle ?? "auto",
-  );
+  const [savedToast, setSavedToast] = useState(false);
+
+  // Instant-save UI state
   const [libraryHeroRotationMode, setHeroRotationMode] = useState(
     getLibraryHeroRotationMode,
   );
-  const [savedToast, setSavedToast] = useState(false);
-
   const [oauthUrls, setOauthUrls] = useState<OAuthConfigUrls | null>(null);
   const [steamGridConfigured, setSteamGridConfigured] = useState(false);
   const [accountBusy, setAccountBusy] = useState(false);
@@ -108,26 +120,26 @@ export function SettingsView({
   const [activitySettingsError, setActivitySettingsError] = useState<string | null>(null);
 
   useEffect(() => {
-    setSteamText(settings.steamPaths.join("\n"));
-    setGogText(settings.gogPaths.join("\n"));
-    setEpicText(settings.epicPaths.join("\n"));
-    setAmazonText(settings.amazonPaths.join("\n"));
-    setEaText(settings.eaPaths.join("\n"));
-    setUbisoftText(settings.ubisoftPaths.join("\n"));
+    setSteamText(joinLines(settings.steamPaths));
+    setGogText(joinLines(settings.gogPaths));
+    setEpicText(joinLines(settings.epicPaths));
+    setAmazonText(joinLines(settings.amazonPaths));
+    setEaText(joinLines(settings.eaPaths));
+    setUbisoftText(joinLines(settings.ubisoftPaths));
     setTempDir(settings.tempDir);
     if (settings.printOutputDir) {
       setPrintOutputDir(settings.printOutputDir);
     } else {
-      void defaultPrintOutputDir().then(setPrintOutputDir);
+      void defaultPrintOutputDir()
+        .then((dir) => {
+          const safeDir = dir ?? "";
+          setDefaultPrintDirPath(safeDir);
+          setPrintOutputDir(safeDir);
+        })
+        .catch(() => {});
     }
     setSaveBackupsDir(settings.saveBackupsDir ?? "");
-    void defaultSaveBackupsDir().then(setDefaultSaveBackupsDirPath).catch(() => {});
-    setAmbientLighting(settings.dynamicAmbientLighting ?? true);
-    setSoundEffects(settings.uiSoundEffects ?? true);
-    setSoundVolume(settings.uiSoundVolume ?? 0.65);
-    setHapticsEnabled(settings.hapticFeedbackEnabled ?? true);
-    setHapticIntensity(settings.hapticIntensity ?? "balanced");
-    setGlyphStyle(settings.controllerGlyphStyle ?? "auto");
+    void defaultSaveBackupsDir().then((dir) => setDefaultSaveBackupsDirPath(dir ?? "")).catch(() => {});
   }, [settings]);
 
   useEffect(() => {
@@ -138,7 +150,46 @@ export function SettingsView({
       .catch(() => setSplitOverrideCount(0));
   }, []);
 
-  async function persistDedupUpdate(patch: Partial<AppSettings>) {
+  const isPathsDirty = useMemo(() => {
+    const expectedPrintDir = settings.printOutputDir ?? defaultPrintDirPath;
+    return (
+      steamText !== joinLines(settings.steamPaths) ||
+      gogText !== joinLines(settings.gogPaths) ||
+      epicText !== joinLines(settings.epicPaths) ||
+      amazonText !== joinLines(settings.amazonPaths) ||
+      eaText !== joinLines(settings.eaPaths) ||
+      ubisoftText !== joinLines(settings.ubisoftPaths) ||
+      (tempDir ?? "").trim() !== (settings.tempDir ?? "").trim() ||
+      (printOutputDir ?? "").trim() !== (expectedPrintDir ?? "").trim() ||
+      (saveBackupsDir ?? "").trim() !== (settings.saveBackupsDir ?? "").trim()
+    );
+  }, [
+    amazonText,
+    defaultPrintDirPath,
+    eaText,
+    epicText,
+    gogText,
+    printOutputDir,
+    saveBackupsDir,
+    settings,
+    steamText,
+    tempDir,
+    ubisoftText,
+  ]);
+
+  function handleDiscardPaths() {
+    setSteamText(joinLines(settings.steamPaths));
+    setGogText(joinLines(settings.gogPaths));
+    setEpicText(joinLines(settings.epicPaths));
+    setAmazonText(joinLines(settings.amazonPaths));
+    setEaText(joinLines(settings.eaPaths));
+    setUbisoftText(joinLines(settings.ubisoftPaths));
+    setTempDir(settings.tempDir);
+    setPrintOutputDir(settings.printOutputDir ?? defaultPrintDirPath);
+    setSaveBackupsDir(settings.saveBackupsDir ?? "");
+  }
+
+  async function persistSettingsPatch(patch: Partial<AppSettings>) {
     const updated = await saveSettings({
       ...settings,
       ...patch,
@@ -164,7 +215,7 @@ export function SettingsView({
     const reordered = [...current];
     const [moved] = reordered.splice(idx, 1);
     reordered.splice(nextIdx, 0, moved);
-    void persistDedupUpdate({ storePriorityOrder: reordered });
+    void persistSettingsPatch({ storePriorityOrder: reordered });
   }
 
   async function handleResetSplitOverrides() {
@@ -174,13 +225,7 @@ export function SettingsView({
     onLibraryChanged();
   }
 
-  const splitLines = (raw: string) =>
-    raw
-      .split(/\r?\n/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-  async function handleSave(e: React.FormEvent) {
+  async function handleSavePaths(e: React.FormEvent) {
     e.preventDefault();
     const updated = await saveSettings({
       ...settings,
@@ -194,12 +239,6 @@ export function SettingsView({
       tempDir: tempDir.trim() || settings.tempDir,
       printOutputDir: printOutputDir.trim() || null,
       saveBackupsDir: saveBackupsDir.trim() || undefined,
-      dynamicAmbientLighting: ambientLighting,
-      uiSoundEffects: soundEffects,
-      uiSoundVolume: soundVolume,
-      hapticFeedbackEnabled: hapticsEnabled,
-      hapticIntensity,
-      controllerGlyphStyle: glyphStyle,
     });
     onSettingsSaved(updated);
     setSavedToast(true);
@@ -242,81 +281,161 @@ export function SettingsView({
     }
   }
 
-  return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-1.5">
-          <button
-            type="button"
-            onClick={() => setTab("general")}
-            className={`rounded-sm px-4 py-2 text-xs font-bold uppercase tracking-wider ${
-              tab === "general"
-                ? "bg-amber-500 text-zinc-950"
-                : "border border-white/10 bg-[color:var(--surface-panel)] text-zinc-300 hover:text-white"
-            }`}
-          >
-            {t("views.settings.tabGeneral")}
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("accounts")}
-            className={`rounded-sm px-4 py-2 text-xs font-bold uppercase tracking-wider ${
-              tab === "accounts"
-                ? "bg-amber-500 text-zinc-950"
-                : "border border-white/10 bg-[color:var(--surface-panel)] text-zinc-300 hover:text-white"
-            }`}
-          >
-            {t("views.settings.tabAccounts")}
-          </button>
-        </div>
+  const trimmedQuery = searchQuery.trim().toLowerCase();
+  const searchResults = useMemo(() => {
+    if (!trimmedQuery) return [];
+    return SETTINGS_SEARCH_INDEX.filter((entry) => {
+      const categoryDef = SETTINGS_CATEGORIES.find((c) => c.id === entry.category);
+      const haystack = [
+        t(entry.titleKey),
+        t(entry.descriptionKey),
+        categoryDef ? t(categoryDef.labelKey) : "",
+        ...(entry.keywordKeys?.map((key) => t(key)) ?? []),
+        ...(entry.extraKeywords ?? []),
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(trimmedQuery);
+    });
+  }, [trimmedQuery, t]);
 
-        <div className="flex flex-wrap items-center gap-2">
-          {onClearMetadataCache && (
-            <button
-              type="button"
-              disabled={clearingCache}
-              onClick={() => void handleClearMetadataCacheAction()}
-              className="inline-flex items-center gap-1.5 rounded-sm border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 disabled:opacity-50"
-            >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              {clearingCache
-                ? t("views.settings.accounts.clearingCacheLabel")
-                : t("views.settings.accounts.clearCacheButton")}
-            </button>
-          )}
-          {onRefreshMetadata && (
-            <button
-              type="button"
-              onClick={onRefreshMetadata}
-              className="inline-flex items-center gap-1.5 rounded-sm border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20"
-            >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              {t("views.settings.accounts.refreshMetadataButton")}
-            </button>
-          )}
-        </div>
-      </div>
+  const linkedCount = settings.linkedAccounts.filter((a) => a?.linked).length;
+  const emulatorCount = Array.isArray(settings.emulatorProfiles)
+    ? settings.emulatorProfiles.length
+    : 0;
+  const backupsActive = Boolean(
+    settings.scheduledBackupDir || settings.periodicVerification?.enabled,
+  );
 
-      {cacheNotice && (
-        <p className="rounded-sm border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
-          {cacheNotice}
-        </p>
-      )}
+  const activeCategoryDef =
+    SETTINGS_CATEGORIES.find((c) => c.id === activeCategory) ?? SETTINGS_CATEGORIES[0];
 
-      {tab === "general" ? (
-        <div className="grid items-start gap-6 lg:grid-cols-2">
-          <div className="space-y-6">
-            <ArchiveFoldersSettings settings={settings} onSettingsSaved={onSettingsSaved} />
-            <ApplicationBackupSettings />
-            <ScheduledBackupSettings settings={settings} onSettingsSaved={onSettingsSaved} />
-            <PeriodicVerificationSettings settings={settings} onSettingsSaved={onSettingsSaved} />
-            <EmulatorProfilesSettings
+  function selectCategory(id: SettingsCategoryId) {
+    setActiveCategory(id);
+    setSearchQuery("");
+  }
+
+  function renderCategoryContent() {
+    switch (activeCategory) {
+      case "general":
+        return (
+          <GeneralSettings
+            uiMode={settings.uiMode ?? "desktop"}
+            consoleFullscreen={settings.consoleFullscreen ?? false}
+            runInBackground={settings.runInBackground ?? true}
+            localPlaytimeTracking={settings.localPlaytimeTracking}
+            localActivityError={activitySettingsError}
+            onLanguageChange={(language) => {
+              void persistSettingsPatch({ language });
+            }}
+            onUiModeChange={onUiModeChange}
+            onToggleConsoleFullscreen={(value) => {
+              void persistSettingsPatch({ consoleFullscreen: value });
+            }}
+            onToggleRunInBackground={(value) => {
+              void persistSettingsPatch({ runInBackground: value });
+            }}
+            onToggleLocalPlaytime={(value) => {
+              setActivitySettingsError(null);
+              void persistSettingsPatch({ localPlaytimeTracking: value }).catch(
+                (error: unknown) => setActivitySettingsError(String(error)),
+              );
+            }}
+          />
+        );
+
+      case "appearance":
+        return (
+          <div className="space-y-5">
+            <AppearanceSettings settings={settings} onSettingsSaved={onSettingsSaved} />
+            <ExperienceSettings
               settings={settings}
-              platform={appInfo?.platform}
-              onSettingsSaved={onSettingsSaved}
-              onLibraryChanged={onLibraryChanged}
+              onUpdateSettings={(patch) => {
+                void persistSettingsPatch(patch);
+              }}
             />
-            <AutostartSettings />
+          </div>
+        );
+
+      case "library":
+        return (
+          <div className="space-y-5">
+            <LibrarySettings
+              libraryViewMode={settings.libraryViewMode ?? "grid"}
+              libraryHeroRotationMode={libraryHeroRotationMode}
+              hideDuplicates={settings.hideDuplicates ?? true}
+              fuzzyDuplicateMatching={settings.fuzzyDuplicateMatching ?? true}
+              includeXboxGamePass={settings.includeXboxGamePass ?? false}
+              storePriorityOrder={settings.storePriorityOrder ?? DEFAULT_STORE_PRIORITY_ORDER}
+              splitOverrideCount={splitOverrideCount}
+              resetNotice={resetNotice}
+              clearingCache={clearingCache}
+              cacheNotice={cacheNotice}
+              onLibraryViewModeChange={(mode) => {
+                void persistSettingsPatch({ libraryViewMode: mode });
+              }}
+              onLibraryHeroRotationModeChange={handleLibraryHeroRotationModeChange}
+              onToggleHideDuplicates={(value) => {
+                void persistSettingsPatch({ hideDuplicates: value });
+              }}
+              onToggleFuzzyMatching={(value) => {
+                void persistSettingsPatch({ fuzzyDuplicateMatching: value });
+              }}
+              onToggleXboxGamePass={(value) => {
+                void persistSettingsPatch({ includeXboxGamePass: value });
+                onLibraryChanged();
+              }}
+              onMoveStorePriority={handleMoveStorePriority}
+              onResetSplitOverrides={() => void handleResetSplitOverrides()}
+              onRefreshMetadata={onRefreshMetadata}
+              onClearMetadataCacheClick={
+                onClearMetadataCache
+                  ? () => void handleClearMetadataCacheAction()
+                  : undefined
+              }
+            />
+            <MetadataSettings
+              steamGridConfigured={steamGridConfigured}
+              onSteamGridConfiguredChange={setSteamGridConfigured}
+              accountBusy={accountBusy}
+              runAccountAction={runAccountAction}
+              settings={settings}
+              onSettingsSaved={onSettingsSaved}
+            />
+          </div>
+        );
+
+      case "accounts":
+        return (
+          <AccountsSettings
+            settings={settings}
+            oauthUrls={oauthUrls}
+            accountBusy={accountBusy}
+            accountError={accountError}
+            syncProgress={accountSyncProgress}
+            runAccountAction={runAccountAction}
+            onSettingsSaved={onSettingsSaved}
+            onLibraryChanged={onLibraryChanged}
+          />
+        );
+
+      case "emulators":
+        return (
+          <EmulatorProfilesSettings
+            settings={settings}
+            platform={appInfo?.platform}
+            onSettingsSaved={onSettingsSaved}
+            onLibraryChanged={onLibraryChanged}
+          />
+        );
+
+      case "paths":
+        return (
+          <div className="space-y-5">
+            <ArchiveFoldersSettings
+              settings={settings}
+              onSettingsSaved={onSettingsSaved}
+            />
             <StorePathsSettings
               steamText={steamText}
               setSteamText={setSteamText}
@@ -337,98 +456,212 @@ export function SettingsView({
               saveBackupsDir={saveBackupsDir}
               setSaveBackupsDir={setSaveBackupsDir}
               defaultSaveBackupsDirPath={defaultSaveBackupsDirPath}
-              ambientLighting={ambientLighting}
-              setAmbientLighting={setAmbientLighting}
-              soundEffects={soundEffects}
-              setSoundEffects={setSoundEffects}
-              soundVolume={soundVolume}
-              setSoundVolume={setSoundVolume}
-              hapticsEnabled={hapticsEnabled}
-              setHapticsEnabled={setHapticsEnabled}
-              hapticIntensity={hapticIntensity}
-              setHapticIntensity={setHapticIntensity}
-              glyphStyle={glyphStyle}
-              setGlyphStyle={setGlyphStyle}
+              isDirty={isPathsDirty}
               savedToast={savedToast}
-              onSubmit={(e) => void handleSave(e)}
+              onDiscard={handleDiscardPaths}
+              onSubmit={(e) => void handleSavePaths(e)}
             />
           </div>
-          <div className="space-y-6">
-            <AppearanceSettings settings={settings} onSettingsSaved={onSettingsSaved} />
-            <GeneralSettings
-              hideDuplicates={settings.hideDuplicates ?? true}
-              fuzzyDuplicateMatching={settings.fuzzyDuplicateMatching ?? true}
-              includeXboxGamePass={settings.includeXboxGamePass ?? false}
-              runInBackground={settings.runInBackground ?? true}
-              localPlaytimeTracking={settings.localPlaytimeTracking}
-              localActivityError={activitySettingsError}
-              onToggleLocalPlaytime={(value) => {
-                setActivitySettingsError(null);
-                void persistDedupUpdate({ localPlaytimeTracking: value })
-                  .catch((error: unknown) => setActivitySettingsError(String(error)));
-              }}
-              storePriorityOrder={settings.storePriorityOrder ?? DEFAULT_STORE_PRIORITY_ORDER}
-              libraryHeroRotationMode={libraryHeroRotationMode}
-              uiMode={settings.uiMode ?? "desktop"}
-              consoleFullscreen={settings.consoleFullscreen ?? false}
-              libraryViewMode={settings.libraryViewMode ?? "grid"}
-              splitOverrideCount={splitOverrideCount}
-              resetNotice={resetNotice}
-              onToggleHideDuplicates={(value) => {
-                void persistDedupUpdate({ hideDuplicates: value });
-              }}
-              onToggleFuzzyMatching={(value) => {
-                void persistDedupUpdate({ fuzzyDuplicateMatching: value });
-              }}
-              onToggleXboxGamePass={(value) => {
-                void persistDedupUpdate({ includeXboxGamePass: value });
-                onLibraryChanged();
-              }}
-              onToggleRunInBackground={(value) => {
-                void persistDedupUpdate({ runInBackground: value });
-              }}
-              onUiModeChange={onUiModeChange}
-              onToggleConsoleFullscreen={(value) => {
-                void persistDedupUpdate({ consoleFullscreen: value });
-              }}
-              onLibraryViewModeChange={(mode) => {
-                void persistDedupUpdate({ libraryViewMode: mode });
-              }}
-              onLanguageChange={(language) => {
-                void persistDedupUpdate({ language });
-              }}
-              onLibraryHeroRotationModeChange={handleLibraryHeroRotationModeChange}
-              onMoveStorePriority={handleMoveStorePriority}
-              onResetSplitOverrides={() => void handleResetSplitOverrides()}
-            />
-            <AboutSettings appInfo={appInfo} />
-          </div>
-        </div>
-      ) : (
-        <AccountsSettings
-          settings={settings}
-          oauthUrls={oauthUrls}
-          accountBusy={accountBusy}
-          accountError={accountError}
-          syncProgress={accountSyncProgress}
-          runAccountAction={runAccountAction}
-          onSettingsSaved={onSettingsSaved}
-          onLibraryChanged={onLibraryChanged}
-          extraSlot={
-            <MetadataSettings
-              steamGridConfigured={steamGridConfigured}
-              onSteamGridConfiguredChange={setSteamGridConfigured}
-              accountBusy={accountBusy}
-              runAccountAction={runAccountAction}
-              onClearMetadataCache={onClearMetadataCache}
-              clearingCache={clearingCache}
-              onClearCacheClick={() => void handleClearMetadataCacheAction()}
+        );
+
+      case "backups":
+        return (
+          <div className="space-y-5">
+            <ApplicationBackupSettings />
+            <ScheduledBackupSettings
               settings={settings}
               onSettingsSaved={onSettingsSaved}
             />
-          }
-        />
-      )}
+            <PeriodicVerificationSettings
+              settings={settings}
+              onSettingsSaved={onSettingsSaved}
+            />
+          </div>
+        );
+
+      case "about":
+        return <AboutSettings appInfo={appInfo} />;
+    }
+  }
+
+  return (
+    <div className="grid items-start gap-6 lg:grid-cols-[232px_minmax(0,1fr)] xl:grid-cols-[256px_minmax(0,1fr)]">
+      {/* Left Sidebar: Search + Grouped Categories */}
+      <aside className="space-y-4 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-3.5 lg:sticky lg:top-20">
+        <div className="relative">
+          <Search
+            className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={t("views.settings.searchPlaceholder")}
+            aria-label={t("views.settings.searchPlaceholder")}
+            className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] py-2 pe-8 ps-8 text-xs text-white placeholder:text-zinc-500 focus:border-amber-500/60"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              aria-label={t("views.settings.searchClear")}
+              className="absolute end-2 top-1/2 -translate-y-1/2 rounded-sm p-0.5 text-zinc-400 hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+
+        <nav aria-label={t("views.settings.categoriesAriaLabel")} className="space-y-4">
+          {SETTINGS_GROUPS.map((group) => {
+            const items = SETTINGS_CATEGORIES.filter((c) => c.group === group.id);
+            return (
+              <div key={group.id} className="space-y-1">
+                <p className="px-2 pb-1 font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                  {t(group.labelKey)}
+                </p>
+                <div className="flex flex-wrap gap-1.5 lg:flex-col lg:gap-0.5">
+                  {items.map((cat) => {
+                    const Icon = cat.icon;
+                    const active = !trimmedQuery && activeCategory === cat.id;
+                    const showCount =
+                      cat.id === "accounts" && linkedCount > 0
+                        ? linkedCount
+                        : cat.id === "emulators" && emulatorCount > 0
+                          ? emulatorCount
+                          : null;
+                    const showBackupDot = cat.id === "backups" && backupsActive;
+
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        aria-current={active ? "page" : undefined}
+                        onClick={() => selectCategory(cat.id)}
+                        className={`flex items-center justify-between gap-2 rounded-sm border px-2.5 py-2 text-start text-xs font-medium transition-colors lg:w-full lg:border-0 lg:border-s-2 ${
+                          active
+                            ? "border-amber-500/50 bg-[color:var(--surface-plate)] font-semibold text-white lg:border-amber-500"
+                            : "border-white/10 text-zinc-400 hover:bg-[color:var(--surface-base)]/70 hover:text-zinc-100 lg:border-transparent"
+                        }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-2.5">
+                          <Icon
+                            className={`h-4 w-4 shrink-0 ${
+                              active ? "text-amber-400" : "text-zinc-500"
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">{t(cat.labelKey)}</span>
+                        </span>
+
+                        {showCount !== null && (
+                          <span className="shrink-0 rounded-full border border-white/10 bg-[color:var(--surface-base)] px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                            {showCount}
+                          </span>
+                        )}
+                        {showBackupDot && (
+                          <span
+                            aria-hidden="true"
+                            className="h-2 w-2 shrink-0 rounded-full bg-emerald-400"
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </nav>
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="@container min-w-0 w-full space-y-5">
+        {trimmedQuery ? (
+          <div className="space-y-4">
+            <header className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-3">
+              <div>
+                <h2 className="text-lg font-bold tracking-tight text-white">
+                  {t("views.settings.searchResultsTitle")}
+                </h2>
+                <p className="mt-0.5 text-xs text-zinc-400">
+                  {t("views.settings.searchResultsCount", { count: searchResults.length })}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                className="rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-amber-400 hover:text-white"
+              >
+                {t("views.settings.searchClear")}
+              </button>
+            </header>
+
+            {searchResults.length === 0 ? (
+              <div className="space-y-3 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-6 text-center">
+                <p className="text-sm text-zinc-300">
+                  {t("views.settings.searchEmpty", { query: searchQuery.trim() })}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="rounded-sm bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-zinc-950 hover:bg-amber-400"
+                >
+                  {t("views.settings.searchClear")}
+                </button>
+              </div>
+            ) : (
+              <ul className="space-y-2.5">
+                {searchResults.map((entry) => {
+                  const categoryDef = SETTINGS_CATEGORIES.find((c) => c.id === entry.category);
+                  const categoryLabel = categoryDef ? t(categoryDef.labelKey) : entry.category;
+                  const CategoryIcon = categoryDef?.icon;
+                  return (
+                    <li key={entry.id}>
+                      <button
+                        type="button"
+                        onClick={() => selectCategory(entry.category)}
+                        className="flex w-full items-center justify-between gap-4 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-4 text-start transition-colors hover:border-amber-500/45 hover:bg-[color:var(--surface-plate)]"
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-semibold text-white">
+                              {t(entry.titleKey)}
+                            </span>
+                            <span className="inline-flex items-center gap-1 rounded-sm border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                              {CategoryIcon && <CategoryIcon className="h-3 w-3" aria-hidden="true" />}
+                              {categoryLabel}
+                            </span>
+                          </div>
+                          <p className="text-xs leading-relaxed text-zinc-400">
+                            {t(entry.descriptionKey)}
+                          </p>
+                        </div>
+                        <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-amber-400">
+                          <span className="hidden @xl:inline">
+                            {t("views.settings.searchOpenCategory", { category: categoryLabel })}
+                          </span>
+                          <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        ) : (
+          <>
+            <SettingsCategoryHeader
+              icon={activeCategoryDef.icon}
+              title={t(activeCategoryDef.labelKey)}
+              description={t(activeCategoryDef.descriptionKey)}
+            />
+            {renderCategoryContent()}
+          </>
+        )}
+      </div>
     </div>
   );
 }

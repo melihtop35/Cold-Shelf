@@ -129,7 +129,7 @@ export function AppearanceSettings({ settings, onSettingsSaved }: AppearanceSett
   return (
     <section
       aria-labelledby="appearance-settings-title"
-      className="space-y-4 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-5"
+      className="@container space-y-4 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-5"
     >
       <div className="flex items-start gap-3">
         <Palette className="mt-0.5 h-4 w-4 text-amber-400" aria-hidden="true" />
@@ -169,7 +169,7 @@ export function AppearanceSettings({ settings, onSettingsSaved }: AppearanceSett
 
       <div className="space-y-1.5">
         <p className="text-xs font-medium text-zinc-300">{t("appearance.themes")}</p>
-        <div role="radiogroup" aria-label={t("appearance.themes")} className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <div role="radiogroup" aria-label={t("appearance.themes")} className="grid grid-cols-2 gap-2.5 @lg:grid-cols-3 @3xl:grid-cols-4">
           {options.map((option) => {
             const label = option.builtin ? t(option.label) : option.label;
             const selected = selection.themeId === option.id;
@@ -250,7 +250,7 @@ export function AppearanceSettings({ settings, onSettingsSaved }: AppearanceSett
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-4 @2xl:grid-cols-2">
         <Segmented
           label={t("appearance.density")}
           options={DENSITIES}
@@ -340,7 +340,7 @@ export function AppearanceSettings({ settings, onSettingsSaved }: AppearanceSett
               <span key={index} className="flex-1 rounded-sm border border-white/10" style={{ backgroundColor: color }} />
             ))}
           </div>
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-3">
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-xs @md:grid-cols-2 @2xl:grid-cols-3">
             {(
               [
                 ["text", preview.contrast.textOnSurface],

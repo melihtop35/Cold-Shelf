@@ -15,7 +15,6 @@ import { PrintStudioView } from "../components/print-studio/PrintStudioView";
 import { buildAutoDesign } from "../components/print-studio/templates";
 import { GeneralSettings } from "../components/settings/GeneralSettings";
 import {
-  DEFAULT_STORE_PRIORITY_ORDER,
   type SavedPrintDesign,
   type StorageDeviceDto,
   type UnifiedGameEntry,
@@ -288,19 +287,8 @@ describe("Physical Shelf Studio integration, ArchivePath ritual, and Background 
     const onToggleRunInBackground = vi.fn();
     render(
       <GeneralSettings
-        hideDuplicates={true}
-        fuzzyDuplicateMatching={true}
         runInBackground={true}
-        storePriorityOrder={DEFAULT_STORE_PRIORITY_ORDER}
-        libraryHeroRotationMode="random"
-        splitOverrideCount={0}
-        resetNotice={null}
-        onToggleHideDuplicates={vi.fn()}
-        onToggleFuzzyMatching={vi.fn()}
         onToggleRunInBackground={onToggleRunInBackground}
-        onLibraryHeroRotationModeChange={vi.fn()}
-        onMoveStorePriority={vi.fn()}
-        onResetSplitOverrides={vi.fn()}
       />,
     );
 

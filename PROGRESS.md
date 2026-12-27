@@ -1141,3 +1141,33 @@ Chronological log of architectural decisions, implementation milestones, verific
 - Moved `<AboutSettings appInfo={appInfo} />` in `src/components/settings/SettingsView.tsx` from the bottom of the left General Settings column to the bottom of the right General Settings column (below `<GeneralSettings />`).
 - Validation: `npm run typecheck` passed; `npx vitest run src/__tests__/generalSettings.test.tsx src/__tests__/metadataCache.test.tsx` passed (2 test files, 8 tests).
 - Applied `npm run version:patch`: `0.72.0 -> 0.72.1`.
+
+## 2026-12-27 — v0.73.0 Settings Menu Complete Redesign (Desktop & Console)
+
+- Replaced the uncategorized 2-column desktop Settings layout (`SettingsView`) with a sticky left sidebar, instant localized search across all 10 languages, and 8 clearly separated categories grouped into 3 sections (**Application**: General, Appearance & Input; **Games & Stores**: Library & Metadata, Store Accounts, Emulators; **Data & System**: Folders & Paths, Backups & Integrity, About & Diagnostics). Added dynamic badges for connected store accounts, emulator profiles, and active backup/verification status.
+- Added shared theme-tokenized, RTL-safe components (`src/components/settings/SettingsPrimitives.tsx`), category/search registry (`settingsCategories.ts`), dedicated instant-save `ExperienceSettings.tsx` (ambient lighting, audio, haptics, controller glyphs), and `LibrarySettings.tsx` (view mode, spotlight rotation, duplicate hider, store priority, Xbox Game Pass toggle, metadata cache actions).
+- Streamlined `GeneralSettings.tsx` (language, interface/startup with embedded `AutostartSettings`, activity tracking), moved `MetadataSettings` from `AccountsSettings` into **Library & Metadata**, and focused `StorePathsSettings.tsx` exclusively on application directories (with folder browse buttons for all 3 directories) and a 2-column custom store roots grid with dirty-state indicator and Discard/Save footer.
+- Reorganized `ConsoleSettingsView.tsx` into 4 controller-friendly categories (**Display & Input** default with Desktop Mode return banner and controller status, **Theme & Scale**, **System & Language**, **Storage & Backups**), replaced remaining hardcoded dark hex backgrounds with CSS theme tokens, and harmonized card headings (`h1 -> h2 -> h3`).
+- Updated `src/App.tsx` (`settingsTab: SettingsCategoryId`), `src/components/settings/index.ts`, `ARCHITECTURE.md`, and all 10 locale files (`en`, `tr`, `es`, `fr`, `de`, `pt`, `zh`, `ru`, `ja`, `ar`) with 100% key/placeholder parity (2,085 leaf keys).
+- Added `src/__tests__/settingsRedesign.test.tsx` (5 tests) and updated `generalSettings.test.tsx`, `app.userflow.test.tsx`, `stability.and.fixmatch.test.tsx`, `metadataCache.test.tsx`, and `shelf.and.background.test.tsx`.
+- Validation:
+  - `npm.cmd ci`: passed (`165` packages).
+  - `npm.cmd run typecheck`: passed.
+  - `npm.cmd run build`: passed (`tsc --noEmit && vite build`).
+  - `npm.cmd test`: 11/11 Node script checks passed; initial Vitest run had 53/55 files passing (359/362 tests). Targeted re-run of `i18n.parity.test.ts`, `generalSettings.test.tsx`, `appearanceSettings.test.tsx`, `metadataCache.test.tsx`, `shelf.and.background.test.tsx`, and fixed `settingsRedesign.test.tsx` passed (all updated/new settings tests green). Remaining failure is the pre-existing clock-dependent assertion in `src/__tests__/accountSyncReliability.test.tsx:362` (hardcoded `2026-12-11T12:00:00Z` evaluates as `stale` against current date `2026-12-27`, >7 days old).
+- Applied `npm.cmd run version:minor`: `0.72.1 -> 0.73.0`.
+- Not run: visual inspection in the live Tauri desktop window, screen-reader/physical gamepad checks, and Rust backend tests (no Rust files changed).
+
+## 2026-12-27 — v0.73.1 About Settings Redesign & Container-Query Responsiveness
+
+- Redesigned `src/components/settings/AboutSettings.tsx` into a spacious 3-part layout: Identity & Build Specs card (`Disc3` emblem, attribution, version badge, and 4 container-responsive build spec tiles for App Version, Core Engine, Archive Spec, and Platform), Software Updates card (with package type badge and update check button), and a 2-column Diagnostics & Logs / Project & Attribution grid.
+- Replaced viewport breakpoints (`sm:`, `md:`, `lg:`) across the Settings content pane and sub-components with Tailwind CSS v4 container queries (`@container`, `@md:`, `@lg:`, `@xl:`, `@2xl:`, `@3xl:`, `@4xl:`): `SettingsView.tsx` (also removed the `max-w-4xl` clamp and fixed null-safe `.trim()` on default directory paths), `SettingsPrimitives.tsx`, `AccountsSettings.tsx`, `AppearanceSettings.tsx`, `MetadataSettings.tsx`, `StorePathsSettings.tsx`, `EmulatorProfilesSettings.tsx`, `PeriodicVerificationSettings.tsx`, `ScheduledBackupSettings.tsx`, `BackupScopeCard.tsx`, `BackupRehearsalPanel.tsx`, and `ConsoleSettingsView.tsx` (also widened to `max-w-5xl`).
+- Added the `views.settings.about` translation block across all 10 locales (`en`, `tr`, `es`, `fr`, `de`, `pt`, `zh`, `ru`, `ja`, `ar`) with 100% key and placeholder parity.
+- Expanded `src/__tests__/settingsRedesign.test.tsx` to cover the new About tiles/cards and `@container` content pane without `max-w-4xl`.
+- Validation:
+  - `npm.cmd run typecheck`: passed.
+  - `npm.cmd run build`: passed (`tsc --noEmit && vite build`); verified `dist/assets/index-CgA0666E.css` emits `container-type:inline-size` and `@container (min-width:28rem|32rem|36rem|42rem|48rem|56rem)`.
+  - Targeted Vitest suites (`i18n.parity.test.ts`, `generalSettings.test.tsx`, `appearanceSettings.test.tsx`, `metadataCache.test.tsx`, `settingsRedesign.test.tsx`, `shelf.and.background.test.tsx`, `app.userflow.test.tsx`, `stability.and.fixmatch.test.tsx`, `accessibilityAndDeviceValidation.test.tsx`): 9/9 files passed (`53/53` tests), plus re-run of `accessibilityAndDeviceValidation.test.tsx` and `settingsRedesign.test.tsx` after the null-safe `.trim()` fix (`11/11` passed with no `TypeError`).
+  - Prior Rust workspace run on `0.73.0` (`rustc 1.101.0`, MSVC x64): `cargo test --workspace --offline` passed (`537 passed, 0 failed, 6 ignored`); `cargo clippy --workspace --all-targets --offline -- -D warnings` reported 9 pre-existing `clippy::needless_borrows_for_generic_args` warnings in `crates/coldshelf-core/src/accounts/ubisoft.rs` and `crates/coldshelf-core/src/archive/mod.rs` (untouched in this request).
+- Applied `npm.cmd run version:patch`: `0.73.0 -> 0.73.1`.
+- Not run: visual inspection in the live Tauri desktop window, screen-reader/gamepad checks, and full `npm.cmd test` (pre-existing clock-dependent failure in `accountSyncReliability.test.tsx`).

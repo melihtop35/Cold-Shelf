@@ -715,13 +715,15 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
     const nav = screen.getByRole("navigation", { name: /Primary navigation/i });
     await user.click(within(nav).getByRole("button", { name: /Settings & Accounts/i }));
 
-    const ambientCheckbox = await screen.findByRole("checkbox", {
+    const settingsNav = await screen.findByRole("navigation", { name: /Settings categories/i });
+    await user.click(within(settingsNav).getByRole("button", { name: /Appearance & Input/i }));
+
+    const ambientSwitch = await screen.findByRole("switch", {
       name: /Dynamic Ambient Lighting/i,
     });
-    expect(ambientCheckbox).toBeChecked();
-    await user.click(ambientCheckbox);
+    expect(ambientSwitch).toBeChecked();
+    await user.click(ambientSwitch);
 
-    await user.click(screen.getByRole("button", { name: /Save Settings/i }));
     await waitFor(() => {
       expect(mockInvoke).toHaveBeenCalledWith(
         "save_settings",
@@ -734,7 +736,8 @@ describe("ColdShelf UI User Flows & Tauri IPC Contracts", () => {
       );
     });
 
-    const languageSelector = screen.getByRole("combobox", { name: "Language" });
+    await user.click(within(settingsNav).getByRole("button", { name: /^General$/i }));
+    const languageSelector = await screen.findByRole("combobox", { name: "Language" });
     expect(languageSelector).toHaveValue("en");
     await user.selectOptions(languageSelector, "tr");
     await waitFor(() => {
