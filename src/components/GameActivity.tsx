@@ -40,7 +40,9 @@ export function GameActivity({ appId, store }: { appId: string; store: ActivityS
 
   const date = (seconds: number) => new Date(seconds * 1000).toLocaleDateString(i18n.resolvedLanguage);
   const brand = t(`stores.${store}`);
-  const label = (key: string) => t(`gameDetail.storeActivity.${key}`, { store: brand });
+  const label = (key: string, extra: Record<string, string> = {}) => t(`gameDetail.storeActivity.${key}`, { store: brand, ...extra });
+  const dateTime = (seconds: number) => new Date(seconds * 1000).toLocaleString(i18n.resolvedLanguage);
+  const achievementsErrorMessage = activity?.errorKind ? label(`errorKind.${activity.errorKind}`) : t("gameDetail.storeActivity.achievementsError");
   const theme = getStoreButtonTheme(store);
   const achievements = activity?.achievements;
   const unlocked = achievements?.filter((item) => item.unlocked).length ?? 0;
@@ -95,7 +97,7 @@ export function GameActivity({ appId, store }: { appId: string; store: ActivityS
                   <Clock3 aria-hidden="true" className={`h-4 w-4 ${theme.accentTextClass}`} />
                   {t("gameDetail.storeActivity.playtime")}:
                 </dt>
-                {activity.playtimeError ? (
+                {activity.playtimeError && activity.playtimeMinutes == null ? (
                   <dd role="alert" className="mt-2 break-words text-xs leading-relaxed text-amber-300">{t("gameDetail.storeActivity.playtimeError")}</dd>
                 ) : (
                   <dd className="mt-2 font-mono text-xl font-bold tracking-tight text-zinc-100">{activity.playtimeMinutes == null
@@ -121,9 +123,13 @@ export function GameActivity({ appId, store }: { appId: string; store: ActivityS
               </div>
             </dl>
 
-            {activity.achievementsError ? (
-              <p role="alert" className="rounded-sm border border-amber-400/25 bg-amber-400/10 p-3 text-xs leading-relaxed text-amber-200">{t("gameDetail.storeActivity.achievementsError")}</p>
-            ) : achievements ? (
+            {activity.achievementsError && (
+              <p role="alert" className="rounded-sm border border-amber-400/25 bg-amber-400/10 p-3 text-xs leading-relaxed text-amber-200">{achievementsErrorMessage}</p>
+            )}
+            {activity.staleSince != null && (
+              <p className="rounded-sm border border-white/[0.08] bg-black/20 p-3 text-xs leading-relaxed text-zinc-400">{label("staleNotice", { date: dateTime(activity.staleSince) })}</p>
+            )}
+            {achievements ? (
               <div className="overflow-hidden rounded-sm border border-white/[0.08] bg-black/20">
                 <div className="space-y-3 border-b border-white/[0.08] p-3.5">
                   <div className="flex items-center justify-between gap-3">
@@ -159,7 +165,7 @@ export function GameActivity({ appId, store }: { appId: string; store: ActivityS
                   ))}
                 </ul>
               </div>
-            ) : <p className="rounded-sm border border-white/[0.08] bg-black/20 p-3.5 text-sm text-zinc-400">{t("gameDetail.storeActivity.achievementsUnavailable")}</p>}
+            ) : !activity.achievementsError ? <p className="rounded-sm border border-white/[0.08] bg-black/20 p-3.5 text-sm text-zinc-400">{t("gameDetail.storeActivity.achievementsUnavailable")}</p> : null}
           </div>
         )}
       </div>

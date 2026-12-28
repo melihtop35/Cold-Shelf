@@ -401,7 +401,7 @@ pub fn fetch_game_activity(npsso: &str, id: &str) -> Result<StoreGameActivity> {
         Ok(items) => (Some(items), None),
         Err(e) => (None, Some(e.to_string())),
     };
-    Ok(StoreGameActivity { playtime_minutes, last_played, last_played_error: None, playtime_error, achievements, achievements_error })
+    Ok(StoreGameActivity { playtime_minutes, last_played, last_played_error: None, playtime_error, achievements, achievements_error, ..Default::default() })
 }
 
 fn next_page_offset(val: &serde_json::Value, current_offset: usize) -> Option<usize> {

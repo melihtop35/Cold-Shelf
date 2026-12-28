@@ -264,7 +264,7 @@ pub fn fetch_game_activity(ticket: &str, session_id: &str, user_id: Option<&str>
     let (achievements, achievements_error) = match result { Ok(value) => (Some(value), None), Err(e) => (None, Some(e.to_string())) };
     let (last_played, last_played_error) = match history { Ok(value) => (value, None), Err(e) => (None, Some(e.to_string())) };
     let (playtime_minutes, playtime_error) = match playtime { Ok(value) => (value, None), Err(e) => (None, Some(e.to_string())) };
-    Ok(StoreGameActivity { playtime_minutes, last_played, last_played_error, playtime_error, achievements, achievements_error })
+    Ok(StoreGameActivity { playtime_minutes, last_played, last_played_error, playtime_error, achievements, achievements_error, ..Default::default() })
 }
 
 /// Official Ubisoft Connect login URL opened inside ColdShelf's isolated auth webview.

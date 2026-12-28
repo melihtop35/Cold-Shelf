@@ -551,6 +551,7 @@ pub fn fetch_game_activity(access_token: &str, account_id: &str, target: &EpicLa
         playtime_error,
         achievements,
         achievements_error,
+        ..Default::default()
     })
 }
 

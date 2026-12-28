@@ -4,6 +4,7 @@
 //! (`Windows Credential Manager` / `Linux Secret Service`) — never in plaintext settings
 //! or inside physical archive media.
 
+pub mod activity_cache;
 pub mod amazon;
 pub mod ea;
 pub mod epic;
@@ -43,7 +44,7 @@ pub struct AccountSyncProgress {
 
 pub type SyncProgressFn<'a> = &'a dyn Fn(AccountSyncProgress);
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct StoreAchievement {
@@ -55,7 +56,18 @@ pub struct StoreAchievement {
     pub unlocked_at: Option<u64>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+/// Coarse, user-actionable cause of a failed store-activity fetch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum ActivityErrorKind {
+    SessionExpired,
+    Network,
+    DataUnreadable,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct StoreGameActivity {
@@ -67,6 +79,13 @@ pub struct StoreGameActivity {
     pub playtime_error: Option<String>,
     pub achievements: Option<Vec<StoreAchievement>>,
     pub achievements_error: Option<String>,
+    /// Most relevant cause of the errors above, when any.
+    #[serde(default)]
+    pub error_kind: Option<ActivityErrorKind>,
+    /// Unix seconds of the cached result being shown in place of live data, when stale.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number | null"))]
+    pub stale_since: Option<u64>,
 }
 
 pub(crate) fn emit_progress(

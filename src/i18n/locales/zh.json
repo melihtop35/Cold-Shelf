@@ -647,13 +647,27 @@
     "storeActivity": {
       "title": "{{store}} 活动",
       "load": "加载 {{store}} 活动",
-      "hint": "从 {{store}} 实时获取，不会离线保存。可用性取决于账号、隐私设置和游戏。",
+      "hint": "从 {{store}} 实时获取。最近一次成功的结果会保存在此电脑上；若无法连接 {{store}}，将标注为过期后显示。可用性取决于账号、隐私设置和游戏。",
       "ubisoftPlaytimeHint": "Ubisoft 游戏时长来自游戏统计数据，可能不完整。",
       "epicLastPlayedHint": "Epic 的云端 API 不提供最后游玩日期，且此电脑上的 Epic Launcher 中未找到匹配记录。",
       "epicLastPlayedSource": "来源：Epic Launcher — 此电脑",
       "error": "未能从 {{store}} 获取活动信息，请重试。",
       "playtimeError": "未能获取游戏时长。",
       "achievementsError": "未能获取成就。",
+
+      "errorKind": {
+
+        "session_expired": "{{store}} 会话已过期。请在“设置 → 账号”中重新连接账号以再次加载成就。",
+
+        "network": "无法连接 {{store}}。请检查网络后重试。",
+
+        "data_unreadable": "{{store}} 返回了应用无法读取的数据。商店页面可能已更改，请稍后重试。",
+
+        "unknown": "未能获取成就。"
+
+      },
+
+      "staleNotice": "正在显示 {{date}} 保存的数据，无法从 {{store}} 刷新。",
       "lastPlayedError": "未能获取上次游玩日期。",
       "playtimeUnavailable": "游戏时长不可用。",
       "lastPlayedUnavailable": "暂无上次游玩日期。",

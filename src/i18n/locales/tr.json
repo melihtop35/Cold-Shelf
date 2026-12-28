@@ -647,13 +647,27 @@
     "storeActivity": {
       "title": "{{store}} etkinliği",
       "load": "{{store}} etkinliğini getir",
-      "hint": "{{store}}'den canlı alınır; çevrimdışı kaydedilmez. Erişim hesabınıza, gizlilik ayarlarına ve oyuna bağlıdır.",
+      "hint": "{{store}}'den canlı alınır. Son başarılı sonuç bu bilgisayarda saklanır; {{store}}'e ulaşılamazsa güncel olmadığı belirtilerek gösterilir. Erişim hesabınıza, gizlilik ayarlarına ve oyuna bağlıdır.",
       "ubisoftPlaytimeHint": "Ubisoft oynama süresi oyun istatistiklerinden alınır ve eksik olabilir.",
       "epicLastPlayedHint": "Epic'in bulut API'si son oynama tarihini sağlamıyor; bu bilgisayardaki Epic Launcher'da da eşleşen bir kayıt bulunamadı.",
       "epicLastPlayedSource": "Kaynak: Epic Launcher — bu bilgisayar",
       "error": "{{store}} etkinlik bilgileri alınamadı. Lütfen tekrar deneyin.",
       "playtimeError": "Oynama süresi alınamadı.",
       "achievementsError": "Başarımlar alınamadı.",
+
+      "errorKind": {
+
+        "session_expired": "{{store}} oturumunuzun süresi dolmuş. Başarımları yeniden yüklemek için Ayarlar → Hesaplar bölümünden hesabı yeniden bağlayın.",
+
+        "network": "{{store}}'e ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.",
+
+        "data_unreadable": "{{store}} uygulamanın okuyamadığı veri döndürdü. Mağaza sayfa yapısını değiştirmiş olabilir; daha sonra tekrar deneyin.",
+
+        "unknown": "Başarımlar alınamadı."
+
+      },
+
+      "staleNotice": "{{date}} tarihli kayıtlı veriler gösteriliyor. {{store}}'den yenilenemedi.",
       "lastPlayedError": "Son oynama bilgisi alınamadı.",
       "playtimeUnavailable": "Oynama süresi kullanılamıyor.",
       "lastPlayedUnavailable": "Son oynama bilgisi yok.",

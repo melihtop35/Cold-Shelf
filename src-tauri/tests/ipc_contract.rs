@@ -1,5 +1,5 @@
 use chrono::Utc;
-use coldshelf_core::accounts::{StoreAchievement, StoreGameActivity};
+use coldshelf_core::accounts::{ActivityErrorKind, StoreAchievement, StoreGameActivity};
 use coldshelf_core::restore::saves::{SaveSetSummary, SaveRestorePreview, SaveRestoreResult};
 use coldshelf_core::save_backups::SaveBackupVersionSummary;
 use coldshelf_core::restore::extract::GameRestorePreview;
@@ -156,6 +156,7 @@ fn render_ipc_ts_file() -> String {
         AccountSyncStatus::decl(),
         StoreAchievement::decl(),
         StoreGameActivity::decl(),
+        ActivityErrorKind::decl(),
         OAuthConfigUrls::decl(),
         LibraryViewMode::decl(),
         ConsoleViewMode::decl(),

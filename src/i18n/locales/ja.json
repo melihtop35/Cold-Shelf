@@ -647,13 +647,27 @@
     "storeActivity": {
       "title": "{{store}}アクティビティ",
       "load": "{{store}}アクティビティを取得",
-      "hint": "{{store}}から直接取得し、オフラインには保存しません。利用可否はアカウント、プライバシー設定、ゲームによって異なります。",
+      "hint": "{{store}}から直接取得します。最後に成功した結果はこのコンピューターに保存され、{{store}}に接続できない場合は古いデータとして表示されます。利用可否はアカウント、プライバシー設定、ゲームによって異なります。",
       "ubisoftPlaytimeHint": "Ubisoftのプレイ時間はゲームの統計に基づくため、不完全な場合があります。",
       "epicLastPlayedHint": "EpicのクラウドAPIは最終プレイ日時を提供しておらず、このコンピューターのEpic Launcherにも一致する記録がありません。",
       "epicLastPlayedSource": "取得元: Epic Launcher — このコンピューター",
       "error": "{{store}}からアクティビティを取得できませんでした。もう一度お試しください。",
       "playtimeError": "プレイ時間を取得できませんでした。",
       "achievementsError": "実績を取得できませんでした。",
+
+      "errorKind": {
+
+        "session_expired": "{{store}}のセッションの有効期限が切れました。設定 → アカウントでアカウントを再接続すると、実績を再び読み込めます。",
+
+        "network": "{{store}}に接続できませんでした。接続を確認して、もう一度お試しください。",
+
+        "data_unreadable": "{{store}}から、アプリが読み取れないデータが返されました。ストアのページが変更された可能性があります。後でもう一度お試しください。",
+
+        "unknown": "実績を取得できませんでした。"
+
+      },
+
+      "staleNotice": "{{date}}に保存したデータを表示しています。{{store}}から更新できませんでした。",
       "lastPlayedError": "最終プレイ日時を取得できませんでした。",
       "playtimeUnavailable": "プレイ時間は利用できません。",
       "lastPlayedUnavailable": "最終プレイ日時の情報がありません。",

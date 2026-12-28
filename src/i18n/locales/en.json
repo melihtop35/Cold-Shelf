@@ -647,13 +647,27 @@
     "storeActivity": {
       "title": "{{store}} activity",
       "load": "Load {{store}} activity",
-      "hint": "Fetched live from {{store}}; not saved offline. Availability depends on your account, privacy settings and the game.",
+      "hint": "Fetched live from {{store}}. The last successful result is kept on this computer and shown, marked as outdated, if {{store}} cannot be reached. Availability depends on your account, privacy settings and the game.",
       "ubisoftPlaytimeHint": "Ubisoft playtime comes from game statistics and may be incomplete.",
       "epicLastPlayedHint": "Epic's cloud API does not provide a last-played date; no matching Epic Launcher record was found on this computer.",
       "epicLastPlayedSource": "Source: Epic Launcher — this computer",
       "error": "Activity could not be retrieved from {{store}}. Please try again.",
       "playtimeError": "Playtime could not be retrieved.",
       "achievementsError": "Achievements could not be retrieved.",
+
+      "errorKind": {
+
+        "session_expired": "Your {{store}} session has expired. Reconnect the account in Settings → Accounts to load achievements again.",
+
+        "network": "{{store}} could not be reached. Check your connection and try again.",
+
+        "data_unreadable": "{{store}} returned data the app could not read. The store may have changed its page; try again later.",
+
+        "unknown": "Achievements could not be retrieved."
+
+      },
+
+      "staleNotice": "Showing saved data from {{date}}. It could not be refreshed from {{store}}.",
       "lastPlayedError": "The last-played date could not be retrieved.",
       "playtimeUnavailable": "Playtime is unavailable.",
       "lastPlayedUnavailable": "No last-played date is available.",

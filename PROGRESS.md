@@ -1171,3 +1171,20 @@ Chronological log of architectural decisions, implementation milestones, verific
   - Prior Rust workspace run on `0.73.0` (`rustc 1.101.0`, MSVC x64): `cargo test --workspace --offline` passed (`537 passed, 0 failed, 6 ignored`); `cargo clippy --workspace --all-targets --offline -- -D warnings` reported 9 pre-existing `clippy::needless_borrows_for_generic_args` warnings in `crates/coldshelf-core/src/accounts/ubisoft.rs` and `crates/coldshelf-core/src/archive/mod.rs` (untouched in this request).
 - Applied `npm.cmd run version:patch`: `0.73.0 -> 0.73.1`.
 - Not run: visual inspection in the live Tauri desktop window, screen-reader/gamepad checks, and full `npm.cmd test` (pre-existing clock-dependent failure in `accountSyncReliability.test.tsx`).
+
+## 2026-12-28 — v0.74.0 Store Activity Failure Diagnostics, Stale Cache & Expiry Flagging
+- Store activity (achievements/playtime/last played) failures are now classified (`ActivityErrorKind`: `session_expired`, `network`, `data_unreadable`, `unknown`) in the new `crates/coldshelf-core/src/accounts/activity_cache.rs`; `StoreGameActivity` gained `errorKind` and `staleSince`, and a whole-request failure is returned as an activity carrying the error instead of a bare rejection.
+- The last successful activity result per store/game is cached under `<cache_dir>/store_activity/` and shown (marked with its save date) when a live fetch fails; the cache is cleared for a store on sign-out.
+- When an activity fetch shows an expired/rejected session (401/403/expired/missing), the linked account is marked `expired` so the Accounts screen shows its existing re-sign-in warning.
+- `GameActivity.tsx` shows a cause-specific message (reconnect / unreachable / unreadable page) plus a stale-data notice; added `errorKind.*`/`staleNotice` strings and refreshed the `hint` across all 10 locales.
+- Diagnostics: new `store_activity` log line (`cause`, `stale_since`, `account_marked_expired`) per failing store/game for per-store failure statistics.
+- Silent token renewal was not added: Steam/GOG/EA/Ubisoft/PSN depend on webview session cookies that cannot be renewed without an interactive/hidden webview; Xbox and Epic already refresh automatically.
+- Regenerated `src/types/generated/ipc-types.ts` (`UPDATE_TS_BINDINGS=1`).
+- Validation: `cargo test -p coldshelf-core --lib activity_cache` (3 passed), `cargo test -p coldshelf-core --lib accounts` (108 passed), `cargo test -p coldshelf-app --lib store_activity` and `--test ipc_contract` (passed), `npm run typecheck` passed, `i18n.parity.test.ts` + `gameLauncher.test.tsx` passed (36). Not run: full test suite, live-store verification.
+- Applied `npm run version:minor`: `0.73.1 -> 0.74.0`.
+
+---
+
+## 2026-12-28 — Visual review (roadmap only)
+
+- Reviewed every main tab and Console Mode visually (Edge headless, 1440 and 800 px widths, sample data) and logged the defects as the planned Phase 2.31 in [ROADMAP.md](./ROADMAP.md). No code changed.

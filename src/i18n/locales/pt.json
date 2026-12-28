@@ -647,13 +647,27 @@
     "storeActivity": {
       "title": "Atividade {{store}}",
       "load": "Carregar atividade {{store}}",
-      "hint": "Obtida ao vivo do {{store}}; não é salva offline. A disponibilidade depende da conta, da privacidade e do jogo.",
+      "hint": "Obtida ao vivo do {{store}}. O último resultado bem-sucedido é guardado neste computador e mostrado, marcado como desatualizado, se o {{store}} não puder ser contactado. A disponibilidade depende da conta, da privacidade e do jogo.",
       "ubisoftPlaytimeHint": "O tempo de jogo da Ubisoft vem de estatísticas do jogo e pode estar incompleto.",
       "epicLastPlayedHint": "A API na nuvem da Epic não fornece a data da última sessão; não foi encontrado um registro correspondente do Epic Launcher neste computador.",
       "epicLastPlayedSource": "Fonte: Epic Launcher — este computador",
       "error": "Não foi possível obter a atividade de {{store}}. Tente novamente.",
       "playtimeError": "Não foi possível obter o tempo de jogo.",
       "achievementsError": "Não foi possível obter as conquistas.",
+
+      "errorKind": {
+
+        "session_expired": "A sessão do {{store}} expirou. Reconecte a conta em Configurações → Contas para carregar as conquistas novamente.",
+
+        "network": "Não foi possível contactar o {{store}}. Verifique a conexão e tente novamente.",
+
+        "data_unreadable": "O {{store}} devolveu dados que o aplicativo não conseguiu ler. A loja pode ter alterado a página; tente novamente mais tarde.",
+
+        "unknown": "Não foi possível obter as conquistas."
+
+      },
+
+      "staleNotice": "Mostrando dados salvos de {{date}}. Não foi possível atualizá-los pelo {{store}}.",
       "lastPlayedError": "Não foi possível obter a data da última sessão.",
       "playtimeUnavailable": "O tempo de jogo não está disponível.",
       "lastPlayedUnavailable": "Não há data da última sessão disponível.",

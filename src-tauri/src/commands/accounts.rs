@@ -7,7 +7,7 @@ use coldshelf_core::accounts;
 use coldshelf_core::{
     AccountSyncProgress, ColdShelfCatalog, LinkedAccountInfo, OAuthConfigUrls, StoreKind,
 };
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 fn log_store_activity_outcome(
@@ -66,6 +66,71 @@ fn log_store_activity_outcome(
             ),
         ),
     }
+}
+
+fn log_store_activity_diagnosis(
+    store: StoreKind,
+    app_id: &str,
+    activity: &accounts::StoreGameActivity,
+    marked_expired: bool,
+    log: impl Fn(&str, &str, &str),
+) {
+    if let Some(kind) = activity.error_kind {
+        log(
+            "WARN",
+            "store_activity",
+            &format!(
+                "store={} app_id={} cause={:?} stale_since={:?} account_marked_expired={}",
+                store.as_str(),
+                app_id,
+                kind,
+                activity.stale_since,
+                marked_expired
+            ),
+        );
+    }
+}
+
+/// Classifies activity failures, serves the last good result as stale data, and flags the account as
+/// expired when the store rejected its session.
+fn finish_store_activity(
+    state: &AppState,
+    store: StoreKind,
+    app_id: &str,
+    info: &LinkedAccountInfo,
+    result: Result<accounts::StoreGameActivity, String>,
+) -> accounts::StoreGameActivity {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let mut activity =
+        accounts::activity_cache::resolve(&state.cache_dir, store, app_id, result, now);
+    for error in [
+        &mut activity.playtime_error,
+        &mut activity.last_played_error,
+        &mut activity.achievements_error,
+    ] {
+        if let Some(raw) = error.take() {
+            *error = Some(accounts::sanitize_account_error(&raw));
+        }
+    }
+    let mut marked_expired = false;
+    if let Some(message) = accounts::activity_cache::expired_session_message(&activity) {
+        if info.sync_status != accounts::AccountSyncStatus::Expired {
+            let marked = accounts::build_failed_sync_account(info.clone(), &message);
+            match state.upsert_linked_account(marked) {
+                Ok(_) => marked_expired = true,
+                Err(error) => append_log(
+                    "WARN",
+                    "store_activity",
+                    &format!("store={} could not mark account expired: {error}", store.as_str()),
+                ),
+            }
+        }
+    }
+    log_store_activity_diagnosis(store, app_id, &activity, marked_expired, append_log);
+    activity
 }
 
 #[tauri::command]
@@ -135,6 +200,7 @@ pub async fn get_steam_game_activity_cmd(
     }
     .to_owned();
     let app_id_for_log = app_id.clone();
+    let info_for_status = info.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         accounts::fetch_steam_game_activity(&info, &app_id, &language).map_err(|e| e.to_string())
     })
@@ -153,7 +219,7 @@ pub async fn get_steam_game_activity_cmd(
         &result,
         append_log,
     );
-    result
+    Ok(finish_store_activity(&state, StoreKind::Steam, &app_id_for_log, &info_for_status, result))
 }
 
 #[tauri::command]
@@ -200,6 +266,7 @@ pub async fn get_store_game_activity_cmd(
     }.to_owned();
     let catalog_path = state.catalog_path.clone();
     let app_id_for_log = app_id.clone();
+    let info_for_status = info.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let catalog = ColdShelfCatalog::open(&catalog_path).map_err(|e| e.to_string())?;
         accounts::fetch_store_game_activity(&catalog, &info, &app_id, &language).map_err(|e| e.to_string())
@@ -209,7 +276,7 @@ pub async fn get_store_game_activity_cmd(
     }
     let result = result.map_err(|err| accounts::sanitize_account_error(&err));
     log_store_activity_outcome(store, &app_id_for_log, auth_mode.as_deref(), start.elapsed().as_millis(), &result, append_log);
-    result
+    Ok(finish_store_activity(&state, store, &app_id_for_log, &info_for_status, result))
 }
 
 #[tauri::command]
@@ -525,6 +592,7 @@ pub async fn unlink_account(
     .await
     .map_err(|e| e.to_string())??;
 
+    accounts::activity_cache::clear_store(&state.cache_dir, store);
     state.remove_linked_account(store)?;
     Ok(())
 }
@@ -642,6 +710,7 @@ mod tests {
                 playtime_error: Some("Steam returned HTTP 401".to_owned()),
                 achievements: None,
                 achievements_error: Some("Steam returned HTTP 403".to_owned()),
+                ..Default::default()
             }),
             log,
         );
@@ -657,6 +726,7 @@ mod tests {
                 playtime_error: None,
                 achievements: Some(Vec::new()),
                 achievements_error: None,
+                ..Default::default()
             }),
             log,
         );

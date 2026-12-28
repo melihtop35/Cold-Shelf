@@ -403,6 +403,7 @@ fn build_activity_result(
         playtime_error,
         achievements,
         achievements_error,
+        ..Default::default()
     }
 }
 

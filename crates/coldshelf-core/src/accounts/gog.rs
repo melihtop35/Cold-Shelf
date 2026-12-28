@@ -282,7 +282,7 @@ pub fn fetch_game_activity(session: &GogWebSession, id: &str, language: &str) ->
         Ok(items) => (Some(items), None),
         Err(error) => (None, Some(error.to_string())),
     };
-    Ok(StoreGameActivity { playtime_minutes, last_played, last_played_error: None, playtime_error, achievements, achievements_error })
+    Ok(StoreGameActivity { playtime_minutes, last_played, last_played_error: None, playtime_error, achievements, achievements_error, ..Default::default() })
 }
 
 pub fn session_username(session: &GogWebSession) -> Result<Option<String>> {

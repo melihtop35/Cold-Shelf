@@ -157,7 +157,7 @@ pub fn fetch_game_activity(access_token: &str, id: &str) -> Result<StoreGameActi
         Err(e) => (None, Some(e.to_string()), None, Some(e.to_string())),
     };
     let (achievements, achievements_error) = match result { Ok(value) => (Some(value), None), Err(e) => (None, Some(e.to_string())) };
-    Ok(StoreGameActivity { playtime_minutes, last_played, last_played_error, playtime_error, achievements, achievements_error })
+    Ok(StoreGameActivity { playtime_minutes, last_played, last_played_error, playtime_error, achievements, achievements_error, ..Default::default() })
 }
 
 /// Official EA web login URL (`EADOTCOM-WEB-SERVER`) opened inside ColdShelf's isolated auth webview,

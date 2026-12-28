@@ -647,13 +647,27 @@
     "storeActivity": {
       "title": "Actividad de {{store}}",
       "load": "Cargar actividad de {{store}}",
-      "hint": "Datos obtenidos en directo de {{store}}; no se guardan sin conexión. La disponibilidad depende de la cuenta, la privacidad y el juego.",
+      "hint": "Datos obtenidos en directo de {{store}}. El último resultado correcto se guarda en este equipo y se muestra, marcado como desactualizado, si no se puede contactar con {{store}}. La disponibilidad depende de la cuenta, la privacidad y el juego.",
       "ubisoftPlaytimeHint": "El tiempo de juego de Ubisoft proviene de estadísticas del juego y puede estar incompleto.",
       "epicLastPlayedHint": "La API en la nube de Epic no proporciona la fecha de la última partida; no se encontró un registro coincidente de Epic Launcher en este equipo.",
       "epicLastPlayedSource": "Fuente: Epic Launcher — este equipo",
       "error": "No se pudo obtener la actividad de {{store}}. Inténtalo de nuevo.",
       "playtimeError": "No se pudo obtener el tiempo de juego.",
       "achievementsError": "No se pudieron obtener los logros.",
+
+      "errorKind": {
+
+        "session_expired": "La sesión de {{store}} ha caducado. Vuelve a conectar la cuenta en Ajustes → Cuentas para cargar de nuevo los logros.",
+
+        "network": "No se pudo contactar con {{store}}. Comprueba la conexión e inténtalo de nuevo.",
+
+        "data_unreadable": "{{store}} devolvió datos que la aplicación no pudo leer. Puede que la tienda haya cambiado su página; inténtalo más tarde.",
+
+        "unknown": "No se pudieron obtener los logros."
+
+      },
+
+      "staleNotice": "Se muestran datos guardados del {{date}}. No se pudieron actualizar desde {{store}}.",
       "lastPlayedError": "No se pudo obtener la fecha de la última partida.",
       "playtimeUnavailable": "El tiempo de juego no está disponible.",
       "lastPlayedUnavailable": "No hay una fecha de última partida disponible.",

@@ -647,13 +647,27 @@
     "storeActivity": {
       "title": "Activité {{store}}",
       "load": "Charger l'activité {{store}}",
-      "hint": "Données obtenues en direct depuis {{store}}, non enregistrées hors ligne. Leur disponibilité dépend du compte, des paramètres de confidentialité et du jeu.",
+      "hint": "Données obtenues en direct depuis {{store}}. Le dernier résultat réussi est conservé sur cet ordinateur et affiché, signalé comme obsolète, si {{store}} est inaccessible. Leur disponibilité dépend du compte, des paramètres de confidentialité et du jeu.",
       "ubisoftPlaytimeHint": "Le temps de jeu Ubisoft provient des statistiques du jeu et peut être incomplet.",
       "epicLastPlayedHint": "L'API cloud d'Epic ne fournit pas la date de la dernière partie ; aucun enregistrement Epic Launcher correspondant n'a été trouvé sur cet ordinateur.",
       "epicLastPlayedSource": "Source : Epic Launcher — cet ordinateur",
       "error": "Impossible de récupérer l'activité depuis {{store}}. Veuillez réessayer.",
       "playtimeError": "Impossible de récupérer le temps de jeu.",
       "achievementsError": "Impossible de récupérer les succès.",
+
+      "errorKind": {
+
+        "session_expired": "Votre session {{store}} a expiré. Reconnectez le compte dans Paramètres → Comptes pour recharger les succès.",
+
+        "network": "Impossible de joindre {{store}}. Vérifiez votre connexion et réessayez.",
+
+        "data_unreadable": "{{store}} a renvoyé des données que l'application n'a pas pu lire. La boutique a peut-être modifié sa page ; réessayez plus tard.",
+
+        "unknown": "Impossible de récupérer les succès."
+
+      },
+
+      "staleNotice": "Affichage des données enregistrées du {{date}}. Actualisation impossible depuis {{store}}.",
       "lastPlayedError": "Impossible de récupérer la date de la dernière partie.",
       "playtimeUnavailable": "Le temps de jeu n'est pas disponible.",
       "lastPlayedUnavailable": "Aucune date de dernière partie disponible.",

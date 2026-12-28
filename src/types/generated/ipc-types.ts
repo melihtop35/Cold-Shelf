@@ -147,7 +147,17 @@ export type AccountSyncStatus = "complete" | "partial" | "failed" | "expired" | 
 
 export type StoreAchievement = { id: string, name: string | null, description: string | null, unlocked: boolean, unlockedAt: number | null, };
 
-export type StoreGameActivity = { playtimeMinutes: number | null, lastPlayed: number | null, lastPlayedError: string | null, playtimeError: string | null, achievements: Array<StoreAchievement> | null, achievementsError: string | null, };
+export type StoreGameActivity = { playtimeMinutes: number | null, lastPlayed: number | null, lastPlayedError: string | null, playtimeError: string | null, achievements: Array<StoreAchievement> | null, achievementsError: string | null,
+/**
+ * Most relevant cause of the errors above, when any.
+ */
+errorKind: ActivityErrorKind | null,
+/**
+ * Unix seconds of the cached result being shown in place of live data, when stale.
+ */
+staleSince: number | null, };
+
+export type ActivityErrorKind = "session_expired" | "network" | "data_unreadable" | "unknown";
 
 export type OAuthConfigUrls = { gogAuthUrl: string, epicAuthUrl: string, };
 

@@ -288,7 +288,7 @@ pub fn fetch_game_activity(session: &XstsSession, store_id: &str, language: &str
         Ok(value) => (value, None),
         Err(e) => (None, Some(e.to_string())),
     };
-    Ok(StoreGameActivity { playtime_minutes, last_played, last_played_error: None, playtime_error, achievements, achievements_error })
+    Ok(StoreGameActivity { playtime_minutes, last_played, last_played_error: None, playtime_error, achievements, achievements_error, ..Default::default() })
 }
 
 #[derive(Debug, Clone, Default)]
