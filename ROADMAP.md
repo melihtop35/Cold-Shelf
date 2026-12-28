@@ -414,6 +414,27 @@ Theme system update (2026-12-12, `0.72.0`):
 - [ ] **Plugin / Component SDK:** Introduce a sandboxed, CSP-constrained UI component SDK in a later stage so authors can build custom interface components without filesystem, IPC, or process execution access.
 - [ ] **Security & Threat Model Gate:** Complete a dedicated threat model, permission review, and integrity/signing design before enabling any code-based theme or asset package execution.
 
+### Phase 2.31 — Visual Polish Backlog *(PLANNED)*
+
+Findings from a visual review on 2026-12-28 (`0.74.0`, Vite preview with built-in sample data in Edge headless at 1440×900 and 800 px widths; every tab plus Console Mode). Nothing below is fixed yet. Re-check each item on the real Tauri shell, because some may come from the preview sample data.
+
+- [ ] **Print Studio — 2D flat sheet canvas:** the `Front Cover` slot (dashed orange frame) sits offset to the right and does not line up with the white sheet. The cover title text is almost invisible (very light grey on white) and no artwork or placeholder is drawn. Fix the slot geometry and the empty-state placeholder.
+- [ ] **Print Studio — canvas hint bar:** the hint text runs into the zoom readout ("drop an image file" + "Zoom 1.00x · Pan (0, 0 mm)") and wraps awkwardly. Give them separate rows or truncate with a tooltip.
+- [ ] **Print Studio — side panel scroll:** the right panel is cut off mid-heading ("Front Cover & Framing") at the bottom. Add a fade or scroll indicator, and make the panel height follow the canvas.
+- [ ] **Library — "Compression Savings" card at narrow widths:** the `0 B` value wraps onto two lines and the `0 B Raw -> 0 B Physical (0 …` caption is cut off. Allow wrapping or stack the caption.
+- [ ] **Library — card sub-line truncation:** the size is cut off in the card footer ("Amazon Games · 176 …"). Shorten it or show the full text on hover.
+- [ ] **Library — shelf badge:** `ON SHELF: REMOVABLE USB (PREVIEW)` wraps to two lines and is cramped inside the cover. Use a shorter label with an icon and tooltip.
+- [ ] **Library — filter bar:** the secondary filter row wraps and leaves `Bulk edit` alone on its own line. The native `Favorite` checkbox, the selects and the text inputs have mismatched heights and styles. Unify them into one control style, and group `Bulk edit` with the toolbar.
+- [ ] **Library — hero banner and empty grid:** the right half of the featured banner is empty (no artwork or gradient focal point). Cover tiles show a large blank area when art is missing. Add a consistent fallback artwork, and left-aligned cards leave a wide empty area, so consider a better empty or sparse layout.
+- [ ] **Top navigation at ≤ 800 px:** the tab bar wraps and `E / RB` ends up alone on a second row. The Console Mode and drive chips drop to a third row. Collapse into a compact or scrollable bar and keep the `Q / LB` and `E / RB` hints on either side.
+- [ ] **Navigation contrast:** inactive tabs, the `Q / LB` and `E / RB` chips and the footer hint text are low contrast on the dark background. Check them against the WCAG targets.
+- [ ] **Physical Shelf:** spines are small and fill only a corner of a very wide shelf, leaving a large empty area below it. Spine labels and the `STEAM` / `USB` captions are tiny. Scale the shelf and spines to the viewport and add an empty-shelf state.
+- [ ] **Storage & Cold Media:** the page is mostly empty below two cards. The `Inspect Archive Folder` field label sits very close to the input border. Review spacing and add helper content or an empty state.
+- [ ] **Console Mode — layout height:** at 900 px height the detail panel is overlapped by the bottom controller HUD, so the `Play with Steam` and `Details & Copies` buttons are cut off, and a page scrollbar appears in a shell meant to fit one screen. Fit the layout to the viewport or reserve HUD space.
+- [ ] **Console Mode — filter buttons:** `Favorite`, `Play status`, `Filter personal tags`, `Filter collections` and `Bulk edit` use the plain desktop button style and clash with the console look. Restyle them, or hide the row until the user navigates up.
+- [ ] **Console Mode — card sizes and alignment:** the focused card is larger than the unfocused one, so card bottoms and titles do not align and the focus jump looks uneven. The title is repeated inside the tile (centre and bottom). Keep a baseline and show the title once.
+- [ ] **Visual QA automation:** add screenshot checks (1440, 1024, 800 and 390 px, Desktop and Console, `en` + a long-text locale such as `tr` / `de`) so these regressions are caught in CI.
+
 ---
 
 ## Phase 3 — Hardware Ecosystem & Direct Optical Burning *(DO NOT IMPLEMENT YET)*
