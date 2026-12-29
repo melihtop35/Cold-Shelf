@@ -480,7 +480,15 @@ export function SettingsView({
         );
 
       case "about":
-        return <AboutSettings appInfo={appInfo} />;
+        return (
+          <AboutSettings
+            appInfo={appInfo}
+            includeBetaUpdates={settings.includeBetaUpdates ?? false}
+            onToggleIncludeBetaUpdates={(value) => {
+              void persistSettingsPatch({ includeBetaUpdates: value });
+            }}
+          />
+        );
     }
   }
 

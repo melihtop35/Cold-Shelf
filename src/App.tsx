@@ -139,6 +139,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   fuzzyDuplicateMatching: true,
   storePriorityOrder: DEFAULT_STORE_PRIORITY_ORDER,
   includeXboxGamePass: false,
+  includeBetaUpdates: false,
   runInBackground: true,
   localPlaytimeTracking: true,
   scheduledBackupDir: null,
@@ -1390,7 +1391,7 @@ export function App() {
           />
 
           <main id="main-content" data-cs-part="main" tabIndex={-1} className={`relative mx-auto w-full max-w-7xl flex-1 space-y-5 px-5 pb-16 pt-5 focus:outline-none ${libraryOverlayOpen ? "z-40" : "z-10"}`}>
-            <UpdateNotice />
+            <UpdateNotice includeBetaUpdates={settings.includeBetaUpdates ?? false} />
             {ipcError && (
               <div
                 role="alert"

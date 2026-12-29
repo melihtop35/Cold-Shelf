@@ -504,7 +504,11 @@
     "unsupported": "Bu kurulum türü için otomatik güncelleme kullanılamıyor. ColdShelf'i ilk kullandığınız paket yöneticisi veya yükleyiciyle güncelleyin.",
     "check": "Güncellemeleri kontrol et",
     "checking": "Güncellemeler kontrol ediliyor…",
-    "upToDate": "ColdShelf güncel."
+    "upToDate": "ColdShelf güncel.",
+    "betaBadge": "Beta",
+    "betaAvailable": "ColdShelf {{version}} (Beta) sürümü kullanılabilir.",
+    "betaManualHint": "Bu beta sürümü GitHub Releases üzerinde yayınlanmıştır. Sürüm notlarını incelemek ve kurulum dosyasını indirmek için sürüm sayfasını açın.",
+    "openBetaOnGithub": "GitHub'da betayı aç"
   },
   "nav": {
     "ariaLabel": "Ana gezinme menüsü",
@@ -1879,6 +1883,8 @@
         "updatesHint": "Bu kurulum için daha yeni bir ColdShelf sürümünün olup olmadığını kontrol edin.",
         "updatesReadyHint": "Bu paket türü için otomatik güncelleme kontrolü destekleniyor.",
         "updatesDesktopOnlyHint": "Güncelleme kontrolü yalnızca kurulu masaüstü uygulamasında çalışır.",
+        "includeBetaLabel": "Beta sürümleri dahil et",
+        "includeBetaHint": "Güncelleme kontrolünde GitHub'daki ön sürüm (beta) yayınlarını da dahil et. Beta sürümleri tamamlanmamış özellikler veya hatalar içerebilir.",
         "diagnosticsTitle": "Tanılama ve Günlükler",
         "diagnosticsHint": "Tanılama ayrıntılarını incelemek veya hata bildirimine eklemek için yerel günlük klasörünü açın.",
         "resourcesTitle": "Proje ve Sahiplik",

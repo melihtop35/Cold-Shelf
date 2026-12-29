@@ -361,9 +361,22 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
     descriptionKey: "views.settings.categories.about.description",
     keywordKeys: [
       "updates.check",
+      "views.settings.about.includeBetaLabel",
       "views.settings.openLogButton",
       "views.settings.aboutVisitWebsite",
     ],
-    extraKeywords: ["version", "update", "log", "diagnostics", "sürüm", "güncelleme", "günlük"],
+    extraKeywords: [
+      "version",
+      "update",
+      "beta",
+      "prerelease",
+      "github",
+      "log",
+      "diagnostics",
+      "sürüm",
+      "güncelleme",
+      "ön sürüm",
+      "günlük",
+    ],
   },
 ];

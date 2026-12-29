@@ -636,6 +636,7 @@ let mockSettings: AppSettings = {
   fuzzyDuplicateMatching: true,
   storePriorityOrder: DEFAULT_PRIORITY_ORDER,
   includeXboxGamePass: false,
+  includeBetaUpdates: false,
   runInBackground: true,
   localPlaytimeTracking: true,
   scheduledBackupDir: null,

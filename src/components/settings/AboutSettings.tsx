@@ -11,10 +11,12 @@ import {
   type Platform,
 } from "../../types/ipc";
 import { UPDATE_CHECK_REQUEST_EVENT, type InstallationKind } from "../../utils/updates";
-import { SettingsSectionCard } from "./SettingsPrimitives";
+import { SettingsSectionCard, SettingsToggleRow } from "./SettingsPrimitives";
 
 interface AboutSettingsProps {
   appInfo?: AppInfo | null;
+  includeBetaUpdates?: boolean;
+  onToggleIncludeBetaUpdates?: (value: boolean) => void;
 }
 
 function formatPlatformLabel(platform: Platform): string {
@@ -28,7 +30,11 @@ function formatPlatformLabel(platform: Platform): string {
   }
 }
 
-export function AboutSettings({ appInfo }: AboutSettingsProps) {
+export function AboutSettings({
+  appInfo,
+  includeBetaUpdates = false,
+  onToggleIncludeBetaUpdates,
+}: AboutSettingsProps) {
   const { t } = useTranslation();
   const [installationKind, setInstallationKind] = useState<InstallationKind | null>(null);
 
@@ -124,6 +130,13 @@ export function AboutSettings({ appInfo }: AboutSettingsProps) {
         icon={RefreshCw}
         title={t("views.settings.about.updatesTitle")}
         description={t("views.settings.about.updatesHint")}
+        badge={
+          includeBetaUpdates ? (
+            <span className="rounded-sm border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
+              {t("updates.betaBadge")}
+            </span>
+          ) : undefined
+        }
       >
         <div className="flex flex-col gap-3 rounded-sm border border-white/[0.06] bg-[color:var(--surface-base)] p-4 @xl:flex-row @xl:items-center @xl:justify-between">
           {installationKind === "unsupported" ? (
@@ -155,6 +168,14 @@ export function AboutSettings({ appInfo }: AboutSettingsProps) {
             </p>
           )}
         </div>
+        {installationKind !== "unsupported" && (
+          <SettingsToggleRow
+            label={t("views.settings.about.includeBetaLabel")}
+            hint={t("views.settings.about.includeBetaHint")}
+            checked={includeBetaUpdates}
+            onChange={(checked) => onToggleIncludeBetaUpdates?.(checked)}
+          />
+        )}
       </SettingsSectionCard>
 
       {/* Diagnostics & Project Resources */}

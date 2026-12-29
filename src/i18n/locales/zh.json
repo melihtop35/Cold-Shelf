@@ -504,7 +504,11 @@
     "unsupported": "此安装方式不支持自动更新。请使用最初安装时所用的包管理器或安装程序更新 ColdShelf。",
     "check": "检查更新",
     "checking": "正在检查更新…",
-    "upToDate": "ColdShelf 已是最新版本。"
+    "upToDate": "ColdShelf 已是最新版本。",
+    "betaBadge": "Beta",
+    "betaAvailable": "ColdShelf {{version}}（Beta）现已可用。",
+    "betaManualHint": "此 Beta 版本发布在 GitHub Releases 上。请打开发布页面查看更新说明并下载安装程序。",
+    "openBetaOnGithub": "在 GitHub 上打开 Beta"
   },
   "nav": {
     "ariaLabel": "主导航",
@@ -1879,6 +1883,8 @@
         "updatesHint": "检查此安装是否有更新的 ColdShelf 版本可用。",
         "updatesReadyHint": "此安装包类型支持自动更新检查。",
         "updatesDesktopOnlyHint": "更新检查仅在已安装的桌面应用中运行。",
+        "includeBetaLabel": "包含 Beta 版本",
+        "includeBetaHint": "检查更新时同时包含 GitHub 上的预发布 Beta 版本。Beta 版本可能包含未完成的功能或问题。",
         "diagnosticsTitle": "诊断与日志",
         "diagnosticsHint": "打开本地日志文件夹以查看诊断详情或将其附加到问题报告中。",
         "resourcesTitle": "项目与归属",

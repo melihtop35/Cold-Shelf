@@ -504,7 +504,11 @@
     "unsupported": "Las actualizaciones automáticas no están disponibles para este tipo de instalación. Actualiza ColdShelf con el gestor de paquetes o el instalador que usaste originalmente.",
     "check": "Buscar actualizaciones",
     "checking": "Buscando actualizaciones…",
-    "upToDate": "ColdShelf está actualizado."
+    "upToDate": "ColdShelf está actualizado.",
+    "betaBadge": "Beta",
+    "betaAvailable": "ColdShelf {{version}} (Beta) está disponible.",
+    "betaManualHint": "Esta versión beta se publica en GitHub Releases. Abre la página de la versión para revisar las notas y descargar el instalador.",
+    "openBetaOnGithub": "Abrir beta en GitHub"
   },
   "nav": {
     "ariaLabel": "Navegación principal",
@@ -1879,6 +1883,8 @@
         "updatesHint": "Comprueba si hay una versión más reciente de ColdShelf para esta instalación.",
         "updatesReadyHint": "Este tipo de paquete admite comprobaciones automáticas de actualización.",
         "updatesDesktopOnlyHint": "Las comprobaciones de actualización se ejecutan dentro de la aplicación de escritorio instalada.",
+        "includeBetaLabel": "Incluir versiones beta",
+        "includeBetaHint": "Comprueba también las versiones beta preliminares en GitHub al buscar actualizaciones. Las versiones beta pueden contener funciones sin terminar o errores.",
         "diagnosticsTitle": "Diagnóstico y registros",
         "diagnosticsHint": "Abre la carpeta local de registros para revisar detalles o adjuntarlos a un informe.",
         "resourcesTitle": "Proyecto y autoría",

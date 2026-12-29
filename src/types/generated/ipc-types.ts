@@ -29,6 +29,8 @@ export type BundleScenarioKind = "franchise" | "best_fit" | "max_count" | "same_
 
 export type AppInfo = { name: string, version: string, coreVersion: string, specVersion: string, platform: Platform, isElevated: boolean, };
 
+export type BetaUpdateCandidate = { version: string, tag: string, isPrerelease: boolean, signedInAppAvailable: boolean, manifestUrl: string | null, releaseUrl: string, assetDownloadUrl: string | null, publishedAt: string | null, releaseName: string | null, };
+
 export type LaunchRestoreIntent = { sourcePath: string, destinationDir: string | null, };
 
 export type GamepadStatePayload = { connectedCount: number, source: string, };
@@ -171,7 +173,7 @@ export type HapticIntensity = "subtle" | "balanced" | "strong";
 
 export type ControllerGlyphStyle = "auto" | "playstation" | "xbox";
 
-export type AppSettings = { language: string, steamPaths: Array<string>, gogPaths: Array<string>, epicPaths: Array<string>, amazonPaths: Array<string>, eaPaths: Array<string>, ubisoftPaths: Array<string>, manualGames: Array<ManualGameSpec>, emulatorProfiles: Array<EmulatorProfile>, tempDir: string, archiveFolders: Array<string>, defaultCompressionLevel: number, linkedAccounts: Array<LinkedAccountInfo>, dynamicAmbientLighting: boolean, uiSoundEffects: boolean, printOutputDir: string | null, saveBackupsDir?: string, hideDuplicates: boolean, fuzzyDuplicateMatching: boolean, storePriorityOrder: Array<StoreKind>, includeXboxGamePass: boolean, runInBackground: boolean, localPlaytimeTracking: boolean, scheduledBackupDir: string | null, scheduledBackupRetention: ScheduledBackupRetentionPolicy, periodicVerification: PeriodicVerificationPolicy, libraryViewMode: LibraryViewMode, consoleViewMode: ConsoleViewMode, uiMode: UiMode, consoleFullscreen: boolean, hapticFeedbackEnabled: boolean, hapticIntensity: HapticIntensity, uiSoundVolume: number, controllerGlyphStyle: ControllerGlyphStyle, metadataFieldSources?: MetadataFieldSources | null, appearance: AppearanceSettings, };
+export type AppSettings = { language: string, steamPaths: Array<string>, gogPaths: Array<string>, epicPaths: Array<string>, amazonPaths: Array<string>, eaPaths: Array<string>, ubisoftPaths: Array<string>, manualGames: Array<ManualGameSpec>, emulatorProfiles: Array<EmulatorProfile>, tempDir: string, archiveFolders: Array<string>, defaultCompressionLevel: number, linkedAccounts: Array<LinkedAccountInfo>, dynamicAmbientLighting: boolean, uiSoundEffects: boolean, printOutputDir: string | null, saveBackupsDir?: string, hideDuplicates: boolean, fuzzyDuplicateMatching: boolean, storePriorityOrder: Array<StoreKind>, includeXboxGamePass: boolean, includeBetaUpdates?: boolean, runInBackground: boolean, localPlaytimeTracking: boolean, scheduledBackupDir: string | null, scheduledBackupRetention: ScheduledBackupRetentionPolicy, periodicVerification: PeriodicVerificationPolicy, libraryViewMode: LibraryViewMode, consoleViewMode: ConsoleViewMode, uiMode: UiMode, consoleFullscreen: boolean, hapticFeedbackEnabled: boolean, hapticIntensity: HapticIntensity, uiSoundVolume: number, controllerGlyphStyle: ControllerGlyphStyle, metadataFieldSources?: MetadataFieldSources | null, appearance: AppearanceSettings, };
 
 export type ExtraFileEntry = { relativePath: string, fileName: string, sizeBytes: number, mimeType: string, blake3: string, note?: string, };
 

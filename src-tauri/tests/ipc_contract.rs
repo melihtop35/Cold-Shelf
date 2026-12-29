@@ -37,6 +37,7 @@ use coldshelf_app_lib::state::{
     AppSettings, ConsoleViewMode, ControllerGlyphStyle, HapticIntensity, LaunchRestoreIntent,
     LibraryViewMode, PeriodicVerificationPolicy, ScheduledBackupRetentionPolicy, UiMode,
 };
+use coldshelf_app_lib::updater::BetaUpdateCandidate;
 use coldshelf_app_lib::watcher::MediaRemovedPayload;
 use coldshelf_core::{
     default_physical_specs_catalog, AccountSyncProgress, AccountSyncStatus, ArchiveCopiesSummary,
@@ -102,6 +103,7 @@ fn render_ipc_ts_file() -> String {
         ShelfHealthStatus::decl(),
         BundleScenarioKind::decl(),
         AppInfo::decl(),
+        BetaUpdateCandidate::decl(),
         LaunchRestoreIntent::decl(),
         GamepadStatePayload::decl(),
         GamepadActionPayload::decl(),
@@ -1046,4 +1048,42 @@ fn serde_json_contract_round_trip_matches_camel_case_and_manifest_schemas() {
     assert_eq!(personal_json["platformLabel"], "PC / SteamOS");
     assert_eq!(personal_json["edition"], "Director's Cut");
     assert_eq!(personal_json["rating"], 5);
+
+    let settings_json = serde_json::to_value(AppSettings::default()).unwrap();
+    assert_eq!(settings_json["includeBetaUpdates"], false);
+
+    let beta_json = serde_json::to_value(BetaUpdateCandidate {
+        version: "0.77.0-beta.1".to_owned(),
+        tag: "v0.77.0-beta.1".to_owned(),
+        is_prerelease: true,
+        signed_in_app_available: false,
+        manifest_url: None,
+        release_url: "https://github.com/melihtop35/Cold-Shelf/releases/tag/v0.77.0-beta.1"
+            .to_owned(),
+        asset_download_url: Some(
+            "https://github.com/melihtop35/Cold-Shelf/releases/download/v0.77.0-beta.1/ColdShelf_0.77.0_x64-setup.exe"
+                .to_owned(),
+        ),
+        published_at: Some("2026-12-30T00:00:00Z".to_owned()),
+        release_name: Some("ColdShelf v0.77.0-beta.1 (Beta)".to_owned()),
+    })
+    .unwrap();
+    for key in [
+        "version",
+        "tag",
+        "isPrerelease",
+        "signedInAppAvailable",
+        "manifestUrl",
+        "releaseUrl",
+        "assetDownloadUrl",
+        "publishedAt",
+        "releaseName",
+    ] {
+        assert!(
+            beta_json.get(key).is_some(),
+            "BetaUpdateCandidate missing '{key}'"
+        );
+    }
+    assert_eq!(beta_json["isPrerelease"], true);
+    assert_eq!(beta_json["signedInAppAvailable"], false);
 }

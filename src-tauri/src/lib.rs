@@ -12,6 +12,7 @@ pub mod restore_journal;
 pub mod scheduled_backup;
 pub mod sleep_inhibitor;
 pub mod state;
+pub mod updater;
 pub mod watcher;
 
 use commands::ConfirmQuitActiveJobPayload;
@@ -51,8 +52,7 @@ fn is_deb_installation() -> bool {
             .is_ok_and(|output| output.status.success())
 }
 
-#[tauri::command]
-fn update_installation_kind() -> &'static str {
+pub(crate) fn update_installation_kind_value() -> &'static str {
     if cfg!(target_os = "windows") {
         "windows"
     } else {
@@ -67,6 +67,11 @@ fn update_installation_kind() -> &'static str {
         }
         "unsupported"
     }
+}
+
+#[tauri::command]
+fn update_installation_kind() -> &'static str {
+    update_installation_kind_value()
 }
 
 #[tauri::command]
@@ -324,6 +329,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             update_installation_kind,
+            updater::check_beta_update_cmd,
+            updater::install_signed_beta_update_cmd,
             install_deb_apt_update,
             latest_deb_update_version,
             set_window_visibility_cmd,

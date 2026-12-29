@@ -184,6 +184,9 @@ pub struct AppSettings {
     pub store_priority_order: Vec<StoreKind>,
     #[serde(default)]
     pub include_xbox_game_pass: bool,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
+    pub include_beta_updates: bool,
     #[serde(default = "default_true")]
     pub run_in_background: bool,
     #[serde(default = "default_true")]
@@ -251,6 +254,7 @@ impl Default for AppSettings {
             fuzzy_duplicate_matching: true,
             store_priority_order: coldshelf_core::default_store_priority_order(),
             include_xbox_game_pass: false,
+            include_beta_updates: false,
             run_in_background: true,
             local_playtime_tracking: true,
             scheduled_backup_dir: None,

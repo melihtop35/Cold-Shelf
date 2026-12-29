@@ -504,7 +504,11 @@
     "unsupported": "このインストール形式では自動更新を利用できません。最初のインストール時に使用したパッケージマネージャーまたはインストーラーで ColdShelf を更新してください。",
     "check": "アップデートを確認",
     "checking": "アップデートを確認しています…",
-    "upToDate": "ColdShelf は最新です。"
+    "upToDate": "ColdShelf は最新です。",
+    "betaBadge": "ベータ",
+    "betaAvailable": "ColdShelf {{version}} (ベータ) を利用できます。",
+    "betaManualHint": "このベータ版は GitHub Releases で公開されています。リリースページを開いてノートを確認し、インストーラーをダウンロードしてください。",
+    "openBetaOnGithub": "GitHub でベータを開く"
   },
   "nav": {
     "ariaLabel": "メインナビゲーション",
@@ -1879,6 +1883,8 @@
         "updatesHint": "このインストール向けに新しい ColdShelf リリースがあるか確認します。",
         "updatesReadyHint": "このパッケージ形式は自動更新チェックに対応しています。",
         "updatesDesktopOnlyHint": "更新チェックはインストール済みのデスクトップアプリ内で実行されます。",
+        "includeBetaLabel": "ベータ版を含める",
+        "includeBetaHint": "アップデート確認時に GitHub のプレリリース（ベータ）ビルドもチェックします。ベータ版には未完成の機能や不具合が含まれる場合があります。",
         "diagnosticsTitle": "診断とログ",
         "diagnosticsHint": "ローカルのログフォルダーを開いて詳細を確認したりレポートに添付したりできます。",
         "resourcesTitle": "プロジェクトとクレジット",

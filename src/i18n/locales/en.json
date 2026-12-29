@@ -504,7 +504,11 @@
     "unsupported": "Automatic updates are not available for this installation type. Update ColdShelf using the package manager or installer you originally used.",
     "check": "Check for updates",
     "checking": "Checking for updates…",
-    "upToDate": "ColdShelf is up to date."
+    "upToDate": "ColdShelf is up to date.",
+    "betaBadge": "Beta",
+    "betaAvailable": "ColdShelf {{version}} (Beta) is available.",
+    "betaManualHint": "This beta release is hosted on GitHub Releases. Open the release page to inspect notes and download the installer.",
+    "openBetaOnGithub": "Open beta on GitHub"
   },
   "nav": {
     "ariaLabel": "Primary navigation",
@@ -1879,6 +1883,8 @@
         "updatesHint": "Check whether a newer ColdShelf release is available for this installation.",
         "updatesReadyHint": "Automatic update checks are supported for this package type.",
         "updatesDesktopOnlyHint": "Update checks run inside the installed desktop application.",
+        "includeBetaLabel": "Include beta releases",
+        "includeBetaHint": "Also check GitHub prerelease beta builds when looking for updates. Beta releases may contain unfinished features or bugs.",
         "diagnosticsTitle": "Diagnostics & Logs",
         "diagnosticsHint": "Open the local log folder to inspect diagnostic details or attach logs to a report.",
         "resourcesTitle": "Project & Attribution",

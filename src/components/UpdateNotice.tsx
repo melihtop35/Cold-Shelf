@@ -2,32 +2,27 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Update } from "@tauri-apps/plugin-updater";
-import { isTauriRuntime } from "../types/ipc";
-import { UPDATE_CHECK_REQUEST_EVENT, type InstallationKind } from "../utils/updates";
+import {
+  isTauriRuntime,
+  openExternalUrl,
+  type BetaUpdateCandidate,
+} from "../types/ipc";
+import {
+  compareSemVer,
+  isNewerVersion,
+  isStableVersion,
+  UPDATE_CHECK_REQUEST_EVENT,
+  type InstallationKind,
+} from "../utils/updates";
 
-function stableVersionParts(version: string): [number, number, number] | null {
-  const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\+[0-9A-Za-z.-]+)?$/.exec(version);
-  if (!match) return null;
-  const parts = match.slice(1, 4).map(Number);
-  if (parts.some((part) => !Number.isSafeInteger(part))) return null;
-  return parts as [number, number, number];
+interface UpdateNoticeProps {
+  includeBetaUpdates?: boolean;
 }
 
-function isNewerVersion(candidate: string, current: string): boolean {
-  const candidateParts = stableVersionParts(candidate);
-  const currentParts = stableVersionParts(current);
-  if (!candidateParts || !currentParts) return false;
-  for (let index = 0; index < candidateParts.length; index += 1) {
-    if (candidateParts[index] !== currentParts[index]) {
-      return candidateParts[index] > currentParts[index];
-    }
-  }
-  return false;
-}
-
-export function UpdateNotice() {
+export function UpdateNotice({ includeBetaUpdates = false }: UpdateNoticeProps) {
   const { t } = useTranslation();
   const [update, setUpdate] = useState<Update | null>(null);
+  const [betaCandidate, setBetaCandidate] = useState<BetaUpdateCandidate | null>(null);
   const [availableVersion, setAvailableVersion] = useState<string | null>(null);
   const [installationKind, setInstallationKind] = useState<InstallationKind | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +38,7 @@ export function UpdateNotice() {
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let disposed = false;
+
     async function checkForUpdate(manual = false) {
       if (installingRef.current) return;
       if (checkingRef.current) {
@@ -57,12 +53,19 @@ export function UpdateNotice() {
       }
       try {
         const kind = await invoke<InstallationKind>("update_installation_kind");
-        if (kind !== "windows" && kind !== "appimage" && kind !== "deb" && kind !== "unsupported") {
+        if (
+          kind !== "windows" &&
+          kind !== "appimage" &&
+          kind !== "deb" &&
+          kind !== "unsupported"
+        ) {
           throw new Error("Unknown installation type");
         }
         if (disposed) return;
         setInstallationKind(kind);
         if (kind === "unsupported") {
+          setBetaCandidate(null);
+          setAvailableVersion(null);
           if (manual) setUpToDate(true);
           return;
         }
@@ -70,38 +73,127 @@ export function UpdateNotice() {
         const previous = updateRef.current;
         updateRef.current = null;
         setUpdate(null);
+        setBetaCandidate(null);
         setAvailableVersion(null);
         if (previous) await previous.close();
 
-        if (kind === "deb") {
-          const latestVersion = await invoke<string>("latest_deb_update_version");
-          if (!stableVersionParts(latestVersion)) {
-            throw new Error("The stable update manifest has an invalid version");
+        if (!includeBetaUpdates) {
+          if (kind === "deb") {
+            const latestVersion = await invoke<string>("latest_deb_update_version");
+            if (!isStableVersion(latestVersion)) {
+              throw new Error("The stable update manifest has an invalid version");
+            }
+            const { getVersion } = await import("@tauri-apps/api/app");
+            const currentVersion = await getVersion();
+            if (isNewerVersion(latestVersion, currentVersion, false) && !disposed) {
+              setAvailableVersion(latestVersion);
+            } else if (manual && !disposed) {
+              setUpToDate(true);
+            }
+            return;
           }
-          const { getVersion } = await import("@tauri-apps/api/app");
-          const currentVersion = await getVersion();
-          if (isNewerVersion(latestVersion, currentVersion) && !disposed) {
-            setAvailableVersion(latestVersion);
-          } else if (manual && !disposed) {
-            setUpToDate(true);
+
+          const { check } = await import("@tauri-apps/plugin-updater");
+          const available = await check({ timeout: 15000 });
+          if (!available) {
+            if (manual && !disposed) setUpToDate(true);
+            return;
           }
+          if (disposed || !isStableVersion(available.version)) {
+            await available.close();
+            if (manual && !disposed) setUpToDate(true);
+            return;
+          }
+          updateRef.current = available;
+          setAvailableVersion(available.version);
+          setUpdate(available);
           return;
         }
 
-        const { check } = await import("@tauri-apps/plugin-updater");
-        const available = await check({ timeout: 15000 });
-        if (!available) {
-          if (manual && !disposed) setUpToDate(true);
+        // Opt-in beta channel: check both stable and GitHub releases independently.
+        let stableVersion: string | null = null;
+        let stableUpdate: Update | null = null;
+        let stableError: unknown = null;
+
+        try {
+          if (kind === "deb") {
+            const latestVersion = await invoke<string>("latest_deb_update_version");
+            if (isStableVersion(latestVersion)) {
+              const { getVersion } = await import("@tauri-apps/api/app");
+              const currentVersion = await getVersion();
+              if (isNewerVersion(latestVersion, currentVersion, false)) {
+                stableVersion = latestVersion;
+              }
+            }
+          } else {
+            const { check } = await import("@tauri-apps/plugin-updater");
+            const available = await check({ timeout: 15000 });
+            if (available) {
+              if (!disposed && isStableVersion(available.version)) {
+                stableUpdate = available;
+                stableVersion = available.version;
+              } else {
+                await available.close();
+              }
+            }
+          }
+        } catch (err) {
+          stableError = err;
+        }
+
+        let candidate: BetaUpdateCandidate | null = null;
+        let betaError: unknown = null;
+        try {
+          const fetched = await invoke<BetaUpdateCandidate | null>("check_beta_update_cmd");
+          if (fetched && compareSemVer(fetched.version, fetched.version) === 0) {
+            candidate = fetched;
+          }
+        } catch (err) {
+          betaError = err;
+        }
+
+        if (disposed) {
+          if (stableUpdate) await stableUpdate.close();
           return;
         }
-        if (disposed || !stableVersionParts(available.version)) {
-          await available.close();
-          if (manual && !disposed) setUpToDate(true);
+
+        const preferBeta =
+          candidate !== null &&
+          (stableVersion === null ||
+            (compareSemVer(candidate.version, stableVersion) ?? -1) > 0);
+
+        if (preferBeta && candidate) {
+          if (stableUpdate) await stableUpdate.close();
+          setBetaCandidate(candidate);
+          setAvailableVersion(candidate.version);
           return;
         }
-        updateRef.current = available;
-        setAvailableVersion(available.version);
-        setUpdate(available);
+
+        if (stableVersion) {
+          if (stableUpdate) {
+            updateRef.current = stableUpdate;
+            setUpdate(stableUpdate);
+          }
+          setBetaCandidate(null);
+          setAvailableVersion(stableVersion);
+          return;
+        }
+
+        if (stableError && betaError) {
+          throw betaError;
+        }
+        if (stableError && !manual) {
+          console.warn("Background stable update check failed", stableError);
+        }
+        if (betaError && !manual) {
+          console.warn("Background beta update check failed", betaError);
+        }
+        if (manual) {
+          if (betaError && !candidate) {
+            throw betaError;
+          }
+          setUpToDate(true);
+        }
       } catch (err) {
         if (!disposed) {
           if (manual) {
@@ -119,6 +211,7 @@ export function UpdateNotice() {
         }
       }
     }
+
     const handleManualCheck = () => void checkForUpdate(true);
     window.addEventListener(UPDATE_CHECK_REQUEST_EVENT, handleManualCheck);
     void checkForUpdate();
@@ -127,17 +220,36 @@ export function UpdateNotice() {
       window.removeEventListener(UPDATE_CHECK_REQUEST_EVENT, handleManualCheck);
       const current = updateRef.current;
       updateRef.current = null;
-      if (current) void current.close().catch((err: unknown) => console.error("Update cleanup failed", err));
+      if (current) {
+        void current
+          .close()
+          .catch((err: unknown) => console.error("Update cleanup failed", err));
+      }
     };
-  }, []);
+  }, [includeBetaUpdates]);
 
   async function installUpdate() {
     if (!availableVersion || !installationKind || installing) return;
+
+    if (betaCandidate && !(betaCandidate.signedInAppAvailable && betaCandidate.manifestUrl)) {
+      setError(null);
+      try {
+        await openExternalUrl(betaCandidate.releaseUrl);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
+
     installingRef.current = true;
     setInstalling(true);
     setError(null);
     try {
-      if (installationKind === "deb") {
+      if (betaCandidate && betaCandidate.signedInAppAvailable && betaCandidate.manifestUrl) {
+        await invoke<void>("install_signed_beta_update_cmd", {
+          manifestUrl: betaCandidate.manifestUrl,
+        });
+      } else if (installationKind === "deb") {
         await invoke<void>("install_deb_apt_update");
       } else {
         if (!update) return;
@@ -155,16 +267,47 @@ export function UpdateNotice() {
   }
 
   if (!availableVersion && !error && !checking && !upToDate) return null;
+
+  const isBeta = Boolean(betaCandidate?.isPrerelease);
+  const isManualGithubBeta = Boolean(
+    betaCandidate && !(betaCandidate.signedInAppAvailable && betaCandidate.manifestUrl),
+  );
+
   return (
-    <section role={error ? "alert" : "status"} className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+    <section
+      role={error ? "alert" : "status"}
+      className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-100"
+    >
       {checking && <p>{t("updates.checking")}</p>}
       {upToDate && !availableVersion && <p>{t("updates.upToDate")}</p>}
       {availableVersion && !installed && (
         <>
-          <p>{t("updates.available", { version: availableVersion })}</p>
-          <p className="mt-1 text-xs">{t("updates.finishWork")}</p>
-          <button type="button" disabled={installing} onClick={() => void installUpdate()} className="mt-2 rounded-sm bg-amber-500 px-3 py-1.5 text-xs font-bold text-zinc-950 disabled:opacity-50">
-            {installing ? t("updates.installing") : t("updates.install")}
+          <div className="flex flex-wrap items-center gap-2">
+            <p>
+              {isBeta
+                ? t("updates.betaAvailable", { version: availableVersion })
+                : t("updates.available", { version: availableVersion })}
+            </p>
+            {isBeta && (
+              <span className="rounded-sm border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-200">
+                {t("updates.betaBadge")}
+              </span>
+            )}
+          </div>
+          <p className="mt-1 text-xs">
+            {isManualGithubBeta ? t("updates.betaManualHint") : t("updates.finishWork")}
+          </p>
+          <button
+            type="button"
+            disabled={installing}
+            onClick={() => void installUpdate()}
+            className="mt-2 rounded-sm bg-amber-500 px-3 py-1.5 text-xs font-bold text-zinc-950 disabled:opacity-50"
+          >
+            {isManualGithubBeta
+              ? t("updates.openBetaOnGithub")
+              : installing
+                ? t("updates.installing")
+                : t("updates.install")}
           </button>
         </>
       )}

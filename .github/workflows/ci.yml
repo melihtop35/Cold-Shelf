@@ -176,8 +176,19 @@ jobs:
         run: bash scripts/prepare-tauri-gstreamer.sh
 
       - name: Build Tauri beta bundles
-        run: npm run tauri -- build --bundles ${{ matrix.bundles }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            echo "TAURI_SIGNING_PRIVATE_KEY present — building signed beta updater artifacts."
+            npm run tauri -- build --bundles "${{ matrix.bundles }}" --config '{"bundle":{"createUpdaterArtifacts":true}}'
+          else
+            echo "TAURI_SIGNING_PRIVATE_KEY absent — building unsigned beta installers."
+            npm run tauri -- build --bundles "${{ matrix.bundles }}"
+          fi
         env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           APPIMAGE_EXTRACT_AND_RUN: "1"
           NO_STRIP: "true"
 
@@ -187,11 +198,11 @@ jobs:
           set -euo pipefail
           mkdir -p release-artifacts
           if [ "${{ matrix.platform }}" = "windows" ]; then
-            find target/release/bundle src-tauri/target/release/bundle -mindepth 2 -maxdepth 2 -type f -name "*.exe" -exec cp -v {} release-artifacts/ \; 2>/dev/null || true
+            find target/release/bundle src-tauri/target/release/bundle -mindepth 2 -maxdepth 2 -type f \( -name "*.exe" -o -name "*.exe.sig" \) -exec cp -v {} release-artifacts/ \; 2>/dev/null || true
             ls -la release-artifacts
             compgen -G "release-artifacts/*.exe" > /dev/null || { echo "Missing Windows .exe installer!"; exit 1; }
           else
-            find target/release/bundle src-tauri/target/release/bundle -mindepth 2 -maxdepth 2 -type f \( -name "*.deb" -o -name "*.AppImage" \) -exec cp -v {} release-artifacts/ \; 2>/dev/null || true
+            find target/release/bundle src-tauri/target/release/bundle -mindepth 2 -maxdepth 2 -type f \( -name "*.deb" -o -name "*.AppImage" -o -name "*.AppImage.sig" \) -exec cp -v {} release-artifacts/ \; 2>/dev/null || true
             ls -la release-artifacts
             compgen -G "release-artifacts/*.deb" > /dev/null || { echo "Missing Linux .deb package!"; exit 1; }
             compgen -G "release-artifacts/*.AppImage" > /dev/null || { echo "Missing Linux .AppImage package!"; exit 1; }
@@ -222,7 +233,7 @@ jobs:
           path: dist-release
           merge-multiple: true
 
-      - name: Compute release tag & SHA-256 checksums
+      - name: Compute release tag, optional beta updater manifest & SHA-256 checksums
         id: meta
         shell: bash
         run: |
@@ -231,6 +242,41 @@ jobs:
           TAG="v${VERSION}-beta.${GITHUB_RUN_NUMBER}"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          VERSION="$VERSION" TAG="$TAG" node -e '
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const dir = "dist-release";
+          const files = fs.readdirSync(dir);
+          const tag = process.env.TAG;
+          const betaVersion = tag.replace(/^v/, "");
+          const pickSigned = (suffix) => {
+            const matches = files.filter((f) => f.endsWith(suffix));
+            if (matches.length !== 1) return null;
+            const sigName = matches[0] + ".sig";
+            if (!files.includes(sigName)) return null;
+            return {
+              signature: fs.readFileSync(path.join(dir, sigName), "utf8").trim(),
+              url: `https://github.com/melihtop35/Cold-Shelf/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(matches[0])}`,
+            };
+          };
+          const platforms = {};
+          const win = pickSigned(".exe");
+          if (win) platforms["windows-x86_64"] = win;
+          const appimage = pickSigned(".AppImage");
+          if (appimage) platforms["linux-x86_64"] = appimage;
+          if (Object.keys(platforms).length > 0) {
+            const manifest = {
+              version: betaVersion,
+              notes: `ColdShelf ${tag} (Beta)`,
+              pub_date: new Date().toISOString(),
+              platforms,
+            };
+            fs.writeFileSync(path.join(dir, "latest.json"), JSON.stringify(manifest, null, 2) + "\n");
+            console.log("Generated signed beta latest.json for:", Object.keys(platforms).join(", "));
+          } else {
+            console.log("No signed beta updater artifacts found; skipping latest.json.");
+          }
+          '
           cd dist-release
           ls -la
           sha256sum * > SHA256SUMS.txt

@@ -13,8 +13,8 @@ function renderGeneralSettings(onLanguageChange = vi.fn()) {
   return render(<GeneralSettings onLanguageChange={onLanguageChange} />);
 }
 
-function renderAboutSettings() {
-  return render(<AboutSettings />);
+function renderAboutSettings(props: Partial<React.ComponentProps<typeof AboutSettings>> = {}) {
+  return render(<AboutSettings {...props} />);
 }
 
 describe("general settings update controls", () => {
@@ -47,6 +47,21 @@ describe("general settings update controls", () => {
 
     await waitFor(() => expect(screen.getByText(/Automatic updates are not available/)).toBeInTheDocument());
     expect(screen.queryByRole("button", { name: "Check for updates" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Include beta releases" })).not.toBeInTheDocument();
+  });
+
+  it("renders and toggles the opt-in beta release setting", async () => {
+    mocks.invoke.mockResolvedValue("windows");
+    const onToggle = vi.fn();
+    renderAboutSettings({
+      includeBetaUpdates: false,
+      onToggleIncludeBetaUpdates: onToggle,
+    });
+
+    const toggle = await screen.findByRole("switch", { name: "Include beta releases" });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    expect(onToggle).toHaveBeenCalledWith(true);
   });
 
   it("selects and persists a language from the multilingual selector", () => {
