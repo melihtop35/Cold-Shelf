@@ -201,9 +201,10 @@ npm ci
 # Regenerate & verify Rust <-> TypeScript IPC & Physical Specs contract
 cargo test -p coldshelf-app --test ipc_contract
 
-# Frontend type-check, Vitest suites (Print Studio 3D + user flows + i18n parity), and production bundle
+# Frontend type-check, Vitest suites (Print Studio 3D + user flows + i18n parity), Visual QA, and production bundle
 npm run typecheck
 npm test
+npm run qa:visual
 npm run build
 
 # Rust workspace tests (unit, scene IR, STL, parity, CLI, IPC contract), Clippy, and build

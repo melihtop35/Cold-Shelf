@@ -1,4 +1,4 @@
-import { LoaderCircle } from "lucide-react";
+import { FolderPlus, Link2, ListChecks, LoaderCircle } from "lucide-react";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -700,13 +700,26 @@ export function LibraryView({
         onSyncMetadata={onSyncMetadata}
         loading={loading}
         onRefresh={onRefresh}
+        secondaryRow={
+          <PersonalLibraryFilters
+            filters={filters}
+            setFilters={setFilters}
+            bulkAction={
+              <button
+                type="button"
+                data-cs-part="library-bulk-btn"
+                disabled={filtered.length === 0}
+                onClick={() => setBulkOpen(true)}
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-3 text-xs font-semibold text-zinc-200 transition-colors hover:border-amber-400 hover:text-white disabled:opacity-50"
+              >
+                <ListChecks className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                <span>{t("personalGame.bulk.title")}</span>
+              </button>
+            }
+          />
+        }
       />
       {localActivityError && <p role="alert" className="text-xs text-amber-300">{t("localActivity.error")}: {localActivityError}</p>}
-      <PersonalLibraryFilters filters={filters} setFilters={setFilters} />
-      <button type="button" data-cs-part="library-bulk-btn" disabled={filtered.length === 0} onClick={() => setBulkOpen(true)}
-        className="rounded-sm border border-white/15 px-3 py-2 text-xs text-zinc-200 disabled:opacity-50">
-        {t("personalGame.bulk.title")}
-      </button>
       {bulkOpen && <BulkPersonalEditor groups={filtered.map((item) => item.group)} onSaved={onPersonalDataSaved} onClose={() => setBulkOpen(false)} />}
 
       {showManualForm && (
@@ -816,7 +829,9 @@ export function LibraryView({
                 ? "flex flex-col gap-1.5"
                 : viewMode === "card"
                   ? "grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
-                  : "grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
+                  : visibleItems.length <= 3
+                    ? "grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-[repeat(auto-fill,minmax(210px,240px))]"
+                    : "grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
             }
           >
             {visibleItems.map((item) => {
@@ -873,6 +888,47 @@ export function LibraryView({
                 />
               );
             })}
+            {viewMode === "grid" &&
+              visibleItems.length > 0 &&
+              visibleItems.length <= 3 &&
+              !search.trim() &&
+              statusFilter === "all" &&
+              storeFilter === "all" && (
+                <div
+                  data-testid="library-sparse-helper"
+                  className="col-span-full flex flex-col justify-between gap-4 rounded-md border border-dashed border-white/15 bg-[color:var(--surface-panel)]/70 p-5 sm:flex-row sm:items-center lg:col-span-2 lg:flex-col lg:items-start lg:justify-center"
+                >
+                  <div className="space-y-1.5">
+                    <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                      {t("views.library.sparseHelper.kicker")}
+                    </p>
+                    <p className="text-sm font-semibold text-white">
+                      {t("views.library.sparseHelper.title")}
+                    </p>
+                    <p className="max-w-md text-xs leading-relaxed text-zinc-300">
+                      {t("views.library.sparseHelper.body")}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={onOpenAccountsSettings}
+                      className="inline-flex items-center gap-1.5 rounded-sm border border-amber-500/45 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500 hover:text-zinc-950"
+                    >
+                      <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      {t("views.library.sparseHelper.linkAccounts")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowManualForm(true)}
+                      className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-amber-400 hover:text-white"
+                    >
+                      <FolderPlus className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                      {t("views.library.addManualButton")}
+                    </button>
+                  </div>
+                </div>
+              )}
           </div>
           {remainingCount > 0 && (
             <div ref={loadMoreSentinelRef} className="mt-4 flex justify-center">

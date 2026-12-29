@@ -812,7 +812,13 @@
         "restoreShort": "Installieren",
         "multiCopyCount": "{{count}} Store-Exemplare"
       },
-      "singleFileRomArchiveHint": "Einzeldatei-ROM in einem gemeinsamen Ordner (Archivierung deaktiviert, um fremde ROMs nicht mitzupacken)"
+      "singleFileRomArchiveHint": "Einzeldatei-ROM in einem gemeinsamen Ordner (Archivierung deaktiviert, um fremde ROMs nicht mitzupacken)",
+      "sparseHelper": {
+        "kicker": "Tresor erweitern",
+        "title": "Deine Bibliothek hat Platz für weitere Titel",
+        "body": "Verbinde Steam, GOG, Epic oder andere Konten, um deinen Katalog zu synchronisieren, oder füge einen DRM-freien Ordner hinzu.",
+        "linkAccounts": "Konten verknüpfen"
+      }
     },
     "shelf": {
       "title": "Physisches Regal",
@@ -864,6 +870,15 @@
         "game_card": "Spielkarte",
         "papercraft_insert": "Hülleneinleger",
         "sticker_sheet": "Aufkleberbogen"
+      },
+      "inspectCaseAction": "Hülle prüfen",
+      "emptySteps": {
+        "step1Title": "1. Spiel wählen",
+        "step1Body": "Öffne die Bibliothek und wähle einen installierten Titel zur sicheren Kaltarchivierung aus.",
+        "step2Title": "2. Archivieren & prüfen",
+        "step2Body": "Mit Zstd + BLAKE3 auf einem zulässigen Wechseldatenträger, Archivordner oder als Split-ISO sichern.",
+        "step3Title": "3. Ansehen & drucken",
+        "step3Body": "Hier 3D-Rücken durchsuchen, Integrität prüfen, wiederherstellen oder A4-Cover gestalten."
       }
     },
     "media": {
@@ -952,7 +967,19 @@
       "deleteConfirmButton": "Dauerhaft löschen",
       "deleteCancelButton": "Abbrechen",
       "deletedFromStorageAndShelf": "„{{title}}“ wurde vom Speicher gelöscht und aus dem physischen Regal entfernt.",
-      "inspectArchiveAction": "Prüfen"
+      "inspectArchiveAction": "Prüfen",
+      "guidePanel": {
+        "title": "Kaltarchiv-Leitfaden & Übersicht",
+        "eligibleCount": "{{count}} geeignet",
+        "lockedCount": "{{count}} gesperrt / System",
+        "archiveCount": "{{count}} Archive",
+        "policyTitle": "Wechseldatenträger-Richtlinie",
+        "policyBody": "Laufwerkswurzeln erlauben nur geprüfte externe Wechselmedien. Interne Festplatten bleiben zum Schutz gesperrt.",
+        "integrityTitle": "Integrität & Bit-Rot-Schutz",
+        "integrityBody": "Prüfe jeden Archivordner oder Disk1.iso mit BLAKE3-Verifizierung, Paritätsscans und Sync-Back-Updates.",
+        "foldersTitle": "Lokale Ordner & Split-ISO",
+        "foldersBody": "Lege in den Einstellungen feste Archiv-Unterordner an oder wähle im Archivierungsassistenten Split-ISO."
+      }
     },
     "archive": {
       "title": "Archivierungsassistent",
@@ -1634,7 +1661,8 @@
           "discSealB": "DISC-/HÜLLENSIEGEL B",
           "sheetTitle": "ColdShelf-Etikettenbogen — {{title}} ({{catalog}})"
         }
-      }
+      },
+      "scrollMoreHint": "Weiter scrollen"
     },
     "settings": {
       "title": "Einstellungen & verknüpfte Konten",

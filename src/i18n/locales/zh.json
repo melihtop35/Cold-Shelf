@@ -812,7 +812,13 @@
         "restoreShort": "安装",
         "multiCopyCount": "{{count}} 个商店副本"
       },
-      "singleFileRomArchiveHint": "共享文件夹中的单文件 ROM（已禁用归档以避免打包无关 ROM）"
+      "singleFileRomArchiveHint": "共享文件夹中的单文件 ROM（已禁用归档以避免打包无关 ROM）",
+      "sparseHelper": {
+        "kicker": "扩展你的库",
+        "title": "游戏库还可以容纳更多作品",
+        "body": "连接 Steam、GOG、Epic 或其他商店账户以同步全部拥有游戏，或添加免 DRM 游戏文件夹。",
+        "linkAccounts": "绑定账户"
+      }
     },
     "shelf": {
       "title": "实体书架",
@@ -864,6 +870,15 @@
         "game_card": "游戏卡",
         "papercraft_insert": "内衬纸套",
         "sticker_sheet": "贴纸页"
+      },
+      "inspectCaseAction": "检查盒装",
+      "emptySteps": {
+        "step1Title": "1. 选择游戏",
+        "step1Body": "打开游戏库并选择已安装的游戏，以保存到物理或本地冷存储。",
+        "step2Title": "2. 归档与校验",
+        "step2Body": "使用 Zstd + BLAKE3 校验和打包到合格的可移动驱动器、归档文件夹或分卷 ISO。",
+        "step3Title": "3. 浏览与打印",
+        "step3Body": "返回此处浏览 3D 书脊、检查书架健康状态、恢复或设计 A4 盒面。"
       }
     },
     "media": {
@@ -952,7 +967,19 @@
       "deleteConfirmButton": "永久删除",
       "deleteCancelButton": "取消",
       "deletedFromStorageAndShelf": "已从存储设备删除“{{title}}”，并将其从实体书架中移除。",
-      "inspectArchiveAction": "检查"
+      "inspectArchiveAction": "检查",
+      "guidePanel": {
+        "title": "冷存储指南与概览",
+        "eligibleCount": "{{count}} 个可用",
+        "lockedCount": "{{count}} 个已锁定/系统",
+        "archiveCount": "{{count}} 个归档",
+        "policyTitle": "可移动存储策略",
+        "policyBody": "驱动器根目录仅允许经过验证的外部可移动介质，内置固定硬盘保持锁定以防误写。",
+        "integrityTitle": "完整性与位衰减检查",
+        "integrityBody": "检查任意归档文件夹或 Disk1.iso，运行 BLAKE3 校验、奇偶校验扫描与安全增量同步。",
+        "foldersTitle": "本地文件夹与分卷 ISO",
+        "foldersBody": "可在设置中添加专用归档子文件夹，或在归档向导中选择分卷 ISO 模式。"
+      }
     },
     "archive": {
       "title": "归档向导",
@@ -1634,7 +1661,8 @@
           "discSealB": "光盘 / 盒身封口 B",
           "sheetTitle": "ColdShelf 标签页 — {{title}}（{{catalog}}）"
         }
-      }
+      },
+      "scrollMoreHint": "向下滚动查看更多"
     },
     "settings": {
       "title": "设置与已关联账户",

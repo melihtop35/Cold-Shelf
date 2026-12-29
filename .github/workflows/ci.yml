@@ -45,6 +45,17 @@ jobs:
       - name: Build production Vite bundle
         run: npm run build
 
+      - name: Run headless Visual QA checks
+        run: npm run qa:visual
+
+      - name: Upload Visual QA screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-qa-screenshots
+          path: test-results/visual-qa/*.png
+          if-no-files-found: warn
+
   rust:
     name: Rust Workspace (${{ matrix.os }})
     strategy:

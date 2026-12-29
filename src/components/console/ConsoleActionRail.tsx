@@ -27,9 +27,9 @@ export const ConsoleActionRail = memo(function ConsoleActionRail({
   return (
     <footer
       aria-label={t("hud.ariaLabel")}
-      className="fixed inset-x-0 bottom-0 z-30 flex h-11 items-center justify-between gap-4 border-t border-white/[0.08] bg-[color:var(--console-bg)]/95 px-6 backdrop-blur-md"
+      className="relative z-30 flex h-11 shrink-0 items-center justify-between gap-4 border-t border-white/[0.1] bg-[color:var(--console-bg)]/95 px-6 backdrop-blur-md"
     >
-      <div className="flex items-center gap-5 overflow-x-auto whitespace-nowrap">
+      <div className="flex items-center gap-5 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {hints.map((hint, idx) => (
           <span
             key={`${hint.button}-${idx}`}
@@ -46,9 +46,9 @@ export const ConsoleActionRail = memo(function ConsoleActionRail({
         ))}
       </div>
 
-      <div className="hidden shrink-0 items-center gap-3 font-mono text-[11px] uppercase tracking-wider text-zinc-500 md:flex">
+      <div className="hidden shrink-0 items-center gap-3 font-mono text-[11px] uppercase tracking-wider text-zinc-300 md:flex">
         <span>{t("console.railSignature")}</span>
-        {version && <span className="text-amber-400/80">v{version}</span>}
+        {version && <span className="text-amber-300">v{version}</span>}
       </div>
     </footer>
   );

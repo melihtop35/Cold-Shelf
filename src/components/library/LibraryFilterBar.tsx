@@ -10,7 +10,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { memo, useMemo, useState, type RefObject } from "react";
+import { memo, useMemo, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { useGamepad } from "../../hooks/useGamepad";
 import type { LibraryViewMode, StoreKind } from "../../types/ipc";
@@ -69,6 +69,7 @@ interface LibraryFilterBarProps {
   onSyncMetadata: () => void;
   loading: boolean;
   onRefresh: () => void;
+  secondaryRow?: ReactNode;
 }
 
 export const LibraryFilterBar = memo(function LibraryFilterBar({
@@ -89,6 +90,7 @@ export const LibraryFilterBar = memo(function LibraryFilterBar({
   onSyncMetadata,
   loading,
   onRefresh,
+  secondaryRow,
 }: LibraryFilterBarProps) {
   const { t } = useTranslation();
   const gamepadState = useGamepad();
@@ -343,6 +345,10 @@ export const LibraryFilterBar = memo(function LibraryFilterBar({
             <span className="text-amber-200">{t("searchFilters.exampleLibrary")}</span>
           </p>
         </div>
+      )}
+
+      {secondaryRow && (
+        <div className="border-t border-white/[0.06] pt-2.5">{secondaryRow}</div>
       )}
     </div>
   );

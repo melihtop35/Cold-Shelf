@@ -18,6 +18,7 @@ import {
 import { resolveCachedImageDataUrl, useCachedImageDataUrl } from "../../utils/artworkCache";
 import { localizeBuildVersion, localizeMediaLabel } from "../../utils/i18nFormat";
 import { personalGameCover, personalGameDescription, personalGameHero, personalGameTitle } from "../../utils/personalFilters";
+import { GameArtworkFallback } from "../GameArtworkFallback";
 import { StoreIcon } from "../StoreIcon";
 import type { DisplayGroupItem } from "./types";
 
@@ -117,6 +118,11 @@ export const GameShowcaseCard = memo(function GameShowcaseCard({
   };
 
   const firstShelf = game.shelfArchives[0];
+  const fullShelfLabel = firstShelf
+    ? t("views.library.statusBadges.onShelf", {
+        media: localizeMediaLabel(t, firstShelf.mediaLabel),
+      })
+    : "";
   const badges =
     group.storeBadges.length > 0
       ? group.storeBadges
@@ -176,11 +182,12 @@ export const GameShowcaseCard = memo(function GameShowcaseCard({
               className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
             />
           ) : (
-            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[color:var(--surface-plate)] via-[color:var(--surface-panel)] to-[color:var(--surface-base)]">
-              <span className="font-mono text-xs uppercase tracking-[0.2em] text-zinc-600">
-                {t(`stores.${game.store}`)}
-              </span>
-            </div>
+            <GameArtworkFallback
+              title={displayTitle}
+              store={game.store}
+              variant="showcase"
+              showTitle={false}
+            />
           )}
           <div
             aria-hidden="true"
@@ -217,11 +224,14 @@ export const GameShowcaseCard = memo(function GameShowcaseCard({
               )}
               <div className="min-w-0">
                 {game.status.archivedOnShelf && firstShelf ? (
-                  <span className="inline-flex items-center gap-1 rounded-sm border border-amber-500/45 bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-amber-300">
-                    <Disc3 className="h-2.5 w-2.5" aria-hidden="true" />
-                    {t("views.library.statusBadges.onShelf", {
-                      media: localizeMediaLabel(t, firstShelf.mediaLabel),
-                    })}
+                  <span
+                    data-testid="card-shelf-badge"
+                    title={fullShelfLabel}
+                    aria-label={fullShelfLabel}
+                    className="inline-flex max-w-full items-center gap-1 whitespace-nowrap rounded-sm border border-amber-500/45 bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-amber-200"
+                  >
+                    <Disc3 className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{t("views.library.copyStatusOnShelf")}</span>
                   </span>
                 ) : game.status.installed ? (
                   <span className="inline-flex items-center gap-1 rounded-sm border border-emerald-500/45 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-emerald-300">

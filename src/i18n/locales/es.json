@@ -812,7 +812,13 @@
         "restoreShort": "Instalar",
         "multiCopyCount": "{{count}} copias de tienda"
       },
-      "singleFileRomArchiveHint": "ROM de un solo archivo en una carpeta compartida (Archivado deshabilitado para evitar empaquetar otras ROM)"
+      "singleFileRomArchiveHint": "ROM de un solo archivo en una carpeta compartida (Archivado deshabilitado para evitar empaquetar otras ROM)",
+      "sparseHelper": {
+        "kicker": "Amplía tu bóveda",
+        "title": "Tu biblioteca tiene espacio para más títulos",
+        "body": "Conecta cuentas de Steam, GOG, Epic u otras tiendas para sincronizar todo tu catálogo, o añade una carpeta DRM-Free.",
+        "linkAccounts": "Vincular cuentas"
+      }
     },
     "shelf": {
       "title": "Estantería física",
@@ -864,6 +870,15 @@
         "game_card": "Tarjeta de juego",
         "papercraft_insert": "Funda insertable",
         "sticker_sheet": "Hoja de pegatinas"
+      },
+      "inspectCaseAction": "Inspeccionar caja",
+      "emptySteps": {
+        "step1Title": "1. Elige un juego",
+        "step1Body": "Abre la Biblioteca y selecciona un título instalado para preservarlo en almacenamiento en frío.",
+        "step2Title": "2. Archiva y verifica",
+        "step2Body": "Empaqueta con Zstd + sumas BLAKE3 en una unidad extraíble válida, carpeta de archivo o ISO dividida.",
+        "step3Title": "3. Inspecciona e imprime",
+        "step3Body": "Vuelve aquí para explorar lomos 3D, comprobar la salud, restaurar o diseñar carátulas A4."
       }
     },
     "media": {
@@ -952,7 +967,19 @@
       "deleteConfirmButton": "Eliminar permanentemente",
       "deleteCancelButton": "Cancelar",
       "deletedFromStorageAndShelf": "Se ha eliminado '{{title}}' del almacenamiento y de la estantería física.",
-      "inspectArchiveAction": "Inspeccionar"
+      "inspectArchiveAction": "Inspeccionar",
+      "guidePanel": {
+        "title": "Guía y resumen de almacenamiento en frío",
+        "eligibleCount": "{{count}} aptas",
+        "lockedCount": "{{count}} bloqueadas / sistema",
+        "archiveCount": "{{count}} archivos",
+        "policyTitle": "Política de almacenamiento extraíble",
+        "policyBody": "Las raíces de unidad solo permiten medios extraíbles externos verificados. Los discos internos fijos permanecen bloqueados.",
+        "integrityTitle": "Comprobaciones de integridad y bit-rot",
+        "integrityBody": "Inspecciona cualquier carpeta de archivo o Disk1.iso para ejecutar BLAKE3, paridad y actualizaciones Sync-Back.",
+        "foldersTitle": "Carpetas locales e ISO dividida",
+        "foldersBody": "Añade subcarpetas de archivo dedicadas en Ajustes o elige ISO dividida en el Asistente de archivo."
+      }
     },
     "archive": {
       "title": "Asistente de archivado",
@@ -1634,7 +1661,8 @@
           "discSealB": "SELLO B DE DISCO / CAJA",
           "sheetTitle": "Hoja de etiquetas ColdShelf — {{title}} ({{catalog}})"
         }
-      }
+      },
+      "scrollMoreHint": "Desplázate para ver más"
     },
     "settings": {
       "title": "Ajustes y cuentas vinculadas",

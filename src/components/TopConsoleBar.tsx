@@ -83,10 +83,13 @@ export const TopConsoleBar = memo(function TopConsoleBar({
   }
 
   return (
-    <header data-cs-part="topbar" className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] bg-[color:var(--surface-base)]/98 px-4 py-2.5">
+    <header
+      data-cs-part="topbar"
+      className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-white/[0.1] bg-[color:var(--surface-base)]/98 px-3 py-2 lg:flex-nowrap lg:px-4"
+    >
       {/* Left Hardware Wordmark */}
-      <div data-cs-part="topbar-brand" className="flex items-center gap-2.5">
-        <div className="flex h-8 w-8 items-center justify-center rounded-sm border border-amber-500/40 bg-amber-500/10 text-amber-400">
+      <div data-cs-part="topbar-brand" className="order-1 flex shrink-0 items-center gap-2.5">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border border-amber-500/45 bg-amber-500/12 text-amber-400">
           <Disc3 className="h-4 w-4" aria-hidden="true" />
         </div>
         <div className="leading-none">
@@ -94,7 +97,7 @@ export const TopConsoleBar = memo(function TopConsoleBar({
             {t("app.name")}
           </span>
           <span
-            className={`mt-0.5 block font-mono text-[10px] tracking-wider text-zinc-500 ${
+            className={`mt-0.5 block font-mono text-[10px] tracking-wider text-zinc-300 ${
               versionText ? "" : "uppercase"
             }`}
           >
@@ -107,56 +110,58 @@ export const TopConsoleBar = memo(function TopConsoleBar({
       <nav
         data-cs-part="topbar-nav"
         aria-label={t("nav.ariaLabel")}
-        className="flex flex-wrap items-center gap-1 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-1"
+        className="order-3 flex w-full min-w-0 flex-nowrap items-center gap-1 rounded-md border border-white/[0.1] bg-[color:var(--surface-panel)] p-1 lg:order-2 lg:w-auto"
       >
         <button
           type="button"
           onClick={() => stepTab(-1)}
           aria-label={t("topBar.prevTabAria")}
           title={t("topBar.prevTabHint")}
-          className="hidden rounded-sm border border-white/10 bg-[color:var(--surface-plate)] px-1.5 py-1 font-mono text-[10px] font-semibold text-zinc-400 hover:text-amber-300 sm:inline-block"
+          className="hidden shrink-0 whitespace-nowrap rounded-sm border border-white/20 bg-[color:var(--surface-plate)] px-2 py-1 font-mono text-[11px] font-semibold text-zinc-200 transition-colors hover:border-amber-400/60 hover:text-amber-300 sm:inline-flex"
         >
           {t("topBar.prevTabHint")}
         </button>
 
-        {ITEMS.map(({ id, labelKey, Icon }) => {
-          const active = activeSection === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              data-cs-part="topbar-tab"
-              data-section={id}
-              onClick={() => onSelect(id)}
-              aria-current={active ? "page" : undefined}
-              className={`inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-semibold transition-colors ${
-                active
-                  ? "border-b-2 border-amber-500 bg-[color:var(--surface-plate)] text-white"
-                  : "border-b-2 border-transparent text-zinc-400 hover:bg-[color:var(--surface-plate)]/60 hover:text-zinc-100"
-              }`}
-            >
-              <Icon
-                className={`h-3.5 w-3.5 ${active ? "text-amber-400" : "text-zinc-500"}`}
-                aria-hidden="true"
-              />
-              <span>{t(labelKey)}</span>
-            </button>
-          );
-        })}
+        <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {ITEMS.map(({ id, labelKey, Icon }) => {
+            const active = activeSection === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                data-cs-part="topbar-tab"
+                data-section={id}
+                onClick={() => onSelect(id)}
+                aria-current={active ? "page" : undefined}
+                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm px-2.5 py-1.5 text-xs font-semibold transition-colors lg:px-3 ${
+                  active
+                    ? "border-b-2 border-amber-400 bg-[color:var(--surface-plate)] text-white"
+                    : "border-b-2 border-transparent text-zinc-200 hover:bg-[color:var(--surface-plate)]/70 hover:text-white"
+                }`}
+              >
+                <Icon
+                  className={`h-3.5 w-3.5 shrink-0 ${active ? "text-amber-400" : "text-zinc-300"}`}
+                  aria-hidden="true"
+                />
+                <span>{t(labelKey)}</span>
+              </button>
+            );
+          })}
+        </div>
 
         <button
           type="button"
           onClick={() => stepTab(1)}
           aria-label={t("topBar.nextTabAria")}
           title={t("topBar.nextTabHint")}
-          className="hidden rounded-sm border border-white/10 bg-[color:var(--surface-plate)] px-1.5 py-1 font-mono text-[10px] font-semibold text-zinc-400 hover:text-amber-300 sm:inline-block"
+          className="hidden shrink-0 whitespace-nowrap rounded-sm border border-white/20 bg-[color:var(--surface-plate)] px-2 py-1 font-mono text-[11px] font-semibold text-zinc-200 transition-colors hover:border-amber-400/60 hover:text-amber-300 sm:inline-flex"
         >
           {t("topBar.nextTabHint")}
         </button>
       </nav>
 
       {/* Right Status Cluster */}
-      <div data-cs-part="topbar-status" className="flex items-center gap-2.5">
+      <div data-cs-part="topbar-status" className="order-2 flex shrink-0 items-center gap-2 lg:order-3">
         {archiveJob?.status === "running" && (
           <button
             type="button"
@@ -270,10 +275,10 @@ export const TopConsoleBar = memo(function TopConsoleBar({
         )}
 
         <span
-          className={`hidden items-center gap-1.5 rounded-sm border px-2.5 py-1 font-mono text-[11px] md:inline-flex ${
+          className={`hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm border px-2.5 py-1 font-mono text-[11px] md:inline-flex ${
             eligibleDriveCount > 0
-              ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
-              : "border-white/10 bg-[color:var(--surface-panel)] text-zinc-400"
+              ? "border-emerald-500/40 bg-emerald-500/12 text-emerald-200"
+              : "border-white/15 bg-[color:var(--surface-panel)] text-zinc-200"
           }`}
         >
           <HardDrive className="h-3 w-3" aria-hidden="true" />

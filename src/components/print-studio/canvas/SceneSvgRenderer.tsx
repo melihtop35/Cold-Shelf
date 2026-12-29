@@ -410,24 +410,28 @@ export function SceneSvgRenderer({
                       strokeDasharray="1.2 1"
                     />
                   )}
-                  <rect
-                    x={x + 1}
-                    y={y + 1}
-                    width={Math.min(w - 2, label.length * 1.5 + 4)}
-                    height={4.2}
-                    fill="#F59E0B"
-                    rx={0.5}
-                  />
-                  <text
-                    x={x + 2.2}
-                    y={y + 3.8}
-                    fill="#090A0D"
-                    fontSize={2.1}
-                    fontWeight="bold"
-                    fontFamily="monospace"
-                  >
-                    {label}
-                  </text>
+                  {w >= 8 && (
+                    <>
+                      <rect
+                        x={x + 1}
+                        y={y + 1}
+                        width={Math.max(4, Math.min(w - 2, label.length * 1.45 + 3.5))}
+                        height={4.2}
+                        fill="#F59E0B"
+                        rx={0.5}
+                      />
+                      <text
+                        x={x + 2.2}
+                        y={y + 3.8}
+                        fill="#090A0D"
+                        fontSize={2.05}
+                        fontWeight="bold"
+                        fontFamily="monospace"
+                      >
+                        {label.slice(0, Math.max(4, Math.floor((w - 4) / 1.4)))}
+                      </text>
+                    </>
+                  )}
                 </g>
               )}
               <rect

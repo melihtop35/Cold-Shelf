@@ -157,6 +157,464 @@ const DEFAULT_PRIORITY_ORDER: StoreKind[] = [
   "manual",
 ];
 
+function buildMockWrapScene(
+  design: BoxArtDesign,
+  includePrintMarks: boolean,
+  options?: SceneBuildOptions | null,
+): BoxArtScene {
+  const geom =
+    design.template === "dvd_case"
+      ? PHYSICAL_SPECS.templates.dvdCase
+      : design.template === "cd_jewel"
+        ? PHYSICAL_SPECS.templates.cdJewel
+        : design.template === "game_card"
+          ? PHYSICAL_SPECS.templates.gameCard
+          : design.template === "papercraft_insert"
+            ? PHYSICAL_SPECS.templates.papercraftInsert
+            : design.template === "sticker_sheet"
+              ? PHYSICAL_SPECS.templates.stickerSheet
+              : PHYSICAL_SPECS.templates.blurayCase;
+  const isDisc = Boolean(options?.targetDiscOnly);
+  const w = isDisc ? PHYSICAL_SPECS.mediaHolder.discDiameterMm : geom.pageWidthMm;
+  const h = isDisc ? PHYSICAL_SPECS.mediaHolder.discDiameterMm : geom.pageHeightMm;
+  const ox = isDisc ? 0 : geom.originXMm;
+  const oy = isDisc ? 0 : geom.originYMm;
+  const trimH = isDisc ? h : geom.trimHeightMm;
+  const backW = isDisc ? 0 : geom.backWidthMm;
+  const spineW = isDisc ? 0 : geom.spineWidthMm;
+  const frontW = isDisc ? w : geom.frontWidthMm;
+  const bleed = isDisc ? 0 : geom.bleedMm;
+  const pal = design.palette;
+  const backRect = { x: ox, y: oy, w: backW, h: trimH };
+  const spineRect = { x: ox + backW, y: oy, w: spineW, h: trimH };
+  const frontRect = { x: ox + backW + spineW, y: oy, w: frontW, h: trimH };
+  const u = Math.min(1, Math.max(0.48, Math.min(frontW / 129.5, trimH / 161.0)));
+  const pad = Math.max(3.2, 5.0 * u);
+  const headerH =
+    !isDisc && design.frontStyle === "header_band" ? Math.max(7.0, 11.5 * u) : 0;
+  const artRect = {
+    x: frontRect.x,
+    y: frontRect.y + headerH,
+    w: frontRect.w,
+    h: Math.max(20, frontRect.h - headerH),
+  };
+
+  const primitives: ScenePrimitive[] = [];
+  const fillRect = (
+    r: { x: number; y: number; w: number; h: number },
+    fill: string,
+    fillOpacity = 1,
+  ) =>
+    primitives.push({
+      kind: "rect",
+      x: r.x,
+      y: r.y,
+      w: r.w,
+      h: r.h,
+      fill,
+      fillOpacity,
+      stroke: null,
+      strokeWidth: 0,
+      strokeOpacity: 0,
+    });
+  const strokeRect = (
+    r: { x: number; y: number; w: number; h: number },
+    stroke: string,
+    strokeWidth: number,
+    strokeOpacity = 1,
+  ) =>
+    primitives.push({
+      kind: "rect",
+      x: r.x,
+      y: r.y,
+      w: r.w,
+      h: r.h,
+      fill: null,
+      fillOpacity: 0,
+      stroke,
+      strokeWidth,
+      strokeOpacity,
+    });
+
+  // Page background
+  fillRect(
+    { x: 0, y: 0, w, h },
+    includePrintMarks ? "#FCFCFA" : pal.surface,
+    1,
+  );
+
+  if (isDisc) {
+    primitives.push({
+      kind: "circle",
+      cx: w * 0.5,
+      cy: h * 0.5,
+      r: w * 0.49,
+      fill: pal.surface,
+      fillOpacity: 1,
+      stroke: pal.accent,
+      strokeWidth: 0.4,
+      strokeOpacity: 0.85,
+    });
+    primitives.push({
+      kind: "text_line",
+      x: w * 0.5,
+      y: h * 0.34,
+      text: design.title,
+      fontRole: "body_bold",
+      sizeMm: 4.5,
+      color: pal.textPrimary,
+      opacity: 1,
+      align: "center",
+      rotationDeg: 0,
+    });
+    return {
+      template: design.template,
+      widthMm: w,
+      heightMm: h,
+      bleedMm: 0,
+      includePrintMarks,
+      panels: [{ id: "disc", kind: "disc", rect: { x: 0, y: 0, w, h } }],
+      interactiveSlots: [{ id: "preview-disc-slot", slot: "disc", rect: { x: 0, y: 0, w, h } }],
+      primitives,
+    };
+  }
+
+  // Full bleed background under wrap panels
+  if (bleed > 0) {
+    fillRect(
+      {
+        x: ox - bleed,
+        y: oy - bleed,
+        w: backW + spineW + frontW + bleed * 2,
+        h: trimH + bleed * 2,
+      },
+      pal.surface,
+      1,
+    );
+  }
+
+  // Back panel
+  if (backW > 0) {
+    fillRect(backRect, pal.surface, 1);
+    fillRect({ x: backRect.x, y: backRect.y, w: backRect.w, h: 1.4 }, pal.accent, 0.9);
+    const boxW = Math.max(12, backRect.w - pad * 2);
+    fillRect(
+      { x: backRect.x + pad, y: backRect.y + pad + 4, w: boxW, h: Math.min(44, backRect.h * 0.28) },
+      pal.surfaceAlt,
+      0.92,
+    );
+    strokeRect(
+      { x: backRect.x + pad, y: backRect.y + pad + 4, w: boxW, h: Math.min(44, backRect.h * 0.28) },
+      pal.accent,
+      0.28,
+      0.45,
+    );
+    primitives.push({
+      kind: "text_line",
+      x: backRect.x + pad + 2.5,
+      y: backRect.y + pad + 11,
+      text: design.title,
+      fontRole: "body_bold",
+      sizeMm: Math.max(2.6, 3.8 * u),
+      color: pal.textPrimary,
+      opacity: 1,
+      align: "left",
+      rotationDeg: 0,
+    });
+    primitives.push({
+      kind: "text_line",
+      x: backRect.x + pad + 2.5,
+      y: backRect.y + pad + 16.5,
+      text: (design.description || "ColdShelf Physical Archive Edition").slice(0, 44),
+      fontRole: "body_regular",
+      sizeMm: Math.max(1.8, 2.3 * u),
+      color: pal.textMuted,
+      opacity: 1,
+      align: "left",
+      rotationDeg: 0,
+    });
+    // Back telemetry footer plate
+    const barH = Math.max(12, backRect.h * 0.13);
+    fillRect(
+      { x: backRect.x + pad, y: backRect.y + backRect.h - pad - barH, w: boxW, h: barH },
+      pal.surfaceAlt,
+      0.95,
+    );
+    primitives.push({
+      kind: "text_line",
+      x: backRect.x + pad + 2.5,
+      y: backRect.y + backRect.h - pad - barH * 0.42,
+      text: `COLDSHELF · ${design.catalogNumber}`,
+      fontRole: "mono",
+      sizeMm: Math.max(1.8, 2.2 * u),
+      color: pal.accent,
+      opacity: 1,
+      align: "left",
+      rotationDeg: 0,
+    });
+  }
+
+  // Spine panel
+  if (spineW > 0) {
+    fillRect(spineRect, pal.surfaceAlt, 1);
+    fillRect({ x: spineRect.x, y: spineRect.y, w: spineRect.w, h: 2.2 }, pal.accent, 1);
+    primitives.push({
+      kind: "text_line",
+      x: spineRect.x + spineRect.w * 0.5,
+      y: spineRect.y + 7.5,
+      text: "CS",
+      fontRole: "mono",
+      sizeMm: spineW < 10 ? 1.6 : 2.1,
+      color: pal.accent,
+      opacity: 1,
+      align: "center",
+      rotationDeg: 0,
+    });
+    primitives.push({
+      kind: "text_line",
+      x: spineRect.x + spineRect.w * 0.5 + 1.1,
+      y: spineRect.y + spineRect.h * 0.5,
+      text: design.title.slice(0, 32),
+      fontRole: "body_bold",
+      sizeMm: spineW < 10 ? 2.2 : 3.2,
+      color: pal.textPrimary,
+      opacity: 1,
+      align: "center",
+      rotationDeg: -90,
+    });
+    if (design.showCatalogNumber) {
+      primitives.push({
+        kind: "text_line",
+        x: spineRect.x + spineRect.w * 0.5,
+        y: spineRect.y + spineRect.h - 4,
+        text: design.catalogNumber,
+        fontRole: "mono",
+        sizeMm: spineW < 10 ? 1.4 : 1.8,
+        color: pal.textMuted,
+        opacity: 1,
+        align: "center",
+        rotationDeg: 0,
+      });
+    }
+  }
+
+  // Front panel
+  if (headerH > 0) {
+    fillRect({ x: frontRect.x, y: frontRect.y, w: frontRect.w, h: headerH }, pal.surfaceAlt, 1);
+    fillRect(
+      { x: frontRect.x, y: frontRect.y + headerH - 0.7, w: frontRect.w, h: 0.7 },
+      pal.accent,
+      1,
+    );
+    primitives.push({
+      kind: "text_line",
+      x: frontRect.x + pad,
+      y: frontRect.y + headerH * 0.66,
+      text: frontRect.w < 85 ? "COLDSHELF" : "COLDSHELF PHYSICAL ARCHIVE",
+      fontRole: "body_bold",
+      sizeMm: Math.max(1.85, 3.0 * u),
+      color: pal.accent,
+      opacity: 1,
+      align: "left",
+      rotationDeg: 0,
+    });
+  }
+  fillRect(artRect, pal.surface, 1);
+
+  const hasCover = options?.hasCoverImage ?? Boolean(design.coverImagePath);
+  if (hasCover) {
+    primitives.push({
+      kind: "clipped_image",
+      clipId: "preview-cover",
+      slot: "cover",
+      x: artRect.x,
+      y: artRect.y,
+      w: artRect.w,
+      h: artRect.h,
+      transform: design.coverTransform,
+      defaultFitContain: false,
+    });
+    fillRect(
+      { x: frontRect.x, y: frontRect.y + frontRect.h - 28 * u, w: frontRect.w, h: 28 * u },
+      "#090A0D",
+      Math.max(0.4, design.frontOverlayOpacity),
+    );
+  } else {
+    const placeholder = {
+      x: artRect.x + pad,
+      y: artRect.y + pad,
+      w: Math.max(12, artRect.w - pad * 2),
+      h: Math.max(12, artRect.h - pad * 2 - 22 * u),
+    };
+    fillRect(placeholder, pal.surfaceAlt, 1);
+    strokeRect(placeholder, pal.accent, 0.35, 0.6);
+    fillRect({ x: placeholder.x, y: placeholder.y, w: Math.max(1.5, 2.4 * u), h: placeholder.h }, pal.accent, 0.9);
+    primitives.push({
+      kind: "text_line",
+      x: placeholder.x + pad + 2,
+      y: placeholder.y + Math.min(20, placeholder.h * 0.38),
+      text: design.title.slice(0, 28),
+      fontRole: "body_bold",
+      sizeMm: Math.max(3.2, 5.6 * u),
+      color: pal.textPrimary,
+      opacity: 1,
+      align: "left",
+      rotationDeg: 0,
+    });
+    if (design.developer) {
+      primitives.push({
+        kind: "text_line",
+        x: placeholder.x + pad + 2,
+        y: placeholder.y + Math.min(27, placeholder.h * 0.38 + 6.5 * u),
+        text: design.developer.slice(0, 32),
+        fontRole: "body_regular",
+        sizeMm: Math.max(2.0, 3.0 * u),
+        color: pal.textMuted,
+        opacity: 1,
+        align: "left",
+        rotationDeg: 0,
+      });
+    }
+    primitives.push({
+      kind: "text_line",
+      x: placeholder.x + placeholder.w * 0.5,
+      y: placeholder.y + placeholder.h - 6 * u,
+      text: "Drop cover artwork here",
+      fontRole: "mono",
+      sizeMm: Math.max(1.9, 2.4 * u),
+      color: pal.textMuted,
+      opacity: 0.85,
+      align: "center",
+      rotationDeg: 0,
+    });
+  }
+
+  if (design.showStoreBadge) {
+    const label = design.store.toUpperCase();
+    primitives.push({
+      kind: "store_badge",
+      x: frontRect.x + pad,
+      y: frontRect.y + frontRect.h - 17 * u,
+      w: Math.max(16 * u, label.length * 1.9 + 5),
+      h: Math.max(4.2, 5.2 * u),
+      label,
+      bgColor: pal.badgeBg,
+      textColor: pal.badgeText,
+      fontSizeMm: Math.max(1.6, 2.2 * u),
+    });
+  }
+  if (design.showCatalogNumber) {
+    primitives.push({
+      kind: "text_line",
+      x: frontRect.x + frontRect.w - pad,
+      y: frontRect.y + frontRect.h - 13 * u,
+      text: design.catalogNumber,
+      fontRole: "mono",
+      sizeMm: Math.max(1.8, 2.4 * u),
+      color: pal.accent,
+      opacity: 1,
+      align: "right",
+      rotationDeg: 0,
+    });
+  }
+  if (hasCover) {
+    primitives.push({
+      kind: "text_line",
+      x: frontRect.x + pad,
+      y: frontRect.y + frontRect.h - pad * 1.1,
+      text: design.title.slice(0, 32),
+      fontRole: "body_bold",
+      sizeMm: Math.max(2.6, 3.8 * u),
+      color: "#F5F7FA",
+      opacity: 1,
+      align: "left",
+      rotationDeg: 0,
+    });
+  } else if (design.subtitle?.trim()) {
+    primitives.push({
+      kind: "text_line",
+      x: frontRect.x + pad,
+      y: frontRect.y + frontRect.h - pad * 1.1,
+      text: design.subtitle.slice(0, 36),
+      fontRole: "body_regular",
+      sizeMm: Math.max(2.0, 2.6 * u),
+      color: pal.textMuted,
+      opacity: 1,
+      align: "left",
+      rotationDeg: 0,
+    });
+  }
+
+  // Fold guides & crop marks
+  if (includePrintMarks && design.showFoldGuides) {
+    if (backW > 0 && spineW > 0) {
+      primitives.push({
+        kind: "dashed_line",
+        x1: spineRect.x,
+        y1: oy,
+        x2: spineRect.x,
+        y2: oy + trimH,
+        stroke: "#D97706",
+        strokeWidth: 0.3,
+        opacity: 0.9,
+        dashMm: 1.6,
+        gapMm: 1.1,
+      });
+      primitives.push({
+        kind: "dashed_line",
+        x1: frontRect.x,
+        y1: oy,
+        x2: frontRect.x,
+        y2: oy + trimH,
+        stroke: "#D97706",
+        strokeWidth: 0.3,
+        opacity: 0.9,
+        dashMm: 1.6,
+        gapMm: 1.1,
+      });
+    }
+  }
+  if (includePrintMarks && design.showBleedAndCropMarks) {
+    const totalW = backW + spineW + frontW;
+    for (const [cx, sx] of [[ox, -1], [ox + totalW, 1]] as const) {
+      for (const [cy, sy] of [[oy, -1], [oy + trimH, 1]] as const) {
+        primitives.push({
+          kind: "crop_mark",
+          x: cx,
+          y: cy,
+          bleedMm: bleed,
+          armLenMm: 4,
+          sx,
+          sy,
+          color: "#475569",
+          strokeWidth: 0.28,
+        });
+      }
+    }
+  }
+
+  const interactiveSlots: BoxArtScene["interactiveSlots"] = [
+    ...(backW > 0 ? [{ id: "preview-back-slot", slot: "back_bg" as const, rect: backRect }] : []),
+    ...(spineW > 0 ? [{ id: "preview-spine-slot", slot: "spine" as const, rect: spineRect }] : []),
+    { id: "preview-cover-slot", slot: "cover" as const, rect: artRect },
+  ];
+
+  return {
+    template: design.template,
+    widthMm: w,
+    heightMm: h,
+    bleedMm: bleed,
+    includePrintMarks,
+    panels: [
+      ...(backW > 0 ? [{ id: "back", kind: "back" as const, rect: backRect }] : []),
+      ...(spineW > 0 ? [{ id: "spine", kind: "spine" as const, rect: spineRect }] : []),
+      { id: "front", kind: "front" as const, rect: frontRect },
+    ],
+    interactiveSlots,
+    primitives,
+  };
+}
+
 let mockSettings: AppSettings = {
   language: "en",
   steamPaths: [],
@@ -423,6 +881,17 @@ export const mockIpc = {
   async getSettingsAsync(): Promise<AppSettings> {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
+      if (params.get("qa") === "1") {
+        const lang = params.get("lang");
+        const uiModeParam = params.get("uiMode");
+        const consoleViewParam = params.get("consoleView");
+        return {
+          ...mockSettings,
+          language: lang || mockSettings.language,
+          uiMode: uiModeParam === "console" ? "console" : "desktop",
+          consoleViewMode: consoleViewParam === "grid" ? "grid" : "slider",
+        };
+      }
       if (params.get("showcase") === "stardeck") {
         const mod = await import("./stardeckPreviewPayload.json");
         const data = mod.default as unknown as {
@@ -467,11 +936,21 @@ export const mockIpc = {
   },
 
   getUnifiedLibrary(): UnifiedGameEntry[] {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("qa") === "1" && params.get("empty") === "shelf") {
+        return MOCK_UNIFIED_GAMES.map((entry) => ({
+          ...entry,
+          status: { ...entry.status, archivedOnShelf: false },
+          shelfArchives: [],
+        }));
+      }
+    }
     return MOCK_UNIFIED_GAMES;
   },
 
   getGroupedLibrary(): GroupedGameEntry[] {
-    return MOCK_UNIFIED_GAMES.map((entry) => {
+    return mockIpc.getUnifiedLibrary().map((entry) => {
       const key = `${entry.store}:${entry.storeAppId}`;
       const status = entry.status.installed
         ? "installed"
@@ -1148,73 +1627,7 @@ export const mockIpc = {
     if (design.template === "papercraft_insert" && !options?.targetDiscOnly) {
       return mockPapercraftScene(design, includePrintMarks);
     }
-    const geom =
-      design.template === "dvd_case"
-        ? PHYSICAL_SPECS.templates.dvdCase
-        : design.template === "cd_jewel"
-          ? PHYSICAL_SPECS.templates.cdJewel
-          : design.template === "game_card"
-            ? PHYSICAL_SPECS.templates.gameCard
-            : design.template === "papercraft_insert"
-              ? PHYSICAL_SPECS.templates.papercraftInsert
-              : design.template === "sticker_sheet"
-                ? PHYSICAL_SPECS.templates.stickerSheet
-                : PHYSICAL_SPECS.templates.blurayCase;
-    const isDisc = Boolean(options?.targetDiscOnly);
-    const w = isDisc ? PHYSICAL_SPECS.mediaHolder.discDiameterMm : geom.pageWidthMm;
-    const h = isDisc ? PHYSICAL_SPECS.mediaHolder.discDiameterMm : geom.pageHeightMm;
-    const frontW = isDisc ? w : geom.frontWidthMm;
-    const backW = isDisc ? w : geom.backWidthMm;
-    const spineW = isDisc ? 0 : geom.spineWidthMm;
-    return {
-      template: design.template,
-      widthMm: w,
-      heightMm: h,
-      bleedMm: geom.bleedMm,
-      includePrintMarks,
-      panels: isDisc
-        ? [{ id: "disc", kind: "disc", rect: { x: 0, y: 0, w, h } }]
-        : [
-            { id: "back", kind: "back", rect: { x: geom.originXMm, y: geom.originYMm, w: backW, h: geom.trimHeightMm } },
-            ...(spineW > 0
-              ? [{ id: "spine", kind: "spine" as const, rect: { x: geom.originXMm + backW, y: geom.originYMm, w: spineW, h: geom.trimHeightMm } }]
-              : []),
-            { id: "front", kind: "front", rect: { x: geom.originXMm + backW + spineW, y: geom.originYMm, w: frontW, h: geom.trimHeightMm } },
-          ],
-      interactiveSlots: [
-        {
-          id: "preview-cover-slot",
-          slot: "cover",
-          rect: { x: geom.originXMm + backW + spineW, y: geom.originYMm, w: frontW, h: geom.trimHeightMm },
-        },
-      ],
-      primitives: [
-        {
-          kind: "rect",
-          x: 0,
-          y: 0,
-          w,
-          h,
-          fill: includePrintMarks ? "#FCFCFA" : design.palette.surface,
-          fillOpacity: 1,
-          stroke: null,
-          strokeWidth: 0,
-          strokeOpacity: 0,
-        },
-        {
-          kind: "text_line",
-          x: w * 0.5,
-          y: h * 0.5,
-          text: design.title,
-          fontRole: "body_bold",
-          sizeMm: 4,
-          color: design.palette.textPrimary,
-          opacity: 1,
-          align: "center",
-          rotationDeg: 0,
-        },
-      ],
-    };
+    return buildMockWrapScene(design, includePrintMarks, options);
   },
 
   listEmulatorPresets(): EmulatorPreset[] {

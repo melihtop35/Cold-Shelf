@@ -35,3 +35,6 @@ Desktop.ini
 # TODO
 todo.md
 MANUAL_TESTING.md
+
+# Visual QA outputs
+test-results/

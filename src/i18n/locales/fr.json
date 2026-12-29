@@ -812,7 +812,13 @@
         "restoreShort": "Installer",
         "multiCopyCount": "{{count}} copies sur les boutiques"
       },
-      "singleFileRomArchiveHint": "ROM mono-fichier dans un dossier partagé (Archivage désactivé pour éviter d'empaqueter d'autres ROM)"
+      "singleFileRomArchiveHint": "ROM mono-fichier dans un dossier partagé (Archivage désactivé pour éviter d'empaqueter d'autres ROM)",
+      "sparseHelper": {
+        "kicker": "Enrichir le coffre",
+        "title": "Votre bibliothèque peut accueillir plus de titres",
+        "body": "Connectez Steam, GOG, Epic ou d’autres boutiques pour synchroniser tous vos jeux, ou ajoutez un dossier DRM-Free.",
+        "linkAccounts": "Lier des comptes"
+      }
     },
     "shelf": {
       "title": "Étagère physique",
@@ -864,6 +870,15 @@
         "game_card": "Carte de jeu",
         "papercraft_insert": "Pochette insertable",
         "sticker_sheet": "Planche d’autocollants"
+      },
+      "inspectCaseAction": "Inspecter le boîtier",
+      "emptySteps": {
+        "step1Title": "1. Choisir un jeu",
+        "step1Body": "Ouvrez la Bibliothèque et sélectionnez un titre installé à préserver sur stockage à froid.",
+        "step2Title": "2. Archiver et vérifier",
+        "step2Body": "Empaquetez avec Zstd + BLAKE3 sur un lecteur amovible compatible, un dossier d’archives ou un ISO fractionné.",
+        "step3Title": "3. Inspecter et imprimer",
+        "step3Body": "Revenez ici pour parcourir les tranches 3D, vérifier l’intégrité, restaurer ou créer des jaquettes A4."
       }
     },
     "media": {
@@ -952,7 +967,19 @@
       "deleteConfirmButton": "Supprimer définitivement",
       "deleteCancelButton": "Annuler",
       "deletedFromStorageAndShelf": "« {{title}} » a été supprimé du stockage et retiré de l’étagère physique.",
-      "inspectArchiveAction": "Inspecter"
+      "inspectArchiveAction": "Inspecter",
+      "guidePanel": {
+        "title": "Guide et aperçu du stockage à froid",
+        "eligibleCount": "{{count}} éligible(s)",
+        "lockedCount": "{{count}} verrouillé(s) / système",
+        "archiveCount": "{{count}} archive(s)",
+        "policyTitle": "Politique de stockage amovible",
+        "policyBody": "Les racines de lecteur n’autorisent que les supports amovibles externes vérifiés. Les disques internes restent verrouillés.",
+        "integrityTitle": "Intégrité et détection bit-rot",
+        "integrityBody": "Inspectez un dossier d’archive ou Disk1.iso pour lancer BLAKE3, les contrôles de parité et Sync-Back.",
+        "foldersTitle": "Dossiers locaux et ISO fractionné",
+        "foldersBody": "Ajoutez des sous-dossiers dédiés dans les Paramètres ou choisissez ISO fractionné dans l’Assistant d’archivage."
+      }
     },
     "archive": {
       "title": "Assistant d’archivage",
@@ -1634,7 +1661,8 @@
           "discSealB": "SCELLÉ DE DISQUE / BOÎTIER B",
           "sheetTitle": "Planche d’étiquettes ColdShelf — {{title}} ({{catalog}})"
         }
-      }
+      },
+      "scrollMoreHint": "Faire défiler"
     },
     "settings": {
       "title": "Paramètres et comptes liés",

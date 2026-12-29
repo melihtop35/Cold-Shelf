@@ -1,4 +1,5 @@
-import { useMemo, type Dispatch, type SetStateAction } from "react";
+import { FolderKanban, SlidersHorizontal, Star, Tag } from "lucide-react";
+import { useMemo, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import type { GroupedGameEntry, PersonalPlayStatus } from "../../types/ipc";
 import type { LibraryFilters } from "../library/types";
@@ -12,10 +13,16 @@ function nextValue<T extends string>(current: T, values: T[]): T {
   return values[(index + 1) % values.length];
 }
 
-export function ConsolePersonalFilters({ groups, filters, setFilters }: {
+export function ConsolePersonalFilters({
+  groups,
+  filters,
+  setFilters,
+  bulkAction,
+}: {
   groups: GroupedGameEntry[];
   filters: LibraryFilters;
   setFilters: Dispatch<SetStateAction<LibraryFilters>>;
+  bulkAction?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const choices = useMemo(() => {
@@ -33,31 +40,57 @@ export function ConsolePersonalFilters({ groups, filters, setFilters }: {
   const status = filters.personalStatus ?? "all";
   const tag = filters.personalTag ?? "";
   const collection = filters.personalCollection ?? "";
-  const className = "rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-3 py-2 text-xs text-zinc-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400";
+  const isFav = filters.personalFavorite ?? false;
+  const pillBase =
+    "console-chamfer-sm inline-flex h-7 max-w-[260px] shrink-0 items-center gap-1.5 whitespace-nowrap px-2 font-mono text-[10px] font-bold uppercase tracking-wide transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400 xl:px-2.5 xl:text-[11px] xl:tracking-wider";
+  const pillInactive =
+    "border border-white/12 bg-[#151822] text-zinc-200 hover:border-amber-400/60 hover:text-white";
+  const pillActive = "bg-amber-500 text-zinc-950";
+
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <button type="button" className={`${className} ${filters.personalFavorite ? "border-amber-400 bg-amber-400/15 text-amber-200" : ""}`} aria-pressed={filters.personalFavorite ?? false}
-        onClick={() => setFilters((prev) => ({ ...prev, personalFavorite: !prev.personalFavorite }))}>
-        {t("personalGame.favorite")}
+    <div className="flex flex-wrap items-center gap-1.5">
+      <button
+        type="button"
+        className={`${pillBase} ${isFav ? pillActive : pillInactive}`}
+        aria-pressed={isFav}
+        onClick={() => setFilters((prev) => ({ ...prev, personalFavorite: !prev.personalFavorite }))}
+      >
+        <Star className={`h-3 w-3 shrink-0 ${isFav ? "fill-zinc-950" : "text-amber-400"}`} aria-hidden="true" />
+        <span className="truncate">{t("personalGame.favorite")}</span>
       </button>
-      <button type="button" className={className}
-        onClick={() => setFilters((prev) => ({ ...prev, personalStatus: nextValue(prev.personalStatus ?? "all", STATUSES) }))}>
-        {t("personalGame.status")}: {status === "all" ? t("personalGame.allStatuses") : t(`personalGame.statuses.${status}`)}
+      <button
+        type="button"
+        className={`${pillBase} ${status !== "all" ? pillActive : pillInactive}`}
+        onClick={() => setFilters((prev) => ({ ...prev, personalStatus: nextValue(prev.personalStatus ?? "all", STATUSES) }))}
+      >
+        <SlidersHorizontal className="h-3 w-3 shrink-0" aria-hidden="true" />
+        <span className="truncate">
+          {t("personalGame.status")}: {status === "all" ? t("personalGame.allStatuses") : t(`personalGame.statuses.${status}`)}
+        </span>
       </button>
-      <button type="button" className={className}
+      <button
+        type="button"
+        className={`${pillBase} ${tag ? pillActive : pillInactive}`}
         onClick={() => setFilters((prev) => ({
           ...prev,
           personalTag: nextValue(prev.personalTag ?? "", ["", ...choices.tags]),
-        }))}>
-        {t("personalGame.filterTags")}: {tag || t("console.filters.all")}
+        }))}
+      >
+        <Tag className="h-3 w-3 shrink-0" aria-hidden="true" />
+        <span className="truncate">{t("personalGame.filterTags")}: {tag || t("console.filters.all")}</span>
       </button>
-      <button type="button" className={className}
+      <button
+        type="button"
+        className={`${pillBase} ${collection ? pillActive : pillInactive}`}
         onClick={() => setFilters((prev) => ({
           ...prev,
           personalCollection: nextValue(prev.personalCollection ?? "", ["", ...choices.collections]),
-        }))}>
-        {t("personalGame.filterCollections")}: {collection || t("console.filters.all")}
+        }))}
+      >
+        <FolderKanban className="h-3 w-3 shrink-0" aria-hidden="true" />
+        <span className="truncate">{t("personalGame.filterCollections")}: {collection || t("console.filters.all")}</span>
       </button>
+      {bulkAction && <div className="sm:ml-auto">{bulkAction}</div>}
     </div>
   );
 }

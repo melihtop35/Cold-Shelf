@@ -6,6 +6,7 @@ import {
   HardDriveDownload,
   Keyboard,
   LayoutGrid,
+  ListChecks,
   Play,
   SlidersHorizontal,
   Sparkles,
@@ -46,6 +47,7 @@ import { matchesPersonalFilters, personalGameCover, personalGameDescription, per
 import { compareLibraryItems, nextLibrarySort } from "../../utils/localActivity";
 import type { DisplayGroupItem, LibraryFilters, StatusFilter } from "../library/types";
 import { BulkPersonalEditor } from "../library/BulkPersonalEditor";
+import { GameArtworkFallback } from "../GameArtworkFallback";
 import { StoreIcon } from "../StoreIcon";
 import { ConsoleGameSheet } from "./ConsoleGameSheet";
 import { ConsoleKeyboardModal } from "./ConsoleKeyboardModal";
@@ -723,7 +725,7 @@ export function ConsoleGamesView({
             type="button"
             disabled={launching}
             onClick={() => void runPrimaryPlayAction(focusedItem)}
-            className="console-chamfer-sm inline-flex items-center gap-2.5 bg-emerald-500 px-6 py-3 text-sm font-black uppercase tracking-wider text-zinc-950 transition-colors hover:bg-emerald-400 disabled:opacity-60"
+            className="console-chamfer-sm inline-flex items-center gap-2.5 bg-emerald-500 px-5 py-2.5 text-sm font-black uppercase tracking-wider text-zinc-950 transition-colors hover:bg-emerald-400 disabled:opacity-60"
           >
             <GamepadGlyph
               button="confirm"
@@ -745,7 +747,7 @@ export function ConsoleGamesView({
               triggerFeedback("confirm");
               onRestoreArchivePath(focusedFirstShelf.archivePath);
             }}
-            className="console-chamfer-sm inline-flex items-center gap-2.5 bg-amber-500 px-6 py-3 text-sm font-black uppercase tracking-wider text-zinc-950 transition-colors hover:bg-amber-400"
+            className="console-chamfer-sm inline-flex items-center gap-2.5 bg-amber-500 px-5 py-2.5 text-sm font-black uppercase tracking-wider text-zinc-950 transition-colors hover:bg-amber-400"
           >
             <GamepadGlyph
               button="confirm"
@@ -761,7 +763,7 @@ export function ConsoleGamesView({
             type="button"
             disabled={launching}
             onClick={() => void runPrimaryPlayAction(focusedItem)}
-            className="console-chamfer-sm inline-flex items-center gap-2.5 bg-sky-400 px-6 py-3 text-sm font-black uppercase tracking-wider text-zinc-950 transition-colors hover:bg-sky-300 disabled:opacity-60"
+            className="console-chamfer-sm inline-flex items-center gap-2.5 bg-sky-400 px-5 py-2.5 text-sm font-black uppercase tracking-wider text-zinc-950 transition-colors hover:bg-sky-300 disabled:opacity-60"
           >
             <GamepadGlyph
               button="confirm"
@@ -784,7 +786,7 @@ export function ConsoleGamesView({
             triggerFeedback("confirm");
             setDetailItem(focusedItem);
           }}
-          className="inline-flex items-center gap-2 rounded-sm border border-white/15 bg-[#151822] px-4 py-3 text-xs font-bold uppercase tracking-wider text-zinc-200 hover:border-amber-400 hover:text-white"
+          className="inline-flex items-center gap-2 rounded-sm border border-white/15 bg-[#151822] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-zinc-200 hover:border-amber-400 hover:text-white"
         >
           <GamepadGlyph
             button="secondary"
@@ -836,7 +838,7 @@ export function ConsoleGamesView({
     );
 
   return (
-    <div className="relative space-y-5">
+    <div className="relative flex flex-1 flex-col space-y-3">
       {localActivityError && <p role="alert" className="relative z-10 text-xs text-amber-300">{t("localActivity.error")}: {localActivityError}</p>}
       {/* Live Crossfading Backdrop Layer (Slideshow-powered in Slider Mode) */}
       {viewMode === "slider" && activeSlide ? (
@@ -905,7 +907,7 @@ export function ConsoleGamesView({
       {/* Console Filter Bar (LT/RT Status Tabs + Mini Store Filter + On-Screen Keyboard Search + 2-View Switcher) */}
       <div
         data-gamepad-skip="true"
-        className="relative z-10 flex flex-col gap-2.5 rounded-md border border-white/[0.08] bg-[#0D0F16]/88 px-4 py-3 backdrop-blur-md"
+        className="relative z-10 flex flex-col gap-2 rounded-md border border-white/[0.08] bg-[#0D0F16]/88 px-3.5 py-2 backdrop-blur-md"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -1110,13 +1112,27 @@ export function ConsoleGamesView({
         </div>
       </div>
 
-      <div ref={personalFiltersRef}>
-        {gamepadEnabled && <p className="mb-2 text-xs text-zinc-400">{t("personalGame.consoleHint")}</p>}
-        <ConsolePersonalFilters groups={groupedGames} filters={filters} setFilters={setFilters} />
-        <button type="button" disabled={filtered.length === 0} onClick={() => setBulkOpen(true)}
-          className="mt-2 rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-3 py-2 text-xs text-zinc-200 disabled:opacity-50">
-          {t("personalGame.bulk.title")}
-        </button>
+      <div
+        ref={personalFiltersRef}
+        title={gamepadEnabled ? t("personalGame.consoleHint") : undefined}
+        className="relative z-10 rounded-md border border-white/[0.08] bg-[#0D0F16]/85 px-3 py-1.5 backdrop-blur-md"
+      >
+        <ConsolePersonalFilters
+          groups={groupedGames}
+          filters={filters}
+          setFilters={setFilters}
+          bulkAction={
+            <button
+              type="button"
+              disabled={filtered.length === 0}
+              onClick={() => setBulkOpen(true)}
+              className="console-chamfer-sm inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap border border-amber-500/40 bg-amber-500/12 px-2.5 font-mono text-[11px] font-bold uppercase tracking-wider text-amber-200 transition-colors hover:bg-amber-500 hover:text-zinc-950 disabled:opacity-50"
+            >
+              <ListChecks className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span>{t("personalGame.bulk.title")}</span>
+            </button>
+          }
+        />
       </div>
       {bulkOpen && <BulkPersonalEditor groups={filtered.map((item) => item.group)} onSaved={onPersonalDataSaved}
         onClose={() => setBulkOpen(false)} consoleKeyboard={{ glyphStyle, controllerFamily }} />}
@@ -1130,13 +1146,13 @@ export function ConsoleGamesView({
           <p className="mt-1.5 text-xs text-zinc-400">{t("console.emptyGamesBody")}</p>
         </div>
       ) : viewMode === "slider" ? (
-        <div className="relative z-10 space-y-5">
+        <div className="relative z-10 flex flex-1 flex-col justify-between gap-3">
           {/* Bespoke Horizontal ColdShelf Vault Cartridge Rail */}
           <div
             ref={browserRef}
             data-console-browser-mode="slider"
             data-console-focus-group="true"
-            className="flex items-end gap-4 overflow-x-auto px-2 pb-4 pt-3"
+            className="flex items-stretch gap-3.5 overflow-x-auto px-2 pb-3 pt-2"
           >
             {visibleItems.map((item) => (
               <ConsoleSliderCartridge
@@ -1168,20 +1184,20 @@ export function ConsoleGamesView({
           {focusedItem && focusedGame && (
             <section
               aria-label={focusedTitle}
-              className="console-chamfer grid gap-6 border border-white/[0.12] bg-[#0B0D13]/90 p-6 backdrop-blur-md lg:grid-cols-[1.15fr_0.85fr] md:p-7"
+              className="console-chamfer grid items-center gap-4 border border-white/[0.12] bg-[#0B0D13]/90 p-4 backdrop-blur-md md:p-5 lg:grid-cols-[1.15fr_0.85fr]"
             >
-              <div className="flex flex-col justify-between gap-5">
-                <div className="space-y-3">
+              <div className="flex flex-col justify-between gap-3.5">
+                <div className="space-y-2">
                   {renderFocusBadges()}
 
                   {focusedLogoUrl && focusedTitle === focusedGame.title ? (
                     <img
                       src={focusedLogoUrl}
                       alt={focusedTitle}
-                      className="max-h-20 max-w-sm object-contain"
+                      className="max-h-16 max-w-sm object-contain"
                     />
                   ) : (
-                    <h2 className="text-3xl font-black tracking-tight text-white md:text-4xl">
+                    <h2 className="text-2xl font-black tracking-tight text-white md:text-3xl">
                       {focusedTitle}
                     </h2>
                   )}
@@ -1199,12 +1215,12 @@ export function ConsoleGamesView({
                     </div>
                   )}
 
-                  <p className="line-clamp-3 max-w-2xl text-sm leading-relaxed text-zinc-300">
+                  <p className="line-clamp-2 max-w-2xl text-sm leading-relaxed text-zinc-300">
                     {focusedDescription || t("views.library.noHeroDescription")}
                   </p>
                 </div>
 
-                <div className="space-y-3">
+                <div className="space-y-2">
                   {renderPrimaryActions()}
                   {handoffNotice && (
                     <p className="rounded-sm border border-emerald-500/35 bg-emerald-500/12 px-3 py-2 text-xs text-emerald-200">
@@ -1215,8 +1231,8 @@ export function ConsoleGamesView({
               </div>
 
               {/* Right Column: Bespoke Gameplay / Artwork Media Reel */}
-              <div className="flex flex-col gap-3">
-                <div className="console-chamfer-sm relative aspect-[16/9] w-full overflow-hidden border border-white/12 bg-[#12151E]">
+              <div className="flex flex-col gap-2">
+                <div className="console-chamfer-sm relative aspect-[16/9] max-h-[240px] w-full overflow-hidden border border-white/12 bg-[#12151E]">
                   {activeSlide ? (
                     <SlideImage
                       slide={activeSlide}
@@ -1224,8 +1240,8 @@ export function ConsoleGamesView({
                       className="h-full w-full object-cover"
                     />
                   ) : (
-                    <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-zinc-500">
-                      <Sparkles className="h-7 w-7 text-amber-400/50" aria-hidden="true" />
+                    <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-zinc-400">
+                      <Sparkles className="h-7 w-7 text-amber-400/60" aria-hidden="true" />
                       <span className="font-mono text-xs uppercase tracking-wider">
                         {slideshow.loadingGallery
                           ? t("console.slideshow.loading")
@@ -1397,9 +1413,7 @@ const ConsoleSliderCartridge = memo(function ConsoleSliderCartridge({
       data-focused={focused ? "true" : undefined}
       onMouseEnter={() => onHover(k)}
       onFocus={() => onFocus(k)}
-      className={`console-card-tile console-slider-tile console-chamfer-sm relative shrink-0 overflow-hidden border bg-[#0E1017]/95 transition-[width] duration-150 ${
-        focused ? "w-56" : "w-44"
-      }`}
+      className="console-card-tile console-slider-tile console-chamfer-sm relative flex w-48 shrink-0 flex-col overflow-hidden border bg-[#0E1017]/95"
     >
       <button
         type="button"
@@ -1407,7 +1421,7 @@ const ConsoleSliderCartridge = memo(function ConsoleSliderCartridge({
           onFocus(k);
           onActivate(item);
         }}
-        className="flex w-full flex-col text-left focus:outline-none"
+        className="flex h-full w-full flex-col text-left focus:outline-none"
       >
         <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#151822]">
           {artUrl ? (
@@ -1419,9 +1433,12 @@ const ConsoleSliderCartridge = memo(function ConsoleSliderCartridge({
               className="h-full w-full object-cover"
             />
           ) : (
-            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#1A1E2B] to-[#0B0D13] p-3 text-center">
-              <span className="line-clamp-2 text-xs font-bold text-zinc-200">{displayTitle}</span>
-            </div>
+            <GameArtworkFallback
+              title={displayTitle}
+              store={game.store}
+              variant="console-slider"
+              showTitle={false}
+            />
           )}
           <div
             aria-hidden="true"
@@ -1516,9 +1533,12 @@ const ConsoleGridTile = memo(function ConsoleGridTile({
               className="h-full w-full object-cover"
             />
           ) : (
-            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#161923] to-[#0B0D13] p-4 text-center">
-              <span className="text-sm font-bold text-zinc-200">{displayTitle}</span>
-            </div>
+            <GameArtworkFallback
+              title={displayTitle}
+              store={game.store}
+              variant="console-grid"
+              showTitle={false}
+            />
           )}
           <div
             aria-hidden="true"

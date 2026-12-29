@@ -80,9 +80,9 @@ export const ConsoleTopDeck = memo(function ConsoleTopDeck({
   ];
 
   return (
-    <header data-cs-part="console-deck" className="relative z-30 flex flex-wrap items-center justify-between gap-2.5 border-b border-white/[0.08] bg-[color:var(--console-bg)]/90 px-3 py-2.5 backdrop-blur-md sm:gap-4 sm:px-6 sm:py-3.5">
+    <header data-cs-part="console-deck" className="relative z-30 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[color:var(--console-bg)]/90 px-3 py-2 backdrop-blur-md lg:flex-nowrap lg:px-5 lg:py-2.5">
       {/* Left: ColdShelf Hardware Vault Crest + Console Sections */}
-      <div className="flex flex-wrap items-center gap-2.5 sm:gap-5">
+      <div className="flex min-w-0 flex-wrap items-center gap-2.5 lg:flex-nowrap lg:gap-4">
         <div className="flex items-center gap-2.5">
           <div className="console-chamfer-sm flex h-9 w-9 items-center justify-center border border-amber-500/45 bg-amber-500/12 text-amber-400">
             <Disc3 className="h-4 w-4" aria-hidden="true" />
@@ -117,7 +117,7 @@ export const ConsoleTopDeck = memo(function ConsoleTopDeck({
                   data-console-tab={id}
                   aria-current={active ? "page" : undefined}
                   onClick={() => onSelectSection(id)}
-                  className={`console-chamfer-sm inline-flex items-center gap-2 px-4 py-2 text-xs font-bold uppercase tracking-wider transition-colors ${
+                  className={`console-chamfer-sm inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-xs font-bold uppercase tracking-wider transition-colors xl:px-4 xl:py-2 ${
                     active
                       ? "bg-amber-500 text-zinc-950"
                       : "text-zinc-300 hover:bg-white/[0.06] hover:text-white"
@@ -150,7 +150,7 @@ export const ConsoleTopDeck = memo(function ConsoleTopDeck({
       </div>
 
       {/* Right: Restore Status, Connected Drives, Quick Center, Desktop Switch, Clock */}
-      <div className="flex items-center gap-2.5">
+      <div className="flex shrink-0 items-center gap-2">
         {restoreJob?.status === "running" && (
           <button
             type="button"
@@ -167,7 +167,7 @@ export const ConsoleTopDeck = memo(function ConsoleTopDeck({
         )}
 
         <span
-          className={`hidden items-center gap-1.5 rounded-sm border px-2.5 py-1.5 font-mono text-[11px] md:inline-flex ${
+          className={`hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm border px-2.5 py-1.5 font-mono text-[11px] xl:inline-flex ${
             eligibleDriveCount > 0
               ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-300"
               : "border-white/10 bg-[#0F1117] text-zinc-400"
@@ -186,7 +186,7 @@ export const ConsoleTopDeck = memo(function ConsoleTopDeck({
           className="inline-flex items-center gap-2 rounded-sm border border-white/12 bg-[#12151E] px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-amber-400/60 hover:text-white"
         >
           <SlidersHorizontal className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-          <span className="hidden lg:inline">{t("console.quickDrawer.openButton")}</span>
+          <span className="hidden xl:inline">{t("console.quickDrawer.openButton")}</span>
           <GamepadGlyph
             button="menu"
             glyphStyle={glyphStyle}

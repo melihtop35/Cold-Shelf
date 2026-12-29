@@ -18,6 +18,7 @@ import {
 import { resolveCachedImageDataUrl, useCachedImageDataUrl } from "../../utils/artworkCache";
 import { localizeMediaLabel } from "../../utils/i18nFormat";
 import { personalGameCover, personalGameHero, personalGameTitle } from "../../utils/personalFilters";
+import { GameArtworkFallback } from "../GameArtworkFallback";
 import { StoreIcon } from "../StoreIcon";
 import type { DisplayGroupItem } from "./types";
 
@@ -133,6 +134,14 @@ export const GamePosterCard = memo(function GamePosterCard({
   }, [coverUrl]);
 
   const firstShelf = game.shelfArchives[0];
+  const fullShelfLabel = firstShelf
+    ? t("views.library.statusBadges.onShelf", {
+        media: localizeMediaLabel(t, firstShelf.mediaLabel),
+      })
+    : "";
+  const storeLabel = `${t(`stores.${game.store}`)}${group.copies.length > 1 ? ` (+${group.copies.length - 1})` : ""}`;
+  const sizeLabel = game.sizeBytes > 0 ? formatBytes(game.sizeBytes) : null;
+  const fullSubline = sizeLabel ? `${storeLabel} · ${sizeLabel}` : storeLabel;
   const isLandscapeCover =
     (!personalCover && coverSourceMeta?.coverAspect === "landscape") ||
     ((personalCover || coverSourceMeta?.coverAspect !== "portrait") && detectedLandscape);
@@ -320,44 +329,44 @@ export const GamePosterCard = memo(function GamePosterCard({
             />
           )
         ) : (
-          <div className="flex h-full w-full flex-col justify-between bg-gradient-to-b from-[color:var(--surface-plate)] to-[#0B0D11] p-3">
-            <span className="font-mono text-[10px] uppercase tracking-widest text-amber-400/90">
-              {t(`stores.${game.store}`)}
-            </span>
-            <p className="line-clamp-4 text-sm font-bold leading-snug text-white">
-              {displayTitle}
-            </p>
-            <span className="font-mono text-[10px] text-zinc-500">
-              {game.sizeBytes > 0
+          <GameArtworkFallback
+            title={displayTitle}
+            store={game.store}
+            variant="poster"
+            metaText={
+              game.sizeBytes > 0
                 ? formatBytes(game.sizeBytes)
                 : game.gamePassCatalog && !game.status.ownedCloudOnly
                   ? t("views.library.copyStatusGamePass")
-                  : t("views.library.statusBadges.cloudOnly")}
-            </span>
-          </div>
+                  : t("views.library.statusBadges.cloudOnly")
+            }
+          />
         )}
 
         {/* Minimal corner hardware status pill */}
         <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 bg-gradient-to-t from-black/95 via-black/65 to-transparent px-2.5 pb-2 pt-6">
           {game.status.archivedOnShelf && firstShelf ? (
-            <span className="inline-flex items-center gap-1 rounded-sm border border-amber-500/45 bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-amber-300">
-              <Disc3 className="h-2.5 w-2.5" aria-hidden="true" />
-              {t("views.library.statusBadges.onShelf", {
-                media: localizeMediaLabel(t, firstShelf.mediaLabel),
-              })}
+            <span
+              data-testid="card-shelf-badge"
+              title={fullShelfLabel}
+              aria-label={fullShelfLabel}
+              className="inline-flex max-w-full items-center gap-1 whitespace-nowrap rounded-sm border border-amber-500/45 bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-amber-200"
+            >
+              <Disc3 className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">{t("views.library.copyStatusOnShelf")}</span>
             </span>
           ) : game.status.installed ? (
-            <span className="inline-flex items-center gap-1 rounded-sm border border-emerald-500/45 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-emerald-300">
-              <HardDrive className="h-2.5 w-2.5" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-sm border border-emerald-500/45 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-emerald-300">
+              <HardDrive className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
               {t("views.library.statusBadges.installed")}
             </span>
           ) : game.gamePassCatalog && !game.status.ownedCloudOnly ? (
-            <span className="rounded-sm border border-emerald-500/45 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-emerald-200">
+            <span className="whitespace-nowrap rounded-sm border border-emerald-500/45 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-emerald-200">
               {t("views.library.copyStatusGamePass")}
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 rounded-sm border border-sky-400/35 bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-sky-200">
-              <Cloud className="h-2.5 w-2.5" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-sm border border-sky-400/35 bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-sky-200">
+              <Cloud className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
               {t("views.library.statusBadges.notInstalled")}
             </span>
           )}
@@ -366,12 +375,17 @@ export const GamePosterCard = memo(function GamePosterCard({
 
       {/* Clean tactile action strip */}
       <div className="flex items-center justify-between gap-2 border-t border-white/[0.06] bg-[#0D0F14] px-2.5 py-2">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <h3 title={displayTitle} className="line-clamp-2 text-xs font-semibold text-white">{displayTitle}</h3>
-          <p className="truncate font-mono text-[10px] text-zinc-500">
-            {t(`stores.${game.store}`)}
-            {group.copies.length > 1 ? ` (+${group.copies.length - 1})` : ""}
-            {game.sizeBytes > 0 ? ` · ${formatBytes(game.sizeBytes)}` : ""}
+          <p
+            data-testid="card-subline"
+            title={fullSubline}
+            className="mt-0.5 flex items-center justify-between gap-1.5 font-mono text-[10px] text-zinc-300"
+          >
+            <span className="min-w-0 truncate text-zinc-400">{storeLabel}</span>
+            {sizeLabel && (
+              <span className="shrink-0 whitespace-nowrap text-zinc-300">{sizeLabel}</span>
+            )}
           </p>
         </div>
 

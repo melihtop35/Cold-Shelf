@@ -812,7 +812,13 @@
         "restoreShort": "Kur",
         "multiCopyCount": "{{count}} mağaza kopyası"
       },
-      "singleFileRomArchiveHint": "Paylaşılan klasörde tek dosyalı ROM (İlgisiz ROM'ları paketlememek için arşivleme kapalı)"
+      "singleFileRomArchiveHint": "Paylaşılan klasörde tek dosyalı ROM (İlgisiz ROM'ları paketlememek için arşivleme kapalı)",
+      "sparseHelper": {
+        "kicker": "Kasanı Genişlet",
+        "title": "Kütüphanende daha fazla oyun için yer var",
+        "body": "Tüm sahip olduğun oyunları senkronize etmek için Steam, GOG, Epic veya diğer mağaza hesaplarını bağla ya da DRM-Free bir oyun klasörü ekle.",
+        "linkAccounts": "Hesapları Bağla"
+      }
     },
     "shelf": {
       "title": "Fiziksel Raf",
@@ -864,6 +870,15 @@
         "game_card": "Oyun Kartı",
         "papercraft_insert": "Karton Kılıf",
         "sticker_sheet": "Etiket Sayfası"
+      },
+      "inspectCaseAction": "Kutuyu İncele",
+      "emptySteps": {
+        "step1Title": "1. Oyun Seç",
+        "step1Body": "Kütüphaneyi aç ve fiziksel ya da yerel soğuk depolamada saklamak istediğin kurulu bir oyunu seç.",
+        "step2Title": "2. Arşivle ve Doğrula",
+        "step2Body": "Uygun çıkarılabilir sürücüye, arşiv klasörüne veya Bölünmüş ISO olarak Zstd + BLAKE3 sağlama toplamlarıyla paketle.",
+        "step3Title": "3. İncele ve Yazdır",
+        "step3Body": "3B sırtlıkları gezmek, raf sağlığını kontrol etmek, geri yüklemek veya A4 kapak tasarlamak için buraya dön."
       }
     },
     "media": {
@@ -952,7 +967,19 @@
       "deleteConfirmButton": "Kalıcı Olarak Sil",
       "deleteCancelButton": "İptal",
       "deletedFromStorageAndShelf": "'{{title}}' depolamadan silindi ve Fiziksel Raftan kaldırıldı.",
-      "inspectArchiveAction": "İncele"
+      "inspectArchiveAction": "İncele",
+      "guidePanel": {
+        "title": "Soğuk Depolama Rehberi ve Özeti",
+        "eligibleCount": "{{count}} Uygun",
+        "lockedCount": "{{count}} Kilitli / Sistem",
+        "archiveCount": "{{count}} Arşiv",
+        "policyTitle": "Çıkarılabilir Depolama Politikası",
+        "policyBody": "Sürücü kökleri yalnızca doğrulanmış harici çıkarılabilir medyaya izin verir. Dahili sabit diskler yanlışlıkla üzerine yazmayı önlemek için kilitlidir.",
+        "integrityTitle": "Bütünlük ve Bit-Rot Kontrolleri",
+        "integrityBody": "BLAKE3 doğrulaması, parite sağlığı taraması ve güvenli Delta Sync-Back güncellemeleri için herhangi bir arşiv klasörünü veya Disk1.iso dosyasını incele.",
+        "foldersTitle": "Yerel Klasörler ve Bölünmüş ISO",
+        "foldersBody": "Sabit diskte veya optik disklerde arşivlemek mi istiyorsun? Ayarlar kısmından özel arşiv alt klasörleri ekle veya Arşiv Sihirbazında Bölünmüş ISO seç."
+      }
     },
     "archive": {
       "title": "Arşivleme Sihirbazı",
@@ -1634,7 +1661,8 @@
           "discSealB": "DİSK / KUTU MÜHRÜ B",
           "sheetTitle": "ColdShelf Etiket Sayfası — {{title}} ({{catalog}})"
         }
-      }
+      },
+      "scrollMoreHint": "Daha fazlası için kaydır"
     },
     "settings": {
       "title": "Ayarlar ve Bağlı Hesaplar",

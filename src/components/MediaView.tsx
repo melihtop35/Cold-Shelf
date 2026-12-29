@@ -291,14 +291,14 @@ export function MediaView({
         onSubmit={handleInspect}
         className="flex flex-wrap items-end gap-3 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-4"
       >
-        <label className="min-w-64 flex-1 space-y-1 text-xs text-zinc-300">
-          <span>{t("views.media.inspectLabel")}</span>
+        <label className="flex min-w-64 flex-1 flex-col gap-2 text-xs font-medium text-zinc-200">
+          <span data-testid="media-inspect-label">{t("views.media.inspectLabel")}</span>
           <input
             required
             value={inspectPath}
             onChange={(e) => setInspectPath(e.target.value)}
             placeholder={t("views.media.inspectPlaceholder")}
-            className="w-full rounded-sm border border-white/10 bg-[color:var(--surface-base)] px-3 py-2 font-mono text-sm text-white placeholder:text-zinc-500"
+            className="w-full rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-3 py-2 font-mono text-sm text-white placeholder:text-zinc-400"
           />
         </label>
         <button
@@ -996,6 +996,77 @@ export function MediaView({
             );
           })}
         </div>
+      )}
+
+      {!inspected && !inspectedVault && (
+        <section
+          data-testid="media-guidance-panel"
+          aria-label={t("views.media.guidePanel.title")}
+          className="space-y-3 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-2.5">
+            <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-zinc-200">
+              {t("views.media.guidePanel.title")}
+            </h2>
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+              <span className="rounded-sm border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-emerald-200">
+                {t("views.media.guidePanel.eligibleCount", {
+                  count: devices.filter((d) => d.eligibility === "eligible_removable").length,
+                })}
+              </span>
+              <span className="rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-2 py-0.5 text-zinc-200">
+                {t("views.media.guidePanel.lockedCount", {
+                  count: devices.filter((d) => d.eligibility !== "eligible_removable").length,
+                })}
+              </span>
+              <span className="rounded-sm border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-amber-200">
+                {t("views.media.guidePanel.archiveCount", {
+                  count: devices.reduce(
+                    (acc, d) =>
+                      acc +
+                      (d.manifests && d.manifests.length > 0
+                        ? d.manifests.length
+                        : d.manifest
+                          ? 1
+                          : 0) +
+                      (d.vault ? d.vault.gameCount : 0),
+                    0,
+                  ),
+                })}
+              </span>
+            </div>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-3">
+            <div className="rounded-sm border border-white/[0.07] bg-[color:var(--surface-base)] p-3.5">
+              <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                <HardDrive className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+                <span>{t("views.media.guidePanel.policyTitle")}</span>
+              </div>
+              <p className="mt-1.5 text-xs leading-relaxed text-zinc-300">
+                {t("views.media.guidePanel.policyBody")}
+              </p>
+            </div>
+            <div className="rounded-sm border border-white/[0.07] bg-[color:var(--surface-base)] p-3.5">
+              <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                <ShieldCheck className="h-4 w-4 text-amber-400" aria-hidden="true" />
+                <span>{t("views.media.guidePanel.integrityTitle")}</span>
+              </div>
+              <p className="mt-1.5 text-xs leading-relaxed text-zinc-300">
+                {t("views.media.guidePanel.integrityBody")}
+              </p>
+            </div>
+            <div className="rounded-sm border border-white/[0.07] bg-[color:var(--surface-base)] p-3.5">
+              <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                <Disc3 className="h-4 w-4 text-sky-400" aria-hidden="true" />
+                <span>{t("views.media.guidePanel.foldersTitle")}</span>
+              </div>
+              <p className="mt-1.5 text-xs leading-relaxed text-zinc-300">
+                {t("views.media.guidePanel.foldersBody")}
+              </p>
+            </div>
+          </div>
+        </section>
       )}
     </div>
   );

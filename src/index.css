@@ -366,7 +366,7 @@
 
 .shelf-rack-interior {
   position: relative;
-  min-height: 21rem;
+  min-height: 24rem;
   border: 1px solid rgba(255, 255, 255, 0.065);
   border-bottom: 0;
   background:
@@ -374,6 +374,12 @@
     repeating-linear-gradient(90deg, transparent 0 47px, rgba(255, 255, 255, 0.018) 48px, transparent 49px),
     linear-gradient(180deg, #101216, #141619 72%, #1b1916);
   box-shadow: inset 0 12px 22px rgba(0, 0, 0, 0.42);
+}
+
+@media (min-width: 640px) {
+  .shelf-rack-interior {
+    min-height: 27rem;
+  }
 }
 
 .shelf-rack-interior::before {
@@ -665,7 +671,7 @@
   z-index: 20;
   opacity: 1 !important;
   filter: none !important;
-  transform: translateY(-6px) scale(1.055);
+  transform: translateY(-3px);
   border-color: var(--console-focus);
   box-shadow:
     0 0 0 3px var(--console-focus),

@@ -170,11 +170,18 @@ export const GameListRow = memo(function GameListRow({
         {/* Status pill */}
         <div className="hidden shrink-0 md:block">
           {game.status.archivedOnShelf && firstShelf ? (
-            <span className="inline-flex items-center gap-1 rounded-sm border border-amber-500/45 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-amber-300">
-              <Disc3 className="h-2.5 w-2.5" aria-hidden="true" />
-              {t("views.library.statusBadges.onShelf", {
+            <span
+              data-testid="card-shelf-badge"
+              title={t("views.library.statusBadges.onShelf", {
                 media: localizeMediaLabel(t, firstShelf.mediaLabel),
               })}
+              aria-label={t("views.library.statusBadges.onShelf", {
+                media: localizeMediaLabel(t, firstShelf.mediaLabel),
+              })}
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-sm border border-amber-500/45 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-amber-200"
+            >
+              <Disc3 className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+              <span>{t("views.library.copyStatusOnShelf")}</span>
             </span>
           ) : game.status.installed ? (
             <span className="inline-flex items-center gap-1 rounded-sm border border-emerald-500/45 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-emerald-300">

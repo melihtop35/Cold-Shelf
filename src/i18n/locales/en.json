@@ -812,7 +812,13 @@
         "restoreShort": "Install",
         "multiCopyCount": "{{count}} store copies"
       },
-      "singleFileRomArchiveHint": "Single-file ROM in a shared folder (Archival disabled to avoid packing unrelated ROMs)"
+      "singleFileRomArchiveHint": "Single-file ROM in a shared folder (Archival disabled to avoid packing unrelated ROMs)",
+      "sparseHelper": {
+        "kicker": "Grow Your Vault",
+        "title": "Your library has room for more titles",
+        "body": "Connect Steam, GOG, Epic, or other store accounts to sync your full owned catalog, or register a DRM-free game folder.",
+        "linkAccounts": "Link Accounts"
+      }
     },
     "shelf": {
       "title": "Physical Shelf",
@@ -864,6 +870,15 @@
         "game_card": "Game Card",
         "papercraft_insert": "Sleeve Insert",
         "sticker_sheet": "Sticker Sheet"
+      },
+      "inspectCaseAction": "Inspect Case",
+      "emptySteps": {
+        "step1Title": "1. Select a Game",
+        "step1Body": "Open Library and pick an installed title to preserve on physical or local cold storage.",
+        "step2Title": "2. Archive & Verify",
+        "step2Body": "Pack with Zstd + BLAKE3 checksums onto an eligible removable drive, archive folder, or Split ISO.",
+        "step3Title": "3. Inspect & Print",
+        "step3Body": "Return here to browse 3D spines, check shelf health, restore, or design A4 box art."
       }
     },
     "media": {
@@ -952,7 +967,19 @@
       "deleteConfirmButton": "Delete Permanently",
       "deleteCancelButton": "Cancel",
       "deletedFromStorageAndShelf": "Deleted '{{title}}' from storage and removed it from the Physical Shelf.",
-      "inspectArchiveAction": "Inspect"
+      "inspectArchiveAction": "Inspect",
+      "guidePanel": {
+        "title": "Cold Storage Guide & Overview",
+        "eligibleCount": "{{count}} Eligible",
+        "lockedCount": "{{count}} Locked / System",
+        "archiveCount": "{{count}} Archives",
+        "policyTitle": "Removable Storage Policy",
+        "policyBody": "Drive roots allow only verified external removable media. Internal fixed drives stay locked to prevent accidental overwrites.",
+        "integrityTitle": "Integrity & Bit-Rot Checks",
+        "integrityBody": "Inspect any archive folder or Disk1.iso to run BLAKE3 verification, parity health scans, and safe Delta Sync-Back updates.",
+        "foldersTitle": "Local Folders & Split ISO",
+        "foldersBody": "Want to archive on a fixed disk or optical discs? Add dedicated archive subfolders in Settings or choose Split ISO in the Archive Wizard."
+      }
     },
     "archive": {
       "title": "Archive Wizard",
@@ -1634,7 +1661,8 @@
           "discSealB": "DISC / CASE SEAL B",
           "sheetTitle": "ColdShelf Label Sheet — {{title}} ({{catalog}})"
         }
-      }
+      },
+      "scrollMoreHint": "Scroll for more"
     },
     "settings": {
       "title": "Settings & Linked Accounts",

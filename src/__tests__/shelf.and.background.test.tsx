@@ -130,8 +130,11 @@ describe("Physical Shelf Studio integration, ArchivePath ritual, and Background 
     );
 
     // Custom design catalog number & title appear on the spine immediately
-    expect(await screen.findByText("#077")).toBeTruthy();
-    expect(screen.getByText("Sample Steelbook Edition")).toBeTruthy();
+    const spineBtn = await screen.findByRole("button", { name: ARCHIVED_GAME.title });
+    await waitFor(() => {
+      expect(spineBtn.textContent).toContain("#077");
+      expect(spineBtn.textContent).toContain("Sample Steelbook Edition");
+    });
 
     // Toggle to Cover Showcase view mode
     fireEvent.click(screen.getByRole("button", { name: /Cover Showcase/i }));

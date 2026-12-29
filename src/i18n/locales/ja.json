@@ -812,7 +812,13 @@
         "restoreShort": "インストール",
         "multiCopyCount": "{{count}} 件のストアコピー"
       },
-      "singleFileRomArchiveHint": "共有フォルダー内の単一ファイル ROM（無関係な ROM の同梱を防ぐためアーカイブ無効）"
+      "singleFileRomArchiveHint": "共有フォルダー内の単一ファイル ROM（無関係な ROM の同梱を防ぐためアーカイブ無効）",
+      "sparseHelper": {
+        "kicker": "保管庫を拡充",
+        "title": "ライブラリにはさらに登録できます",
+        "body": "Steam・GOG・Epic などのアカウントを連携して所有ゲームを同期するか、DRM-Free フォルダを追加してください。",
+        "linkAccounts": "アカウント連携"
+      }
     },
     "shelf": {
       "title": "物理シェルフ",
@@ -864,6 +870,15 @@
         "game_card": "ゲームカード",
         "papercraft_insert": "スリーブ内装",
         "sticker_sheet": "ステッカーシート"
+      },
+      "inspectCaseAction": "ケースを確認",
+      "emptySteps": {
+        "step1Title": "1. ゲームを選択",
+        "step1Body": "ライブラリを開き、コールドストレージに保存するインストール済みゲームを選びます。",
+        "step2Title": "2. アーカイブと検証",
+        "step2Body": "Zstd + BLAKE3 で対象リムーバブルドライブ、アーカイブフォルダ、または分割 ISO に保存します。",
+        "step3Title": "3. 確認と印刷",
+        "step3Body": "3D 背表紙の閲覧、健全性チェック、復元、A4 ジャケット作成をここから行えます。"
       }
     },
     "media": {
@@ -952,7 +967,19 @@
       "deleteConfirmButton": "完全に削除",
       "deleteCancelButton": "キャンセル",
       "deletedFromStorageAndShelf": "「{{title}}」をストレージから削除し、物理シェルフから除外しました。",
-      "inspectArchiveAction": "検査"
+      "inspectArchiveAction": "検査",
+      "guidePanel": {
+        "title": "コールドストレージ概要とガイド",
+        "eligibleCount": "{{count}} 件利用可",
+        "lockedCount": "{{count}} 件ロック/システム",
+        "archiveCount": "{{count}} 件アーカイブ",
+        "policyTitle": "リムーバブルストレージ方針",
+        "policyBody": "ドライブルートは確認済みの外部リムーバブルメディアのみ許可されます。内蔵ドライブは誤上書き防止のためロックされます。",
+        "integrityTitle": "整合性とビットロット検査",
+        "integrityBody": "アーカイブフォルダや Disk1.iso を検査し、BLAKE3 検証・パリティ診断・差分 Sync-Back を実行できます。",
+        "foldersTitle": "ローカルフォルダと分割 ISO",
+        "foldersBody": "設定で専用アーカイブサブフォルダを追加するか、アーカイブウィザードで分割 ISO を選択してください。"
+      }
     },
     "archive": {
       "title": "アーカイブウィザード",
@@ -1634,7 +1661,8 @@
           "discSealB": "ディスク / ケース封印 B",
           "sheetTitle": "ColdShelf ラベルシート — {{title}}（{{catalog}}）"
         }
-      }
+      },
+      "scrollMoreHint": "下にスクロール"
     },
     "settings": {
       "title": "設定とリンク済みアカウント",

@@ -112,6 +112,32 @@ export function PrintStudioView({
   const savedDesignsRef = useRef<SavedPrintDesign[]>(savedDesigns);
   savedDesignsRef.current = savedDesigns;
   const savedDesignsLoadedRef = useRef(false);
+  const centerColRef = useRef<HTMLDivElement | null>(null);
+  const [canvasColHeight, setCanvasColHeight] = useState<number | null>(null);
+
+  useEffect(() => {
+    const el = centerColRef.current;
+    if (!el) return;
+    const syncHeight = () => {
+      const h = el.getBoundingClientRect().height;
+      if (h >= 320) {
+        const viewportCap =
+          typeof window !== "undefined" && window.innerHeight > 600
+            ? window.innerHeight - 250
+            : h;
+        setCanvasColHeight(Math.round(Math.min(h, Math.max(420, viewportCap))));
+      }
+    };
+    syncHeight();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(syncHeight);
+    observer.observe(el);
+    window.addEventListener("resize", syncHeight);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", syncHeight);
+    };
+  }, []);
 
   const refreshSavedDesigns = useCallback(async () => {
     try {
@@ -372,7 +398,7 @@ export function PrintStudioView({
       void hydrateForGame(games[0], true, { preferSaved: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialGame, initialDesignId]);
+  }, [initialGame, initialDesignId, games[0]?.store, games[0]?.storeAppId]);
 
   const handleHarvestGallery = useCallback(async (kind: MediaAssetKind | null) => {
     const g = selectedGame;
@@ -900,7 +926,7 @@ export function PrintStudioView({
       )}
 
       {/* 3-Column Split Studio */}
-      <div className="grid gap-4 lg:grid-cols-[240px_1fr_330px]">
+      <div className="grid items-start gap-4 lg:grid-cols-[240px_1fr_330px]">
         <GamePickerSidebar
           games={games}
           savedDesigns={savedDesigns}
@@ -908,6 +934,7 @@ export function PrintStudioView({
           activeTab={sidebarTab}
           onChangeTab={setSidebarTab}
           onSelectGame={(g) => void hydrateForGame(g, true)}
+          maxHeightPx={canvasColHeight}
           childrenSavedSlot={
             <SavedDesignsGallery
               designs={savedDesigns}
@@ -935,7 +962,7 @@ export function PrintStudioView({
           }
         />
 
-        <div className="min-w-0 space-y-2.5">
+        <div ref={centerColRef} className="min-w-0 space-y-2.5">
           {(selectedGame || gameSavedDesigns.length > 0) && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] px-3 py-2 text-xs">
               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -1038,6 +1065,7 @@ export function PrintStudioView({
 
         <CustomizationInspector
           key={selectedGame ? `${selectedGame.store}:${selectedGame.storeAppId}` : "none"}
+          maxHeightPx={canvasColHeight}
           design={design}
           activeTab={inspectorTab}
           onChangeTab={setInspectorTab}

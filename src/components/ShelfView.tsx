@@ -102,31 +102,31 @@ function inferMediaTypeTag(mediaLabel: string, archivePath: string): string {
 function spineDimensionsClass(template?: BoxArtTemplate): string {
   switch (template) {
     case "dvd_case":
-      return "h-[18rem] w-[4.35rem]";
+      return "h-[22rem] w-[5.4rem] sm:h-[25rem] sm:w-[5.9rem]";
     case "cd_jewel":
-      return "h-[13.75rem] w-[4.65rem]";
+      return "h-[17.5rem] w-[5.5rem] sm:h-[19.5rem] sm:w-[6rem]";
     case "game_card":
-      return "h-[12.5rem] w-[3.65rem]";
+      return "h-[16rem] w-[4.6rem] sm:h-[18rem] sm:w-[5rem]";
     case "papercraft_insert":
-      return "h-[16.25rem] w-[3.95rem]";
+      return "h-[20.5rem] w-[5.1rem] sm:h-[23rem] sm:w-[5.5rem]";
     case "sticker_sheet":
-      return "h-[15.25rem] w-[3.85rem]";
+      return "h-[19.5rem] w-[4.9rem] sm:h-[22rem] sm:w-[5.3rem]";
     case "bluray_case":
     default:
-      return "h-[17rem] w-[4.25rem]";
+      return "h-[21rem] w-[5.25rem] sm:h-[24rem] sm:w-[5.75rem]";
   }
 }
 
 function showcaseDimensionsClass(template?: BoxArtTemplate): string {
   switch (template) {
     case "cd_jewel":
-      return "h-[12.75rem] w-[11.25rem]";
+      return "h-[15.5rem] w-[13.5rem] sm:h-[17rem] sm:w-[14.75rem]";
     case "game_card":
-      return "h-[13.5rem] w-[9.25rem]";
+      return "h-[16rem] w-[11rem] sm:h-[17.5rem] sm:w-[12rem]";
     case "dvd_case":
-      return "h-[17.5rem] w-[11.75rem]";
+      return "h-[20.5rem] w-[14rem] sm:h-[22.5rem] sm:w-[15rem]";
     default:
-      return "h-[16.5rem] w-[11.5rem]";
+      return "h-[19.5rem] w-[13.5rem] sm:h-[21.5rem] sm:w-[14.5rem]";
   }
 }
 
@@ -383,14 +383,14 @@ const ShelfRackItem = memo(function ShelfRackItem({
         className="shelf-spine-stamp relative z-10 w-full px-1 py-1.5 text-center"
         style={{ backgroundColor: badgeBg, color: badgeText }}
       >
-        <p className="font-mono text-[7px] font-black tracking-[0.16em]">
+        <p className="font-mono text-[9px] font-black tracking-[0.12em]">
           {t("views.shelf.spineVaultTag")}
         </p>
-        <p className="font-mono text-[8px] font-extrabold">{catNum}</p>
+        <p className="font-mono text-[10px] font-extrabold">{catNum}</p>
       </div>
 
       {/* Spine Art Window */}
-      <div className="shelf-spine-art relative h-14 shrink-0 overflow-hidden">
+      <div className="shelf-spine-art relative h-18 shrink-0 overflow-hidden sm:h-20">
         {artUrl && (
           <img
             src={artUrl}
@@ -410,7 +410,7 @@ const ShelfRackItem = memo(function ShelfRackItem({
       {/* Vertical Spine Title */}
       <div className="shelf-spine-title relative flex min-h-0 flex-1 items-center justify-center overflow-hidden px-1.5">
         <span
-          className={`[writing-mode:vertical-rl] rotate-180 truncate text-[11px] tracking-wide ${
+          className={`[writing-mode:vertical-rl] rotate-180 truncate text-[13px] tracking-wide sm:text-sm ${
             customDesign?.spineTitleBold !== false ? "font-bold" : "font-medium"
           } ${fontCls}`}
           style={{ color: textPrimary }}
@@ -420,11 +420,11 @@ const ShelfRackItem = memo(function ShelfRackItem({
       </div>
 
       {/* Store & Media Tag */}
-      <div className="shelf-spine-label relative z-10 border-t px-1 py-1.5 text-center font-mono">
-        <p className="truncate text-[8px] font-bold uppercase" style={{ color: accentColor }}>
+      <div className="shelf-spine-label relative z-10 border-t px-1 py-2 text-center font-mono">
+        <p className="truncate text-[10px] font-bold uppercase" style={{ color: accentColor }}>
           {t(`stores.${game.store}`)}
         </p>
-        <p className="mt-0.5 truncate text-[7px] tracking-wide text-zinc-400">
+        <p className="mt-0.5 truncate text-[10px] font-semibold tracking-wide text-zinc-200">
           {rec.vaultLabel ? `V:${mediaTag}` : mediaTag}
         </p>
       </div>
@@ -820,16 +820,53 @@ export function ShelfView({
 
   if (shelfGames.length === 0) {
     return (
-      <div className="space-y-3">
+      <div className="space-y-4">
+        <ThemeComponentHost slot="shelf_header" />
         {statusNotice && (
           <div className="rounded-sm border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200">
             {statusNotice}
           </div>
         )}
-        <div className="rounded-md border border-dashed border-white/15 bg-[color:var(--surface-panel)] p-10 text-center">
-          <Disc3 className="mx-auto h-10 w-10 text-zinc-600" aria-hidden="true" />
-          <p className="mt-3 text-sm font-semibold text-white">{t("views.shelf.emptyTitle")}</p>
-          <p className="mt-1 text-xs text-zinc-400">{t("views.shelf.emptyBody")}</p>
+        <div
+          data-testid="shelf-empty-state"
+          className="shelf-rack rounded-md p-4 sm:p-6"
+        >
+          <div className="shelf-rack-interior flex flex-col items-center justify-center gap-4 px-6 py-14 text-center">
+            <div className="console-chamfer-sm flex h-16 w-16 items-center justify-center border border-amber-500/40 bg-amber-500/10 text-amber-400 shadow-lg">
+              <Disc3 className="h-8 w-8" aria-hidden="true" />
+            </div>
+            <div className="max-w-lg space-y-1.5">
+              <p className="text-base font-bold text-white">{t("views.shelf.emptyTitle")}</p>
+              <p className="text-xs leading-relaxed text-zinc-300">{t("views.shelf.emptyBody")}</p>
+            </div>
+            <div className="mt-2 grid w-full max-w-2xl gap-2.5 text-left sm:grid-cols-3">
+              <div className="rounded-sm border border-white/10 bg-[color:var(--surface-panel)]/90 p-3">
+                <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                  {t("views.shelf.emptySteps.step1Title")}
+                </p>
+                <p className="mt-1 text-[11px] leading-snug text-zinc-300">
+                  {t("views.shelf.emptySteps.step1Body")}
+                </p>
+              </div>
+              <div className="rounded-sm border border-white/10 bg-[color:var(--surface-panel)]/90 p-3">
+                <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                  {t("views.shelf.emptySteps.step2Title")}
+                </p>
+                <p className="mt-1 text-[11px] leading-snug text-zinc-300">
+                  {t("views.shelf.emptySteps.step2Body")}
+                </p>
+              </div>
+              <div className="rounded-sm border border-white/10 bg-[color:var(--surface-panel)]/90 p-3">
+                <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                  {t("views.shelf.emptySteps.step3Title")}
+                </p>
+                <p className="mt-1 text-[11px] leading-snug text-zinc-300">
+                  {t("views.shelf.emptySteps.step3Body")}
+                </p>
+              </div>
+            </div>
+          </div>
+          <div className="shelf-ledge h-4 rounded-b-sm" />
         </div>
       </div>
     );
@@ -960,6 +997,69 @@ export function ShelfView({
 
         <div className="shelf-ledge h-4 rounded-b-sm" />
       </div>
+
+      {/* Selected Case Quick Bar when full 3D inspector is collapsed */}
+      {!inspectorOpen && selectedGame && activeArchive && (
+        <section
+          data-testid="shelf-quick-bar"
+          aria-label={selectedGame.title}
+          className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-white/[0.1] bg-[color:var(--surface-panel)] p-4"
+        >
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+              <span className="font-bold text-amber-300">{catalogIdText}</span>
+              <span className="text-zinc-300">{t(`stores.${selectedGame.store}`)}</span>
+              <span className="text-zinc-400">·</span>
+              <span className="text-zinc-300">
+                {localizeMediaLabel(t, activeArchive.mediaLabel)}
+              </span>
+              <span className="text-zinc-400">·</span>
+              <span className="text-emerald-300">
+                {formatBytes(activeArchive.originalSizeBytes)} →{" "}
+                {formatBytes(activeArchive.compressedSizeBytes)} ({ratioPct}%)
+              </span>
+            </div>
+            <h2 className="truncate text-lg font-bold text-white">{selectedGame.title}</h2>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setFlipped(false);
+                setInspectorOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-sm bg-amber-500 px-3.5 py-2 text-xs font-bold uppercase tracking-wider text-zinc-950 hover:bg-amber-400"
+            >
+              <Box className="h-3.5 w-3.5" aria-hidden="true" />
+              {t("views.shelf.inspectCaseAction")}
+            </button>
+            <button
+              type="button"
+              onClick={() => onRestoreArchivePath(activeArchive.archivePath)}
+              className="inline-flex items-center gap-1.5 rounded-sm border border-emerald-500/45 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500 hover:text-zinc-950"
+            >
+              <HardDrive className="h-3.5 w-3.5" aria-hidden="true" />
+              {t("views.shelf.restoreAction")}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onPrintBoxArt(
+                  selectedGame,
+                  selectedBundle.isDefaultOverride
+                    ? null
+                    : selectedBundle.activeSaved?.saved.designId ?? null,
+                )
+              }
+              className="inline-flex items-center gap-1.5 rounded-sm border border-white/15 bg-[color:var(--surface-plate)] px-3 py-2 text-xs font-semibold text-zinc-200 hover:border-amber-400 hover:text-white"
+            >
+              <Paintbrush className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+              {t("views.shelf.printArtAction")}
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* 3D CSS Case Inspector + Box Art Integration */}
       {inspectorOpen && selectedGame && activeArchive && selectedDesign && (

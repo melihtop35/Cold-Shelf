@@ -1,5 +1,5 @@
 import { Cloud, Disc3, HardDrive, Layers, Search } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import type { SavedPrintDesign, UnifiedGameEntry } from "../../types/ipc";
 
@@ -11,6 +11,7 @@ interface GamePickerSidebarProps {
   onChangeTab: (tab: "games" | "saved") => void;
   onSelectGame: (game: UnifiedGameEntry) => void;
   childrenSavedSlot: React.ReactNode;
+  maxHeightPx?: number | null;
 }
 
 export function GamePickerSidebar({
@@ -21,6 +22,7 @@ export function GamePickerSidebar({
   onChangeTab,
   onSelectGame,
   childrenSavedSlot,
+  maxHeightPx,
 }: GamePickerSidebarProps) {
   const { t } = useTranslation();
   const [search, setSearch] = useState("");
@@ -45,7 +47,14 @@ export function GamePickerSidebar({
   }, [savedDesigns]);
 
   return (
-    <aside className="flex flex-col rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] lg:max-h-[780px]">
+    <aside
+      style={
+        maxHeightPx && maxHeightPx > 0
+          ? ({ "--studio-col-h": `${Math.round(maxHeightPx)}px` } as CSSProperties)
+          : undefined
+      }
+      className="flex flex-col rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] lg:max-h-[var(--studio-col-h,780px)]"
+    >
       <div className="grid grid-cols-2 border-b border-white/[0.08] p-1.5">
         <button
           type="button"

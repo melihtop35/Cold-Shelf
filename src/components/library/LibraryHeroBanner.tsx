@@ -12,6 +12,7 @@ import {
 import { useCachedImageDataUrl } from "../../utils/artworkCache";
 import { localizeBuildVersion } from "../../utils/i18nFormat";
 import { personalGameCover, personalGameDescription, personalGameHero, personalGameTitle } from "../../utils/personalFilters";
+import { GameArtworkFallback } from "../GameArtworkFallback";
 
 interface LibraryHeroBannerProps {
   group: GroupedGameEntry;
@@ -35,16 +36,24 @@ export const LibraryHeroBanner = memo(function LibraryHeroBanner({
   const { t } = useTranslation();
   const displayTitle = personalGameTitle(group, focusedGame);
   const displayDescription = personalGameDescription(group, focusedMergedMeta?.description);
+  const coverArtUrl = useCachedImageDataUrl(
+    personalGameCover(group, focusedMergedMeta?.coverPath),
+  );
   const heroArtUrl = useCachedImageDataUrl(
     personalGameHero(group, focusedMergedMeta?.heroPath ?? personalGameCover(group, focusedMergedMeta?.coverPath)),
   );
   const logoUrl = useCachedImageDataUrl(focusedMergedMeta?.logoPath);
   const [heroFailed, setHeroFailed] = useState(false);
+  const [coverFailed, setCoverFailed] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
 
   useEffect(() => {
     setHeroFailed(false);
   }, [heroArtUrl]);
+
+  useEffect(() => {
+    setCoverFailed(false);
+  }, [coverArtUrl]);
 
   useEffect(() => {
     setLogoFailed(false);
@@ -68,15 +77,20 @@ export const LibraryHeroBanner = memo(function LibraryHeroBanner({
       ) : (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(640px_circle_at_80%_20%,rgb(var(--ambient-glow)/0.16),transparent_65%)]"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            backgroundImage:
+              "radial-gradient(560px circle at 84% 48%, rgba(245, 158, 11, 0.14), transparent 68%), radial-gradient(420px circle at 65% 20%, rgb(var(--ambient-glow) / 0.18), transparent 72%), repeating-linear-gradient(90deg, rgba(255,255,255,0.025) 0 1px, transparent 1px 28px), repeating-linear-gradient(0deg, rgba(255,255,255,0.02) 0 1px, transparent 1px 28px)",
+          }}
         />
       )}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,var(--surface-base)_0%,color-mix(in_srgb,var(--surface-base)_85%,transparent)_55%,transparent_100%),linear-gradient(0deg,var(--surface-base)_0%,transparent_42%)]"
+        className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,var(--surface-base)_0%,color-mix(in_srgb,var(--surface-base)_82%,transparent)_52%,transparent_100%),linear-gradient(0deg,var(--surface-base)_0%,transparent_42%)]"
       />
 
-      <div className="relative z-10 flex flex-col justify-between gap-4 p-6 md:min-h-[220px]">
+      <div className="relative z-10 grid gap-5 p-6 md:min-h-[232px] md:grid-cols-[1fr_176px] md:items-center lg:grid-cols-[1fr_196px]">
+        <div className="flex flex-col justify-between gap-4">
         <div className="max-w-3xl space-y-2.5">
           <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-wider">
             <span className="rounded-sm border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-bold text-amber-300">
@@ -218,6 +232,31 @@ export const LibraryHeroBanner = memo(function LibraryHeroBanner({
             <Sparkles className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
             {t("views.library.fixMatchButton")}
           </button>
+        </div>
+        </div>
+
+        {/* Right framed showcase card so hero banner always has a rich focal point */}
+        <div className="hidden justify-end md:flex" data-testid="hero-showcase-frame">
+          <div className="relative aspect-[2/3] w-[148px] overflow-hidden rounded-md border border-white/15 bg-[color:var(--surface-plate)] shadow-2xl ring-1 ring-amber-500/20 lg:w-[168px]">
+            {coverArtUrl && !coverFailed ? (
+              <img
+                src={coverArtUrl}
+                alt={displayTitle}
+                decoding="async"
+                onError={() => setCoverFailed(true)}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <GameArtworkFallback
+                title={displayTitle}
+                store={focusedGame.store}
+                variant="hero"
+                metaText={
+                  focusedGame.sizeBytes > 0 ? formatBytes(focusedGame.sizeBytes) : null
+                }
+              />
+            )}
+          </div>
         </div>
       </div>
     </section>

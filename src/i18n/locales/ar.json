@@ -812,7 +812,13 @@
         "restoreShort": "تثبيت",
         "multiCopyCount": "{{count}} نسخة من المتجر"
       },
-      "singleFileRomArchiveHint": "ملف ROM مفرد داخل مجلد مشترك (تم تعطيل الأرشفة لتجنب حزم ملفات ROM أخرى)"
+      "singleFileRomArchiveHint": "ملف ROM مفرد داخل مجلد مشترك (تم تعطيل الأرشفة لتجنب حزم ملفات ROM أخرى)",
+      "sparseHelper": {
+        "kicker": "وسّع خزنتك",
+        "title": "مكتبتك تتسع لمزيد من الألعاب",
+        "body": "اربط حسابات Steam أو GOG أو Epic أو المتاجر الأخرى لمزامنة كامل مكتبتك، أو أضف مجلد لعبة DRM-Free.",
+        "linkAccounts": "ربط الحسابات"
+      }
     },
     "shelf": {
       "title": "الرف الفعلي",
@@ -864,6 +870,15 @@
         "game_card": "بطاقة لعبة",
         "papercraft_insert": "حشوة غلاف",
         "sticker_sheet": "ورقة ملصقات"
+      },
+      "inspectCaseAction": "فحص العلبة",
+      "emptySteps": {
+        "step1Title": "1. اختر لعبة",
+        "step1Body": "افتح المكتبة وحدد لعبة مثبّتة لحفظها في التخزين البارد الفعلي أو المحلي.",
+        "step2Title": "2. أرشف وتحقق",
+        "step2Body": "احزم باستخدام Zstd + BLAKE3 على وسيط قابل للإزالة مؤهل أو مجلد أرشيف أو Split ISO.",
+        "step3Title": "3. افحص واطبع",
+        "step3Body": "ارجع هنا لتصفح أغلفة 3D، والتحقق من سلامة الرف، والاستعادة، وتصميم أغلفة A4."
       }
     },
     "media": {
@@ -952,7 +967,19 @@
       "deleteConfirmButton": "الحذف نهائيًا",
       "deleteCancelButton": "إلغاء",
       "deletedFromStorageAndShelf": "حُذف «{{title}}» من التخزين وأُزيل من الرف الفعلي.",
-      "inspectArchiveAction": "فحص"
+      "inspectArchiveAction": "فحص",
+      "guidePanel": {
+        "title": "دليل ونظرة عامة على التخزين البارد",
+        "eligibleCount": "{{count}} مؤهل",
+        "lockedCount": "{{count}} مقفل / نظام",
+        "archiveCount": "{{count}} أرشيف",
+        "policyTitle": "سياسة الوسائط القابلة للإزالة",
+        "policyBody": "جذور الأقراص تسمح فقط بالوسائط الخارجية القابلة للإزالة الموثّقة. تبقى الأقراص الداخلية مقفلة لمنع الكتابة الخاطئة.",
+        "integrityTitle": "فحص السلامة وتلف البتات",
+        "integrityBody": "افحص أي مجلد أرشيف أو Disk1.iso لتشغيل التحقق BLAKE3 وفحص التكافؤ وتحديثات Sync-Back الآمنة.",
+        "foldersTitle": "المجلدات المحلية و Split ISO",
+        "foldersBody": "أضف مجلدات فرعية مخصصة للأرشيف في الإعدادات أو اختر Split ISO في معالج الأرشفة."
+      }
     },
     "archive": {
       "title": "معالج الأرشفة",
@@ -1634,7 +1661,8 @@
           "discSealB": "ختم القرص / العلبة B",
           "sheetTitle": "ورقة تسميات ColdShelf — {{title}} ({{catalog}})"
         }
-      }
+      },
+      "scrollMoreHint": "مرّر للمزيد"
     },
     "settings": {
       "title": "الإعدادات والحسابات المرتبطة",

@@ -605,6 +605,19 @@ export function BoxArtSvgCanvas({
               height={scene?.heightMm ?? geom.pageHeightMm}
               fill="#FCFCFA"
             />
+            {!scene && (
+              <rect
+                x={geom.originXMm}
+                y={geom.originYMm}
+                width={Math.max(20, geom.backWidthMm + geom.spineWidthMm + geom.frontWidthMm)}
+                height={Math.max(20, geom.trimHeightMm)}
+                rx={1}
+                fill="#111318"
+                stroke="#F59E0B"
+                strokeWidth={0.4}
+                strokeOpacity={0.35}
+              />
+            )}
             <SceneSvgRenderer
               scene={scene}
               design={design}
@@ -625,12 +638,17 @@ export function BoxArtSvgCanvas({
         )}
       </div>
 
-      <div className="flex items-center justify-between border-t border-white/[0.06] bg-[#0D0F14] px-3 py-1.5 font-mono text-[10px] text-zinc-400">
-        <span className="inline-flex items-center gap-1.5">
-          <Move className="h-3 w-3 text-amber-400" aria-hidden="true" />
-          {t("views.print.dragToPanHint")}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-white/[0.06] bg-[#0D0F14] px-3 py-2 font-mono text-[10px] text-zinc-300">
+        <span className="inline-flex min-w-0 flex-1 items-center gap-1.5">
+          <Move className="h-3 w-3 shrink-0 text-amber-400" aria-hidden="true" />
+          <span className="truncate" title={t("views.print.dragToPanHint")}>
+            {t("views.print.dragToPanHint")}
+          </span>
         </span>
-        <span>
+        <span
+          data-testid="canvas-framing-status"
+          className="shrink-0 whitespace-nowrap rounded-xs border border-white/10 bg-[color:var(--surface-base)] px-2 py-0.5 text-zinc-200"
+        >
           {t("views.print.canvas.framingStatus", {
             zoom: activeTransform.zoom.toFixed(2),
             x: dragPreview && dragPreview.slot === activeSlot

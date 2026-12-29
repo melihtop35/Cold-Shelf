@@ -175,7 +175,16 @@ interface FocusGameTarget {
 
 export function App() {
   const { t } = useTranslation();
-  const [activeSection, setActiveSection] = useState<NavSection>("library");
+  const [activeSection, setActiveSection] = useState<NavSection>(() => {
+    if (import.meta.env.DEV && typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const tab = params.get("tab") as NavSection | null;
+      if (params.get("qa") === "1" && tab && NAV_ORDER.includes(tab)) {
+        return tab;
+      }
+    }
+    return "library";
+  });
   const [libraryFilters, setLibraryFilters] = useState(DEFAULT_LIBRARY_FILTERS);
   const [drawerMode, setDrawerMode] = useState<DrawerMode>(null);
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
