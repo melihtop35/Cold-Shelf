@@ -72,9 +72,24 @@ pub use print_studio::{
 };
 pub use syncback::{apply_sync_back, compute_sync_diff, SyncBackPlan, SyncBackResult};
 pub use themes::{
-    AppearanceSettings, CustomTheme, ThemeAccent, ThemeContrastReport, ThemeDensity,
-    ThemeImportPreview, ThemeMotion, ThemeRadius, ThemeSelection, ThemeTextScale, ThemeTokens,
-    ThemeUiScale,
+    build_sandbox_component_document, extract_verified_theme_package,
+    generate_theme_signing_keypair, inspect_theme_package_bytes,
+    load_verified_installed_theme_runtime, load_verified_sandbox_component_html,
+    pack_theme_directory, sanitize_and_scope_theme_css, scaffold_theme_package_dir,
+    sign_manifest_digest, validate_asset_file, validate_background_spec, validate_component_decl,
+    validate_declarative_component, validate_font_face_decl, validate_package_rel_path,
+    validate_public_key_b64, validate_sandbox_iframe_component, validate_static_svg,
+    validate_trusted_theme_key, verify_manifest_signature, AppearanceSettings, CssSanitizeReport,
+    CustomTheme, ParsedThemePackage, SdkComponentDocument, SdkComponentNode, SdkTextSize,
+    SdkTextWeight, SdkTone, ThemeAccent, ThemeAssetEntry, ThemeAssetKind, ThemeBackgroundKind,
+    ThemeBackgroundSpec, ThemeComponentDecl, ThemeComponentMode, ThemeComponentSlot,
+    ThemeContrastReport, ThemeDensity, ThemeFontFaceDecl, ThemeImportPreview, ThemeMotion,
+    ThemePackageImportPreview, ThemePackageIntegrity, ThemePackageManifest, ThemePackageMeta,
+    ThemePackageRuntimePayload, ThemePackageSignature, ThemePackageVerifyReport, ThemePermissions,
+    ThemeRadius, ThemeRuntimeBackground, ThemeRuntimeComponent, ThemeRuntimeFontFace,
+    ThemeSdkDataScope, ThemeSelection, ThemeSigningKeypair, ThemeStyleSpec, ThemeSurfaceTarget,
+    ThemeTextScale, ThemeTokens, ThemeTrustState, ThemeUiScale, TrustedThemeKey, SDK_BRIDGE_JS,
+    SDK_IFRAME_CSP_HTTP, SDK_IFRAME_CSP_SRCDOC,
 };
 pub use vault::{
     find_vault_root_for_archive, inspect_vault, load_vault_manifest, pack_games_into_vault,

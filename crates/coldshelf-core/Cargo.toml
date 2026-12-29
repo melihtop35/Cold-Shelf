@@ -33,6 +33,7 @@ dejavu.workspace = true
 qrcode.workspace = true
 image.workspace = true
 sha2.workspace = true
+ring.workspace = true
 manifold-csg = "0.4.2"
 cap-std = "4"
 cap-fs-ext = "4"

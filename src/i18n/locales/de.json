@@ -654,19 +654,12 @@
       "error": "Die Aktivität konnte nicht von {{store}} abgerufen werden. Bitte versuche es erneut.",
       "playtimeError": "Die Spielzeit konnte nicht abgerufen werden.",
       "achievementsError": "Die Erfolge konnten nicht abgerufen werden.",
-
       "errorKind": {
-
         "session_expired": "Deine {{store}}-Sitzung ist abgelaufen. Verbinde das Konto unter Einstellungen → Konten neu, um die Erfolge wieder zu laden.",
-
         "network": "{{store}} ist nicht erreichbar. Prüfe die Verbindung und versuche es erneut.",
-
         "data_unreadable": "{{store}} hat Daten geliefert, die die App nicht lesen konnte. Der Store hat möglicherweise seine Seite geändert; versuche es später erneut.",
-
         "unknown": "Die Erfolge konnten nicht abgerufen werden."
-
       },
-
       "staleNotice": "Gespeicherte Daten vom {{date}} werden angezeigt. Sie konnten nicht von {{store}} aktualisiert werden.",
       "lastPlayedError": "Das Datum des letzten Spielens konnte nicht abgerufen werden.",
       "playtimeUnavailable": "Die Spielzeit ist nicht verfügbar.",
@@ -2518,6 +2511,40 @@
       "focus": "Fokusrahmen",
       "consoleFocus": "Konsolenfokus",
       "accent": "Akzent"
+    },
+    "packages": {
+      "title": "Codebasierte Themenpakete (.cstheme)",
+      "hint": "Installiere bereinigtes CSS, eingebettete Schriften/Bilder/Videos und isolierte SDK-Komponenten. Standardmäßig deaktiviert und ohne Zugriff auf Dateien, IPC oder Zugangsdaten.",
+      "enableCodeThemes": "Codebasierte Themenpakete aktivieren",
+      "enableCodeThemesHint": "Erlaubt geprüften .cstheme-v2-Paketen, isoliertes CSS, eingebettete Medien und Sandbox-Komponenten anzuwenden.",
+      "safeMode": "Design-Abgesicherter Modus",
+      "safeModeHint": "Deaktiviert vorübergehend eigenes CSS, Hintergrundmedien und SDK-Komponenten, während Farb-Tokens aktiv bleiben.",
+      "importPackage": "Paket importieren (.cstheme)",
+      "createStarter": "SDK-Starter erstellen",
+      "previewTitle": "Paket „{{name}}“ installieren?",
+      "previewMeta": "v{{version}} · {{size}}",
+      "permissionsTitle": "Angeforderte Berechtigungen",
+      "permissions": {
+        "customCss": "Begrenztes eigenes CSS",
+        "customFonts": "Eingebettete Schriften",
+        "customImages": "Eingebettete Bilder & statische SVGs",
+        "customVideo": "Hintergrundvideo",
+        "sandboxComponents": "Sandbox-SDK-Komponenten"
+      },
+      "contentsSummary": "{{rules}} CSS-Regel(n) · {{assets}} Asset(s) · {{components}} Komponente(n)",
+      "trust": {
+        "signed_trusted": "Signiert & vertrauenswürdig ({{keyId}})",
+        "signed_untrusted_key": "Signiert — unbekannter Schlüssel ({{keyId}})",
+        "unsigned_integrity_only": "Unsigniert — nur SHA-256-Integrität"
+      },
+      "trustKeyCheckbox": "Herausgeberschlüssel {{keyId}} künftig vertrauen",
+      "enableOnInstall": "Codebasierte Themen aktivieren und abgesicherten Modus beenden",
+      "installConfirm": "Paket installieren",
+      "installed": "Themenpaket „{{name}}“ installiert.",
+      "starterCreated": "SDK-Starterprojekt erstellt unter {{path}}",
+      "trustedKeysTitle": "Vertrauenswürdige Herausgeberschlüssel",
+      "removeKey": "Schlüssel {{keyId}} entfernen",
+      "keyRemoved": "Vertrauenswürdiger Schlüssel {{keyId}} entfernt."
     }
   }
 }

@@ -158,6 +158,9 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   consoleFollowsDesktop: true,
   console: DEFAULT_THEME_SELECTION,
   customThemes: [],
+  codeThemesEnabled: false,
+  themeSafeMode: false,
+  trustedThemeKeys: [],
 };
 
 /** Accent ramp derived from one hex value, used by imported custom themes. */

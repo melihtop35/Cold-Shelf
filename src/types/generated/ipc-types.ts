@@ -463,9 +463,75 @@ focusRing: string,
  */
 consoleFocus: string, };
 
-export type CustomTheme = { id: string, name: string, author?: string | null, tokens: ThemeTokens, };
+export type ThemeSurfaceTarget = "desktop" | "console";
 
-export type AppearanceSettings = { desktop: ThemeSelection, consoleFollowsDesktop: boolean, console: ThemeSelection, customThemes: Array<CustomTheme>, };
+export type ThemePermissions = { customCss: boolean, customFonts: boolean, customImages: boolean, customVideo: boolean, sandboxComponents: boolean, };
+
+export type ThemeAssetKind = "font" | "icon" | "image" | "video";
+
+export type ThemeAssetEntry = { path: string, kind: ThemeAssetKind, mime: string, sizeBytes: number, sha256: string, };
+
+export type ThemeFontFaceDecl = { family: string, assetPath: string, weight?: string | null, style?: string | null, };
+
+export type ThemeBackgroundKind = "image" | "video";
+
+export type ThemeBackgroundSpec = { kind: ThemeBackgroundKind, assetPath: string, opacity: number, blurPx: number, surfaces: Array<ThemeSurfaceTarget>, };
+
+export type ThemeStyleSpec = { entry: string, fontFaces: Array<ThemeFontFaceDecl>, background?: ThemeBackgroundSpec | null, };
+
+export type ThemeComponentSlot = "library_header" | "library_footer" | "shelf_header" | "console_banner";
+
+export type ThemeComponentMode = "declarative" | "sandbox_iframe";
+
+export type ThemeSdkDataScope = "theme_tokens" | "library_summary" | "focused_game";
+
+export type ThemeComponentDecl = { id: string, name: string, slot: ThemeComponentSlot, mode: ThemeComponentMode, entry: string, heightPx: number, sha256: string, dataScopes: Array<ThemeSdkDataScope>, };
+
+export type ThemePackageSignature = { algorithm: string, publicKey: string, keyId: string, signature: string, };
+
+export type ThemePackageIntegrity = { algorithm: string, manifestDigest: string, signature?: ThemePackageSignature | null, };
+
+export type ThemeTrustState = "signed_trusted" | "signed_untrusted_key" | "unsigned_integrity_only";
+
+export type TrustedThemeKey = { keyId: string, label: string, publicKey: string, };
+
+export type ThemePackageMeta = { formatVersion: number, version: string, description?: string | null, license?: string | null, surfaces: Array<ThemeSurfaceTarget>, permissions: ThemePermissions, trustState: ThemeTrustState, signerKeyId?: string | null, signerPublicKey?: string | null, hasCustomCss: boolean, assetCount: number, componentCount: number, totalSizeBytes: number, packageDigest: string, };
+
+export type ThemePackageImportPreview = { sourcePath: string, theme: CustomTheme, contrast: ThemeContrastReport, replacesExisting: boolean, cssRuleCount: number, cssKeyframeCount: number, cssWarnings: Array<string>, assets: Array<ThemeAssetEntry>, components: Array<ThemeComponentDecl>, trustState: ThemeTrustState, signerKeyId?: string | null, signerPublicKey?: string | null, };
+
+export type SdkTone = "default" | "muted" | "accent" | "success" | "warning" | "danger";
+
+export type SdkTextSize = "xs" | "sm" | "base" | "lg";
+
+export type SdkTextWeight = "normal" | "medium" | "semibold" | "bold";
+
+export type SdkComponentNode = { "kind": "stack", gapPx?: number | null, align?: string | null, paddingPx?: number | null, children: Array<SdkComponentNode>, } | { "kind": "row", gapPx?: number | null, align?: string | null, justify?: string | null, wrap?: boolean | null, paddingPx?: number | null, children: Array<SdkComponentNode>, } | { "kind": "text", value: string, tone?: SdkTone | null, size?: SdkTextSize | null, weight?: SdkTextWeight | null, mono?: boolean | null, } | { "kind": "badge", label: string, tone?: SdkTone | null, } | { "kind": "stat", label: string, value: string, tone?: SdkTone | null, } | { "kind": "progress", label?: string | null, valueExpr: string, maxExpr: string, } | { "kind": "divider" } | { "kind": "spacer", flex?: boolean | null, sizePx?: number | null, } | { "kind": "image", assetPath: string, alt: string, widthPx?: number | null, heightPx?: number | null, rounded?: boolean | null, };
+
+export type SdkComponentDocument = { sdkVersion: number, root: SdkComponentNode, };
+
+export type ThemeRuntimeFontFace = { family: string, assetPath: string, filePath: string, mime: string, weight: string, style: string, };
+
+export type ThemeRuntimeBackground = { kind: ThemeBackgroundKind, assetPath: string, filePath: string, mime: string, opacity: number, blurPx: number, surfaces: Array<ThemeSurfaceTarget>, };
+
+export type ThemeRuntimeComponent = { id: string, name: string, slot: ThemeComponentSlot, mode: ThemeComponentMode, heightPx: number, dataScopes: Array<ThemeSdkDataScope>, declarativeTree?: SdkComponentDocument | null, sandboxHtml?: string | null, entryPath: string, };
+
+export type ThemePackageRuntimePayload = { themeId: string, sanitizedCss: string, assetFilePaths: { [key in string]?: string }, fontFaces: Array<ThemeRuntimeFontFace>, background?: ThemeRuntimeBackground | null, components: Array<ThemeRuntimeComponent>, warnings: Array<string>, };
+
+export type CustomTheme = { id: string, name: string, author?: string | null, tokens: ThemeTokens, package?: ThemePackageMeta | null, };
+
+export type AppearanceSettings = { desktop: ThemeSelection, consoleFollowsDesktop: boolean, console: ThemeSelection, customThemes: Array<CustomTheme>,
+/**
+ * Explicit opt-in switch required before v2 custom CSS, bundled assets, or SDK components run.
+ */
+codeThemesEnabled: boolean,
+/**
+ * Instant kill-switch disabling all v2 custom CSS, backgrounds, and SDK components while keeping tokens.
+ */
+themeSafeMode: boolean,
+/**
+ * User-pinned Ed25519 publisher signing keys.
+ */
+trustedThemeKeys: Array<TrustedThemeKey>, };
 
 export type ThemeContrastReport = { textOnSurface: number, mutedOnSurface: number, focusOnSurface: number, consoleFocusOnSurface: number, accentOnSurface: number, };
 

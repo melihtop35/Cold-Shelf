@@ -5,6 +5,7 @@ import {
   effectiveTarget,
   listThemeOptions,
   setConsoleFollowsDesktop,
+  setThemeSafeMode,
   updateSelection,
 } from "../../theme/appearanceState";
 
@@ -135,6 +136,25 @@ export function ConsoleThemeSection({ appearance, onChange }: ConsoleThemeSectio
         labelFor={(option) => t(`appearance.scales.${option}`)}
         onSelect={(textScale) => onChange(updateSelection(appearance, editing, { textScale }))}
       />
+
+      {(appearance.codeThemesEnabled || appearance.themeSafeMode) && (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/[0.06] bg-[color:var(--console-bg)] px-4 py-3">
+          <span className="text-sm font-semibold text-white">{t("appearance.packages.safeMode")}</span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={appearance.themeSafeMode}
+            onClick={() => onChange(setThemeSafeMode(appearance, !appearance.themeSafeMode))}
+            className={`rounded-sm px-4 py-1.5 font-mono text-xs font-bold uppercase ${
+              appearance.themeSafeMode
+                ? "bg-amber-500 text-zinc-950"
+                : "border border-white/15 bg-[#151822] text-zinc-300"
+            }`}
+          >
+            {appearance.themeSafeMode ? t("console.quickDrawer.on") : t("console.quickDrawer.off")}
+          </button>
+        </div>
+      )}
     </section>
   );
 }

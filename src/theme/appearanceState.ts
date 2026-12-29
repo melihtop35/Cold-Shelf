@@ -55,12 +55,36 @@ export function removeCustomTheme(appearance: AppearanceSettings, id: string): A
 }
 
 export function resetAppearance(appearance: AppearanceSettings): AppearanceSettings {
-  return { ...DEFAULT_APPEARANCE, customThemes: appearance.customThemes };
+  return {
+    ...DEFAULT_APPEARANCE,
+    customThemes: appearance.customThemes,
+    trustedThemeKeys: appearance.trustedThemeKeys,
+  };
+}
+
+export function setCodeThemesEnabled(
+  appearance: AppearanceSettings,
+  enabled: boolean,
+): AppearanceSettings {
+  return { ...appearance, codeThemesEnabled: enabled };
+}
+
+export function setThemeSafeMode(
+  appearance: AppearanceSettings,
+  safeMode: boolean,
+): AppearanceSettings {
+  return { ...appearance, themeSafeMode: safeMode };
 }
 
 export interface ThemeOption {
   id: string;
   builtin: boolean;
+  isPackage: boolean;
+  trustState?: CustomTheme["package"] extends infer P
+    ? P extends { trustState: infer T }
+      ? T
+      : never
+    : never;
   /** i18n key for built-ins, literal name for imported themes. */
   label: string;
   swatch: { base: string; panel: string; accent: string; text: string };
@@ -71,6 +95,7 @@ export function listThemeOptions(customThemes: readonly CustomTheme[]): ThemeOpt
     ...THEME_PRESETS.map((preset) => ({
       id: preset.id,
       builtin: true,
+      isPackage: false,
       label: `appearance.presets.${preset.id}`,
       swatch: {
         base: preset.tokens.surfaceBase,
@@ -82,6 +107,8 @@ export function listThemeOptions(customThemes: readonly CustomTheme[]): ThemeOpt
     ...customThemes.map((theme) => ({
       id: theme.id,
       builtin: false,
+      isPackage: Boolean(theme.package),
+      trustState: theme.package?.trustState,
       label: theme.name,
       swatch: {
         base: theme.tokens.surfaceBase,

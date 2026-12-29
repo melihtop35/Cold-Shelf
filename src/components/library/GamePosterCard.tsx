@@ -224,6 +224,7 @@ export const GamePosterCard = memo(function GamePosterCard({
     <article
       ref={cardRef}
       style={cardStyle}
+      data-cs-part="game-card"
       data-card-key={cardKey}
       data-focused={focused ? "true" : undefined}
       onMouseEnter={() => {

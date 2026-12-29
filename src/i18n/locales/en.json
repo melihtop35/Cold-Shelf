@@ -654,19 +654,12 @@
       "error": "Activity could not be retrieved from {{store}}. Please try again.",
       "playtimeError": "Playtime could not be retrieved.",
       "achievementsError": "Achievements could not be retrieved.",
-
       "errorKind": {
-
         "session_expired": "Your {{store}} session has expired. Reconnect the account in Settings → Accounts to load achievements again.",
-
         "network": "{{store}} could not be reached. Check your connection and try again.",
-
         "data_unreadable": "{{store}} returned data the app could not read. The store may have changed its page; try again later.",
-
         "unknown": "Achievements could not be retrieved."
-
       },
-
       "staleNotice": "Showing saved data from {{date}}. It could not be refreshed from {{store}}.",
       "lastPlayedError": "The last-played date could not be retrieved.",
       "playtimeUnavailable": "Playtime is unavailable.",
@@ -2518,6 +2511,40 @@
       "focus": "Focus ring",
       "consoleFocus": "Console focus",
       "accent": "Accent"
+    },
+    "packages": {
+      "title": "Code-based theme packages (.cstheme)",
+      "hint": "Install sanitized CSS, bundled fonts/images/videos, and sandboxed SDK components. Disabled by default and isolated from files, IPC, and credentials.",
+      "enableCodeThemes": "Enable code-based theme packages",
+      "enableCodeThemesHint": "Allows verified .cstheme v2 packages to apply scoped CSS, bundled media, and sandboxed UI components.",
+      "safeMode": "Theme safe mode",
+      "safeModeHint": "Temporarily disable custom CSS, background media, and SDK components while keeping color tokens active.",
+      "importPackage": "Import package (.cstheme)",
+      "createStarter": "Create SDK starter",
+      "previewTitle": "Install package “{{name}}”?",
+      "previewMeta": "v{{version}} · {{size}}",
+      "permissionsTitle": "Requested permissions",
+      "permissions": {
+        "customCss": "Scoped custom CSS",
+        "customFonts": "Bundled fonts",
+        "customImages": "Bundled images & static SVGs",
+        "customVideo": "Background video",
+        "sandboxComponents": "Sandboxed SDK components"
+      },
+      "contentsSummary": "{{rules}} CSS rule(s) · {{assets}} asset(s) · {{components}} component(s)",
+      "trust": {
+        "signed_trusted": "Signed & trusted ({{keyId}})",
+        "signed_untrusted_key": "Signed — unrecognized key ({{keyId}})",
+        "unsigned_integrity_only": "Unsigned — SHA-256 integrity only"
+      },
+      "trustKeyCheckbox": "Trust publisher key {{keyId}} for future packages",
+      "enableOnInstall": "Enable code-based themes and disable safe mode",
+      "installConfirm": "Install package",
+      "installed": "Theme package “{{name}}” installed.",
+      "starterCreated": "SDK starter project created at {{path}}",
+      "trustedKeysTitle": "Trusted publisher keys",
+      "removeKey": "Remove trusted key {{keyId}}",
+      "keyRemoved": "Trusted key {{keyId}} removed."
     }
   }
 }

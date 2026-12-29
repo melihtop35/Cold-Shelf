@@ -408,11 +408,13 @@ Theme system update (2026-12-12, `0.72.0`):
 - **Automated validation:** Rust contract and IPC tests and Vitest engine and component tests pass.
 - **Not done:** Signed packages, asset packages, a marketplace and Playnite theme import remain unauthorized. Live screen-reader and visual checks of the non-default themes are tracked as `NOT RUN` in [MANUAL_TESTING.md](./MANUAL_TESTING.md).
 
-### Phase 2.30 — Comprehensive Code-Based User Theming & SDK *(PLANNED)*
-- [ ] **Custom CSS / Style Packages:** Support CSS-based themes so authors can customize layout, shadows, animations, and typography beyond the v1 color token contract (with CSS sanitization/scoping).
-- [ ] **Asset Packages:** Allow theme packages to bundle custom fonts, icons, and background images or videos with strict size, format, and path validation.
-- [ ] **Plugin / Component SDK:** Introduce a sandboxed, CSP-constrained UI component SDK in a later stage so authors can build custom interface components without filesystem, IPC, or process execution access.
-- [ ] **Security & Threat Model Gate:** Complete a dedicated threat model, permission review, and integrity/signing design before enabling any code-based theme or asset package execution.
+### Phase 2.30 — Comprehensive Code-Based User Theming & SDK
+- [x] **Custom CSS / Style Packages:** Support CSS-based themes so authors can customize layout, shadows, animations, and typography beyond the v1 color token contract (with CSS sanitization/scoping).
+- [x] **Asset Packages:** Allow theme packages to bundle custom fonts, icons, and background images or videos with strict size, format, and path validation.
+- [x] **Plugin / Component SDK:** Introduce a sandboxed, CSP-constrained UI component SDK in a later stage so authors can build custom interface components without filesystem, IPC, or process execution access.
+- [x] **Security & Threat Model Gate:** Complete a dedicated threat model, permission review, and integrity/signing design before enabling any code-based theme or asset package execution.
+
+Implementation summary (2026-12-29): Implemented `.cstheme` v2 (`CSTH\x02` + Zstd tar) in modular `coldshelf-core::themes` (`types`, `signing`, `assets`, `css`, `sdk`, `package`), using offline-cached `ring` Ed25519 signatures, bounded anti-zip-bomb extraction, magic-byte & static SVG validation, selector-scoped CSS sanitization (`z-index <= 25`, protected safety selectors, remote URL rejection), declarative JSON AST + `coldshelf-sdk://` CSP-isolated `sandbox="allow-scripts"` Component SDK v1 widgets, opt-in `codeThemesEnabled` + instant `themeSafeMode`, `coldshelf theme` CLI commands (`init`, `keygen`, `pack`, `verify`, `sdk-schema`), 6 Tauri IPC commands, frontend runtime/background/host components, security review preview UI, and 10-locale i18n parity. See [THEMING.md](./THEMING.md) and [SPEC.md Section 19](./SPEC.md#19-coldshelf-theme-package-format-cstheme-v2--component-sdk-v1). Automated Windows Rust, Clippy (`coldshelf-app`/`coldshelf-cli`), IPC contract, Vitest, and production build checks passed (pre-existing date-based test failure in `accountSyncReliability.test.tsx`, pre-existing Clippy warnings in `ubisoft.rs`/`archive/mod.rs`, and Linux Docker/live WebView visual checks noted in `PROGRESS.md`).
 
 ### Phase 2.31 — Visual Polish Backlog *(PLANNED)*
 

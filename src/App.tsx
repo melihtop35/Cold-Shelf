@@ -39,6 +39,7 @@ import {
   isStoreArchivable,
   isTauriRuntime,
   listStorageDevices,
+  loadThemePackageRuntime,
   saveSettings,
   setWindowFullscreen,
   setWindowVisibility,
@@ -67,6 +68,7 @@ import {
   type RestoreResult,
   type StorageDeviceDto,
   type StoreKind,
+  type ThemePackageRuntimePayload,
   type UiMode,
   type UnifiedGameEntry,
   type VaultPackResult,
@@ -87,7 +89,11 @@ import {
   invalidateAmbientPalettePaths,
 } from "./utils/ambientPalette";
 import { applyAppearance } from "./theme/applyTheme";
-import { DEFAULT_APPEARANCE } from "./theme/presets";
+import { applyThemePackageRuntime, clearThemePackageRuntime } from "./theme/packageRuntime";
+import { DEFAULT_APPEARANCE, resolveTheme, selectionForMode } from "./theme/presets";
+import { ThemeBackgroundLayer } from "./theme/ThemeBackgroundLayer";
+import { ThemeRuntimeContext } from "./theme/ThemeRuntimeContext";
+import type { ThemeSdkContext } from "./theme/sdkContext";
 import {
   clearArtworkCache,
   invalidateArtworkPaths,
@@ -203,6 +209,8 @@ export function App() {
   const [plannerCache] = useState(() => createArchivePlannerCache());
   const [plannerCacheVersion, setPlannerCacheVersion] = useState(0);
   const [ipcError, setIpcError] = useState<string | null>(null);
+  const [themePackageRuntime, setThemePackageRuntime] = useState<ThemePackageRuntimePayload | null>(null);
+  const [focusedGameKey, setFocusedGameKey] = useState<string | null>(null);
 
   const invalidatePlannerCache = useCallback(() => {
     plannerCache.invalidateAll();
@@ -268,6 +276,129 @@ export function App() {
     if (typeof document === "undefined") return;
     applyAppearance(document.documentElement, settings.appearance ?? DEFAULT_APPEARANCE, uiMode);
   }, [settings.appearance, uiMode]);
+
+  const activeAppearance = settings.appearance ?? DEFAULT_APPEARANCE;
+  const activeThemeSelection = selectionForMode(activeAppearance, uiMode);
+  const activeThemeIsPackage = useMemo(
+    () =>
+      activeAppearance.customThemes.some(
+        (theme) => theme.id === activeThemeSelection.themeId && Boolean(theme.package),
+      ),
+    [activeAppearance.customThemes, activeThemeSelection.themeId],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    if (
+      !activeAppearance.codeThemesEnabled ||
+      activeAppearance.themeSafeMode ||
+      !activeThemeIsPackage
+    ) {
+      setThemePackageRuntime(null);
+      return;
+    }
+    void loadThemePackageRuntime(activeThemeSelection.themeId)
+      .then((payload) => {
+        if (!cancelled) setThemePackageRuntime(payload);
+      })
+      .catch(() => {
+        if (!cancelled) setThemePackageRuntime(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeAppearance.codeThemesEnabled,
+    activeAppearance.themeSafeMode,
+    activeThemeIsPackage,
+    activeThemeSelection.themeId,
+  ]);
+
+  useLayoutEffect(() => {
+    if (typeof document === "undefined") return;
+    applyThemePackageRuntime(document.documentElement, themePackageRuntime, {
+      enabled: activeAppearance.codeThemesEnabled,
+      safeMode: activeAppearance.themeSafeMode,
+      expectedThemeId: activeThemeSelection.themeId,
+    });
+    return () => {
+      clearThemePackageRuntime(document.documentElement);
+    };
+  }, [
+    themePackageRuntime,
+    activeAppearance.codeThemesEnabled,
+    activeAppearance.themeSafeMode,
+    activeThemeSelection.themeId,
+  ]);
+
+  const themeSdkContext = useMemo<ThemeSdkContext>(() => {
+    const resolved = resolveTheme(activeThemeSelection, activeAppearance.customThemes);
+    const customMatch = activeAppearance.customThemes.find((th) => th.id === resolved.themeId);
+    const themeName = customMatch ? customMatch.name : resolved.themeId;
+    let installedCount = 0;
+    let archivedCount = 0;
+    let cloudCount = 0;
+    for (const g of groupedGames) {
+      if (g.hasInstalledCopy) installedCount += 1;
+      if (g.hasArchivedCopy) archivedCount += 1;
+      if (!g.hasInstalledCopy && !g.hasArchivedCopy) cloudCount += 1;
+    }
+    const focusedEntry = focusedGameKey
+      ? groupedGames
+          .flatMap((g) => g.copies)
+          .find((c) => `${c.store}:${c.storeAppId}` === focusedGameKey) ?? null
+      : null;
+    const focusedStatus = focusedEntry
+      ? focusedEntry.status.installed
+        ? "installed"
+        : focusedEntry.status.archivedOnShelf
+          ? "archived"
+          : "cloud"
+      : "";
+    return {
+      theme: {
+        id: resolved.themeId,
+        name: themeName,
+        mode: uiMode,
+        accent: resolved.tokens.accent,
+      },
+      library: {
+        totalGames: groupedGames.length,
+        installedCount,
+        archivedCount,
+        cloudCount,
+        filteredCount: groupedGames.length,
+      },
+      focused: focusedEntry
+        ? {
+            title: focusedEntry.title,
+            store: focusedEntry.store,
+            releaseYear: focusedEntry.metadata?.releaseYear
+              ? String(focusedEntry.metadata.releaseYear)
+              : "",
+            genres: (focusedEntry.metadata?.genres ?? []).slice(0, 3).join(", "),
+            status: focusedStatus,
+          }
+        : null,
+    };
+  }, [activeThemeSelection, activeAppearance.customThemes, uiMode, groupedGames, focusedGameKey]);
+
+  const themeRuntimeContextValue = useMemo(
+    () => ({
+      runtime: themePackageRuntime,
+      enabled: activeAppearance.codeThemesEnabled,
+      safeMode: activeAppearance.themeSafeMode,
+      motion: activeThemeSelection.motion,
+      context: themeSdkContext,
+    }),
+    [
+      themePackageRuntime,
+      activeAppearance.codeThemesEnabled,
+      activeAppearance.themeSafeMode,
+      activeThemeSelection.motion,
+      themeSdkContext,
+    ],
+  );
 
   const persistSettingsPatch = useCallback((patch: Partial<AppSettings>) => {
     const next = { ...settingsRef.current, ...patch };
@@ -470,6 +601,8 @@ export function App() {
     (title: string, store: StoreKind, appId: string, imagePath?: string | null) => {
       const nextFocus: FocusGameTarget = { title, store, appId, imagePath };
       lastFocusRef.current = nextFocus;
+      const nextKey = `${store}:${appId}`;
+      setFocusedGameKey((prev) => (prev === nextKey ? prev : nextKey));
       if (focusDebounceRef.current !== null) {
         window.clearTimeout(focusDebounceRef.current);
       }
@@ -1172,7 +1305,14 @@ export function App() {
   }, [accountSyncProgress]);
 
   return (
-    <>
+    <ThemeRuntimeContext.Provider value={themeRuntimeContextValue}>
+      <ThemeBackgroundLayer
+        runtime={themePackageRuntime}
+        surface={uiMode}
+        enabled={activeAppearance.codeThemesEnabled}
+        safeMode={activeAppearance.themeSafeMode}
+        motion={activeThemeSelection.motion}
+      />
       {uiMode === "console" ? (
         <ConsoleShell
           appInfo={appInfo}
@@ -1211,7 +1351,7 @@ export function App() {
           onExitConsoleMode={() => handleSetUiMode("desktop")}
         />
       ) : (
-        <div className="cold-ambient-shell flex min-h-screen flex-col bg-[color:var(--surface-base)] text-[color:var(--text-primary)]">
+        <div data-cs-part="shell" className="cold-ambient-shell flex min-h-screen flex-col bg-[color:var(--surface-base)] text-[color:var(--text-primary)]">
           <a
             href="#main-content"
             className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-sm focus:border focus:border-amber-400 focus:bg-[color:var(--surface-base)] focus:px-3 focus:py-2 focus:text-xs focus:font-bold focus:text-amber-300"
@@ -1240,7 +1380,7 @@ export function App() {
             appInfo={appInfo}
           />
 
-          <main id="main-content" tabIndex={-1} className={`relative mx-auto w-full max-w-7xl flex-1 space-y-5 px-5 pb-16 pt-5 focus:outline-none ${libraryOverlayOpen ? "z-40" : "z-10"}`}>
+          <main id="main-content" data-cs-part="main" tabIndex={-1} className={`relative mx-auto w-full max-w-7xl flex-1 space-y-5 px-5 pb-16 pt-5 focus:outline-none ${libraryOverlayOpen ? "z-40" : "z-10"}`}>
             <UpdateNotice />
             {ipcError && (
               <div
@@ -1260,7 +1400,7 @@ export function App() {
                 </button>
               </div>
             )}
-            <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-white/[0.06] pb-3">
+            <div data-cs-part="section-banner" className="flex flex-wrap items-baseline justify-between gap-2 border-b border-white/[0.06] pb-3">
               <h1 className="text-lg font-bold tracking-tight text-white">
                 {t(`views.${activeSection}.title`)}
               </h1>
@@ -1527,6 +1667,7 @@ export function App() {
         <div
           role="alertdialog"
           aria-modal="true"
+          data-coldshelf-protected="true"
           aria-labelledby="quit-guard-title"
           aria-describedby="quit-guard-desc"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
@@ -1574,7 +1715,7 @@ export function App() {
           </div>
         </div>
       )}
-    </>
+    </ThemeRuntimeContext.Provider>
   );
 }
 

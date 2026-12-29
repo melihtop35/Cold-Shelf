@@ -28,6 +28,7 @@ import { FixMetadataModal } from "../FixMetadataModal";
 import { GameDetailModal } from "../GameDetailModal";
 import { formatTaskProgressText, MiniProgressBar } from "../MiniProgressBar";
 import { StatsHeroStrip } from "../StatsHeroStrip";
+import { ThemeComponentHost } from "../../theme/ThemeComponentHost";
 import { CloudConnectBanner } from "./CloudConnectBanner";
 import { GameListRow } from "./GameListRow";
 import { GamePosterCard } from "./GamePosterCard";
@@ -658,7 +659,8 @@ export function LibraryView({
   }
 
   return (
-    <div className="space-y-5">
+    <div data-cs-part="library-root" className="space-y-5">
+      <ThemeComponentHost slot="library_header" />
       {/* Artwork-First Hero Stage */}
       {heroItem && (
         <LibraryHeroBanner
@@ -701,7 +703,7 @@ export function LibraryView({
       />
       {localActivityError && <p role="alert" className="text-xs text-amber-300">{t("localActivity.error")}: {localActivityError}</p>}
       <PersonalLibraryFilters filters={filters} setFilters={setFilters} />
-      <button type="button" disabled={filtered.length === 0} onClick={() => setBulkOpen(true)}
+      <button type="button" data-cs-part="library-bulk-btn" disabled={filtered.length === 0} onClick={() => setBulkOpen(true)}
         className="rounded-sm border border-white/15 px-3 py-2 text-xs text-zinc-200 disabled:opacity-50">
         {t("personalGame.bulk.title")}
       </button>
@@ -807,6 +809,7 @@ export function LibraryView({
         <>
           <div
             ref={gridRef}
+            data-cs-part="library-grid"
             data-library-view-mode={viewMode}
             className={
               viewMode === "list"
@@ -913,6 +916,7 @@ export function LibraryView({
           }}
         />
       )}
+      <ThemeComponentHost slot="library_footer" />
     </div>
   );
 }

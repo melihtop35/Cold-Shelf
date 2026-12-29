@@ -72,9 +72,15 @@ use coldshelf_core::{
     TemplateGeometryCatalog, TriFoldEnvelopeSpec, UnifiedGameEntry, UsbConnectorKind,
     UsbCradleSpec, VaultBundlePlan, VaultGameSummary, VaultPackResult, VaultSummary,
     VerifiedSaveLocation, VerifyReport, VolumeInfo, CURRENT_METADATA_SCHEMA_VERSION,
-    AppearanceSettings, CustomTheme, ThemeAccent, ThemeContrastReport, ThemeDensity,
-    ThemeImportPreview, ThemeMotion, ThemeRadius, ThemeSelection, ThemeTextScale, ThemeTokens,
-    ThemeUiScale,
+    AppearanceSettings, CustomTheme, SdkComponentDocument, SdkComponentNode, SdkTextSize,
+    SdkTextWeight, SdkTone, ThemeAccent, ThemeAssetEntry, ThemeAssetKind, ThemeBackgroundKind,
+    ThemeBackgroundSpec, ThemeComponentDecl, ThemeComponentMode, ThemeComponentSlot,
+    ThemeContrastReport, ThemeDensity, ThemeFontFaceDecl, ThemeImportPreview, ThemeMotion,
+    ThemePackageImportPreview, ThemePackageIntegrity, ThemePackageMeta,
+    ThemePackageRuntimePayload, ThemePackageSignature, ThemePermissions, ThemeRadius,
+    ThemeRuntimeBackground, ThemeRuntimeComponent, ThemeRuntimeFontFace, ThemeSdkDataScope,
+    ThemeSelection, ThemeStyleSpec, ThemeSurfaceTarget, ThemeTextScale, ThemeTokens,
+    ThemeTrustState, ThemeUiScale, TrustedThemeKey,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -299,6 +305,33 @@ fn render_ipc_ts_file() -> String {
         ThemeAccent::decl(),
         ThemeSelection::decl(),
         ThemeTokens::decl(),
+        ThemeSurfaceTarget::decl(),
+        ThemePermissions::decl(),
+        ThemeAssetKind::decl(),
+        ThemeAssetEntry::decl(),
+        ThemeFontFaceDecl::decl(),
+        ThemeBackgroundKind::decl(),
+        ThemeBackgroundSpec::decl(),
+        ThemeStyleSpec::decl(),
+        ThemeComponentSlot::decl(),
+        ThemeComponentMode::decl(),
+        ThemeSdkDataScope::decl(),
+        ThemeComponentDecl::decl(),
+        ThemePackageSignature::decl(),
+        ThemePackageIntegrity::decl(),
+        ThemeTrustState::decl(),
+        TrustedThemeKey::decl(),
+        ThemePackageMeta::decl(),
+        ThemePackageImportPreview::decl(),
+        SdkTone::decl(),
+        SdkTextSize::decl(),
+        SdkTextWeight::decl(),
+        SdkComponentNode::decl(),
+        SdkComponentDocument::decl(),
+        ThemeRuntimeFontFace::decl(),
+        ThemeRuntimeBackground::decl(),
+        ThemeRuntimeComponent::decl(),
+        ThemePackageRuntimePayload::decl(),
         CustomTheme::decl(),
         AppearanceSettings::decl(),
         ThemeContrastReport::decl(),
@@ -464,7 +497,10 @@ fn capabilities_and_tauri_conf_security_and_brand_audit() {
         .filter_map(|v| v.as_str())
         .collect();
     assert!(scope.contains(&"$CONFIG/coldshelf/cache/**"));
+    assert!(scope.contains(&"$CONFIG/coldshelf/themes/**"));
     assert!(scope.contains(&"$DOCUMENT/ColdShelf/PrintStudio/**"));
+    let csp = conf["app"]["security"]["csp"].as_str().expect("csp string");
+    assert!(csp.contains("coldshelf-sdk:"), "CSP missing coldshelf-sdk: frame-src");
 }
 
 #[test]

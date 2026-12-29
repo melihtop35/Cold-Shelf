@@ -790,7 +790,7 @@ dependencies = [
 
 [[package]]
 name = "coldshelf-app"
-version = "0.74.0"
+version = "0.75.2"
 dependencies = [
  "blake3",
  "chrono",
@@ -819,7 +819,7 @@ dependencies = [
 
 [[package]]
 name = "coldshelf-cli"
-version = "0.74.0"
+version = "0.75.2"
 dependencies = [
  "chrono",
  "clap",
@@ -832,7 +832,7 @@ dependencies = [
 
 [[package]]
 name = "coldshelf-core"
-version = "0.74.0"
+version = "0.75.2"
 dependencies = [
  "aes-gcm",
  "blake3",
@@ -851,6 +851,7 @@ dependencies = [
  "qrcode",
  "rayon",
  "reqwest 0.12.28",
+ "ring",
  "rusqlite",
  "serde",
  "serde_json",

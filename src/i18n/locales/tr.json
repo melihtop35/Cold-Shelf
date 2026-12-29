@@ -654,19 +654,12 @@
       "error": "{{store}} etkinlik bilgileri alınamadı. Lütfen tekrar deneyin.",
       "playtimeError": "Oynama süresi alınamadı.",
       "achievementsError": "Başarımlar alınamadı.",
-
       "errorKind": {
-
         "session_expired": "{{store}} oturumunuzun süresi dolmuş. Başarımları yeniden yüklemek için Ayarlar → Hesaplar bölümünden hesabı yeniden bağlayın.",
-
         "network": "{{store}}'e ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.",
-
         "data_unreadable": "{{store}} uygulamanın okuyamadığı veri döndürdü. Mağaza sayfa yapısını değiştirmiş olabilir; daha sonra tekrar deneyin.",
-
         "unknown": "Başarımlar alınamadı."
-
       },
-
       "staleNotice": "{{date}} tarihli kayıtlı veriler gösteriliyor. {{store}}'den yenilenemedi.",
       "lastPlayedError": "Son oynama bilgisi alınamadı.",
       "playtimeUnavailable": "Oynama süresi kullanılamıyor.",
@@ -2518,6 +2511,40 @@
       "focus": "Odak halkası",
       "consoleFocus": "Konsol odağı",
       "accent": "Vurgu"
+    },
+    "packages": {
+      "title": "Kod tabanlı tema paketleri (.cstheme)",
+      "hint": "Temizlenmiş CSS, paketlenmiş yazı tipleri/görseller/videolar ve yalıtılmış SDK bileşenleri kurun. Varsayılan olarak kapalıdır ve dosya, IPC veya kimlik bilgilerine erişemez.",
+      "enableCodeThemes": "Kod tabanlı tema paketlerini etkinleştir",
+      "enableCodeThemesHint": "Doğrulanmış .cstheme v2 paketlerinin kapsamlı CSS, medya ve yalıtılmış UI bileşenlerini uygulamasına izin verir.",
+      "safeMode": "Tema güvenli modu",
+      "safeModeHint": "Renk belirteçlerini koruyarak özel CSS, arka plan medyası ve SDK bileşenlerini geçici olarak devre dışı bırakır.",
+      "importPackage": "Paket içe aktar (.cstheme)",
+      "createStarter": "SDK başlangıç projesi oluştur",
+      "previewTitle": "“{{name}}” paketi kurulsun mu?",
+      "previewMeta": "v{{version}} · {{size}}",
+      "permissionsTitle": "İstenen izinler",
+      "permissions": {
+        "customCss": "Kapsamlı özel CSS",
+        "customFonts": "Paketlenmiş yazı tipleri",
+        "customImages": "Paketlenmiş görseller ve statik SVG",
+        "customVideo": "Arka plan videosu",
+        "sandboxComponents": "Yalıtılmış SDK bileşenleri"
+      },
+      "contentsSummary": "{{rules}} CSS kuralı · {{assets}} varlık · {{components}} bileşen",
+      "trust": {
+        "signed_trusted": "İmzalı ve güvenilir ({{keyId}})",
+        "signed_untrusted_key": "İmzalı — tanınmayan anahtar ({{keyId}})",
+        "unsigned_integrity_only": "İmzasız — yalnızca SHA-256 bütünlüğü"
+      },
+      "trustKeyCheckbox": "Gelecekteki paketler için {{keyId}} yayıncı anahtarına güven",
+      "enableOnInstall": "Kod tabanlı temaları etkinleştir ve güvenli modu kapat",
+      "installConfirm": "Paketi kur",
+      "installed": "“{{name}}” tema paketi kuruldu.",
+      "starterCreated": "SDK başlangıç projesi oluşturuldu: {{path}}",
+      "trustedKeysTitle": "Güvenilen yayıncı anahtarları",
+      "removeKey": "{{keyId}} güvenilen anahtarını kaldır",
+      "keyRemoved": "{{keyId}} güvenilen anahtarı kaldırıldı."
     }
   }
 }

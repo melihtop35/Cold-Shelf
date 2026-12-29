@@ -21,6 +21,7 @@ export const ConsoleHudFooter = memo(function ConsoleHudFooter({
 
   return (
     <footer
+      data-cs-part="hud-footer"
       aria-label={t("hud.ariaLabel")}
       className="fixed inset-x-0 bottom-0 z-30 flex h-9 items-center justify-between gap-4 border-t border-white/[0.08] bg-[color:var(--surface-base)]/98 px-4 font-mono text-[11px] text-zinc-400"
     >

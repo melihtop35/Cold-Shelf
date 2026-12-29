@@ -1,0 +1,124 @@
+{
+  "format": "coldshelf-theme",
+  "formatVersion": 2,
+  "name": "Stardeck 2401",
+  "version": "1.0.0",
+  "author": "ColdShelf Showcase",
+  "description": "Radical orbital command deck theme: fixed vertical LCARS rail, curved-elbow banners, 2-column Hero + Stats tower, sculpted cartridges, dual fonts, starfield PNG, and interactive Canvas & SVG radar widgets.",
+  "license": "MIT",
+  "surfaces": ["desktop", "console"],
+  "tokens": {
+    "accent": "#ffaa00",
+    "surfaceBase": "#06040d",
+    "surfacePanel": "#120d22",
+    "surfacePlate": "#1d1636",
+    "textPrimary": "#fff6e0",
+    "textMuted": "#d6b8ff",
+    "focusRing": "#48cae4",
+    "consoleFocus": "#ff7b54"
+  },
+  "permissions": {
+    "customCss": true,
+    "customFonts": true,
+    "customImages": true,
+    "customVideo": false,
+    "sandboxComponents": true
+  },
+  "style": {
+    "entry": "style.css",
+    "fontFaces": [
+      {
+        "family": "Orbital Display",
+        "assetPath": "assets/fonts/orbital-display.ttf",
+        "weight": "700",
+        "style": "normal"
+      },
+      {
+        "family": "Orbital Mono",
+        "assetPath": "assets/fonts/orbital-mono.ttf",
+        "weight": "400",
+        "style": "normal"
+      }
+    ],
+    "background": {
+      "kind": "image",
+      "assetPath": "assets/images/orbital-chart.png",
+      "opacity": 0.56,
+      "blurPx": 0,
+      "surfaces": ["desktop", "console"]
+    }
+  },
+  "assets": [
+    {
+      "path": "assets/fonts/orbital-display.ttf",
+      "kind": "font",
+      "mime": "font/ttf",
+      "sizeBytes": 0,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "path": "assets/fonts/orbital-mono.ttf",
+      "kind": "font",
+      "mime": "font/ttf",
+      "sizeBytes": 0,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "path": "assets/images/orbital-chart.png",
+      "kind": "image",
+      "mime": "image/png",
+      "sizeBytes": 0,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "path": "assets/icons/stardeck-crest.svg",
+      "kind": "icon",
+      "mime": "image/svg+xml",
+      "sizeBytes": 0,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "path": "assets/icons/orbital-arcs.svg",
+      "kind": "icon",
+      "mime": "image/svg+xml",
+      "sizeBytes": 0,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ],
+  "components": [
+    {
+      "id": "orbital-bridge",
+      "name": "Stardeck Orbital Bridge",
+      "slot": "library_header",
+      "mode": "sandbox_iframe",
+      "entry": "components/orbital-bridge.html",
+      "heightPx": 148,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "dataScopes": ["theme_tokens", "library_summary", "focused_game"]
+    },
+    {
+      "id": "archive-ribbon",
+      "name": "Stardeck Archive Ribbon",
+      "slot": "library_footer",
+      "mode": "declarative",
+      "entry": "components/archive-ribbon.json",
+      "heightPx": 52,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "dataScopes": ["theme_tokens", "library_summary", "focused_game"]
+    },
+    {
+      "id": "stardeck-console",
+      "name": "Stardeck Console HUD",
+      "slot": "console_banner",
+      "mode": "sandbox_iframe",
+      "entry": "components/stardeck-console.html",
+      "heightPx": 74,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "dataScopes": ["theme_tokens", "library_summary", "focused_game"]
+    }
+  ],
+  "integrity": {
+    "algorithm": "sha256",
+    "manifestDigest": ""
+  }
+}

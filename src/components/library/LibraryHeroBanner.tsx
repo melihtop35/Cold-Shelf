@@ -52,6 +52,7 @@ export const LibraryHeroBanner = memo(function LibraryHeroBanner({
 
   return (
     <section
+      data-cs-part="library-hero"
       aria-label={displayTitle}
       className="relative overflow-hidden rounded-md border border-white/[0.1] bg-[color:var(--surface-panel)]"
     >

@@ -56,6 +56,7 @@ import {
 import { BoxArt3DViewer } from "./print-studio/BoxArt3DViewer";
 import { ArchiveHealthDashboard } from "./ArchiveHealthDashboard";
 import { GameRecoverabilityOverview } from "./GameRecoverabilityOverview";
+import { ThemeComponentHost } from "../theme/ThemeComponentHost";
 import { buildAutoDesign, normalizeBoxArtDesign } from "./print-studio/templates";
 
 interface ShelfViewProps {
@@ -857,6 +858,7 @@ export function ShelfView({
 
   return (
     <div className="space-y-5">
+      <ThemeComponentHost slot="shelf_header" />
       <ArchiveHealthDashboard archives={shelfArchives} onInspect={onInspectMediaPath} />
       {statusNotice && (
         <div className="rounded-sm border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200">

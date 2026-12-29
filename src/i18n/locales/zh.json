@@ -654,19 +654,12 @@
       "error": "未能从 {{store}} 获取活动信息，请重试。",
       "playtimeError": "未能获取游戏时长。",
       "achievementsError": "未能获取成就。",
-
       "errorKind": {
-
         "session_expired": "{{store}} 会话已过期。请在“设置 → 账号”中重新连接账号以再次加载成就。",
-
         "network": "无法连接 {{store}}。请检查网络后重试。",
-
         "data_unreadable": "{{store}} 返回了应用无法读取的数据。商店页面可能已更改，请稍后重试。",
-
         "unknown": "未能获取成就。"
-
       },
-
       "staleNotice": "正在显示 {{date}} 保存的数据，无法从 {{store}} 刷新。",
       "lastPlayedError": "未能获取上次游玩日期。",
       "playtimeUnavailable": "游戏时长不可用。",
@@ -2518,6 +2511,40 @@
       "focus": "焦点环",
       "consoleFocus": "主机焦点",
       "accent": "强调"
+    },
+    "packages": {
+      "title": "代码主题包 (.cstheme)",
+      "hint": "安装经过净化的 CSS、内置字体/图片/视频以及沙箱化 SDK 组件。默认关闭，且无法访问文件、IPC 或凭据。",
+      "enableCodeThemes": "启用代码主题包",
+      "enableCodeThemesHint": "允许经验证的 .cstheme v2 包应用限定作用域的 CSS、内置媒体和沙箱 UI 组件。",
+      "safeMode": "主题安全模式",
+      "safeModeHint": "临时禁用自定义 CSS、背景媒体和 SDK 组件，同时保留配色方案。",
+      "importPackage": "导入主题包 (.cstheme)",
+      "createStarter": "创建 SDK 入门项目",
+      "previewTitle": "安装主题包“{{name}}”？",
+      "previewMeta": "v{{version}} · {{size}}",
+      "permissionsTitle": "请求的权限",
+      "permissions": {
+        "customCss": "限定作用域的自定义 CSS",
+        "customFonts": "内置字体",
+        "customImages": "内置图片与静态 SVG",
+        "customVideo": "背景视频",
+        "sandboxComponents": "沙箱 SDK 组件"
+      },
+      "contentsSummary": "{{rules}} 条 CSS 规则 · {{assets}} 个资源 · {{components}} 个组件",
+      "trust": {
+        "signed_trusted": "已签名且受信任 ({{keyId}})",
+        "signed_untrusted_key": "已签名 — 未识别密钥 ({{keyId}})",
+        "unsigned_integrity_only": "未签名 — 仅 SHA-256 完整性校验"
+      },
+      "trustKeyCheckbox": "信任发布者密钥 {{keyId}} 以用于后续主题包",
+      "enableOnInstall": "启用代码主题并关闭安全模式",
+      "installConfirm": "安装主题包",
+      "installed": "已安装主题包“{{name}}”。",
+      "starterCreated": "已在 {{path}} 创建 SDK 入门项目",
+      "trustedKeysTitle": "受信任的发布者密钥",
+      "removeKey": "移除受信任密钥 {{keyId}}",
+      "keyRemoved": "已移除受信任密钥 {{keyId}}。"
     }
   }
 }

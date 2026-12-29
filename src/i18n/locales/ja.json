@@ -654,19 +654,12 @@
       "error": "{{store}}からアクティビティを取得できませんでした。もう一度お試しください。",
       "playtimeError": "プレイ時間を取得できませんでした。",
       "achievementsError": "実績を取得できませんでした。",
-
       "errorKind": {
-
         "session_expired": "{{store}}のセッションの有効期限が切れました。設定 → アカウントでアカウントを再接続すると、実績を再び読み込めます。",
-
         "network": "{{store}}に接続できませんでした。接続を確認して、もう一度お試しください。",
-
         "data_unreadable": "{{store}}から、アプリが読み取れないデータが返されました。ストアのページが変更された可能性があります。後でもう一度お試しください。",
-
         "unknown": "実績を取得できませんでした。"
-
       },
-
       "staleNotice": "{{date}}に保存したデータを表示しています。{{store}}から更新できませんでした。",
       "lastPlayedError": "最終プレイ日時を取得できませんでした。",
       "playtimeUnavailable": "プレイ時間は利用できません。",
@@ -2518,6 +2511,40 @@
       "focus": "フォーカスリング",
       "consoleFocus": "コンソールのフォーカス",
       "accent": "アクセント"
+    },
+    "packages": {
+      "title": "コードベーステーマパッケージ (.cstheme)",
+      "hint": "サニタイズ済み CSS、同梱フォント/画像/動画、サンドボックス化された SDK コンポーネントを導入できます。既定で無効であり、ファイル・IPC・認証情報にはアクセスできません。",
+      "enableCodeThemes": "コードベーステーマを有効化",
+      "enableCodeThemesHint": "検証済み .cstheme v2 パッケージのスコープ付き CSS、同梱メディア、サンドボックス UI コンポーネントを許可します。",
+      "safeMode": "テーマセーフモード",
+      "safeModeHint": "配色トークンを維持したまま、カスタム CSS・背景メディア・SDK コンポーネントを一時停止します。",
+      "importPackage": "パッケージを読み込む (.cstheme)",
+      "createStarter": "SDK スターターを作成",
+      "previewTitle": "「{{name}}」をインストールしますか？",
+      "previewMeta": "v{{version}} · {{size}}",
+      "permissionsTitle": "要求される権限",
+      "permissions": {
+        "customCss": "スコープ付きカスタム CSS",
+        "customFonts": "同梱フォント",
+        "customImages": "同梱画像・静的 SVG",
+        "customVideo": "背景動画",
+        "sandboxComponents": "サンドボックス SDK コンポーネント"
+      },
+      "contentsSummary": "CSS ルール {{rules}} 件 · アセット {{assets}} 件 · コンポーネント {{components}} 件",
+      "trust": {
+        "signed_trusted": "署名済み・信頼済み ({{keyId}})",
+        "signed_untrusted_key": "署名済み・未登録キー ({{keyId}})",
+        "unsigned_integrity_only": "未署名 — SHA-256 整合性のみ"
+      },
+      "trustKeyCheckbox": "今後のパッケージで発行者キー {{keyId}} を信頼する",
+      "enableOnInstall": "コードテーマを有効化してセーフモードを解除する",
+      "installConfirm": "インストール",
+      "installed": "テーマパッケージ「{{name}}」をインストールしました。",
+      "starterCreated": "SDK スターターを {{path}} に作成しました",
+      "trustedKeysTitle": "信頼済み発行者キー",
+      "removeKey": "信頼済みキー {{keyId}} を削除",
+      "keyRemoved": "信頼済みキー {{keyId}} を削除しました。"
     }
   }
 }

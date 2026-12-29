@@ -25,6 +25,7 @@ import { ConsoleGamesView } from "./ConsoleGamesView";
 import { ConsoleMediaView, extractDetectedArchives } from "./ConsoleMediaView";
 import { ConsoleQuickDrawer } from "./ConsoleQuickDrawer";
 import { ConsoleSettingsView } from "./ConsoleSettingsView";
+import { ThemeComponentHost } from "../../theme/ThemeComponentHost";
 import {
   CONSOLE_NAV_ORDER,
   ConsoleTopDeck,
@@ -244,6 +245,7 @@ export function ConsoleShell({
   return (
     <div
       data-testid="console-shell"
+      data-cs-part="console-shell"
       className="console-root flex min-h-screen flex-col"
     >
       <a
@@ -275,7 +277,8 @@ export function ConsoleShell({
         onOpenRestoreJob={() => onOpenRestore(restoreJob?.sourcePath ?? "")}
       />
 
-      <main id="main-content" tabIndex={-1} className="relative z-10 mx-auto w-full max-w-[1440px] flex-1 px-3 pb-16 pt-4 focus:outline-none sm:px-6 sm:pb-20 sm:pt-6">
+      <main id="main-content" data-cs-part="console-main" tabIndex={-1} className="relative z-10 mx-auto w-full max-w-[1440px] flex-1 px-3 pb-16 pt-4 focus:outline-none sm:px-6 sm:pb-20 sm:pt-6">
+        <ThemeComponentHost slot="console_banner" className="mb-4" />
         {section === "games" && (
           <ConsoleGamesView
             groupedGames={groupedGames}

@@ -5,6 +5,7 @@ import {
   exportTheme,
   pickThemeImport,
   saveSettings,
+  uninstallThemePackage,
   type AppearanceSettings as AppearanceValue,
   type AppSettings,
   type ThemeDensity,
@@ -26,6 +27,7 @@ import {
   type AppearanceTarget,
 } from "../../theme/appearanceState";
 import { ACCENT_OPTIONS, PALETTES, resolveTheme } from "../../theme/presets";
+import { ThemePackageSection } from "./ThemePackageSection";
 
 const DENSITIES: ThemeDensity[] = ["compact", "normal", "comfortable"];
 const RADII: ThemeRadius[] = ["sharp", "normal", "round"];
@@ -197,6 +199,11 @@ export function AppearanceSettings({ settings, onSettingsSaved }: AppearanceSett
                   <span className="flex items-center gap-1 truncate text-xs text-zinc-200">
                     {selected && <Check className="h-3 w-3 shrink-0 text-amber-400" aria-hidden="true" />}
                     <span className="truncate">{label}</span>
+                    {option.isPackage && (
+                      <span className="ml-auto shrink-0 rounded-xs border border-amber-500/40 bg-amber-500/15 px-1 font-mono text-[9px] font-semibold uppercase text-amber-300">
+                        PKG
+                      </span>
+                    )}
                   </span>
                 </button>
                 {!option.builtin && (
@@ -204,9 +211,24 @@ export function AppearanceSettings({ settings, onSettingsSaved }: AppearanceSett
                     type="button"
                     disabled={busy}
                     aria-label={t("appearance.delete", { name: label })}
-                    onClick={() =>
-                      void persist(removeCustomTheme(appearance, option.id), t("appearance.deleted", { name: label }))
-                    }
+                    onClick={() => {
+                      if (option.isPackage) {
+                        setBusy(true);
+                        setError(null);
+                        void uninstallThemePackage(option.id)
+                          .then((saved) => {
+                            onSettingsSaved(saved);
+                            setNotice(t("appearance.deleted", { name: label }));
+                          })
+                          .catch((reason) => setError(String(reason)))
+                          .finally(() => setBusy(false));
+                      } else {
+                        void persist(
+                          removeCustomTheme(appearance, option.id),
+                          t("appearance.deleted", { name: label }),
+                        );
+                      }
+                    }}
                     className="absolute right-1 top-1 rounded-sm bg-black/60 p-1 text-zinc-300 hover:text-white"
                   >
                     <Trash2 className="h-3 w-3" aria-hidden="true" />
@@ -385,6 +407,17 @@ export function AppearanceSettings({ settings, onSettingsSaved }: AppearanceSett
           </div>
         </div>
       )}
+
+      <ThemePackageSection
+        settings={settings}
+        appearance={appearance}
+        editingTarget={editing}
+        busy={busy}
+        onPersistAppearance={persist}
+        onSettingsSaved={onSettingsSaved}
+        onSetNotice={setNotice}
+        onSetError={setError}
+      />
 
       {notice && <p role="status" className="break-words text-xs text-emerald-300">{notice}</p>}
       {error && (

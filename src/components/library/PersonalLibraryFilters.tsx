@@ -23,7 +23,7 @@ export function PersonalLibraryFilters({ filters, setFilters }: {
   const { t } = useTranslation();
   const inputClass = "rounded-sm border border-white/15 bg-[color:var(--surface-base)] px-2 py-1.5 text-xs text-zinc-200";
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div data-cs-part="library-personal-filters" className="flex flex-wrap items-center gap-2">
       <label className="flex items-center gap-1.5 text-xs text-zinc-200">
         <input
           type="checkbox"

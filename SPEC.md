@@ -530,3 +530,20 @@ ColdShelf allows users to configure standalone `EmulatorProfile` definitions (`c
   - focus, console focus and accent ≥ 3:1 on `surfaceBase`;
   - surface relative luminance ≤ 0.08.
 - Themes carry no code, CSS, URLs, fonts or images and are never written into game archives or vaults. Imported themes are stored only in application settings (`appearance.customThemes`, at most 16). See [THEMING.md](./THEMING.md).
+
+## 19. ColdShelf Theme Package Format (`.cstheme` v2) & Component SDK (v1)
+
+- **Container:** 5-byte magic header `CSTH\x02` followed by a Zstd-compressed deterministic GNU tar stream (entries sorted, mode `0644`, mtime `0`).
+- **Bounds:** Compressed size ≤ **24 MiB**, decompressed tar stream ≤ **32 MiB**, ≤ **64** entries, regular files only (no symlinks, directories, or devices), exact 1-to-1 match with manifest-declared paths (`theme.json`, optional `style.css`, `assets[]`, `components[]`).
+- **Path rules:** Lowercase ASCII `[a-z0-9._/-]`, ≤ 128 bytes, no leading/trailing `/`, no `\`, no `.`/`..` segments.
+- **Manifest (`theme.json`, `deny_unknown_fields`):**
+  - `format`: `"coldshelf-theme"`, `formatVersion`: `2`
+  - `name` (1–48 chars), `version` (semver-like ≤ 32 chars), optional `author`, `description`, `license`, `minAppVersion`
+  - `surfaces`: non-empty list of `"desktop" | "console"`
+  - `tokens`: identical to v1 (`#rrggbb`, dark-surface luminance ≤ 0.08, WCAG contrast gates)
+  - `permissions`: `{ customCss, customFonts, customImages, customVideo, sandboxComponents }` (all default `false`)
+  - Optional `style`: `{ entry: "style.css", fontFaces[], background? }` (`opacity` `0.05..=0.85`, `blurPx` `0..=48`)
+  - `assets[]`: `{ path, kind ("font"|"icon"|"image"|"video"), mime, sizeBytes, sha256 }` (caps: font ≤ 4 MiB, image ≤ 6 MiB & ≤ 4096×4096, raster icon ≤ 512 KiB & ≤ 512×512, static SVG ≤ 128 KiB, video ≤ 16 MiB & ≤ 2 videos)
+  - `components[]`: `{ id, name, slot, mode ("declarative"|"sandbox_iframe"), entry, heightPx (32..=180), sha256, dataScopes[] }` (≤ 6 components; declarative JSON ≤ 32 KiB, `sdkVersion: 1`, ≤ 64 nodes, depth ≤ 6; sandbox HTML ≤ 64 KiB)
+  - `integrity`: `{ algorithm: "sha256", manifestDigest, signature? }`, where optional `signature` is `{ algorithm: "ed25519", publicKey, keyId, signature }` signing `"coldshelf-theme-v2\n" + manifestDigest` (`keyId` = first 16 lowercase hex chars of SHA-256 of the raw 32-byte public key).
+- **Runtime security:** Custom CSS ≤ 128 KiB / ≤ 500 rules / depth ≤ 4 is sanitized and scoped to `:root[data-theme="<id>"][data-code-theme="active"]` with `z-index` clamped to `-10..=25` and remote URLs rejected. Sandboxed components run only inside `sandbox="allow-scripts"` iframes served via `coldshelf-sdk://` with strict `default-src 'none'` CSP. Installed files are re-verified on every runtime load. See [THEMING.md](./THEMING.md) for the full threat model and CLI commands.

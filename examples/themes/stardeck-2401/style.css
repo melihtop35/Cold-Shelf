@@ -1,0 +1,466 @@
+/* STARDECK 2401 — Radical LCARS / Orbital Command Deck Transformation */
+
+:root {
+  --sd-gold: #ffaa00;
+  --sd-peach: #ff7b54;
+  --sd-violet: #c77dff;
+  --sd-cyan: #48cae4;
+  --sd-rose: #ff5d8f;
+  --sd-void: #06040d;
+  --sd-bay: rgba(18, 13, 34, 0.88);
+  --sd-plate: rgba(29, 22, 54, 0.92);
+  --sd-ink: #fff6e0;
+  --sd-lilac: #d6b8ff;
+}
+
+@keyframes sdPulse {
+  0% { box-shadow: 0 0 0 0 rgba(255, 170, 0, 0.35); }
+  50% { box-shadow: 0 0 18px 2px rgba(72, 202, 228, 0.25); }
+  100% { box-shadow: 0 0 0 0 rgba(255, 170, 0, 0.35); }
+}
+
+@keyframes sdBorderGlow {
+  0% { border-color: rgba(255, 170, 0, 0.65); }
+  50% { border-color: rgba(199, 125, 255, 0.72); }
+  100% { border-color: rgba(255, 170, 0, 0.65); }
+}
+
+body {
+  font-family: "Orbital Mono", ui-monospace, monospace;
+  color: var(--sd-ink);
+  background: radial-gradient(circle at 82% 8%, rgba(199, 125, 255, 0.16), transparent 44%),
+    radial-gradient(circle at 18% 88%, rgba(255, 123, 84, 0.14), transparent 42%),
+    var(--sd-void);
+}
+
+h1, h2, h3 {
+  font-family: "Orbital Display", system-ui, sans-serif;
+  letter-spacing: 0.06em;
+}
+
+/* Global sculpted orbital shell */
+[data-cs-part="shell"] {
+  background: transparent;
+}
+
+/* Sweeping curved-elbow section banner */
+[data-cs-part="section-banner"] {
+  position: relative;
+  align-items: center;
+  padding: 12px 24px 12px 22px;
+  border: 1px solid rgba(255, 170, 0, 0.32);
+  border-left: 42px solid var(--sd-gold);
+  border-radius: 36px 999px 999px 6px;
+  background: linear-gradient(90deg, rgba(255, 170, 0, 0.14) 0%, rgba(18, 13, 34, 0.90) 32%, rgba(199, 125, 255, 0.14) 100%);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 246, 224, 0.14);
+  backdrop-filter: blur(10px);
+}
+
+[data-cs-part="section-banner"] h1 {
+  font-family: "Orbital Display", system-ui, sans-serif;
+  font-size: 1.45rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  color: var(--sd-gold);
+  text-shadow: 0 0 18px rgba(255, 170, 0, 0.35);
+}
+
+[data-cs-part="section-banner"] p {
+  font-family: "Orbital Mono", monospace;
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--sd-void);
+  background: linear-gradient(90deg, var(--sd-cyan), var(--sd-violet));
+  padding: 5px 14px;
+  border-radius: 16px;
+  font-weight: 700;
+  max-width: 58%;
+  text-align: right;
+}
+
+/* SDK Slot framing */
+[data-cs-part="sdk-slot"] {
+  grid-column: 1 / -1;
+}
+
+[data-cs-part="sdk-slot"] > div {
+  border-radius: 26px 8px 26px 8px;
+  border: 1.5px solid rgba(255, 170, 0, 0.42);
+  border-left: 8px solid var(--sd-peach);
+  background: rgba(14, 10, 28, 0.92);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(72, 202, 228, 0.12);
+  backdrop-filter: blur(12px);
+}
+
+/* Sculpted Hero Banner viewport */
+[data-cs-part="library-hero"] {
+  border-radius: 42px 10px 42px 10px;
+  border: 2px solid rgba(255, 170, 0, 0.48);
+  border-bottom: 8px solid var(--sd-violet);
+  background: linear-gradient(135deg, rgba(18, 13, 34, 0.94), rgba(29, 22, 54, 0.88));
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55), inset 0 0 40px rgba(199, 125, 255, 0.08);
+  animation: sdBorderGlow 7s ease-in-out infinite;
+}
+
+[data-cs-part="library-hero"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: url("theme-asset://assets/icons/orbital-arcs.svg");
+  background-repeat: no-repeat;
+  background-position: right -10px top -10px;
+  background-size: 340px auto;
+  opacity: 0.78;
+}
+
+[data-cs-part="library-hero"] h2 {
+  font-family: "Orbital Display", system-ui, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--sd-ink);
+  text-shadow: 0 2px 18px rgba(72, 202, 228, 0.35);
+}
+
+[data-cs-part="library-hero"] button {
+  border-radius: 999px;
+  font-family: "Orbital Display", system-ui, sans-serif;
+  letter-spacing: 0.09em;
+}
+
+/* Telemetry Stats cards with curved right-hand LCARS caps */
+[data-cs-part="library-stat-card"] {
+  border-radius: 10px 30px 30px 10px;
+  border: 1px solid rgba(214, 184, 255, 0.22);
+  border-left: 12px solid var(--sd-gold);
+  background: linear-gradient(90deg, rgba(29, 22, 54, 0.94), rgba(18, 13, 34, 0.92));
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.38);
+  padding: 12px 18px;
+}
+
+[data-cs-part="library-stat-card"]:nth-of-type(2) {
+  border-left-color: var(--sd-peach);
+}
+
+[data-cs-part="library-stat-card"]:nth-of-type(3) {
+  border-left-color: var(--sd-cyan);
+}
+
+[data-cs-part="library-stat-card"] > div:last-child {
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+
+[data-cs-part="library-stat-card"] p {
+  font-family: "Orbital Display", system-ui, sans-serif;
+  white-space: nowrap;
+}
+
+/* Sculpted Pill Filter Deck */
+[data-cs-part="library-filters"] {
+  border-radius: 30px 10px 30px 10px;
+  border: 1px solid rgba(72, 202, 228, 0.30);
+  border-left: 14px solid var(--sd-violet);
+  background: rgba(16, 12, 32, 0.88);
+  padding: 14px 18px;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.40);
+}
+
+[data-cs-part="library-filters"] button {
+  border-radius: 999px;
+  letter-spacing: 0.04em;
+}
+
+[data-cs-part="library-filters"] input {
+  border-radius: 999px;
+  border-color: rgba(72, 202, 228, 0.35);
+  background: rgba(6, 4, 13, 0.85);
+}
+
+[data-cs-part="library-personal-filters"] select,
+[data-cs-part="library-personal-filters"] input {
+  border-radius: 999px;
+  border-color: rgba(199, 125, 255, 0.35);
+  background: rgba(18, 13, 34, 0.90);
+}
+
+[data-cs-part="library-bulk-btn"] {
+  justify-self: start;
+  border-radius: 999px;
+  border: 1.5px solid var(--sd-rose);
+  background: rgba(255, 93, 143, 0.16);
+  color: #ffd6e4;
+  font-family: "Orbital Display", system-ui, sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 8px 18px;
+}
+
+[data-cs-part="library-bulk-btn"]:hover {
+  background: var(--sd-rose);
+  color: var(--sd-void);
+}
+
+[data-cs-part="library-cloud-banner"] {
+  border-radius: 26px 999px 999px 8px;
+  border: 1px solid rgba(72, 202, 228, 0.38);
+  border-left: 16px solid var(--sd-cyan);
+  background: linear-gradient(90deg, rgba(72, 202, 228, 0.14), rgba(18, 13, 34, 0.90));
+  flex-wrap: nowrap;
+  padding: 12px 22px;
+}
+
+[data-cs-part="library-cloud-banner"] button {
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Sculpted asymmetric Game Data Cartridges */
+[data-cs-part="game-card"] {
+  border-radius: 26px 6px 26px 6px;
+  border: 1.5px solid rgba(255, 170, 0, 0.34);
+  border-bottom: 5px solid var(--sd-gold);
+  background: linear-gradient(180deg, rgba(24, 18, 46, 0.94), rgba(10, 7, 22, 0.96));
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.48);
+  transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+
+[data-cs-part="game-card"]:nth-of-type(3n+2) {
+  border-color: rgba(72, 202, 228, 0.34);
+  border-bottom-color: var(--sd-cyan);
+}
+
+[data-cs-part="game-card"]:nth-of-type(3n+3) {
+  border-color: rgba(199, 125, 255, 0.36);
+  border-bottom-color: var(--sd-violet);
+}
+
+[data-cs-part="game-card"]:hover {
+  transform: translateY(-5px);
+  border-color: var(--sd-gold);
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.62), 0 0 22px rgba(255, 170, 0, 0.25);
+}
+
+[data-cs-part="game-card"][data-focused="true"] {
+  border-color: var(--sd-cyan);
+  border-bottom-color: var(--sd-peach);
+  animation: sdPulse 3.2s ease-in-out infinite;
+}
+
+/* Console Mode orbital transformation */
+[data-cs-part="console-deck"] {
+  border-bottom: 6px solid var(--sd-gold);
+  border-radius: 0 0 0 36px;
+  background: linear-gradient(90deg, rgba(18, 13, 34, 0.95) 0%, rgba(29, 22, 54, 0.92) 60%, rgba(18, 13, 34, 0.95) 100%);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+}
+
+[data-cs-part="console-deck"] button {
+  border-radius: 999px;
+}
+
+[data-cs-part="console-main"] {
+  max-width: 1520px;
+}
+
+/* Radical Desktop Layout Overhaul: Fixed Left Vertical LCARS Command Rail + 2-Col Cockpit */
+@media (min-width: 1024px) {
+  [data-cs-part="topbar"] {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 238px;
+    z-index: 25;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 20px;
+    padding: 20px 14px 18px 14px;
+    border-bottom: 0;
+    border-right: 10px solid var(--sd-gold);
+    border-radius: 0 0 42px 0;
+    background: linear-gradient(180deg, rgba(12, 8, 26, 0.97) 0%, rgba(20, 14, 40, 0.96) 55%, rgba(10, 7, 20, 0.98) 100%);
+    box-shadow: 8px 0 34px rgba(0, 0, 0, 0.62);
+    overflow-y: auto;
+  }
+
+  [data-cs-part="topbar-brand"] {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 14px 14px 16px 14px;
+    border-radius: 26px 8px 26px 8px;
+    background: linear-gradient(135deg, rgba(255, 170, 0, 0.22), rgba(199, 125, 255, 0.14));
+    border: 1.5px solid rgba(255, 170, 0, 0.45);
+    border-left: 10px solid var(--sd-gold);
+    position: relative;
+  }
+
+  [data-cs-part="topbar-brand"]::after {
+    content: "SECTOR 09 // DECK";
+    font-family: "Orbital Mono", monospace;
+    font-size: 9px;
+    letter-spacing: 0.18em;
+    color: var(--sd-cyan);
+    font-weight: 700;
+  }
+
+  [data-cs-part="topbar-nav"] {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 9px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  [data-cs-part="topbar-nav"] > button:not([data-cs-part="topbar-tab"]) {
+    display: none;
+  }
+
+  [data-cs-part="topbar-tab"] {
+    width: 100%;
+    justify-content: space-between;
+    padding: 11px 16px 11px 18px;
+    border-radius: 999px 10px 10px 999px;
+    border: 0;
+    border-left: 16px solid var(--sd-gold);
+    background: rgba(255, 170, 0, 0.13);
+    color: var(--sd-ink);
+    font-family: "Orbital Display", system-ui, sans-serif;
+    font-size: 12px;
+    letter-spacing: 0.10em;
+    text-transform: uppercase;
+    transition: transform 140ms ease, background 140ms ease;
+  }
+
+  [data-cs-part="topbar-tab"][data-section="shelf"] {
+    border-left-color: var(--sd-peach);
+    background: rgba(255, 123, 84, 0.13);
+  }
+
+  [data-cs-part="topbar-tab"][data-section="media"] {
+    border-left-color: var(--sd-violet);
+    background: rgba(199, 125, 255, 0.13);
+  }
+
+  [data-cs-part="topbar-tab"][data-section="print"] {
+    border-left-color: var(--sd-cyan);
+    background: rgba(72, 202, 228, 0.13);
+  }
+
+  [data-cs-part="topbar-tab"][data-section="settings"] {
+    border-left-color: var(--sd-rose);
+    background: rgba(255, 93, 143, 0.13);
+  }
+
+  [data-cs-part="topbar-tab"]:hover {
+    transform: translateX(4px);
+    background: rgba(255, 246, 224, 0.16);
+  }
+
+  [data-cs-part="topbar-tab"][aria-current="page"] {
+    background: var(--sd-gold);
+    color: var(--sd-void);
+    box-shadow: 0 0 22px rgba(255, 170, 0, 0.42);
+    transform: translateX(4px);
+  }
+
+  [data-cs-part="topbar-tab"][data-section="shelf"][aria-current="page"] {
+    background: var(--sd-peach);
+    box-shadow: 0 0 22px rgba(255, 123, 84, 0.42);
+  }
+
+  [data-cs-part="topbar-tab"][data-section="media"][aria-current="page"] {
+    background: var(--sd-violet);
+    box-shadow: 0 0 22px rgba(199, 125, 255, 0.42);
+  }
+
+  [data-cs-part="topbar-tab"][data-section="print"][aria-current="page"] {
+    background: var(--sd-cyan);
+    box-shadow: 0 0 22px rgba(72, 202, 228, 0.42);
+  }
+
+  [data-cs-part="topbar-tab"][data-section="settings"][aria-current="page"] {
+    background: var(--sd-rose);
+    box-shadow: 0 0 22px rgba(255, 93, 143, 0.42);
+  }
+
+  [data-cs-part="topbar-tab"][aria-current="page"] svg {
+    color: var(--sd-void);
+  }
+
+  [data-cs-part="topbar-status"] {
+    margin-top: auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding-top: 14px;
+    border-top: 4px solid var(--sd-violet);
+  }
+
+  [data-cs-part="topbar-status"] > span,
+  [data-cs-part="topbar-status"] > button {
+    width: 100%;
+    justify-content: center;
+    border-radius: 999px;
+    padding: 9px 12px;
+  }
+
+  [data-cs-part="main"] {
+    margin-left: 238px;
+    width: auto;
+    max-width: none;
+    padding: 18px 28px 66px 28px;
+  }
+
+  [data-cs-part="hud-footer"] {
+    left: 238px;
+    right: 0;
+    z-index: 20;
+    height: 38px;
+    border-top: 3px solid var(--sd-gold);
+    border-left: 16px solid var(--sd-cyan);
+    background: rgba(10, 7, 22, 0.96);
+    padding-left: 18px;
+  }
+
+  /* 2-Column Asymmetric Cockpit Grid: Hero left, Vertical Stats Tower right */
+  [data-cs-part="library-root"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 310px;
+    gap: 18px 20px;
+    align-items: stretch;
+  }
+
+  [data-cs-part="library-root"] > * {
+    margin-top: 0;
+    grid-column: 1 / -1;
+  }
+
+  [data-cs-part="library-hero"] {
+    grid-column: 1;
+  }
+
+  [data-cs-part="library-stats"] {
+    grid-column: 2;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  [data-cs-part="library-stat-card"] {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+}

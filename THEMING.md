@@ -137,10 +137,73 @@ Phase 2.29 does **not** add:
 
 Any of these would need a new threat model, permission review and roadmap approval.
 
-### Planned future theming roadmap (Phase 2.30)
+### Phase 2.30 — Code-Based User Theming (`.cstheme` v2) & Component SDK (v1)
 
-Future phases aim to expand ColdShelf beyond data-only color palettes into a full code-based theming ecosystem, subject to dedicated security reviews and sandboxing:
+Phase 2.30 extends the v1 data-only theme contract with opt-in, sanitized code-based theme packages (`*.cstheme`) and a restricted Component SDK (v1). All existing v1 `*.coldshelf-theme.json` files remain supported unchanged.
 
-- **Custom CSS / Style Packages:** CSS-based theme packages enabling authors to customize layout, shadows, animations, and typography rules rather than only color tokens.
-- **Asset Packages:** Support for bundling custom fonts, icons, and background images or videos within themes, gated by strict format, size, and path validation.
-- **Plugin / Component SDK:** A later-stage SDK allowing authors to build custom UI components inside strict sandbox and Content Security Policy (CSP) boundaries, without exposing filesystem, IPC, or process execution privileges.
+#### Opt-in controls & Safe Mode
+- **Disabled by default:** `appearance.codeThemesEnabled` defaults to `false`. Custom CSS, bundled backgrounds/fonts, and SDK components never run until the user explicitly enables code-based themes in **Settings → General → Appearance**.
+- **Theme Safe Mode:** `appearance.themeSafeMode` provides an instant kill-switch (accessible on Desktop and in Console Mode) that unloads all custom CSS, bundled media backgrounds, and SDK widgets while keeping color tokens active.
+- **Protected surfaces:** Safety dialogs (`[role="alertdialog"]`, quit guards) and the Theme Package / Safe Mode panel (`[data-coldshelf-protected="true"]`) are protected from custom CSS selectors, and numeric `z-index` values are clamped to `-10..=25`.
+
+#### `.cstheme` v2 package format & limits
+- Container: `CSTH\x02` magic bytes + Zstd-compressed deterministic GNU tar stream containing `theme.json` (`format: "coldshelf-theme"`, `formatVersion: 2`), optional `style.css`, declared assets under `assets/{fonts,images,icons,media}/`, and optional components under `components/`.
+- Bounded extraction & parsing: compressed ≤ **24 MiB**, decompressed ≤ **32 MiB** (anti-compression-bomb guard), ≤ **64** entries, regular files only (no symlinks/devices), and strict 1-to-1 match between tar entries and manifest declarations (undeclared extra files are rejected).
+- Asset validation:
+  - Fonts (`.woff2`, `.woff`, `.ttf`, `.otf`): ≤ **4 MiB** each, ≤ **8** `@font-face` rules, magic-byte verified.
+  - Images (`.png`, `.jpg`/`.jpeg`, `.webp`): ≤ **6 MiB** each, ≤ **4096×4096** pixels.
+  - Icons (`.png`, `.webp` ≤ **512 KiB** / ≤ **512×512**; static `.svg` ≤ **128 KiB**): SVGs reject `<script>`, event handlers (`on*=`), `<!DOCTYPE`/`<!ENTITY`, `<foreignObject>`, `<animate>`/`<set>`, `javascript:`/`vbscript:`, and external URLs while permitting standard W3C SVG/XLink namespace URIs.
+  - Videos (`.webm`, `.mp4`): ≤ **16 MiB** each, ≤ **2** videos per package, played only when `motion === "full"` and OS `prefers-reduced-motion` is not active; paused automatically when hidden.
+
+#### CSS sanitization & scoping
+- `style.css` ≤ **128 KiB**, ≤ **500** rules, nesting depth ≤ **4**.
+- Hard-rejected: `@import`, `@namespace`, `@layer`, `@font-face` (must use `style.fontFaces`), `@page`, `@property`, `@charset`, `</style`, `expression()`, `javascript:`/`vbscript:`, `-moz-binding`, `content: url(...)`, unknown `@media` queries, and all remote/non-`theme-asset://` URLs.
+- All selectors are scoped to `:root[data-theme="<theme_id>"][data-code-theme="active"]`, `@keyframes` identifiers are prefixed per theme, `!important` is stripped from layout-breaking properties on global selectors, and `:root[data-motion="off"]` disables theme animations.
+
+#### Integrity, Ed25519 signing & trust states
+- Every package carries a SHA-256 `manifestDigest` covering the canonical manifest JSON and all sorted file hashes. Installed files on disk are re-verified on every runtime load.
+- Optional **Ed25519** signatures (domain-separated `coldshelf-theme-v2\n<manifestDigest>`, powered by `ring`) classify packages as:
+  - `signed_trusted`: valid signature from a user-pinned key in `appearance.trustedThemeKeys`.
+  - `signed_untrusted_key`: valid signature from an unrecognized key (user may optionally pin the key fingerprint during preview).
+  - `unsigned_integrity_only`: no signature; SHA-256 integrity only.
+- Invalid or mismatched signatures are always rejected. The install preview dialog displays trust state, requested permissions, component slots/scopes, CSS warnings, and WCAG contrast ratios before anything is written to disk.
+
+#### Component SDK (v1)
+- Fixed slots only: `library_header`, `library_footer`, `shelf_header`, `console_banner` (height clamped to **32–180 px**, wrapped in React `ErrorBoundary`).
+- Two isolated modes:
+  - **`declarative` (`.json`, ≤ 32 KiB):** Pure React AST renderer (`stack`, `row`, `text`, `badge`, `stat`, `progress`, `divider`, `spacer`, `image`), max 64 nodes / depth 6, zero scripts. `{{token}}` placeholders are gated strictly by declared `dataScopes` (`theme_tokens`, `library_summary`, `focused_game`).
+  - **`sandbox_iframe` (`.html`, ≤ 64 KiB):** Served via the dedicated `coldshelf-sdk://` custom URI scheme with strict HTTP CSP (`default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'`), `sandbox="allow-scripts"` (no `allow-same-origin`), and `referrerPolicy="no-referrer"`. Because an opaque `null` origin rejects `'self'` script loads, the frozen read-only `window.ColdShelfSDK` (`onContext`, `getContext`, `reportHeight`) bridge is inlined synchronously before the author HTML with zero filesystem, IPC, credential, or network access.
+#### Semantic layout hooks (`data-cs-part`)
+To let code-based themes reorganize layout without relying on brittle Tailwind class names, ColdShelf exposes stable `data-cs-part` attributes (also listed under `semanticParts` in `coldshelf theme sdk-schema`) with zero visual impact on the default Obsidian theme:
+
+| Group | `data-cs-part` values | Extra attributes |
+| --- | --- | --- |
+| App shell | `shell`, `main`, `section-banner`, `hud-footer`, `sdk-slot` | `data-cs-slot="<slot>"` on `sdk-slot` |
+| Navigation bar | `topbar`, `topbar-brand`, `topbar-nav`, `topbar-tab`, `topbar-status` | `data-section="library\|shelf\|media\|print\|settings"` on `topbar-tab` |
+| Library layout | `library-root`, `library-hero`, `library-stats`, `library-stat-card`, `library-filters`, `library-personal-filters`, `library-bulk-btn`, `library-cloud-banner`, `library-grid`, `game-card` | `data-library-view-mode` on `library-grid`, `data-focused` on `game-card` |
+| Console Mode | `console-shell`, `console-deck`, `console-main` | `data-console-tab` on tabs |
+
+Because `position: fixed` sidebars and `z-index` values are clamped to `-10..=25`, drawers, modals, and quit guards (`z-40`/`z-50`) stay accessible above custom layouts. Theme authors should wrap full sidebar/grid reorganizations in `@media (min-width: 1024px)` so narrow viewports remain usable.
+
+#### Showcase package
+- A signed radical-transformation example is included at `examples/themes/stardeck-2401.cstheme` (source in `examples/themes/stardeck-2401/`). Using `data-cs-part` hooks, dual bundled TrueType fonts (`Orbital Display` / `Orbital Mono`), a procedural 1280×720 orbital starfield PNG backdrop, and 2 static SVGs, it transforms ColdShelf into an LCARS/orbital command deck with a fixed 238 px left vertical command rail, curved-elbow section banner, 2-column asymmetric Hero + vertical Stats tower, pill filter deck, sculpted data cartridges (`26px 6px 26px 6px`), declarative `archive-ribbon.json`, interactive HTML+CSS+JS `orbital-bridge.html` (`RADAR | SPECTRUM | ORBIT` `<canvas>`, circular SVG vault gauge, `OPAQUE ORIGIN · SDK FROZEN` pill, `reportHeight()` toggle), and `stardeck-console.html` (rotating SVG radar HUD).
+
+#### SDK CLI commands
+- `coldshelf theme init <dir> [--name <name>] [--author <author>] [--with-component]`
+- `coldshelf theme keygen --out <key-file> [--json]`
+- `coldshelf theme pack <source-dir> --output <file.cstheme> [--sign-key <key-file>] [--json]`
+- `coldshelf theme verify <file.cstheme> [--json]`
+- `coldshelf theme sdk-schema`
+
+#### Threat model summary (Phase 2.30)
+
+| Risk | Mitigation |
+| --- | --- |
+| Arbitrary JS / IPC / filesystem access | `coldshelf-sdk://` iframe uses `sandbox="allow-scripts"` without `allow-same-origin`, strict CSP, and no Tauri capability grant (`capabilities/default.json` remains `main`-only). Static pattern validation rejects `__TAURI__`, network URLs, `<iframe`, `document.cookie`, etc. |
+| CSS overlay / hiding safety dialogs | Selectors targeting `[role="alertdialog"]`, `data-coldshelf-protected`, `iframe`, `script`, etc. are rejected; `z-index` is clamped to `<= 25`; global `!important` layout overrides are stripped; Safe Mode kills all v2 CSS immediately. |
+| Compression bombs / path traversal | Bounded Zstd decompression (32 MiB cap), regular-file-only tar check, POSIX relative path validation, and exact manifest-to-entry matching. |
+| Tampered installed package | SHA-256 + Ed25519 signature re-verified on every runtime and protocol component load. |
+| External tracking / network exfil | Remote URLs rejected in CSS, SVGs, and sandboxed HTML; `connect-src 'none'` inside SDK iframes. |
+| Data-only legacy compatibility | v1 JSON themes keep working unchanged; v2 stays off unless explicitly enabled. |
+
+A theme marketplace, remote auto-updates, Playnite theme import, and Phase 3 external-launcher bridges remain unauthorized.

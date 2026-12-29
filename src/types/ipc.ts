@@ -89,6 +89,8 @@ import type {
   SyncBackPlan,
   SyncBackResult,
   ThemeImportPreview,
+  ThemePackageImportPreview,
+  ThemePackageRuntimePayload,
   ThemeTokens,
   UnifiedGameEntry,
   VaultArchiveJobRequest,
@@ -483,7 +485,7 @@ export async function getAppInfo(): Promise<AppInfo> {
 }
 
 export async function getSettings(): Promise<AppSettings> {
-  return invokeOrDevMock("get_settings", undefined, (m) => m.getSettings());
+  return invokeOrDevMock("get_settings", undefined, (m) => m.getSettingsAsync());
 }
 
 export async function saveSettings(settings: AppSettings): Promise<AppSettings> {
@@ -505,6 +507,74 @@ export async function exportTheme(
 ): Promise<string | null> {
   return invokeOrDevMock("export_theme_cmd", { name, author, tokens }, () => {
     throw new Error("Exporting a theme requires the desktop application.");
+  });
+}
+
+/** Opens a `.cstheme` v2 picker and returns a validated, not-yet-installed preview. */
+export async function pickThemePackageImport(): Promise<ThemePackageImportPreview | null> {
+  return invokeOrDevMock("pick_theme_package_import_cmd", undefined, () => {
+    throw new Error("Importing a theme package requires the desktop application.");
+  });
+}
+
+/** Re-validates, extracts atomically, and installs a `.cstheme` v2 package. */
+export async function installThemePackage(
+  sourcePath: string,
+  enableCodeThemes: boolean,
+  trustSignerKey: boolean,
+  signerLabel: string | null,
+  target: "desktop" | "console",
+): Promise<AppSettings> {
+  return invokeOrDevMock(
+    "install_theme_package_cmd",
+    {
+      sourcePath,
+      enableCodeThemes,
+      trustSignerKey,
+      signerLabel,
+      target,
+    },
+    () => {
+      throw new Error("Installing a theme package requires the desktop application.");
+    },
+  );
+}
+
+/** Removes a custom theme package from settings and deletes its installed directory. */
+export async function uninstallThemePackage(themeId: string): Promise<AppSettings> {
+  return invokeOrDevMock("uninstall_theme_package_cmd", { themeId }, () => {
+    throw new Error("Uninstalling a theme package requires the desktop application.");
+  });
+}
+
+/** Loads and re-verifies the runtime payload for an installed `.cstheme` v2 package. */
+export async function loadThemePackageRuntime(
+  themeId: string,
+): Promise<ThemePackageRuntimePayload | null> {
+  return invokeOrDevMock("load_theme_package_runtime_cmd", { themeId }, (m) =>
+    m.loadThemePackageRuntime(themeId),
+  );
+}
+
+/** Scaffolds a ready-to-pack `.cstheme` v2 SDK starter project into a chosen folder. */
+export async function exportThemeSdkStarter(
+  name?: string,
+  author?: string | null,
+  withComponent = true,
+): Promise<string | null> {
+  return invokeOrDevMock(
+    "export_theme_sdk_starter_cmd",
+    { name: name ?? null, author: author ?? null, withComponent },
+    () => {
+      throw new Error("Creating an SDK starter requires the desktop application.");
+    },
+  );
+}
+
+/** Removes a pinned Ed25519 publisher signing key from settings. */
+export async function removeTrustedThemeKey(keyId: string): Promise<AppSettings> {
+  return invokeOrDevMock("remove_trusted_theme_key_cmd", { keyId }, () => {
+    throw new Error("Managing trusted theme keys requires the desktop application.");
   });
 }
 

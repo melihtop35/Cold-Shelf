@@ -3,6 +3,7 @@ pub mod benchmark;
 pub mod media;
 pub mod restore;
 pub mod scan;
+pub mod theme;
 pub mod vault;
 
 use clap::ValueEnum;

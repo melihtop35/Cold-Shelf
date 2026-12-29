@@ -1,0 +1,421 @@
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(100deg, rgba(16, 10, 32, 0.96) 0%, rgba(28, 18, 52, 0.94) 55%, rgba(12, 16, 36, 0.96) 100%);
+    color: #fff6e0;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    overflow: hidden;
+  }
+  .deck {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    height: 100%;
+    padding: 10px 14px;
+  }
+  .top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 92px;
+  }
+  .brand {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 158px;
+    padding-right: 10px;
+    border-right: 2px solid rgba(255, 170, 0, 0.35);
+    flex-shrink: 0;
+  }
+  .eyebrow {
+    font-size: 9px;
+    letter-spacing: 0.2em;
+    color: #ff7b54;
+    font-weight: 700;
+  }
+  .title {
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: #ffaa00;
+    white-space: nowrap;
+  }
+  .sec-pill {
+    display: inline-block;
+    width: fit-content;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(72, 202, 228, 0.16);
+    border: 1px solid rgba(72, 202, 228, 0.55);
+    color: #48cae4;
+  }
+  .mode-bar {
+    display: flex;
+    gap: 5px;
+    margin-top: 2px;
+  }
+  .mode-btn {
+    border: 1px solid rgba(214, 184, 255, 0.35);
+    background: rgba(29, 22, 54, 0.9);
+    color: #d6b8ff;
+    font-family: inherit;
+    font-size: 9px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    letter-spacing: 0.08em;
+  }
+  .mode-btn.active {
+    background: #ffaa00;
+    border-color: #ffaa00;
+    color: #06040d;
+  }
+  .scope-wrap {
+    position: relative;
+    flex-shrink: 0;
+    width: 204px;
+    height: 82px;
+    border-radius: 18px 6px 18px 6px;
+    border: 1.5px solid rgba(72, 202, 228, 0.42);
+    background: radial-gradient(circle at center, rgba(32, 22, 64, 0.9), rgba(6, 4, 13, 0.95));
+    overflow: hidden;
+  }
+  canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .scope-label {
+    position: absolute;
+    left: 10px;
+    top: 5px;
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: #48cae4;
+    pointer-events: none;
+  }
+  .gauge-box {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: rgba(29, 22, 54, 0.85);
+    border: 1px solid rgba(199, 125, 255, 0.35);
+    flex-shrink: 0;
+  }
+  .gauge-svg {
+    width: 44px;
+    height: 44px;
+    transform: rotate(-90deg);
+  }
+  .gauge-text {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.2;
+  }
+  .gauge-text .k {
+    font-size: 9px;
+    color: #d6b8ff;
+    letter-spacing: 0.1em;
+  }
+  .gauge-text .v {
+    font-size: 15px;
+    font-weight: 800;
+    color: #ffaa00;
+  }
+  .counters {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(46px, 1fr));
+    gap: 5px;
+    flex: 1;
+    min-width: 0;
+  }
+  .stat {
+    padding: 6px 8px;
+    border-radius: 8px 16px 16px 8px;
+    border-left: 4px solid #ffaa00;
+    background: rgba(29, 22, 54, 0.82);
+    min-width: 0;
+  }
+  .stat.s-inst { border-left-color: #48cae4; }
+  .stat.s-arch { border-left-color: #ff7b54; }
+  .stat.s-cloud { border-left-color: #c77dff; }
+  .stat .k {
+    font-size: 8px;
+    letter-spacing: 0.1em;
+    color: #d6b8ff;
+  }
+  .stat .v {
+    font-size: 16px;
+    font-weight: 800;
+    color: #fff6e0;
+  }
+  .expand-btn {
+    border: 0;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #ff5d8f, #ff7b54);
+    color: #06040d;
+    font-family: inherit;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    padding: 7px 11px;
+    cursor: pointer;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(255, 170, 0, 0.25);
+    font-size: 10px;
+    color: #d6b8ff;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .bottom strong { color: #fff6e0; }
+  .focus-chip {
+    display: inline-block;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: rgba(255, 170, 0, 0.18);
+    color: #ffaa00;
+    font-weight: 700;
+    font-size: 10px;
+    margin-right: 6px;
+  }
+</style>
+
+<div class="deck">
+  <div class="top">
+    <div class="brand">
+      <span class="eyebrow">ORBITAL BRIDGE // SDK v1</span>
+      <span class="title">STARDECK 2401</span>
+      <span class="sec-pill" id="sec-pill">CHECKING SANDBOX…</span>
+      <div class="mode-bar">
+        <button type="button" class="mode-btn active" data-mode="radar">RADAR</button>
+        <button type="button" class="mode-btn" data-mode="spectrum">SPECTRUM</button>
+        <button type="button" class="mode-btn" data-mode="orbit">ORBIT</button>
+      </div>
+    </div>
+
+    <div class="scope-wrap">
+      <span class="scope-label" id="scope-label">MODE: RADAR</span>
+      <canvas id="bridge-canvas" width="496" height="164"></canvas>
+    </div>
+
+    <div class="gauge-box">
+      <svg class="gauge-svg" viewBox="0 0 48 48">
+        <circle cx="24" cy="24" r="19" fill="none" stroke="rgba(255,246,224,0.12)" stroke-width="5"/>
+        <circle id="gauge-arc" cx="24" cy="24" r="19" fill="none" stroke="#ffaa00" stroke-width="5" stroke-linecap="round" stroke-dasharray="119.38" stroke-dashoffset="119.38"/>
+      </svg>
+      <div class="gauge-text">
+        <span class="k">VAULT</span>
+        <span class="v" id="gauge-pct">0%</span>
+      </div>
+    </div>
+
+    <div class="counters">
+      <div class="stat"><div class="k">TOTAL</div><div class="v" id="c-total">0</div></div>
+      <div class="stat s-inst"><div class="k">INSTALLED</div><div class="v" id="c-inst">0</div></div>
+      <div class="stat s-arch"><div class="k">ARCHIVED</div><div class="v" id="c-arch">0</div></div>
+      <div class="stat s-cloud"><div class="k">CLOUD</div><div class="v" id="c-cloud">0</div></div>
+    </div>
+
+    <button type="button" class="expand-btn" id="size-btn">EXPAND +</button>
+  </div>
+
+  <div class="bottom">
+    <span id="focus-line"><span class="focus-chip">LOCKED</span><strong>—</strong></span>
+    <span id="meta-line">STARDECK COMMAND TELEMETRY · <strong>LIVE 60FPS</strong></span>
+  </div>
+</div>
+
+<script>
+  (function () {
+    "use strict";
+    var mode = "radar";
+    var expanded = false;
+    var stats = { total: 0, installed: 0, archived: 0, cloud: 0 };
+
+    var secEl = document.getElementById("sec-pill");
+    var originOk = window.origin === "null" || window.location.origin === "null";
+    var frozenOk = Boolean(window.ColdShelfSDK && Object.isFrozen(window.ColdShelfSDK));
+    secEl.textContent = (originOk ? "OPAQUE ORIGIN" : "ISOLATED") + (frozenOk ? " · SDK FROZEN" : "");
+
+    function esc(s) {
+      return String(s || "").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function applyContext(ctx) {
+      if (!ctx) return;
+      if (ctx.library) {
+        stats.total = Number(ctx.library.totalGames || 0);
+        stats.installed = Number(ctx.library.installedCount || 0);
+        stats.archived = Number(ctx.library.archivedCount || 0);
+        stats.cloud = Number(ctx.library.cloudCount || 0);
+        document.getElementById("c-total").textContent = String(stats.total);
+        document.getElementById("c-inst").textContent = String(stats.installed);
+        document.getElementById("c-arch").textContent = String(stats.archived);
+        document.getElementById("c-cloud").textContent = String(stats.cloud);
+        var pct = stats.total > 0 ? Math.min(100, Math.round((stats.archived / stats.total) * 100)) : 0;
+        document.getElementById("gauge-pct").textContent = pct + "%";
+        var circ = 119.38;
+        document.getElementById("gauge-arc").setAttribute("stroke-dashoffset", String(circ * (1 - pct / 100)));
+      }
+      if (ctx.focused) {
+        var extra = ctx.focused.releaseYear ? " · " + esc(ctx.focused.releaseYear) : "";
+        var store = ctx.focused.store ? " [" + esc(String(ctx.focused.store).toUpperCase()) + "]" : "";
+        document.getElementById("focus-line").innerHTML =
+          '<span class="focus-chip">LOCKED</span><strong>' + esc(ctx.focused.title || "—") + "</strong>" + store + extra;
+      }
+      if (ctx.theme) {
+        document.getElementById("meta-line").innerHTML =
+          "THEME: <strong>" + esc(ctx.theme.name || "Stardeck 2401") + "</strong> · MODE: <strong>" + esc(String(ctx.theme.mode || "dark").toUpperCase()) + "</strong>";
+      }
+    }
+
+    var modeButtons = document.querySelectorAll(".mode-btn");
+    modeButtons.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        mode = btn.getAttribute("data-mode") || "radar";
+        document.getElementById("scope-label").textContent = "MODE: " + mode.toUpperCase();
+        modeButtons.forEach(function (b) { b.classList.toggle("active", b === btn); });
+      });
+    });
+
+    document.getElementById("size-btn").addEventListener("click", function () {
+      expanded = !expanded;
+      this.textContent = expanded ? "COMPACT −" : "EXPAND +";
+      if (window.ColdShelfSDK && typeof window.ColdShelfSDK.reportHeight === "function") {
+        window.ColdShelfSDK.reportHeight(expanded ? 178 : 148);
+      }
+    });
+
+    if (window.ColdShelfSDK && typeof window.ColdShelfSDK.onContext === "function") {
+      window.ColdShelfSDK.onContext(applyContext);
+    }
+
+    var canvas = document.getElementById("bridge-canvas");
+    var c = canvas.getContext("2d");
+    var t = 0;
+
+    function drawRadar(w, h) {
+      var cx = w * 0.5;
+      var cy = h * 0.52;
+      var r = Math.min(w, h) * 0.42;
+      c.strokeStyle = "rgba(72,202,228,0.28)";
+      c.lineWidth = 2;
+      [0.35, 0.68, 1].forEach(function (k) {
+        c.beginPath();
+        c.arc(cx, cy, r * k, 0, Math.PI * 2);
+        c.stroke();
+      });
+      c.beginPath();
+      c.moveTo(cx - r * 1.15, cy);
+      c.lineTo(cx + r * 1.15, cy);
+      c.moveTo(cx, cy - r * 1.05);
+      c.lineTo(cx, cy + r * 1.05);
+      c.stroke();
+
+      var ang = t * 1.6;
+      var grad = c.createRadialGradient(cx, cy, 4, cx, cy, r);
+      grad.addColorStop(0, "rgba(255,170,0,0.45)");
+      grad.addColorStop(1, "rgba(72,202,228,0.02)");
+      c.fillStyle = grad;
+      c.beginPath();
+      c.moveTo(cx, cy);
+      c.arc(cx, cy, r, ang - 0.55, ang);
+      c.closePath();
+      c.fill();
+
+      c.strokeStyle = "#ffaa00";
+      c.lineWidth = 3;
+      c.beginPath();
+      c.moveTo(cx, cy);
+      c.lineTo(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r);
+      c.stroke();
+
+      var blips = [
+        [0.45, 0.8, "#ffaa00"],
+        [0.72, 2.3, "#48cae4"],
+        [0.62, 4.1, "#ff7b54"],
+        [0.85, 5.2, "#c77dff"]
+      ];
+      blips.forEach(function (b, idx) {
+        var bx = cx + Math.cos(b[1]) * r * b[0];
+        var by = cy + Math.sin(b[1]) * r * b[0];
+        var pulse = 4 + Math.sin(t * 4 + idx) * 2;
+        c.fillStyle = b[2];
+        c.beginPath();
+        c.arc(bx, by, pulse, 0, Math.PI * 2);
+        c.fill();
+      });
+    }
+
+    function drawSpectrum(w, h) {
+      var bars = 28;
+      var bw = (w - 32) / bars;
+      for (var i = 0; i < bars; i++) {
+        var amp = 0.25 + 0.65 * Math.abs(Math.sin(t * 2.4 + i * 0.36) * Math.cos(t * 1.1 - i * 0.14));
+        var bh = amp * (h - 30);
+        var x = 16 + i * bw;
+        var y = h - 12 - bh;
+        c.fillStyle = i % 3 === 0 ? "#ffaa00" : i % 3 === 1 ? "#48cae4" : "#c77dff";
+        c.fillRect(x, y, bw - 5, bh);
+      }
+    }
+
+    function drawOrbit(w, h) {
+      var cx = w * 0.5;
+      var cy = h * 0.52;
+      c.fillStyle = "#ffaa00";
+      c.beginPath();
+      c.arc(cx, cy, 12, 0, Math.PI * 2);
+      c.fill();
+      [
+        { rx: 165, ry: 52, sp: 1.0, col: "#48cae4", sz: 7 },
+        { rx: 118, ry: 36, sp: -1.4, col: "#ff7b54", sz: 6 },
+        { rx: 68, ry: 22, sp: 2.1, col: "#c77dff", sz: 5 }
+      ].forEach(function (o, idx) {
+        c.strokeStyle = "rgba(214,184,255,0.28)";
+        c.lineWidth = 1.5;
+        c.beginPath();
+        c.ellipse(cx, cy, o.rx, o.ry, (idx - 1) * 0.14, 0, Math.PI * 2);
+        c.stroke();
+        var px = cx + Math.cos(t * o.sp + idx) * o.rx;
+        var py = cy + Math.sin(t * o.sp + idx) * o.ry;
+        c.fillStyle = o.col;
+        c.beginPath();
+        c.arc(px, py, o.sz, 0, Math.PI * 2);
+        c.fill();
+      });
+    }
+
+    function frame() {
+      t += 0.025;
+      var w = canvas.width;
+      var h = canvas.height;
+      c.clearRect(0, 0, w, h);
+      if (mode === "radar") drawRadar(w, h);
+      else if (mode === "spectrum") drawSpectrum(w, h);
+      else drawOrbit(w, h);
+      window.requestAnimationFrame(frame);
+    }
+    frame();
+  })();
+</script>

@@ -1188,3 +1188,80 @@ Chronological log of architectural decisions, implementation milestones, verific
 ## 2026-12-28 — Visual review (roadmap only)
 
 - Reviewed every main tab and Console Mode visually (Edge headless, 1440 and 800 px widths, sample data) and logged the defects as the planned Phase 2.31 in [ROADMAP.md](./ROADMAP.md). No code changed.
+
+---
+
+## 2026-12-29 — v0.75.0 Phase 2.30: Code-Based User Theming (`.cstheme` v2) & Component SDK (v1)
+
+### Summary
+- **Core Theme Engine (`crates/coldshelf-core/src/themes/`):**
+  - Added workspace dependency `ring = "0.17"` (matched offline-cached `ring 0.17.14` in `Cargo.lock`; zero network downloads).
+  - Decomposed `themes.rs` into `mod.rs`, `types.rs`, `signing.rs`, `assets.rs`, `css.rs`, `sdk.rs`, `package.rs`, and `tests.rs` while preserving 100% of v1 JSON theme compatibility.
+  - Implemented `.cstheme` v2 container (`CSTH\x02` + Zstd-compressed deterministic GNU tar, ≤24 MiB compressed / ≤32 MiB decompressed, ≤64 regular-file entries, exact manifest-to-entry matching), SHA-256 manifest digest, optional Ed25519 publisher signatures (`signed_trusted`, `signed_untrusted_key`, `unsigned_integrity_only`), and trusted key pinning (`AppSettings.appearance.{codeThemesEnabled,themeSafeMode,trustedThemeKeys}`).
+  - Implemented pure-Rust CSS sanitizer/scoper (`≤128 KiB`, `≤500` rules, depth `≤4`, scoped to `:root[data-theme="<id>"][data-code-theme="active"]`, prefixed `@keyframes`, `z-index` clamped to `-10..=25`, global `!important` layout stripping, protected safety selector rejection, `theme-asset://`-only URLs).
+  - Implemented asset validation (magic bytes, size/dimension bounds, and static SVG sanitizer permitting standard W3C SVG/XLink namespace URIs while blocking scripts, event handlers, entities, animation, and external URLs).
+  - Implemented Component SDK v1: pure declarative JSON AST (`stack`, `row`, `text`, `badge`, `stat`, `progress`, `divider`, `spacer`, `image`, `dataScopes`-gated `{{token}}` interpolation) and CSP-isolated sandboxed HTML widgets (`window.ColdShelfSDK` frozen read-only bridge, forbidden-pattern validation).
+  - Fixed `SdkComponentNode` `ts-rs` attributes (separate `#[serde(deny_unknown_fields)]` and per-variant `#[serde(rename_all = "camelCase")]` matching `ScenePrimitive`).
+- **CLI SDK Tooling (`crates/coldshelf-cli/src/commands/theme.rs`):** Added `coldshelf theme init | keygen | pack | verify | sdk-schema` plus end-to-end unit test inside `tempfile::tempdir()`.
+- **Tauri Backend & Protocol (`src-tauri/`):** Added `coldshelf-sdk://` custom URI scheme handler (`src-tauri/src/lib.rs`, `src-tauri/src/commands/themes.rs`) serving `sdk-bridge.js` and on-load re-verified component HTML with strict `default-src 'none'` CSP and `X-Content-Type-Options: nosniff`; added 6 async IPC commands (`pick_theme_package_import_cmd`, `install_theme_package_cmd`, `uninstall_theme_package_cmd`, `load_theme_package_runtime_cmd`, `export_theme_sdk_starter_cmd`, `remove_trusted_theme_key_cmd`); scoped `assetProtocol` to `$APPCONFIG/themes/**` and `$CONFIG/coldshelf/themes/**` and kept `capabilities/default.json` strictly `main`-only; regenerated `src/types/generated/ipc-types.ts`.
+- **Frontend Runtime, SDK Host & 10-Locale UI (`src/`):** Created `src/theme/{sdkContext.ts,packageRuntime.ts,ThemeRuntimeContext.tsx,ThemeBackgroundLayer.tsx,ThemeComponentHost.tsx}` and `src/components/settings/ThemePackageSection.tsx`; wired into `App.tsx`, `AppearanceSettings.tsx`, `ConsoleThemeSection.tsx`, `LibraryView.tsx`, `ShelfView.tsx`, and `ConsoleShell.tsx`; added `data-coldshelf-protected="true"` to the quit guard and Theme Package safety panel; added `appearance.packages` keys across all 10 locales (`en`, `tr`, `es`, `fr`, `de`, `pt`, `zh`, `ru`, `ja`, `ar`).
+- **Documentation:** Updated [THEMING.md](./THEMING.md), [SPEC.md](./SPEC.md) (Section 19), [ARCHITECTURE.md](./ARCHITECTURE.md), [README.md](./README.md), and [ROADMAP.md](./ROADMAP.md) (marked Phase 2.30 complete).
+
+### Validation Results
+- **IPC Contract (`--offline`):** `UPDATE_TS_BINDINGS=1` regeneration + clean `cargo test -p coldshelf-app --test ipc_contract --offline`: **4 passed, 0 failed**.
+- **Windows Rust Workspace (`cargo test --workspace -j 1 --offline`):** **549 passed, 0 failed, 6 ignored** (`coldshelf-core`: 395 + 11 + 9 + 7; `coldshelf-app`: 120 + 4 + 1 + 1; `coldshelf-cli`: 1).
+- **Clippy (`--offline`):** `cargo clippy -p coldshelf-app -p coldshelf-cli --all-targets --no-deps --offline -- -D warnings`: **0 warnings, 0 errors**. Full workspace Clippy reported only the 9 pre-existing `clippy::needless_borrows_for_generic_args` warnings in untouched files `crates/coldshelf-core/src/accounts/ubisoft.rs` and `crates/coldshelf-core/src/archive/mod.rs`.
+- **Frontend:**
+  - `npm.cmd run typecheck`: **0 errors**.
+  - `npm.cmd test`: 11/11 Node checks passed; **55/56 Vitest files passed (367/368 tests)**, including `src/__tests__/themePackageSdk.test.tsx`, `appearanceSettings.test.tsx`, `themeEngine.test.ts`, `consoleMode.test.tsx`, and `i18n.parity.test.ts` across all 10 locales. The single failure is the pre-existing clock-dependent test in `src/__tests__/accountSyncReliability.test.tsx:362` (`data-sync-status="stale"` vs `"complete"` relative to `2026-12-29`).
+  - `npm.cmd run build`: succeeded (`dist/assets/index-Bocqo-IW.js`); verified 0 leaked `ipcMocks`/`mockIpc`/`PREVIEW` strings in `dist/assets/*.js`.
+- **Not run / mobile-data constraint:** Linux Docker CI was skipped because `docker image ls -a` showed no pre-built local Docker image on this host (no image pulled/built over mobile data). Live Tauri WebView visual verification of `.cstheme` v2 CSS, fonts, videos, and `coldshelf-sdk://` iframe rendering remains manual.
+- **Version:** Applied `npm.cmd run version:minor`: `0.74.0 -> 0.75.0`.
+
+## 2026-12-29 — v0.75.1 Cyberdeck 2099 Showcase Theme, SDK Opaque-Origin Fix & Live Verification
+
+### Bug Fixes Found During Real-Theme & Live Verification
+- **Opaque `null`-origin CSP & inline SDK bridge (`crates/coldshelf-core/src/themes/{sdk,package,types}.rs`):** Because `<iframe sandbox="allow-scripts">` without `allow-same-origin` runs in an opaque `null` origin where `'self'` blocks external `<script src>`, updated `SDK_IFRAME_CSP_HTTP` to drop `'self'` script/style/image/font sources and inlined the frozen `window.ColdShelfSDK` bridge synchronously in `load_verified_sandbox_component_html`. Added optional `sandboxHtml` to `ThemeRuntimeComponent` (regenerated `src/types/generated/ipc-types.ts`) so browser previews render the exact verified HTML+CSS+JS widget via `srcDoc`.
+- **CSS custom property casing (`crates/coldshelf-core/src/themes/css.rs`):** Preserved original case for `--*` custom property names instead of lowercasing them.
+- **Dynamic iframe resize ceiling (`src/theme/ThemeComponentHost.tsx`):** Raised the outer slot wrapper `maxHeight` to `MAX_H` (`180px`) so `ColdShelfSDK.reportHeight(px)` can dynamically expand/compact widgets at runtime.
+
+### Showcase Package (`examples/themes/cyberdeck-2099.cstheme`)
+- Created a full-transformation signed `.cstheme` v2 showcase theme (source under `examples/themes/cyberdeck-2099/`, 956,318 bytes, 26 CSS rules, 2 keyframes, 0 CSS warnings, 4 real assets including bundled `Cyberdeck Mono` TrueType font from `dejavu`, procedural 1280×720 `holo-grid.png` horizon backdrop, and 2 static SVGs, plus 3 SDK components: declarative `deck-header.json` and interactive HTML+CSS+JS sandboxed iframes `holo-telemetry.html` [live `<canvas>` equalizer/waveform, dynamic `EXPAND +`, `OPAQUE ORIGIN · SDK FROZEN` self-check] and `console-hud.html`).
+- Added `crates/coldshelf-core/tests/cyberdeck_showcase.rs` (including an `#[ignore]` generator using a disposable signing key; no private key committed) and a strictly dev/test-only `?showcase=cyberdeck` hook in `src/test/ipcMocks.ts`.
+
+### Live Visual & Runtime Verification
+- **Headless Microsoft Edge (`1440×900` / `1440×1480`):** Visually inspected all captured PNGs across Obsidian baseline, Cyberdeck 2099 Desktop (full page including `holo-telemetry` canvas visualizer), Cyberdeck 2099 **Safe Mode** (custom CSS, background, font, and SDK widgets immediately unloaded while WCAG color tokens remained), and Cyberdeck 2099 **Console Mode** (`console-hud.html` live iframe). DOM checks confirmed `data-code-theme="active"`, `#coldshelf-custom-theme-css`, `#coldshelf-custom-theme-fonts`, `theme-background-layer`, `theme-sdk-slot-library_header`, `theme-sdk-slot-library_footer`, and `sandbox="allow-scripts"`.
+- **Native Desktop (`target/debug/coldshelf-app.exe`):** Launched cleanly (`TITLE='ColdShelf'`, `RESPONDING=True`, startup log recorded `version=0.75.0` with zero errors/panics) and stopped cleanly. Interactive import/visual review of `.cstheme` directly inside the live Tauri WebView2 window remains user-side.
+- **CLI Verify:** `target\debug\coldshelf.exe theme verify examples\themes\cyberdeck-2099.cstheme --json` passed (`contrast.textOnSurface: 16.27`, `cssWarnings: []`, `trustState: "signed_untrusted_key"`).
+
+### Regression Gates
+- `cargo test -p coldshelf-app --test ipc_contract --offline`: **4/4 passed**.
+- `cargo test --workspace -j 1 --offline`: **550 passed, 0 failed, 7 ignored** (including `cyberdeck_showcase_package_verifies_and_serves_sandbox_widgets`).
+- `cargo clippy -p coldshelf-app -p coldshelf-cli --all-targets --no-deps --offline -- -D warnings`: **0 warnings, 0 errors**.
+- `npm.cmd run typecheck` & targeted Vitest (`themePackageSdk`, `appearanceSettings`, `themeEngine`, `i18n.parity`): **0 errors, 19/19 passed**.
+- `npm.cmd run build`: succeeded; verified **0** leaked `ipcMocks`/`mockIpc`/`cyberdeckPreviewPayload`/`CYBERDECK 2099` strings in `dist/assets/*.js`.
+- **Version:** Applied `npm.cmd run version:patch`: `0.75.0 -> 0.75.1`.
+
+## 2026-12-29 — v0.75.2 Semantic `data-cs-part` Layout Hooks & Stardeck 2401 Showcase Theme
+
+### Semantic Layout Hooks (Zero Visual Impact on Default Obsidian)
+- Added stable `data-cs-part` attributes across shell, navigation, library, and Console Mode surfaces (`src/App.tsx`, `TopConsoleBar.tsx` + `data-section`, `ConsoleHudFooter.tsx`, `LibraryView.tsx`, `LibraryHeroBanner.tsx`, `StatsHeroStrip.tsx`, `LibraryFilterBar.tsx`, `PersonalLibraryFilters.tsx`, `GamePosterCard.tsx`, `CloudConnectBanner.tsx`, `ConsoleShell.tsx`, `ConsoleTopDeck.tsx`, and `ThemeComponentHost.tsx` + `data-cs-slot`) so `.cstheme` v2 packages can reorganize spatial layout cleanly without fragile Tailwind class selectors.
+- Exposed `"semanticParts"` in `coldshelf theme sdk-schema` (`crates/coldshelf-cli/src/commands/theme.rs`).
+
+### Radical Showcase Theme (`examples/themes/stardeck-2401.cstheme`)
+- Replaced `cyberdeck-2099` showcase artifacts (`examples/themes/cyberdeck-2099/`, `.cstheme`, `cyberdeck_showcase.rs`, `cyberdeckPreviewPayload.json`) with `examples/themes/stardeck-2401/` and signed `examples/themes/stardeck-2401.cstheme` (1,653,554 bytes, 66 CSS rules, 2 keyframes, 0 CSS warnings, 5 assets including dual bundled `Orbital Display` / `Orbital Mono` TrueType fonts from `dejavu`, procedural 1280×720 `orbital-chart.png` starfield/orbital backdrop, and 2 static SVGs).
+- Transforms desktop layout (under `@media (min-width: 1024px)`) into an LCARS/orbital command deck with a fixed 238 px left vertical command rail, color-coded pill navigation bars, curved-elbow section banner, 2-column asymmetric Hero + vertical 3-tier Stats tower, pill filter deck, sculpted data cartridges (`26px 6px 26px 6px`), declarative `archive-ribbon.json`, interactive HTML+CSS+JS `orbital-bridge.html` (`RADAR | SPECTRUM | ORBIT` live `<canvas>`, circular SVG vault gauge, `OPAQUE ORIGIN · SDK FROZEN` check, `reportHeight()` toggle), and `stardeck-console.html` (rotating SVG orbital radar HUD).
+- Added `crates/coldshelf-core/tests/stardeck_showcase.rs` (with `#[ignore]` generator using a disposable signing key; no private key committed) and switched the strictly dev/test-only preview hook in `src/test/ipcMocks.ts` to `?showcase=stardeck`.
+
+### Verification & Regression Gates
+- **Headless Microsoft Edge (`1440×900` / `1440×1680`):** Visually inspected Obsidian baseline, Stardeck 2401 full Desktop (fixed rail, curved banner, Hero + vertical Stats tower, `orbital-bridge`, cartridges, and `archive-ribbon` footer), Safe Mode rollback (reverts cleanly to default layout while keeping WCAG tokens), and Console Mode (`stardeck-console.html`). Fixed 3 visual polish defects caught on first capture (`orbital-bridge` right-edge clipping, `0 B` stat-card wrapping, and cloud-banner button wrapping) and re-verified cleanly.
+- **CLI & Native Probe:** `target\debug\coldshelf.exe theme verify examples\themes\stardeck-2401.cstheme --json` passed (`contrast.textOnSurface: 15.99`, `cssWarnings: []`, `trustState: "signed_untrusted_key"`); `sdk-schema` confirmed `semanticParts`; `target\debug\coldshelf-app.exe` launched cleanly (`APP_ALIVE=True`, `TITLE='ColdShelf'`, `RESPONDING=True`, 1 info startup log line, 0 errors/panics).
+- **Automated Gates:**
+  - `cargo test -p coldshelf-app --test ipc_contract --offline`: **4/4 passed**.
+  - `cargo test --workspace -j 1 --offline`: **550 passed, 0 failed, 7 ignored** (including `stardeck_showcase_package_verifies_and_serves_sandbox_widgets`).
+  - `cargo clippy -p coldshelf-app -p coldshelf-cli --all-targets --no-deps --offline -- -D warnings`: **0 warnings, 0 errors**.
+  - `npm.cmd run typecheck`: **0 errors**.
+  - Targeted Vitest (`themePackageSdk`, `appearanceSettings`, `themeEngine`, `i18n.parity`): **4/4 files, 19/19 passed**.
+  - `npm.cmd run build`: succeeded; verified **0** leaked `ipcMocks`/`mockIpc`/`stardeckPreviewPayload`/`STARDECK 2401` strings in `dist/assets/*.js`.
+- **Docs Updated:** `THEMING.md`, `PROGRESS.md`.
+- **Version:** Applied `npm.cmd run version:patch`: `0.75.1 -> 0.75.2`.

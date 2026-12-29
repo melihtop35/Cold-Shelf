@@ -8,6 +8,7 @@ use commands::{
     media::{handle_export_stl, handle_print_case, ExportStlArgs, PrintCaseArgs},
     restore::{handle_restore, handle_verify},
     scan::{handle_advise, handle_info, handle_recommend, handle_scan, handle_storage, ScanArgs},
+    theme::{handle_theme, ThemeCommand},
     vault::{handle_pack_vault, handle_plan_vault},
     HolderArg, PresetArg, StlModeArg, StlTemplateArg, StoreArg, TemplateArg, UsbConnectorArg,
 };
@@ -265,6 +266,11 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
+    /// Theme Package (`.cstheme` v2) and Component SDK (v1) developer tools.
+    Theme {
+        #[command(subcommand)]
+        subcommand: ThemeCommand,
+    },
     /// Restore and verify a ColdShelf archive back to a target SSD folder.
     Restore {
         /// Path to Volume 1 root directory or Disk1.iso.
@@ -419,6 +425,7 @@ fn run() -> coldshelf_core::Result<()> {
             enforce_removable,
         } => handle_pack_vault(output, label, sources, 6, parity, enforce_removable)?,
         Commands::Benchmark { sizes, json } => handle_benchmark(BenchmarkArgs { sizes, json })?,
+        Commands::Theme { subcommand } => handle_theme(subcommand)?,
         Commands::Verify { path } => handle_verify(path)?,
         Commands::Restore {
             source,

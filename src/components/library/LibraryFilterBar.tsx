@@ -107,7 +107,7 @@ export const LibraryFilterBar = memo(function LibraryFilterBar({
   }
 
   return (
-    <div className="space-y-2.5 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-3">
+    <div data-cs-part="library-filters" className="space-y-2.5 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
           <div role="group" aria-label={t("a11y.statusFiltersGroup")} className="flex flex-wrap items-center gap-1.5">

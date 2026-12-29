@@ -1,19 +1,49 @@
-//! Native ColdShelf theme contract (format v1).
+//! Native ColdShelf theme contract (v1 data-only palettes & v2 `.cstheme` code-based SDK packages).
 //!
-//! Themes are data-only: a bounded set of color tokens plus user layout
-//! preferences. They never carry code, CSS, URLs, fonts or image assets and
-//! never receive IPC, filesystem, process, metadata or archive privileges.
-//! Imported theme files are parsed deterministically with strict size, schema,
-//! integrity and WCAG contrast validation before they can be saved.
+//! v1 themes are data-only color tokens (`*.coldshelf-theme.json`).
+//! v2 theme packages (`*.cstheme`) add scoped/sanitized CSS, validated bundled assets
+//! (fonts, images, static SVGs, videos), optional Ed25519 publisher signatures, and
+//! CSP-sandboxed / declarative UI components behind explicit opt-in and Safe Mode.
+
+pub mod assets;
+pub mod css;
+pub mod package;
+pub mod sdk;
+pub mod signing;
+pub mod types;
+
+#[cfg(test)]
+mod tests;
+
+pub use assets::{
+    validate_asset_file, validate_background_spec, validate_font_face_decl,
+    validate_package_rel_path, validate_static_svg,
+};
+pub use css::{sanitize_and_scope_theme_css, CssSanitizeReport};
+pub use package::{
+    extract_verified_theme_package, inspect_theme_package_bytes,
+    load_verified_installed_theme_runtime, load_verified_sandbox_component_html,
+    pack_theme_directory, scaffold_theme_package_dir, ParsedThemePackage,
+};
+pub use sdk::{
+    build_sandbox_component_document, validate_component_decl, validate_declarative_component,
+    validate_sandbox_iframe_component, SDK_BRIDGE_JS, SDK_IFRAME_CSP_HTTP, SDK_IFRAME_CSP_SRCDOC,
+};
+pub use signing::{
+    generate_theme_signing_keypair, key_id_from_public_key_bytes, sign_manifest_digest,
+    validate_public_key_b64, validate_trusted_theme_key, verify_manifest_signature,
+    ThemeSigningKeypair,
+};
+pub use types::*;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 /// File format discriminator for exported/imported theme files.
 pub const THEME_FILE_FORMAT: &str = "coldshelf-theme";
-/// Current (and only supported) theme file format version.
+/// Current (and only supported) v1 JSON theme file format version.
 pub const THEME_FORMAT_VERSION: u32 = 1;
-/// Hard upper bound for theme files read from disk.
+/// Hard upper bound for v1 JSON theme files read from disk.
 pub const MAX_THEME_FILE_BYTES: usize = 64 * 1024;
 /// Maximum number of custom themes kept in settings.
 pub const MAX_CUSTOM_THEMES: usize = 16;
@@ -157,7 +187,7 @@ pub struct ThemeTokens {
     pub console_focus: String,
 }
 
-/// A validated user theme stored in settings.
+/// A validated user theme stored in settings (v1 token-only or v2 `.cstheme` package).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -168,6 +198,9 @@ pub struct CustomTheme {
     #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
     pub author: Option<String>,
     pub tokens: ThemeTokens,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional = nullable))]
+    pub package: Option<ThemePackageMeta>,
 }
 
 /// Persisted appearance preferences.
@@ -179,6 +212,12 @@ pub struct AppearanceSettings {
     pub console_follows_desktop: bool,
     pub console: ThemeSelection,
     pub custom_themes: Vec<CustomTheme>,
+    /// Explicit opt-in switch required before v2 custom CSS, bundled assets, or SDK components run.
+    pub code_themes_enabled: bool,
+    /// Instant kill-switch disabling all v2 custom CSS, backgrounds, and SDK components while keeping tokens.
+    pub theme_safe_mode: bool,
+    /// User-pinned Ed25519 publisher signing keys.
+    pub trusted_theme_keys: Vec<TrustedThemeKey>,
 }
 
 impl Default for AppearanceSettings {
@@ -188,11 +227,14 @@ impl Default for AppearanceSettings {
             console_follows_desktop: true,
             console: ThemeSelection::default(),
             custom_themes: Vec::new(),
+            code_themes_enabled: false,
+            theme_safe_mode: false,
+            trusted_theme_keys: Vec::new(),
         }
     }
 }
 
-/// Integrity block of a theme file. Detects corruption/tampering of the
+/// Integrity block of a v1 theme file. Detects corruption/tampering of the
 /// payload; it is not an authenticity signature.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -201,7 +243,7 @@ pub struct ThemeFileIntegrity {
     pub digest: String,
 }
 
-/// On-disk theme file (`*.coldshelf-theme.json`).
+/// On-disk v1 theme file (`*.coldshelf-theme.json`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ThemeFile {
@@ -237,7 +279,7 @@ pub struct ThemeContrastReport {
     pub accent_on_surface: f64,
 }
 
-/// Validated, not-yet-saved import result shown to the user for confirmation.
+/// Validated, not-yet-saved v1 import result shown to the user for confirmation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -342,7 +384,7 @@ pub fn validate_theme_tokens(tokens: &ThemeTokens) -> Result<ThemeContrastReport
     Ok(report)
 }
 
-fn validate_text_field(label: &str, value: &str, max_chars: usize) -> Result<(), String> {
+pub(crate) fn validate_text_field(label: &str, value: &str, max_chars: usize) -> Result<(), String> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
         return Err(format!("Theme {label} must not be empty."));
@@ -359,7 +401,7 @@ fn validate_text_field(label: &str, value: &str, max_chars: usize) -> Result<(),
     Ok(())
 }
 
-fn is_valid_custom_id(id: &str) -> bool {
+pub(crate) fn is_valid_custom_id(id: &str) -> bool {
     let Some(slug) = id.strip_prefix(CUSTOM_THEME_ID_PREFIX) else {
         return false;
     };
@@ -384,6 +426,21 @@ pub fn validate_custom_theme(theme: &CustomTheme) -> Result<ThemeContrastReport,
     if let Some(author) = &theme.author {
         validate_text_field("author", author, MAX_THEME_AUTHOR_LEN)?;
     }
+    if let Some(pkg) = &theme.package {
+        if pkg.format_version != THEME_PACKAGE_FORMAT_VERSION {
+            return Err(format!(
+                "Custom theme '{}' package format version {} is unsupported.",
+                theme.id, pkg.format_version
+            ));
+        }
+        validate_text_field("package version", &pkg.version, 32)?;
+        if let Some(desc) = &pkg.description {
+            validate_text_field("description", desc, 240)?;
+        }
+        if let Some(license) = &pkg.license {
+            validate_text_field("license", license, 48)?;
+        }
+    }
     validate_theme_tokens(&theme.tokens)
 }
 
@@ -396,6 +453,18 @@ pub fn is_builtin_theme_id(id: &str) -> bool {
 pub fn validate_appearance_settings(settings: &AppearanceSettings) -> Result<(), String> {
     if settings.custom_themes.len() > MAX_CUSTOM_THEMES {
         return Err(format!("At most {MAX_CUSTOM_THEMES} custom themes can be saved."));
+    }
+    if settings.trusted_theme_keys.len() > MAX_TRUSTED_THEME_KEYS {
+        return Err(format!(
+            "At most {MAX_TRUSTED_THEME_KEYS} trusted theme signing keys can be saved."
+        ));
+    }
+    let mut seen_keys = std::collections::HashSet::new();
+    for key in &settings.trusted_theme_keys {
+        validate_trusted_theme_key(key)?;
+        if !seen_keys.insert(key.key_id.to_ascii_lowercase()) {
+            return Err(format!("Duplicate trusted theme key '{}'.", key.key_id));
+        }
     }
     let mut seen = std::collections::HashSet::new();
     for theme in &settings.custom_themes {
@@ -414,9 +483,15 @@ pub fn validate_appearance_settings(settings: &AppearanceSettings) -> Result<(),
 }
 
 /// Lenient repair used when loading settings from disk: drops invalid or
-/// duplicate custom themes and falls back to the default preset, so a damaged
+/// duplicate custom themes/keys and falls back to the default preset, so a damaged
 /// appearance block never resets unrelated settings.
 pub fn sanitize_appearance_settings(mut settings: AppearanceSettings) -> AppearanceSettings {
+    let mut seen_keys = std::collections::HashSet::new();
+    settings.trusted_theme_keys.retain(|key| {
+        validate_trusted_theme_key(key).is_ok() && seen_keys.insert(key.key_id.to_ascii_lowercase())
+    });
+    settings.trusted_theme_keys.truncate(MAX_TRUSTED_THEME_KEYS);
+
     let mut seen = std::collections::HashSet::new();
     settings.custom_themes.retain(|theme| {
         validate_custom_theme(theme).is_ok() && seen.insert(theme.id.clone())
@@ -497,7 +572,7 @@ fn payload_digest(name: &str, author: Option<&str>, tokens: &ThemeTokens) -> Str
         .collect()
 }
 
-/// Serializes a validated theme into a portable, integrity-checked JSON file.
+/// Serializes a validated theme into a portable, integrity-checked v1 JSON file.
 pub fn export_theme_file(name: &str, author: Option<&str>, tokens: &ThemeTokens) -> Result<String, String> {
     validate_text_field("name", name, MAX_THEME_NAME_LEN)?;
     if let Some(author) = author {
@@ -520,7 +595,7 @@ pub fn export_theme_file(name: &str, author: Option<&str>, tokens: &ThemeTokens)
     Ok(json)
 }
 
-/// Strictly parses and validates theme file bytes without saving anything.
+/// Strictly parses and validates v1 theme file bytes without saving anything.
 pub fn parse_theme_file(bytes: &[u8], existing: &[CustomTheme]) -> Result<ThemeImportPreview, String> {
     if bytes.len() > MAX_THEME_FILE_BYTES {
         return Err(format!(
@@ -557,6 +632,7 @@ pub fn parse_theme_file(bytes: &[u8], existing: &[CustomTheme]) -> Result<ThemeI
         name: file.name,
         author: file.author,
         tokens: file.tokens,
+        package: None,
     };
     let contrast = validate_custom_theme(&theme)?;
     Ok(ThemeImportPreview {
@@ -564,216 +640,4 @@ pub fn parse_theme_file(bytes: &[u8], existing: &[CustomTheme]) -> Result<ThemeI
         contrast,
         replaces_existing,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn tokens() -> ThemeTokens {
-        ThemeTokens {
-            accent: "#f59e0b".to_owned(),
-            surface_base: "#090a0d".to_owned(),
-            surface_panel: "#111318".to_owned(),
-            surface_plate: "#181b22".to_owned(),
-            text_primary: "#fafafa".to_owned(),
-            text_muted: "#a1a1aa".to_owned(),
-            focus_ring: "#f59e0b".to_owned(),
-            console_focus: "#fbbf24".to_owned(),
-        }
-    }
-
-    fn custom(id: &str, name: &str) -> CustomTheme {
-        CustomTheme {
-            id: id.to_owned(),
-            name: name.to_owned(),
-            author: None,
-            tokens: tokens(),
-        }
-    }
-
-    #[test]
-    fn export_then_parse_round_trips_with_integrity() {
-        let json = export_theme_file("Night Owl", Some("Melih"), &tokens()).unwrap();
-        let preview = parse_theme_file(json.as_bytes(), &[]).unwrap();
-        assert_eq!(preview.theme.id, "custom-night-owl");
-        assert_eq!(preview.theme.author.as_deref(), Some("Melih"));
-        assert!(!preview.replaces_existing);
-        assert!(preview.contrast.text_on_surface >= MIN_TEXT_CONTRAST);
-    }
-
-    #[test]
-    fn tampered_payload_fails_integrity() {
-        let json = export_theme_file("Night Owl", None, &tokens()).unwrap();
-        let tampered = json.replace("#f59e0b", "#f59e0c");
-        let err = parse_theme_file(tampered.as_bytes(), &[]).unwrap_err();
-        assert!(err.contains("integrity"), "{err}");
-    }
-
-    #[test]
-    fn rejects_unknown_fields_assets_and_code() {
-        let json = export_theme_file("Night Owl", None, &tokens()).unwrap();
-        let mut value: serde_json::Value = serde_json::from_str(&json).unwrap();
-        value["tokens"]["backgroundImage"] = "https://example.com/a.png".into();
-        let err = parse_theme_file(value.to_string().as_bytes(), &[]).unwrap_err();
-        assert!(err.contains("format"), "{err}");
-
-        let mut value: serde_json::Value = serde_json::from_str(&json).unwrap();
-        value["script"] = "alert(1)".into();
-        assert!(parse_theme_file(value.to_string().as_bytes(), &[]).is_err());
-    }
-
-    #[test]
-    fn rejects_oversized_wrong_version_and_wrong_format() {
-        let big = vec![b' '; MAX_THEME_FILE_BYTES + 1];
-        assert!(parse_theme_file(&big, &[]).unwrap_err().contains("limit"));
-
-        let json = export_theme_file("Night Owl", None, &tokens()).unwrap();
-        let v2 = json.replace("\"formatVersion\": 1", "\"formatVersion\": 2");
-        assert!(parse_theme_file(v2.as_bytes(), &[]).unwrap_err().contains("version"));
-
-        let other = json.replace("coldshelf-theme", "playnite-theme");
-        assert!(parse_theme_file(other.as_bytes(), &[]).unwrap_err().contains("not a ColdShelf"));
-
-        assert!(parse_theme_file(b"\xff\xfe", &[]).unwrap_err().contains("UTF-8"));
-    }
-
-    #[test]
-    fn rejects_invalid_colors_low_contrast_and_light_surfaces() {
-        let mut bad = tokens();
-        bad.accent = "orange".to_owned();
-        assert!(validate_theme_tokens(&bad).unwrap_err().contains("#RRGGBB"));
-
-        let mut bad = tokens();
-        bad.accent = "#fff".to_owned();
-        assert!(validate_theme_tokens(&bad).is_err());
-
-        let mut bad = tokens();
-        bad.text_muted = "#3f3f46".to_owned();
-        assert!(validate_theme_tokens(&bad).unwrap_err().contains("textMuted"));
-
-        let mut bad = tokens();
-        bad.focus_ring = "#1f2937".to_owned();
-        assert!(validate_theme_tokens(&bad).unwrap_err().contains("focusRing"));
-
-        let mut bad = tokens();
-        bad.surface_panel = "#f4f4f5".to_owned();
-        assert!(validate_theme_tokens(&bad).unwrap_err().contains("dark-only"));
-    }
-
-    #[test]
-    fn contrast_ratio_matches_wcag_reference_values() {
-        assert!((contrast_ratio([0, 0, 0], [255, 255, 255]) - 21.0).abs() < 0.01);
-        assert!((contrast_ratio([119, 119, 119], [255, 255, 255]) - 4.48).abs() < 0.01);
-    }
-
-    #[test]
-    fn rejects_bad_names_and_control_characters() {
-        assert!(export_theme_file("", None, &tokens()).is_err());
-        assert!(export_theme_file(" padded", None, &tokens()).is_err());
-        assert!(export_theme_file("bad\u{7}name", None, &tokens()).is_err());
-        assert!(export_theme_file(&"x".repeat(MAX_THEME_NAME_LEN + 1), None, &tokens()).is_err());
-    }
-
-    #[test]
-    fn assigns_unique_ids_and_detects_replacement() {
-        let existing = vec![custom("custom-night-owl", "Night Owl")];
-        assert_eq!(
-            assign_custom_theme_id("Night Owl", &existing),
-            ("custom-night-owl".to_owned(), true)
-        );
-        assert_eq!(
-            assign_custom_theme_id("Night  owl!", &existing),
-            ("custom-night-owl-2".to_owned(), false)
-        );
-        assert_eq!(assign_custom_theme_id("???", &[]).0, "custom-theme");
-        assert_eq!(assign_custom_theme_id("Çay Ocağı", &[]).0, "custom-ay-oca");
-    }
-
-    #[test]
-    fn import_respects_custom_theme_limit() {
-        let existing: Vec<_> = (0..MAX_CUSTOM_THEMES)
-            .map(|i| custom(&format!("custom-t{i}"), &format!("T{i}")))
-            .collect();
-        let json = export_theme_file("Brand New", None, &tokens()).unwrap();
-        assert!(parse_theme_file(json.as_bytes(), &existing).unwrap_err().contains("At most"));
-        let json = export_theme_file("T3", None, &tokens()).unwrap();
-        assert!(parse_theme_file(json.as_bytes(), &existing).unwrap().replaces_existing);
-    }
-
-    #[test]
-    fn validate_appearance_requires_existing_selection_and_unique_ids() {
-        let mut settings = AppearanceSettings::default();
-        assert!(validate_appearance_settings(&settings).is_ok());
-
-        settings.desktop.theme_id = "custom-missing".to_owned();
-        assert!(validate_appearance_settings(&settings).unwrap_err().contains("does not exist"));
-
-        settings.custom_themes = vec![custom("custom-missing", "A"), custom("custom-missing", "B")];
-        assert!(validate_appearance_settings(&settings).unwrap_err().contains("Duplicate"));
-
-        settings.custom_themes.pop();
-        assert!(validate_appearance_settings(&settings).is_ok());
-
-        settings.custom_themes.push(custom("midnight", "Shadow"));
-        assert!(validate_appearance_settings(&settings).unwrap_err().contains("custom-"));
-    }
-
-    #[test]
-    fn sanitize_drops_invalid_themes_and_falls_back_to_default() {
-        let mut broken = custom("custom-broken", "Broken");
-        broken.tokens.text_primary = "#111111".to_owned();
-        let settings = AppearanceSettings {
-            desktop: ThemeSelection {
-                theme_id: "custom-broken".to_owned(),
-                ..ThemeSelection::default()
-            },
-            console_follows_desktop: false,
-            console: ThemeSelection {
-                theme_id: "custom-ok".to_owned(),
-                ..ThemeSelection::default()
-            },
-            custom_themes: vec![broken, custom("custom-ok", "Ok"), custom("custom-ok", "Dup")],
-        };
-        let clean = sanitize_appearance_settings(settings);
-        assert_eq!(clean.custom_themes.len(), 1);
-        assert_eq!(clean.desktop.theme_id, DEFAULT_THEME_ID);
-        assert_eq!(clean.console.theme_id, "custom-ok");
-        assert!(validate_appearance_settings(&clean).is_ok());
-    }
-
-    #[test]
-    fn lenient_deserialize_never_fails_outer_document() {
-        #[derive(Deserialize)]
-        struct Outer {
-            #[serde(default, deserialize_with = "deserialize_appearance_lenient")]
-            appearance: AppearanceSettings,
-            keep: u32,
-        }
-        let outer: Outer =
-            serde_json::from_str(r#"{"appearance":{"desktop":{"motion":"warp"}},"keep":7}"#).unwrap();
-        assert_eq!(outer.keep, 7);
-        assert_eq!(outer.appearance, AppearanceSettings::default());
-
-        let outer: Outer = serde_json::from_str(
-            r#"{"appearance":{"desktop":{"themeId":"midnight","density":"compact"}},"keep":1}"#,
-        )
-        .unwrap();
-        assert_eq!(outer.appearance.desktop.theme_id, "midnight");
-        assert_eq!(outer.appearance.desktop.density, ThemeDensity::Compact);
-        assert_eq!(outer.appearance.desktop.motion, ThemeMotion::Full);
-        assert_eq!(outer.appearance.desktop.text_scale, ThemeTextScale::Default);
-        assert!(outer.appearance.console_follows_desktop);
-
-        let outer: Outer = serde_json::from_str(
-            r#"{"appearance":{"console":{"textScale":"extra_large"},"consoleFollowsDesktop":false},"keep":2}"#,
-        )
-        .unwrap();
-        assert_eq!(outer.appearance.console.text_scale, ThemeTextScale::ExtraLarge);
-        assert_eq!(outer.appearance.desktop.text_scale, ThemeTextScale::Default);
-
-        let outer: Outer =
-            serde_json::from_str(r#"{"appearance":{"desktop":{"textScale":"huge"}},"keep":3}"#).unwrap();
-        assert_eq!(outer.appearance, AppearanceSettings::default());
-    }
 }

@@ -654,19 +654,12 @@
       "error": "تعذّر جلب معلومات النشاط من {{store}}. يُرجى المحاولة مجددًا.",
       "playtimeError": "تعذّر جلب وقت اللعب.",
       "achievementsError": "تعذّر جلب الإنجازات.",
-
       "errorKind": {
-
         "session_expired": "انتهت صلاحية جلسة {{store}}. أعد ربط الحساب من الإعدادات ← الحسابات لتحميل الإنجازات مجددًا.",
-
         "network": "تعذّر الوصول إلى {{store}}. تحقق من الاتصال وحاول مرة أخرى.",
-
         "data_unreadable": "أعاد {{store}} بيانات لم يتمكن التطبيق من قراءتها. ربما غيّر المتجر صفحته؛ حاول لاحقًا.",
-
         "unknown": "تعذّر جلب الإنجازات."
-
       },
-
       "staleNotice": "تُعرض بيانات محفوظة بتاريخ {{date}}. تعذّر تحديثها من {{store}}.",
       "lastPlayedError": "تعذّر جلب تاريخ آخر لعب.",
       "playtimeUnavailable": "وقت اللعب غير متاح.",
@@ -2518,6 +2511,40 @@
       "focus": "حلقة التركيز",
       "consoleFocus": "تركيز الكونسول",
       "accent": "التمييز"
+    },
+    "packages": {
+      "title": "حزم السمات البرمجية (.cstheme)",
+      "hint": "ثبّت تنسيقات CSS المنقحة والخطوط والصور ومقاطع الفيديو المضمنة ومكونات SDK المعزولة. معطلة افتراضيًا دون وصول إلى الملفات أو IPC أو بيانات الاعتماد.",
+      "enableCodeThemes": "تفعيل حزم السمات البرمجية",
+      "enableCodeThemesHint": "يسمح لحزم .cstheme v2 الموثقة بتطبيق CSS محدود النطاق ووسائط مضمنة ومكونات واجهة معزولة.",
+      "safeMode": "الوضع الآمن للسمات",
+      "safeModeHint": "يعطّل مؤقتًا CSS المخصص ووسائط الخلفية ومكونات SDK مع إبقاء ألوان السمة نشطة.",
+      "importPackage": "استيراد حزمة (.cstheme)",
+      "createStarter": "إنشاء مشروع SDK مبدئي",
+      "previewTitle": "هل تريد تثبيت الحزمة “{{name}}”؟",
+      "previewMeta": "v{{version}} · {{size}}",
+      "permissionsTitle": "الأذونات المطلوبة",
+      "permissions": {
+        "customCss": "CSS مخصص محدود النطاق",
+        "customFonts": "خطوط مضمنة",
+        "customImages": "صور وملفات SVG ثابتة مضمنة",
+        "customVideo": "فيديو خلفية",
+        "sandboxComponents": "مكونات SDK معزولة"
+      },
+      "contentsSummary": "{{rules}} قاعدة CSS · {{assets}} أصل · {{components}} مكون",
+      "trust": {
+        "signed_trusted": "موقعة وموثوقة ({{keyId}})",
+        "signed_untrusted_key": "موقعة — مفتاح غير معروف ({{keyId}})",
+        "unsigned_integrity_only": "غير موقعة — سلامة SHA-256 فقط"
+      },
+      "trustKeyCheckbox": "الوثوق بمفتاح الناشر {{keyId}} للحزم المستقبلية",
+      "enableOnInstall": "تفعيل السمات البرمجية وإيقاف الوضع الآمن",
+      "installConfirm": "تثبيت الحزمة",
+      "installed": "تم تثبيت حزمة السمة “{{name}}”.",
+      "starterCreated": "تم إنشاء مشروع SDK المبدئي في {{path}}",
+      "trustedKeysTitle": "مفاتيح الناشرين الموثوقة",
+      "removeKey": "إزالة المفتاح الموثوق {{keyId}}",
+      "keyRemoved": "تمت إزالة المفتاح الموثوق {{keyId}}."
     }
   }
 }

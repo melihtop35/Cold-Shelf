@@ -363,6 +363,10 @@ impl AppState {
         self.base_dir().join("save_backups")
     }
 
+    pub fn themes_dir(&self) -> PathBuf {
+        self.base_dir().join("themes")
+    }
+
     pub fn effective_save_backups_dir(&self) -> PathBuf {
         self.settings
             .lock()

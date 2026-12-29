@@ -1,0 +1,44 @@
+{
+  "sdkVersion": 1,
+  "root": {
+    "kind": "row",
+    "gapPx": 14,
+    "align": "center",
+    "paddingPx": 8,
+    "children": [
+      {
+        "kind": "image",
+        "assetPath": "assets/icons/stardeck-crest.svg",
+        "alt": "Stardeck 2401 Crest",
+        "widthPx": 30,
+        "heightPx": 30
+      },
+      {
+        "kind": "row",
+        "gapPx": 8,
+        "align": "center",
+        "children": [
+          { "kind": "badge", "label": "STARDECK 2401", "tone": "accent" },
+          { "kind": "badge", "label": "SECTOR 09", "tone": "muted" }
+        ]
+      },
+      {
+        "kind": "text",
+        "value": "TARGET LOCK // {{focused.title}}",
+        "size": "xs",
+        "weight": "semibold",
+        "mono": true
+      },
+      { "kind": "spacer", "flex": true },
+      { "kind": "stat", "label": "TOTAL", "value": "{{library.totalGames}}", "tone": "default" },
+      { "kind": "stat", "label": "ACTIVE", "value": "{{library.installedCount}}", "tone": "success" },
+      { "kind": "stat", "label": "VAULTED", "value": "{{library.archivedCount}}", "tone": "accent" },
+      {
+        "kind": "progress",
+        "label": "PRESERVATION",
+        "valueExpr": "{{library.archivedCount}}",
+        "maxExpr": "{{library.totalGames}}"
+      }
+    ]
+  }
+}

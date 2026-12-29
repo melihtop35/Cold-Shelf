@@ -59,6 +59,7 @@ import {
   type StudioSnapshotResult,
   type SyncBackPlan,
   type SyncBackResult,
+  type ThemePackageRuntimePayload,
   type UnifiedGameEntry,
   type VaultBundlePlan,
   type VaultSummary,
@@ -417,6 +418,47 @@ export const mockIpc = {
 
   getSettings(): AppSettings {
     return mockSettings;
+  },
+
+  async getSettingsAsync(): Promise<AppSettings> {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("showcase") === "stardeck") {
+        const mod = await import("./stardeckPreviewPayload.json");
+        const data = mod.default as unknown as {
+          theme: AppSettings["appearance"]["customThemes"][number];
+          trustedKey: AppSettings["appearance"]["trustedThemeKeys"][number];
+        };
+        return {
+          ...mockSettings,
+          uiMode: params.get("uiMode") === "console" ? "console" : "desktop",
+          appearance: {
+            ...mockSettings.appearance,
+            codeThemesEnabled: true,
+            themeSafeMode: params.get("safeMode") === "1",
+            customThemes: [data.theme],
+            trustedThemeKeys: [data.trustedKey],
+            desktop: {
+              ...mockSettings.appearance.desktop,
+              themeId: data.theme.id,
+            },
+            consoleFollowsDesktop: true,
+          },
+        };
+      }
+    }
+    return mockSettings;
+  },
+
+  async loadThemePackageRuntime(themeId: string): Promise<ThemePackageRuntimePayload | null> {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("showcase") === "stardeck" && themeId === "custom-stardeck-2401") {
+        const mod = await import("./stardeckPreviewPayload.json");
+        return mod.default.runtime as unknown as ThemePackageRuntimePayload;
+      }
+    }
+    return null;
   },
 
   saveSettings(settings: AppSettings): AppSettings {

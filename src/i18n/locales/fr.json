@@ -654,19 +654,12 @@
       "error": "Impossible de récupérer l'activité depuis {{store}}. Veuillez réessayer.",
       "playtimeError": "Impossible de récupérer le temps de jeu.",
       "achievementsError": "Impossible de récupérer les succès.",
-
       "errorKind": {
-
         "session_expired": "Votre session {{store}} a expiré. Reconnectez le compte dans Paramètres → Comptes pour recharger les succès.",
-
         "network": "Impossible de joindre {{store}}. Vérifiez votre connexion et réessayez.",
-
         "data_unreadable": "{{store}} a renvoyé des données que l'application n'a pas pu lire. La boutique a peut-être modifié sa page ; réessayez plus tard.",
-
         "unknown": "Impossible de récupérer les succès."
-
       },
-
       "staleNotice": "Affichage des données enregistrées du {{date}}. Actualisation impossible depuis {{store}}.",
       "lastPlayedError": "Impossible de récupérer la date de la dernière partie.",
       "playtimeUnavailable": "Le temps de jeu n'est pas disponible.",
@@ -2518,6 +2511,40 @@
       "focus": "Anneau de focus",
       "consoleFocus": "Focus console",
       "accent": "Accent"
+    },
+    "packages": {
+      "title": "Paquets de thèmes avec code (.cstheme)",
+      "hint": "Installez du CSS assaini, des polices/images/vidéos embarquées et des composants SDK isolés. Désactivé par défaut, sans accès aux fichiers, à l’IPC ni aux identifiants.",
+      "enableCodeThemes": "Activer les paquets de thèmes avec code",
+      "enableCodeThemesHint": "Autorise les paquets .cstheme v2 vérifiés à appliquer du CSS isolé, des médias embarqués et des composants SDK confinés.",
+      "safeMode": "Mode sans échec des thèmes",
+      "safeModeHint": "Désactive temporairement le CSS personnalisé, les médias d’arrière-plan et les composants SDK tout en conservant les couleurs.",
+      "importPackage": "Importer un paquet (.cstheme)",
+      "createStarter": "Créer un modèle SDK",
+      "previewTitle": "Installer le paquet « {{name}} » ?",
+      "previewMeta": "v{{version}} · {{size}}",
+      "permissionsTitle": "Autorisations demandées",
+      "permissions": {
+        "customCss": "CSS personnalisé confiné",
+        "customFonts": "Polices embarquées",
+        "customImages": "Images et SVG statiques embarqués",
+        "customVideo": "Vidéo d’arrière-plan",
+        "sandboxComponents": "Composants SDK confinés"
+      },
+      "contentsSummary": "{{rules}} règle(s) CSS · {{assets}} ressource(s) · {{components}} composant(s)",
+      "trust": {
+        "signed_trusted": "Signé et fiable ({{keyId}})",
+        "signed_untrusted_key": "Signé — clé inconnue ({{keyId}})",
+        "unsigned_integrity_only": "Non signé — intégrité SHA-256 uniquement"
+      },
+      "trustKeyCheckbox": "Faire confiance à la clé {{keyId}} pour les prochains paquets",
+      "enableOnInstall": "Activer les thèmes avec code et quitter le mode sans échec",
+      "installConfirm": "Installer le paquet",
+      "installed": "Paquet de thème « {{name}} » installé.",
+      "starterCreated": "Projet SDK créé dans {{path}}",
+      "trustedKeysTitle": "Clés d’éditeur de confiance",
+      "removeKey": "Retirer la clé fiable {{keyId}}",
+      "keyRemoved": "Clé fiable {{keyId}} retirée."
     }
   }
 }

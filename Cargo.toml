@@ -7,7 +7,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.74.0"
+version = "0.75.2"
 edition = "2021"
 authors = ["meganss <https://meganss.com.tr>"]
 homepage = "https://meganss.com.tr"
@@ -38,6 +38,7 @@ dejavu = "2.37"
 qrcode = { version = "0.15", default-features = false }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 sha2 = "0.10"
+ring = "0.17"
 
 [profile.dev.package.blake3]
 opt-level = 3

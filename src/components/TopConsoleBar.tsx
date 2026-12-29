@@ -83,9 +83,9 @@ export const TopConsoleBar = memo(function TopConsoleBar({
   }
 
   return (
-    <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] bg-[color:var(--surface-base)]/98 px-4 py-2.5">
+    <header data-cs-part="topbar" className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] bg-[color:var(--surface-base)]/98 px-4 py-2.5">
       {/* Left Hardware Wordmark */}
-      <div className="flex items-center gap-2.5">
+      <div data-cs-part="topbar-brand" className="flex items-center gap-2.5">
         <div className="flex h-8 w-8 items-center justify-center rounded-sm border border-amber-500/40 bg-amber-500/10 text-amber-400">
           <Disc3 className="h-4 w-4" aria-hidden="true" />
         </div>
@@ -105,6 +105,7 @@ export const TopConsoleBar = memo(function TopConsoleBar({
 
       {/* Center Console Tabs with LB/RB Indicators */}
       <nav
+        data-cs-part="topbar-nav"
         aria-label={t("nav.ariaLabel")}
         className="flex flex-wrap items-center gap-1 rounded-md border border-white/[0.08] bg-[color:var(--surface-panel)] p-1"
       >
@@ -124,6 +125,8 @@ export const TopConsoleBar = memo(function TopConsoleBar({
             <button
               key={id}
               type="button"
+              data-cs-part="topbar-tab"
+              data-section={id}
               onClick={() => onSelect(id)}
               aria-current={active ? "page" : undefined}
               className={`inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-semibold transition-colors ${
@@ -153,7 +156,7 @@ export const TopConsoleBar = memo(function TopConsoleBar({
       </nav>
 
       {/* Right Status Cluster */}
-      <div className="flex items-center gap-2.5">
+      <div data-cs-part="topbar-status" className="flex items-center gap-2.5">
         {archiveJob?.status === "running" && (
           <button
             type="button"

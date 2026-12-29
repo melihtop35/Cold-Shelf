@@ -173,6 +173,21 @@ pub fn run() {
         }
     };
     let builder = tauri::Builder::default()
+        .register_uri_scheme_protocol("coldshelf-sdk", |ctx, request| {
+            let (status, content_type, body) =
+                commands::themes::handle_sdk_protocol_request(ctx.app_handle(), request.uri().path());
+            tauri::http::Response::builder()
+                .status(status)
+                .header("Content-Type", content_type)
+                .header(
+                    "Content-Security-Policy",
+                    coldshelf_core::themes::SDK_IFRAME_CSP_HTTP,
+                )
+                .header("X-Content-Type-Options", "nosniff")
+                .header("Cache-Control", "no-store")
+                .body(body)
+                .unwrap_or_else(|_| tauri::http::Response::new(Vec::new()))
+        })
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::load())
@@ -397,6 +412,12 @@ pub fn run() {
             commands::game_actions::pick_game_action_working_dir_cmd,
             commands::themes::pick_theme_import_cmd,
             commands::themes::export_theme_cmd,
+            commands::themes::pick_theme_package_import_cmd,
+            commands::themes::install_theme_package_cmd,
+            commands::themes::uninstall_theme_package_cmd,
+            commands::themes::load_theme_package_runtime_cmd,
+            commands::themes::export_theme_sdk_starter_cmd,
+            commands::themes::remove_trusted_theme_key_cmd,
             commands::emulators::list_emulator_presets_cmd,
             commands::emulators::preview_emulator_profile_scan_cmd,
             commands::emulators::pick_emulator_executable_cmd,
