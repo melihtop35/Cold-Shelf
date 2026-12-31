@@ -1149,7 +1149,7 @@ pub fn pack_archive_with_saves(
 
     let chunk_writer =
         ChunkedVolumeWriter::new(staging_root.clone(), volume_budget, max_chunk, cancel)
-            .map_err(&cleanup_staging)?;
+            .map_err(cleanup_staging)?;
     let mut zstd_encoder =
         zstd::Encoder::new(chunk_writer, level).map_err(|e| cleanup_staging(e.into()))?;
     zstd_encoder
@@ -1343,7 +1343,7 @@ pub fn pack_archive_with_saves(
     let adapter = adapter_for(game.store);
     let store_manifest = adapter
         .prepare_snapshot(game)
-        .map_err(&cleanup_staging)?;
+        .map_err(cleanup_staging)?;
 
     // Write `.coldshelf/checksums.b3`, `.coldshelf/volumes.b3`, and `store_snapshot/` on Volume 1
     let vol1_meta_dir = volumes[0].dir.join(".coldshelf");
@@ -1370,7 +1370,7 @@ pub fn pack_archive_with_saves(
         &store_manifest.snapshot_files,
         &vol1_meta_dir.join("store_snapshot"),
     )
-    .map_err(&cleanup_staging)?;
+    .map_err(cleanup_staging)?;
 
     // Write `coldshelf.toml` on every volume
     let total_volumes = volumes.len() as u32;
@@ -1404,9 +1404,9 @@ pub fn pack_archive_with_saves(
     }
     let mut extra_entries =
         pack_extras(&volumes[0].dir, &options.extra_files, &options.extra_notes, cancel)
-            .map_err(&cleanup_staging)?;
+            .map_err(cleanup_staging)?;
     let save_sets = pack_saves(&volumes[0].dir, save_paths, &mut extra_entries, cancel)
-        .map_err(&cleanup_staging)?;
+        .map_err(cleanup_staging)?;
 
     let mut first_manifest: Option<ArchiveManifest> = None;
     for (idx, vol) in volumes.iter().enumerate() {
@@ -1426,7 +1426,7 @@ pub fn pack_archive_with_saves(
             vol_manifest.extensions.extras = extra_entries.clone();
             vol_manifest.extensions.save_sets = save_sets.clone();
         }
-        let toml_str = vol_manifest.to_toml_string().map_err(&cleanup_staging)?;
+        let toml_str = vol_manifest.to_toml_string().map_err(cleanup_staging)?;
         if idx == 0 && !save_sets.is_empty() && toml_str.len() as u64 > crate::restore::saves::MAX_MANIFEST {
             return Err(cleanup_staging(ColdShelfError::InvalidPath("Save archive manifest is too large".into())));
         }
@@ -1446,7 +1446,7 @@ pub fn pack_archive_with_saves(
                 progress,
                 cancel,
             )
-            .map_err(&cleanup_staging)?;
+            .map_err(cleanup_staging)?;
         }
     }
 
@@ -1465,7 +1465,7 @@ pub fn pack_archive_with_saves(
         let vol_dirs: Vec<PathBuf> = volumes.iter().map(|v| v.dir.clone()).collect();
         let isos =
             iso::build_split_isos_with_cancel(&vol_dirs, &options.output_dir, &game.title, cancel)
-                .map_err(&cleanup_staging)?;
+                .map_err(cleanup_staging)?;
         let _ = fs::remove_dir_all(&staging_root);
         isos
     } else {

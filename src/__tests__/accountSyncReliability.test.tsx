@@ -268,8 +268,8 @@ describe("Phase 2.20 account sync reliability", () => {
   });
 
   it("updates single-store failure and bulk sync mixed outcomes while preserving last complete sync", async () => {
-    const previousSync = "2026-12-10T12:00:00Z";
-    const attemptIso = "2026-12-11T12:00:00Z";
+    const attemptIso = new Date().toISOString();
+    const previousSync = new Date(Date.now() - 60 * 60 * 1000).toISOString();
 
     mocks.invoke.mockImplementation(async (cmd: string) => {
       if (cmd === "sync_single_account_cmd") {

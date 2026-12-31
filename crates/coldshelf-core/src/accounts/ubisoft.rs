@@ -204,7 +204,7 @@ pub fn fetch_game_activity(ticket: &str, session_id: &str, user_id: Option<&str>
             .header("Ubi-SessionId", client_sid))
     };
     let entitlements = headers(client.get("https://api-ubiservices.ubi.com/v1/profiles/me/global/ubiconnect/entitlement/api/entitlements"))
-        .and_then(&send);
+        .and_then(send);
     let owned = entitlements.as_ref().map_err(|e| ColdShelfError::AccountError(e.to_string()))
         .and_then(|data| ubisoft_owned_game(data, space_id));
     let resolved_space = || -> Result<&str> {

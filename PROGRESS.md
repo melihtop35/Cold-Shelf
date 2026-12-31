@@ -1305,3 +1305,16 @@ Chronological log of architectural decisions, implementation milestones, verific
 - **Headless Chrome Live Check (`verify-beta-toggle.mjs`):** Navigated to **Settings & Accounts → About & Diagnostics**, confirmed **Include beta releases** switch starts unchecked, toggled it on, verified checked state and **BETA** badge, visually inspected `test-results/beta-toggle-qa/settings-about-beta.png`, and confirmed `CONSOLE_ERRORS: []`.
 - **Docs Updated:** `README.md`, `PROGRESS.md`.
 - **Version:** Applied `npm.cmd run version:minor`: `0.76.0 -> 0.77.0`.
+
+## 2026-12-31 - CI Reliability Fixes
+
+### Implemented Changes
+- Replaced fixed account sync timestamps in `accountSyncReliability.test.tsx` with timestamps relative to the test run, keeping the successful sync inside the seven-day freshness window.
+- Removed nine unnecessary closure borrows reported by Clippy in the Ubisoft account and archive code.
+- Applied the required patch version bump: `0.77.0 -> 0.77.1`.
+
+### Verification
+- `npm.cmd run test`: **57/57 files, 384/384 tests passed** (including 11 version/release script checks).
+- `npm.cmd run typecheck`: passed.
+- `cargo clippy --workspace --all-targets -- -D warnings`: passed.
+- Targeted account sync test: **4/4 passed**.
