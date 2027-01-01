@@ -1,0 +1,16 @@
+Package: cold-shelf
+Version: 0.77.1
+Architecture: amd64
+Maintainer: meganss <https://meganss.com.tr>
+Installed-Size: 62583
+Depends: libayatana-appindicator3-1, libwebkit2gtk-4.1-0, libgtk-3-0
+Filename: pool/main/ColdShelf_0.77.1_amd64.deb
+Size: 22172878
+MD5sum: 24fdee05e2d9eeaf22b1e9883878df54
+SHA1: 60886075ca4f7a4d56adb0a6bdf8dc58a64d25ec
+SHA256: e6d3a2776dc19538f7e1618aebd8033d7c12f75b2c72f5ca357cf451155ef527
+Priority: optional
+Homepage: https://meganss.com.tr
+Description: Tauri v2 desktop and console shell for ColdShelf.
+ (none)
+

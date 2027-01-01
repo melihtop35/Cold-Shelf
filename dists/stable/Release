@@ -1,0 +1,24 @@
+Architectures: amd64
+Codename: stable
+Components: main
+Date: Fri, 01 Jan 2027 19:19:45 +0000
+Description: ColdShelf stable APT repository
+Label: ColdShelf
+Origin: ColdShelf
+Suite: stable
+MD5Sum:
+ 12a8412e6ba9831e92d03ddcaac33ab3              187 Release
+ c223aa4f7f1464e6a4e81f6018063d4f              539 main/binary-amd64/Packages
+ 2fbd5fc7070ec549eaf3bf767c7afe2e              397 main/binary-amd64/Packages.gz
+SHA1:
+ a88eaecf81a164a395c8247707cac4428a6453e8              187 Release
+ 2544cb0b8435925e4d5704b55e51d81b7ec40b42              539 main/binary-amd64/Packages
+ 2a3fa4c0cf0f97732d925088dd145faba1bd7d71              397 main/binary-amd64/Packages.gz
+SHA256:
+ 07286f815a65e52d48cda05692b1c4f4aa1b6e4d16946a2318c7428e2daff2fe              187 Release
+ 8438561946d0f7be7842285650f4bc6d13429efa1f63372e64fa680bf723a3f9              539 main/binary-amd64/Packages
+ f6d2f2713bce7046c28603a3d998f1dfdef54f23f27fc102055e6cd609f836dc              397 main/binary-amd64/Packages.gz
+SHA512:
+ 82d22e556906ed7a89a79762e2b2a65dc3d27ee7f7b77c831186cf182d6fcc1eb2a1056271b1de6c96285a011c912c4f68023ac276385b900bde78abc0b7b75c              187 Release
+ 8a0bb1fba66ff4609d3ba9a8f24b543d6afd53b0372e654f126488430fff27f15c4093570c46274ae1e510f68697144aed5edac0f75a2dd6fe240bfcd57e7734              539 main/binary-amd64/Packages
+ 1927b691fe006c35b07840f07dc446c684452c5b0a8324f15dac19ed2547b6dbd9be2a04dd68796293440c364ba733ef6a7614f3a918173b42c1cc01dd77f6b7              397 main/binary-amd64/Packages.gz
